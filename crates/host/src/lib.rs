@@ -3,6 +3,7 @@
 pub mod devices;
 pub mod error;
 pub mod identity;
+pub mod input;
 pub mod macros;
 pub mod pairing;
 pub mod qr;

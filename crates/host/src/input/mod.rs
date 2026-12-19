@@ -1,0 +1,259 @@
+//! Input event validation, dispatch, and platform input injection.
+
+mod mock;
+#[cfg(windows)]
+mod windows;
+
+use std::sync::Arc;
+
+pub use mock::{InputCall, MockInputSink};
+#[cfg(windows)]
+pub use windows::WindowsInputSink;
+
+use deck_protocol::{InputEvent, Modifier, MouseButton, input_event};
+use thiserror::Error;
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum InputError {
+    #[error("invalid key: {0}")]
+    InvalidKey(String),
+
+    #[error("invalid text: {0}")]
+    InvalidText(String),
+
+    #[error("invalid input event: {0}")]
+    InvalidEvent(String),
+
+    #[error("input unsupported: {0}")]
+    Unsupported(String),
+
+    #[error("input backend error: {0}")]
+    Backend(String),
+}
+
+/// Destination for validated input calls.
+pub trait InputSink: Send + Sync {
+    fn pointer_move(&self, dx: i32, dy: i32) -> Result<(), InputError>;
+    fn pointer_button(&self, button: MouseButton, pressed: bool) -> Result<(), InputError>;
+    fn pointer_scroll(&self, dx: i32, dy: i32) -> Result<(), InputError>;
+    fn key_chord(&self, modifiers: &[Modifier], key: &str) -> Result<(), InputError>;
+    fn text(&self, text: &str) -> Result<(), InputError>;
+}
+
+const MAX_TEXT_BYTES: usize = 4096;
+
+/// Logical key names accepted by `KeyChord`.
+pub fn validate_key(key: &str) -> bool {
+    if key.len() == 1 {
+        let byte = key.as_bytes()[0];
+        return byte.is_ascii_lowercase() || byte.is_ascii_digit();
+    }
+
+    matches!(
+        key,
+        "enter"
+            | "escape"
+            | "tab"
+            | "backspace"
+            | "delete"
+            | "insert"
+            | "home"
+            | "end"
+            | "page_up"
+            | "page_down"
+            | "up"
+            | "down"
+            | "left"
+            | "right"
+            | "space"
+            | "f1"
+            | "f2"
+            | "f3"
+            | "f4"
+            | "f5"
+            | "f6"
+            | "f7"
+            | "f8"
+            | "f9"
+            | "f10"
+            | "f11"
+            | "f12"
+    )
+}
+
+/// Validates UTF-8 text length (1..=4096 bytes) without echoing its contents.
+pub fn validate_text(text: &str) -> Result<(), InputError> {
+    if text.is_empty() {
+        return Err(InputError::InvalidText(
+            "text must not be empty".to_string(),
+        ));
+    }
+    if text.len() > MAX_TEXT_BYTES {
+        return Err(InputError::InvalidText(format!(
+            "text exceeds {MAX_TEXT_BYTES} bytes"
+        )));
+    }
+    Ok(())
+}
+
+/// Validates an incoming input event and dispatches it to an `InputSink`.
+#[derive(Clone)]
+pub struct InputController {
+    sink: Arc<dyn InputSink>,
+}
+
+impl InputController {
+    pub fn new(sink: Arc<dyn InputSink>) -> Self {
+        Self { sink }
+    }
+
+    pub fn handle(&self, event: &InputEvent) -> Result<(), InputError> {
+        let Some(body) = &event.body else {
+            return Err(InputError::InvalidEvent(
+                "missing input event body".to_string(),
+            ));
+        };
+
+        match body {
+            input_event::Body::PointerMove(m) => self.sink.pointer_move(m.dx, m.dy),
+            input_event::Body::PointerButton(button) => {
+                let parsed = MouseButton::try_from(button.button).map_err(|_| {
+                    InputError::InvalidEvent(format!("invalid mouse button: {}", button.button))
+                })?;
+                if parsed == MouseButton::Unspecified {
+                    return Err(InputError::InvalidEvent(
+                        "mouse button must be specified".to_string(),
+                    ));
+                }
+                self.sink.pointer_button(parsed, button.pressed)
+            }
+            input_event::Body::PointerScroll(s) => self.sink.pointer_scroll(s.dx, s.dy),
+            input_event::Body::KeyChord(chord) => {
+                let mut modifiers = Vec::with_capacity(chord.modifiers.len());
+                for raw in &chord.modifiers {
+                    let modifier = Modifier::try_from(*raw)
+                        .map_err(|_| InputError::InvalidKey(format!("invalid modifier: {raw}")))?;
+                    if modifier == Modifier::Unspecified {
+                        return Err(InputError::InvalidKey(
+                            "modifier must be specified".to_string(),
+                        ));
+                    }
+                    modifiers.push(modifier);
+                }
+                if !validate_key(&chord.key) {
+                    return Err(InputError::InvalidKey(chord.key.clone()));
+                }
+                self.sink.key_chord(&modifiers, &chord.key)
+            }
+            input_event::Body::TextInput(input) => {
+                validate_text(&input.text)?;
+                self.sink.text(&input.text)
+            }
+        }
+    }
+}
+
+/// Sink used on platforms without a native input backend.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct UnsupportedInputSink;
+
+impl UnsupportedInputSink {
+    fn unsupported<T>() -> Result<T, InputError> {
+        Err(InputError::Unsupported(
+            "system input is only implemented on Windows".to_string(),
+        ))
+    }
+}
+
+impl InputSink for UnsupportedInputSink {
+    fn pointer_move(&self, _dx: i32, _dy: i32) -> Result<(), InputError> {
+        Self::unsupported()
+    }
+
+    fn pointer_button(&self, _button: MouseButton, _pressed: bool) -> Result<(), InputError> {
+        Self::unsupported()
+    }
+
+    fn pointer_scroll(&self, _dx: i32, _dy: i32) -> Result<(), InputError> {
+        Self::unsupported()
+    }
+
+    fn key_chord(&self, _modifiers: &[Modifier], _key: &str) -> Result<(), InputError> {
+        Self::unsupported()
+    }
+
+    fn text(&self, _text: &str) -> Result<(), InputError> {
+        Self::unsupported()
+    }
+}
+
+/// Returns the native input sink for the current platform.
+#[cfg(windows)]
+pub fn platform_sink() -> Arc<dyn InputSink> {
+    Arc::new(WindowsInputSink::new())
+}
+
+/// Returns the native input sink for the current platform.
+#[cfg(not(windows))]
+pub fn platform_sink() -> Arc<dyn InputSink> {
+    Arc::new(UnsupportedInputSink)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_key;
+
+    #[test]
+    fn validate_key_accepts_exact_set_and_rejects_boundaries() {
+        for key in [
+            "a",
+            "z",
+            "0",
+            "9",
+            "enter",
+            "escape",
+            "tab",
+            "backspace",
+            "delete",
+            "insert",
+            "home",
+            "end",
+            "page_up",
+            "page_down",
+            "up",
+            "down",
+            "left",
+            "right",
+            "space",
+            "f1",
+            "f12",
+        ] {
+            assert!(validate_key(key), "expected {key:?} to be valid");
+        }
+
+        for key in [
+            "",
+            "A",
+            "Z",
+            "ab",
+            "aa",
+            "f0",
+            "f13",
+            "F1",
+            "F12",
+            "ctrl",
+            "page up",
+            "page-down",
+            "back space",
+            "spacebar",
+            "return",
+            "esc",
+            "1 ",
+            " a",
+            "!",
+            "é",
+        ] {
+            assert!(!validate_key(key), "expected {key:?} to be rejected");
+        }
+    }
+}
