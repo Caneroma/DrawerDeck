@@ -1,6 +1,7 @@
 package com.rijhan.deck.core.net
 
 import com.google.protobuf.ByteString
+import com.rijhan.deck.core.control.DeckTransport
 import com.rijhan.deck.core.crypto.DeviceSigner
 import com.rijhan.deck.proto.ClientAuth
 import com.rijhan.deck.proto.Envelope
@@ -42,7 +43,7 @@ class DeckConnection(
     private val scope: CoroutineScope,
     private val random: SecureRandom = SecureRandom(),
     private val clientFactory: (String) -> OkHttpClient = ::pinnedOkHttpClient,
-) {
+) : DeckTransport {
     private sealed interface Mode {
         data object Idle : Mode
         data class Pairing(val payload: PairingPayload, val deviceName: String) : Mode
@@ -61,14 +62,14 @@ class DeckConnection(
     private val lock = Any()
 
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
-    val state: StateFlow<ConnectionState> = _state.asStateFlow()
+    override val state: StateFlow<ConnectionState> = _state.asStateFlow()
 
     private val eventChannel = Channel<ConnectionEvent>(Channel.UNLIMITED)
     private val _events = MutableSharedFlow<ConnectionEvent>(
         replay = 0,
         extraBufferCapacity = 64,
     )
-    val events: SharedFlow<ConnectionEvent> = _events.asSharedFlow()
+    override val events: SharedFlow<ConnectionEvent> = _events.asSharedFlow()
 
     private var mode: Mode = Mode.Idle
     private var phase: Phase = Phase.Idle
@@ -102,7 +103,7 @@ class DeckConnection(
     /** Pure helper for tests and request construction. */
     fun candidateUrl(addr: String): String = "https://$addr/"
 
-    fun startPairing(payload: PairingPayload, deviceName: String) {
+    override fun startPairing(payload: PairingPayload, deviceName: String) {
         synchronized(lock) {
             generation++
             val gen = generation
@@ -134,7 +135,7 @@ class DeckConnection(
         }
     }
 
-    fun connect(host: PairedHost) {
+    override fun connect(host: PairedHost) {
         synchronized(lock) {
             generation++
             val gen = generation
@@ -160,7 +161,7 @@ class DeckConnection(
         }
     }
 
-    fun send(envelope: Envelope): Boolean {
+    override fun send(envelope: Envelope): Boolean {
         synchronized(lock) {
             if (mode !is Mode.Paired || phase != Phase.Ready) return false
             if (_state.value !is ConnectionState.Ready) return false
@@ -168,7 +169,7 @@ class DeckConnection(
         }
     }
 
-    fun stop() {
+    override fun stop() {
         synchronized(lock) {
             generation++
             cancelBackoffLocked()

@@ -1,0 +1,380 @@
+package com.rijhan.deck.ui.pairing
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.mlkit.vision.barcode.BarcodeScanner
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.common.InputImage
+import com.rijhan.deck.core.net.PairingPayload
+import com.rijhan.deck.core.net.parsePairingUri
+import com.rijhan.deck.ui.theme.DeckDanger
+import com.rijhan.deck.ui.theme.DeckMuted
+import com.rijhan.deck.ui.theme.DeckText
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+private const val INVALID_QR_MESSAGE = "That QR code is not a Deck pairing code."
+private val ScrimColor = Color(0xCC0A0F14)
+
+@Composable
+fun QrScannerScreen(
+    onPayload: (PairingPayload) -> Unit,
+    onManualEntry: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val context = LocalContext.current
+    var hasPermission by remember {
+        mutableStateOf(
+            context.checkSelfPermission(Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    var permissionDenied by rememberSaveable { mutableStateOf(false) }
+    var qrError by remember { mutableStateOf<String?>(null) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        hasPermission = granted
+        permissionDenied = !granted
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black),
+    ) {
+        if (hasPermission) {
+            CameraPreview(
+                onPayload = { payload ->
+                    qrError = null
+                    onPayload(payload)
+                },
+                onInvalidQr = { qrError = INVALID_QR_MESSAGE },
+                onCameraError = { qrError = it },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .padding(16.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(ScrimColor, RoundedCornerShape(12.dp))
+                    .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Scan QR on PC",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = DeckText,
+                )
+                TextButton(
+                    onClick = onClose,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("Close", color = DeckText)
+                }
+            }
+
+            if (hasPermission) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(230.dp)
+                            .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(20.dp)),
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Point the camera at the QR code shown by deck-host.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = DeckText,
+                    )
+                    qrError?.let { message ->
+                        Surface(
+                            color = ScrimColor,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, DeckDanger),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = message,
+                                color = DeckDanger,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                    }
+                    TextButton(
+                        onClick = onManualEntry,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("Enter link manually", color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(top = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    if (permissionDenied) {
+                        Text(
+                            text = "Camera access was denied",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = DeckText,
+                        )
+                        Text(
+                            text = "Deck needs the camera to scan the pairing QR code. Allow camera access in system settings, or enter the pairing link manually.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = DeckMuted,
+                        )
+                        Button(
+                            onClick = onManualEntry,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Text("Enter link manually")
+                        }
+                        OutlinedButton(
+                            onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Text("Allow camera")
+                        }
+                    } else {
+                        Text(
+                            text = "Allow camera access",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = DeckText,
+                        )
+                        Text(
+                            text = "Deck uses the camera to scan the one-time pairing QR code shown on your PC. Nothing is uploaded.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = DeckMuted,
+                        )
+                        Button(
+                            onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Text("Allow camera")
+                        }
+                        OutlinedButton(
+                            onClick = onManualEntry,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Text("Enter link manually")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CameraPreview(
+    onPayload: (PairingPayload) -> Unit,
+    onInvalidQr: () -> Unit,
+    onCameraError: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val previewView = remember(context) {
+        PreviewView(context).apply {
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+        }
+    }
+    val currentOnPayload by rememberUpdatedState(onPayload)
+    val currentOnInvalidQr by rememberUpdatedState(onInvalidQr)
+    val currentOnCameraError by rememberUpdatedState(onCameraError)
+
+    AndroidView(
+        factory = { previewView },
+        modifier = modifier,
+    )
+
+    DisposableEffect(lifecycleOwner, context, previewView) {
+        val disposed = AtomicBoolean(false)
+        val delivered = AtomicBoolean(false)
+        val mainExecutor = ContextCompat.getMainExecutor(context)
+        val analysisExecutor = Executors.newSingleThreadExecutor()
+        val scanner = BarcodeScanning.getClient(
+            BarcodeScannerOptions.Builder()
+                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                .build(),
+        )
+        val providerFuture = ProcessCameraProvider.getInstance(context)
+        val bindListener = Runnable {
+            if (disposed.get()) return@Runnable
+            try {
+                val provider = providerFuture.get()
+                if (disposed.get()) return@Runnable
+                val preview = Preview.Builder().build().also {
+                    it.setSurfaceProvider(previewView.surfaceProvider)
+                }
+                val analysis = ImageAnalysis.Builder()
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .build()
+                analysis.setAnalyzer(analysisExecutor) { imageProxy ->
+                    analyzeImage(
+                        imageProxy = imageProxy,
+                        scanner = scanner,
+                        mainExecutor = mainExecutor,
+                        delivered = delivered,
+                        disposed = disposed,
+                        onPayload = { payload -> currentOnPayload(payload) },
+                        onInvalidQr = { currentOnInvalidQr() },
+                    )
+                }
+                provider.unbindAll()
+                provider.bindToLifecycle(
+                    lifecycleOwner,
+                    CameraSelector.DEFAULT_BACK_CAMERA,
+                    preview,
+                    analysis,
+                )
+            } catch (_: Exception) {
+                if (!disposed.get()) {
+                    currentOnCameraError(
+                        "Could not start the camera. Enter the pairing link manually instead.",
+                    )
+                }
+            }
+        }
+        providerFuture.addListener(bindListener, mainExecutor)
+
+        onDispose {
+            disposed.set(true)
+            try {
+                if (providerFuture.isDone) {
+                    providerFuture.get().unbindAll()
+                }
+            } catch (_: Exception) {
+                // Provider was never available or already released.
+            }
+            try {
+                analysisExecutor.shutdown()
+            } catch (_: Exception) {
+                // Executor already shut down.
+            }
+            try {
+                scanner.close()
+            } catch (_: Exception) {
+                // Scanner already closed.
+            }
+        }
+    }
+}
+
+private fun analyzeImage(
+    imageProxy: ImageProxy,
+    scanner: BarcodeScanner,
+    mainExecutor: Executor,
+    delivered: AtomicBoolean,
+    disposed: AtomicBoolean,
+    onPayload: (PairingPayload) -> Unit,
+    onInvalidQr: () -> Unit,
+) {
+    val mediaImage = imageProxy.image
+    if (mediaImage == null || disposed.get() || delivered.get()) {
+        imageProxy.close()
+        return
+    }
+    val input = try {
+        InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+    } catch (_: Exception) {
+        imageProxy.close()
+        return
+    }
+    try {
+        scanner.process(input)
+            .addOnSuccessListener(mainExecutor) { barcodes ->
+                if (disposed.get() || delivered.get()) return@addOnSuccessListener
+                val raw = barcodes.firstNotNullOfOrNull { barcode ->
+                    barcode.rawValue?.trim()?.takeIf { it.isNotEmpty() }
+                } ?: return@addOnSuccessListener
+                val payload = parsePairingUri(raw)
+                if (payload != null) {
+                    if (delivered.compareAndSet(false, true)) {
+                        onPayload(payload)
+                    }
+                } else {
+                    onInvalidQr()
+                }
+            }
+            .addOnCompleteListener(mainExecutor) { imageProxy.close() }
+    } catch (_: Exception) {
+        imageProxy.close()
+    }
+}

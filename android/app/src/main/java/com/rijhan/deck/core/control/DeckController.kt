@@ -1,0 +1,407 @@
+package com.rijhan.deck.core.control
+
+import com.rijhan.deck.core.net.ConnectionEvent
+import com.rijhan.deck.core.net.ConnectionState
+import com.rijhan.deck.core.net.PairedHost
+import com.rijhan.deck.core.net.PairingPayload
+import com.rijhan.deck.core.storage.PairedHostStore
+import com.rijhan.deck.proto.Envelope
+import com.rijhan.deck.proto.InputEvent
+import com.rijhan.deck.proto.PingRequest
+import com.rijhan.deck.proto.RefreshUsageRequest
+import com.rijhan.deck.proto.Request
+import com.rijhan.deck.proto.Response
+import com.rijhan.deck.proto.RunMacroRequest
+import com.rijhan.deck.proto.Stream
+import com.rijhan.deck.proto.UnwatchRequest
+import com.rijhan.deck.proto.WatchRequest
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/**
+ * Application-wide connection state machine.
+ *
+ * All mutable bookkeeping (state snapshot, desired/subscribed stream sets,
+ * pending request table, request id counter) is guarded by one reentrant lock.
+ * Calls into [DeckTransport] are made while holding that lock so that stream
+ * diffs and the Ready resubscription cannot interleave and duplicate a Watch
+ * or lose an Unwatch. The transport itself never calls back into the
+ * controller synchronously; it publishes states/events through its flows,
+ * which are collected on [scope].
+ *
+ * Pure JVM: no Android imports. Tests inject a fake transport/store, a test
+ * dispatcher scope, and a deterministic clock.
+ */
+class DeckController(
+    private val transport: DeckTransport,
+    private val store: PairedHostStore,
+    private val scope: CoroutineScope,
+    private val deviceName: String = "Android phone",
+    private val nowMs: () -> Long = System::currentTimeMillis,
+) {
+    private enum class PendingKind { REFRESH_USAGE, RUN_MACRO, PING }
+
+    private data class PendingRequest(
+        val kind: PendingKind,
+        val clientTimeMs: Long = 0L,
+    )
+
+    private val lock = Any()
+
+    private val _state = MutableStateFlow(DeckState())
+    val state: StateFlow<DeckState> = _state.asStateFlow()
+
+    private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val notices: SharedFlow<String> = _notices.asSharedFlow()
+
+    private val nextRequestId = AtomicLong(0L)
+    private val pending = mutableMapOf<Long, PendingRequest>()
+
+    private var started = false
+    private var desiredStreams: Set<Stream> = emptySet()
+    private var subscribedStreams: Set<Stream> = emptySet()
+
+    // True once the current Ready session's subscription bookkeeping has been
+    // established. Prevents watch() and the state collector from both sending
+    // a full Watch pass for the same Ready transition.
+    private var readyHandled = false
+
+    /** Starts collecting transport state/events and loads any stored host. Idempotent. */
+    fun start() {
+        synchronized(lock) {
+            if (started) return
+            started = true
+        }
+        scope.launch {
+            transport.state.collect { connection -> onConnectionState(connection) }
+        }
+        scope.launch {
+            transport.events.collect { event -> onEvent(event) }
+        }
+        scope.launch {
+            loadStoredHost()
+        }
+    }
+
+    fun pair(payload: PairingPayload) {
+        synchronized(lock) {
+            _state.update { it.copy(pairingError = null) }
+        }
+        transport.startPairing(payload, deviceName)
+    }
+
+    fun cancelPairing() {
+        transport.stop()
+        synchronized(lock) {
+            subscribedStreams = emptySet()
+            readyHandled = false
+            pending.clear()
+            _state.update {
+                it.copy(
+                    connection = ConnectionState.Disconnected,
+                    pairingError = null,
+                )
+            }
+        }
+    }
+
+    fun unpair() {
+        transport.stop()
+        scope.launch {
+            try {
+                store.clear()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Storage cleanup is best effort; local state is still reset.
+            }
+        }
+        synchronized(lock) {
+            desiredStreams = emptySet()
+            subscribedStreams = emptySet()
+            readyHandled = false
+            pending.clear()
+            _state.value = DeckState(connection = ConnectionState.Disconnected)
+        }
+    }
+
+    fun watch(streams: Set<Stream>) {
+        val sanitized = streams.filterTo(LinkedHashSet()) { stream ->
+            stream != Stream.STREAM_UNSPECIFIED && stream != Stream.UNRECOGNIZED
+        }
+        synchronized(lock) {
+            desiredStreams = sanitized
+            if (!isTransportReady()) return
+            if (!readyHandled) {
+                // Ready was observed by the transport but the state collector
+                // has not run yet; establish the session exactly once here.
+                resubscribeOnReadyLocked()
+                return
+            }
+            val toUnwatch = (subscribedStreams - desiredStreams).sortedBy { it.number }
+            for (stream in toUnwatch) {
+                if (sendWatchLocked(stream, watch = false)) {
+                    subscribedStreams = subscribedStreams - stream
+                }
+            }
+            val toWatch = (desiredStreams - subscribedStreams).sortedBy { it.number }
+            for (stream in toWatch) {
+                if (sendWatchLocked(stream, watch = true)) {
+                    subscribedStreams = subscribedStreams + stream
+                }
+            }
+        }
+    }
+
+    fun refreshUsage(providerId: String? = null) {
+        synchronized(lock) {
+            if (!isTransportReady()) {
+                _notices.tryEmit(NOT_CONNECTED_NOTICE)
+                return
+            }
+            val id = nextRequestId.incrementAndGet()
+            val request = Request.newBuilder()
+                .setId(id)
+                .setRefreshUsage(
+                    RefreshUsageRequest.newBuilder()
+                        .setProviderId(providerId ?: "")
+                        .build(),
+                )
+                .build()
+            if (transport.send(requestEnvelope(request))) {
+                pending[id] = PendingRequest(PendingKind.REFRESH_USAGE)
+            } else {
+                _notices.tryEmit(NOT_CONNECTED_NOTICE)
+            }
+        }
+    }
+
+    fun runMacro(macroId: String, confirmAcknowledged: Boolean) {
+        synchronized(lock) {
+            if (!isTransportReady()) {
+                _notices.tryEmit(NOT_CONNECTED_NOTICE)
+                return
+            }
+            val id = nextRequestId.incrementAndGet()
+            val request = Request.newBuilder()
+                .setId(id)
+                .setRunMacro(
+                    RunMacroRequest.newBuilder()
+                        .setMacroId(macroId)
+                        .setConfirmAcknowledged(confirmAcknowledged)
+                        .build(),
+                )
+                .build()
+            if (transport.send(requestEnvelope(request))) {
+                pending[id] = PendingRequest(PendingKind.RUN_MACRO)
+            } else {
+                _notices.tryEmit(NOT_CONNECTED_NOTICE)
+            }
+        }
+    }
+
+    fun sendInput(event: InputEvent) {
+        synchronized(lock) {
+            if (!isTransportReady()) return
+            val envelope = Envelope.newBuilder()
+                .setProtocolVersion(PROTOCOL_VERSION)
+                .setInput(event)
+                .build()
+            transport.send(envelope)
+        }
+    }
+
+    fun ping() {
+        synchronized(lock) {
+            if (!isTransportReady()) return
+            val id = nextRequestId.incrementAndGet()
+            val clientTimeMs = nowMs()
+            val request = Request.newBuilder()
+                .setId(id)
+                .setPing(PingRequest.newBuilder().setClientTimeMs(clientTimeMs).build())
+                .build()
+            if (transport.send(requestEnvelope(request))) {
+                pending[id] = PendingRequest(PendingKind.PING, clientTimeMs)
+            }
+        }
+    }
+
+    // ---- Internal collectors ----
+
+    private suspend fun loadStoredHost() {
+        val stored = try {
+            store.host.first()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } ?: return
+        val shouldConnect = synchronized(lock) {
+            if (_state.value.pairedHost == null) {
+                _state.update { it.copy(pairedHost = stored, pairingError = null) }
+                true
+            } else {
+                false
+            }
+        }
+        if (shouldConnect) {
+            transport.connect(stored)
+        }
+    }
+
+    private fun onConnectionState(connection: ConnectionState) {
+        synchronized(lock) {
+            val previous = _state.value.connection
+            _state.update { current ->
+                var next = current.copy(connection = connection)
+                if (connection is ConnectionState.Failed && current.pairedHost == null) {
+                    next = next.copy(pairingError = connection.reason)
+                }
+                next
+            }
+            if (connection is ConnectionState.Ready) {
+                if (!readyHandled) {
+                    resubscribeOnReadyLocked()
+                }
+            } else {
+                val wasReady = previous is ConnectionState.Ready
+                subscribedStreams = emptySet()
+                readyHandled = false
+                pending.clear()
+                if (wasReady) {
+                    _state.update { it.copy(rttMs = null) }
+                }
+            }
+        }
+    }
+
+    private suspend fun onEvent(event: ConnectionEvent) {
+        when (event) {
+            is ConnectionEvent.StateChanged -> {
+                // Connection state is driven exclusively by transport.state.
+            }
+
+            is ConnectionEvent.Paired -> onPaired(event.host)
+            is ConnectionEvent.Authenticated -> onAuthenticated(event.host)
+            is ConnectionEvent.EnvelopeReceived -> onEnvelope(event.envelope)
+        }
+    }
+
+    private suspend fun onPaired(host: PairedHost) {
+        try {
+            store.save(host)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Keep the live pairing even if persistence failed.
+        }
+        synchronized(lock) {
+            _state.update { it.copy(pairedHost = host, pairingError = null) }
+        }
+        transport.connect(host)
+    }
+
+    private fun onAuthenticated(host: PairedHost) {
+        synchronized(lock) {
+            _state.update { it.copy(pairedHost = host) }
+        }
+        ping()
+    }
+
+    private fun onEnvelope(envelope: Envelope) {
+        when {
+            envelope.hasEvent() -> onServerEvent(envelope.event)
+            envelope.hasResponse() -> onResponse(envelope.response)
+            else -> {
+                // Unknown or handshake envelopes are not controller concerns.
+            }
+        }
+    }
+
+    private fun onServerEvent(event: com.rijhan.deck.proto.Event) {
+        synchronized(lock) {
+            when {
+                event.hasUsage() -> _state.update { it.copy(usage = event.usage) }
+                event.hasSystem() -> _state.update { it.copy(system = event.system) }
+                event.hasMacroList() -> _state.update { it.copy(macros = event.macroList) }
+                else -> {
+                    // Unknown event body; ignore rather than replacing state.
+                }
+            }
+        }
+    }
+
+    private fun onResponse(response: Response) {
+        synchronized(lock) {
+            val pendingRequest = pending.remove(response.id) ?: return
+            if (response.ok) {
+                if (pendingRequest.kind == PendingKind.PING && response.hasPong()) {
+                    val pong = response.pong
+                    val echoedClientTime = if (pong.clientTimeMs != 0L) {
+                        pong.clientTimeMs
+                    } else {
+                        pendingRequest.clientTimeMs
+                    }
+                    val rtt = (nowMs() - echoedClientTime).coerceAtLeast(0L)
+                    _state.update { it.copy(rttMs = rtt) }
+                }
+                return
+            }
+            val error = response.error
+            val message = error.message.ifBlank { error.code }
+            val notice = when (pendingRequest.kind) {
+                PendingKind.REFRESH_USAGE -> "Refresh failed: $message"
+                PendingKind.RUN_MACRO -> "Could not run macro: $message"
+                PendingKind.PING -> "Ping failed: $message"
+            }
+            _notices.tryEmit(notice)
+        }
+    }
+
+    // ---- Locked helpers ----
+
+    private fun isTransportReady(): Boolean = transport.state.value is ConnectionState.Ready
+
+    private fun resubscribeOnReadyLocked() {
+        subscribedStreams = emptySet()
+        readyHandled = true
+        val wanted = desiredStreams.sortedBy { it.number }
+        for (stream in wanted) {
+            if (sendWatchLocked(stream, watch = true)) {
+                subscribedStreams = subscribedStreams + stream
+            }
+        }
+    }
+
+    private fun sendWatchLocked(stream: Stream, watch: Boolean): Boolean {
+        val request = Request.newBuilder()
+            .setId(nextRequestId.incrementAndGet())
+        if (watch) {
+            request.setWatch(WatchRequest.newBuilder().setStream(stream).build())
+        } else {
+            request.setUnwatch(UnwatchRequest.newBuilder().setStream(stream).build())
+        }
+        return transport.send(requestEnvelope(request.build()))
+    }
+
+    private fun requestEnvelope(request: Request): Envelope =
+        Envelope.newBuilder()
+            .setProtocolVersion(PROTOCOL_VERSION)
+            .setRequest(request)
+            .build()
+
+    private companion object {
+        const val PROTOCOL_VERSION = 1
+        const val NOT_CONNECTED_NOTICE = "Not connected to the PC."
+    }
+}
