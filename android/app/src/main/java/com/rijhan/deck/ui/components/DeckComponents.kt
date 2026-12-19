@@ -17,12 +17,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -65,6 +65,7 @@ import com.rijhan.deck.ui.theme.DeckMuted
 import com.rijhan.deck.ui.theme.DeckOnPrimary
 import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckShapes
+import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckSuccess
 import com.rijhan.deck.ui.theme.DeckSurface
 import com.rijhan.deck.ui.theme.DeckSurfaceHighest
@@ -101,7 +102,7 @@ fun Modifier.pressScale(
 fun DeckCard(
     modifier: Modifier = Modifier,
     tone: Color = DeckSurface,
-    contentPadding: PaddingValues = PaddingValues(18.dp),
+    contentPadding: PaddingValues = PaddingValues(DeckSpacing.xl),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
@@ -112,20 +113,20 @@ fun DeckCard(
     ) {
         Column(
             modifier = Modifier.padding(contentPadding),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(DeckSpacing.md),
             content = content,
         )
     }
 }
 
-/** Recessed inset surface for lists, fields and output wells. No outline. */
+/** Recessed inset surface for lists, fields and output wells, separated by tone and a hairline highlight. */
 @Composable
 fun DeckInset(
     modifier: Modifier = Modifier,
     color: Color = DeckSurfaceWell,
     shape: Shape = DeckShapes.inset,
-    contentPadding: PaddingValues = PaddingValues(14.dp),
-    verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(8.dp),
+    contentPadding: PaddingValues = PaddingValues(DeckSpacing.lg),
+    verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(DeckSpacing.sm),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
@@ -174,13 +175,13 @@ fun DeckInfoBanner(
             .clip(DeckShapes.banner)
             .background(color.copy(alpha = 0.09f))
             .border(1.dp, color.copy(alpha = 0.18f), DeckShapes.banner)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = DeckSpacing.md, vertical = DeckSpacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
         verticalAlignment = Alignment.Top,
     ) {
         Box(
             modifier = Modifier
-                .padding(top = 2.dp)
+                .padding(top = DeckSpacing.xxs)
                 .width(3.dp)
                 .height(if (title != null) 32.dp else 16.dp)
                 .clip(RoundedCornerShape(2.dp))
@@ -188,7 +189,7 @@ fun DeckInfoBanner(
         )
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+            verticalArrangement = Arrangement.spacedBy(DeckSpacing.xs),
         ) {
             if (title != null) {
                 Text(
@@ -248,7 +249,7 @@ fun Meter(
     val barColor = colorOverride ?: meterColor(usedPercent, status)
     Box(
         modifier = modifier
-            .height(8.dp)
+            .height(DeckSpacing.sm)
             .clip(RoundedCornerShape(4.dp))
             .background(DeckSurfaceRaised),
     ) {
@@ -305,16 +306,16 @@ fun EmptyState(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 44.dp),
+            .padding(horizontal = DeckSpacing.xl, vertical = 44.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
     ) {
         Box(
             modifier = Modifier
                 .size(32.dp)
-                .clip(RoundedCornerShape(11.dp))
+                .clip(DeckShapes.badge)
                 .background(DeckSurfaceWell)
-                .border(1.dp, DeckHairline, RoundedCornerShape(11.dp)),
+                .border(1.dp, DeckHairline, DeckShapes.badge),
             contentAlignment = Alignment.Center,
         ) {
             Box(
@@ -329,7 +330,7 @@ fun EmptyState(
             style = MaterialTheme.typography.titleMedium,
             color = DeckText,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 4.dp),
+            modifier = Modifier.padding(top = DeckSpacing.xs),
         )
         Text(
             text = body,
@@ -418,9 +419,9 @@ fun SectionHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 4.dp),
+            .padding(top = DeckSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
     ) {
         Text(
             text = title.uppercase(Locale.US),
@@ -467,7 +468,7 @@ fun DeckPrimaryButton(
     )
     Box(
         modifier = modifier
-            .heightIn(min = minHeight)
+            .defaultMinSize(minWidth = 48.dp, minHeight = minHeight)
             .pressScale(interaction, enabled)
             .clip(DeckShapes.control)
             .background(animatedContainer)
@@ -478,7 +479,7 @@ fun DeckPrimaryButton(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = DeckSpacing.xl, vertical = DeckSpacing.md),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -518,7 +519,7 @@ fun DeckSecondaryButton(
     )
     Box(
         modifier = modifier
-            .heightIn(min = minHeight)
+            .defaultMinSize(minWidth = 48.dp, minHeight = minHeight)
             .pressScale(interaction, enabled)
             .clip(DeckShapes.control)
             .background(animatedContainer)
@@ -530,7 +531,7 @@ fun DeckSecondaryButton(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = DeckSpacing.xl, vertical = DeckSpacing.md),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -567,7 +568,7 @@ fun DeckQuietButton(
     )
     Box(
         modifier = modifier
-            .heightIn(min = minHeight)
+            .defaultMinSize(minWidth = 48.dp, minHeight = minHeight)
             .pressScale(interaction, enabled)
             .clip(DeckShapes.key)
             .background(animatedContainer)
@@ -578,7 +579,7 @@ fun DeckQuietButton(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = DeckSpacing.md, vertical = DeckSpacing.sm),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -626,7 +627,7 @@ fun DeckMiniButton(
     )
     Box(
         modifier = modifier
-            .heightIn(min = minHeight)
+            .defaultMinSize(minWidth = 48.dp, minHeight = minHeight)
             .pressScale(interaction, enabled)
             .clip(DeckShapes.key)
             .background(animatedContainer)
@@ -638,7 +639,7 @@ fun DeckMiniButton(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = DeckSpacing.md, vertical = DeckSpacing.sm),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -681,7 +682,7 @@ fun DeckKey(
     )
     Box(
         modifier = modifier
-            .heightIn(min = minHeight)
+            .defaultMinSize(minWidth = 48.dp, minHeight = minHeight)
             .pressScale(interaction, enabled)
             .clip(DeckShapes.key)
             .background(animatedContainer)
@@ -710,7 +711,7 @@ fun DeckKey(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = 4.dp, vertical = 8.dp),
+            .padding(horizontal = DeckSpacing.xs, vertical = DeckSpacing.sm),
         contentAlignment = Alignment.Center,
     ) {
         Text(

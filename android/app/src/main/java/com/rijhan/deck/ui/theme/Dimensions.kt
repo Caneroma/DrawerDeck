@@ -15,7 +15,6 @@ object DeckSpacing {
     val lg = 16.dp
     val xl = 20.dp
     val xxl = 24.dp
-    val xxxl = 32.dp
 
     val screenGutter = xl
     val cardGap = 14.dp
@@ -29,6 +28,8 @@ object DeckShapes {
     val card = RoundedCornerShape(22.dp)
     val tile = RoundedCornerShape(22.dp)
     val sheet = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val trackpad = RoundedCornerShape(28.dp)
+    val tray = RoundedCornerShape(20.dp)
     val dialog = RoundedCornerShape(24.dp)
     val control = RoundedCornerShape(16.dp)
     val field = RoundedCornerShape(16.dp)

@@ -24,7 +24,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -69,6 +68,7 @@ import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckSuccess
 import com.rijhan.deck.ui.theme.DeckSurface
 import com.rijhan.deck.ui.theme.DeckSurfaceRaised
+import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckText
 import com.rijhan.deck.ui.theme.DeckWarning
 import java.util.Locale
@@ -128,13 +128,13 @@ fun MacrosPage(
                         .weight(1f)
                         .fillMaxWidth(),
                     contentPadding = PaddingValues(
-                        start = 20.dp,
-                        end = 20.dp,
-                        top = 12.dp,
-                        bottom = 12.dp,
+                        start = DeckSpacing.screenGutter,
+                        end = DeckSpacing.screenGutter,
+                        top = DeckSpacing.md,
+                        bottom = DeckSpacing.md,
                     ),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(DeckSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(DeckSpacing.md),
                 ) {
                     items(
                         items = visibleMacros,
@@ -170,10 +170,10 @@ fun MacrosPage(
                     LatestRunCard(
                         run = latest,
                         modifier = Modifier.padding(
-                            start = 20.dp,
-                            end = 20.dp,
-                            top = 2.dp,
-                            bottom = 12.dp,
+                            start = DeckSpacing.screenGutter,
+                            end = DeckSpacing.screenGutter,
+                            top = DeckSpacing.xxs,
+                            bottom = DeckSpacing.md,
                         ),
                     )
                 }
@@ -265,19 +265,19 @@ private fun MacroTile(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(DeckSpacing.lg)
                 .alpha(contentAlpha),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
             ) {
                 Box(
                     modifier = Modifier
                         .size(36.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(DeckShapes.key)
                         .background(accent.copy(alpha = if (ready) 0.16f else 0.10f)),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -372,10 +372,8 @@ private fun LatestRunCard(
         -> DeckMuted
     }
     DeckCard(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(max = 190.dp),
-        contentPadding = PaddingValues(16.dp),
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(DeckSpacing.lg),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -455,7 +453,7 @@ private fun LatestRunCard(
                             .fillMaxWidth()
                             .heightIn(max = 84.dp)
                             .verticalScroll(rememberScrollState())
-                            .padding(10.dp),
+                            .padding(DeckSpacing.md),
                     )
                 }
             }

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -38,6 +37,8 @@ import com.rijhan.deck.ui.components.DeckPrimaryButton
 import com.rijhan.deck.ui.components.DeckSecondaryButton
 import com.rijhan.deck.ui.components.SectionHeader
 import com.rijhan.deck.ui.components.deckTextFieldColors
+import com.rijhan.deck.ui.theme.DeckShapes
+import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckText
 import com.rijhan.deck.ui.theme.DeckWarning
 
@@ -111,14 +112,19 @@ fun KeyboardPage(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(
+                start = DeckSpacing.screenGutter,
+                end = DeckSpacing.screenGutter,
+                top = DeckSpacing.md,
+                bottom = DeckSpacing.xxl,
+            ),
+        verticalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),
     ) {
         Text(
             text = "Keyboard",
             style = MaterialTheme.typography.titleLarge,
             color = DeckText,
-            modifier = Modifier.padding(top = 2.dp),
+            modifier = Modifier.padding(top = DeckSpacing.xxs),
         )
 
         OutlinedTextField(
@@ -127,7 +133,7 @@ fun KeyboardPage(
             modifier = Modifier.fillMaxWidth(),
             placeholder = { Text("Type here, then Send") },
             maxLines = 3,
-            shape = RoundedCornerShape(18.dp),
+            shape = DeckShapes.field,
             colors = deckTextFieldColors(),
             textStyle = MaterialTheme.typography.bodyLarge,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -143,7 +149,7 @@ fun KeyboardPage(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
         ) {
             DeckPrimaryButton(
                 text = "Send",
@@ -160,11 +166,11 @@ fun KeyboardPage(
         }
 
         SectionHeader("Special keys")
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            specialKeys.chunked(4).forEach { rowKeys ->
+        Column(verticalArrangement = Arrangement.spacedBy(DeckSpacing.sm)) {
+            specialKeys.chunked(3).forEach { rowKeys ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
                 ) {
                     rowKeys.forEach { (label, key) ->
                         DeckKey(
@@ -176,7 +182,7 @@ fun KeyboardPage(
                             modifier = Modifier.weight(1f),
                         )
                     }
-                    repeat(4 - rowKeys.size) {
+                    repeat(3 - rowKeys.size) {
                         Spacer(modifier = Modifier.weight(1f))
                     }
                 }
@@ -184,11 +190,11 @@ fun KeyboardPage(
         }
 
         SectionHeader("Shortcuts")
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(DeckSpacing.sm)) {
             commonShortcuts.chunked(3).forEach { rowShortcuts ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
                 ) {
                     rowShortcuts.forEach { shortcut ->
                         DeckKey(
@@ -211,6 +217,6 @@ fun KeyboardPage(
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(DeckSpacing.sm))
     }
 }

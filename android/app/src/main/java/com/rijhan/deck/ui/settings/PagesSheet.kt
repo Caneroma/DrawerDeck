@@ -56,6 +56,7 @@ import com.rijhan.deck.ui.components.DeckSecondaryButton
 import com.rijhan.deck.ui.components.deckTextFieldColors
 import com.rijhan.deck.ui.theme.DeckDanger
 import com.rijhan.deck.ui.theme.DeckShapes
+import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckFaintMuted
 import com.rijhan.deck.ui.theme.DeckHairline
 import com.rijhan.deck.ui.theme.DeckHairlineStrong
@@ -113,7 +114,7 @@ fun PagesSheet(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 8.dp),
+                    .padding(top = DeckSpacing.md, bottom = DeckSpacing.sm),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
@@ -130,9 +131,9 @@ fun PagesSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = DeckSpacing.screenGutter)
                 .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(DeckSpacing.md),
         ) {
             Text(
                 text = "Pages",
@@ -145,7 +146,7 @@ fun PagesSheet(
                 color = DeckMuted,
             )
 
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(DeckSpacing.xxs))
 
             val visibleCount = PageConfigOps.visible(draft).size
             DeckInset(
@@ -159,17 +160,17 @@ fun PagesSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                            .padding(horizontal = DeckSpacing.lg, vertical = DeckSpacing.md),
+                        verticalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(DeckSpacing.md),
                         ) {
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalArrangement = Arrangement.spacedBy(DeckSpacing.xxs),
                             ) {
                                 Text(
                                     text = page.title,
@@ -192,7 +193,7 @@ fun PagesSheet(
                                         text = "At least one page stays visible",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = DeckMuted,
-                                        modifier = Modifier.padding(top = 2.dp),
+                                        modifier = Modifier.padding(top = DeckSpacing.xxs),
                                     )
                                 }
                             }
@@ -270,7 +271,7 @@ fun PagesSheet(
             }
 
             HorizontalDivider(color = DeckHairline, thickness = 1.dp)
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(DeckSpacing.xxs))
 
             Text(
                 text = "Add macro page",
@@ -289,7 +290,7 @@ fun PagesSheet(
                 label = { Text("Page title") },
                 placeholder = { Text("Optional") },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
+                shape = DeckShapes.field,
                 colors = deckTextFieldColors(),
                 textStyle = MaterialTheme.typography.bodyMedium,
             )
@@ -308,7 +309,7 @@ fun PagesSheet(
                                 onClick = { selectedGroup = option },
                             ),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
                     ) {
                         RadioButton(
                             selected = selected,
@@ -363,7 +364,7 @@ fun PagesSheet(
                 modifier = Modifier.fillMaxWidth(),
                 minHeight = 52.dp,
             )
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(DeckSpacing.lg))
         }
     }
 

@@ -50,6 +50,7 @@ import com.rijhan.deck.ui.theme.DeckMonoNumeric
 import com.rijhan.deck.ui.theme.DeckMonoSmall
 import com.rijhan.deck.ui.theme.DeckMuted
 import com.rijhan.deck.ui.theme.DeckPrimary
+import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckText
 import kotlin.math.roundToInt
 
@@ -76,14 +77,19 @@ fun SystemPage(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(
+            start = DeckSpacing.screenGutter,
+            end = DeckSpacing.screenGutter,
+            top = DeckSpacing.md,
+            bottom = DeckSpacing.xxl,
+        ),
+        verticalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),
     ) {
         item(key = "system-header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 2.dp),
+                    .padding(top = DeckSpacing.xxs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -113,7 +119,7 @@ fun SystemPage(
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
+                            .padding(horizontal = DeckSpacing.lg),
                     )
                 }
             }
@@ -132,15 +138,15 @@ fun SystemPage(
             val cpuTemp = SystemFormat.primaryCpuTemp(sensors)
 
             item(key = "system-tiles") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(DeckSpacing.md)) {
                     DeckCard(
                         modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(18.dp),
+                        contentPadding = PaddingValues(DeckSpacing.xl),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
                         ) {
                             DeckMicroLabel(
                                 text = "CPU",
@@ -157,7 +163,7 @@ fun SystemPage(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
                         ) {
                             Text(
                                 text = "${cpuPercent.roundToInt()}%",
@@ -186,7 +192,7 @@ fun SystemPage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(DeckSpacing.md),
                     ) {
                         SecondaryTile(
                             title = "Memory",
@@ -221,16 +227,19 @@ fun SystemPage(
 
                     DeckCard(
                         modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+                        contentPadding = PaddingValues(
+                            horizontal = DeckSpacing.xl,
+                            vertical = DeckSpacing.lg,
+                        ),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(DeckSpacing.md),
                         ) {
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalArrangement = Arrangement.spacedBy(DeckSpacing.xxs),
                             ) {
                                 DeckMicroLabel(text = "CPU temp")
                                 Text(
@@ -257,7 +266,7 @@ fun SystemPage(
                     DeckMicroLabel(text = "Network")
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(DeckSpacing.md),
                     ) {
                         NetworkColumn(
                             label = "Down",
@@ -356,7 +365,7 @@ fun SystemPage(
                     color = DeckMuted,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp),
+                        .padding(top = DeckSpacing.xs),
                 )
             }
         }
@@ -372,7 +381,7 @@ private fun SecondaryTile(
 ) {
     DeckCard(
         modifier = modifier,
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(DeckSpacing.lg),
     ) {
         DeckMicroLabel(text = title)
         Text(
@@ -401,7 +410,7 @@ private fun NetworkColumn(
 ) {
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(DeckSpacing.xxs),
     ) {
         Text(
             text = label,
@@ -460,12 +469,7 @@ private fun CpuSparkline(
             path.quadraticTo(control.x, control.y, mid.x, mid.y)
         }
         val last = points.last()
-        if (points.size > 2) {
-            val beforeLast = points[points.size - 2]
-            path.quadraticTo(beforeLast.x, beforeLast.y, last.x, last.y)
-        } else {
-            path.lineTo(last.x, last.y)
-        }
+        path.lineTo(last.x, last.y)
         drawPath(
             path = path,
             color = DeckPrimary,
@@ -490,12 +494,15 @@ private fun HardwareGroupCard(
 ) {
     DeckInset(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(
+            horizontal = DeckSpacing.lg,
+            vertical = DeckSpacing.md,
+        ),
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         DeckMicroLabel(
             text = group,
-            modifier = Modifier.padding(bottom = 4.dp),
+            modifier = Modifier.padding(bottom = DeckSpacing.xs),
         )
         sensors.forEachIndexed { index, sensor ->
             if (index > 0) {
@@ -506,7 +513,7 @@ private fun HardwareGroupCard(
                     .fillMaxWidth()
                     .heightIn(min = 42.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(DeckSpacing.md),
             ) {
                 Text(
                     text = sensor.label.ifBlank { sensor.id.ifBlank { "Sensor" } },

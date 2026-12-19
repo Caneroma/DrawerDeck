@@ -137,15 +137,6 @@ val DeckMonoHero = TextStyle(
     fontFeatureSettings = "tnum",
 )
 
-val DeckMonoValue = TextStyle(
-    fontFamily = FontFamily.Monospace,
-    fontWeight = FontWeight.Medium,
-    fontSize = 24.sp,
-    lineHeight = 28.sp,
-    letterSpacing = (-0.2).sp,
-    fontFeatureSettings = "tnum",
-)
-
 val DeckMonoNumeric = TextStyle(
     fontFamily = FontFamily.Monospace,
     fontWeight = FontWeight.Medium,

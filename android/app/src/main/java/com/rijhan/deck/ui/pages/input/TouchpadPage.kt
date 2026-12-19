@@ -18,12 +18,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,6 +59,7 @@ import com.rijhan.deck.ui.theme.DeckMuted
 import com.rijhan.deck.ui.theme.DeckOnPrimary
 import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckShapes
+import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckSurface
 import com.rijhan.deck.ui.theme.DeckSurfaceRaised
 import com.rijhan.deck.ui.theme.DeckSurfaceWell
@@ -142,10 +142,15 @@ fun TouchpadPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(
+                start = DeckSpacing.screenGutter,
+                end = DeckSpacing.screenGutter,
+                top = DeckSpacing.md,
+                bottom = DeckSpacing.lg,
+            ),
+        verticalArrangement = Arrangement.spacedBy(DeckSpacing.md),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(DeckSpacing.xxs)) {
             Text(
                 text = "Drag to move · Tap to click",
                 style = MaterialTheme.typography.bodySmall,
@@ -165,7 +170,7 @@ fun TouchpadPage(
             )
         }
 
-        val surfaceShape = RoundedCornerShape(28.dp)
+        val surfaceShape = DeckShapes.trackpad
         val washColor by animateColorAsState(
             targetValue = if (dragLock) DeckPrimary.copy(alpha = 0.07f) else Color.Transparent,
             animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
@@ -279,7 +284,7 @@ fun TouchpadPage(
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
             ) {
                 DeckMicroLabel(
                     text = "Touch surface",
@@ -309,14 +314,14 @@ fun TouchpadPage(
             }
         }
 
-        val trayShape = RoundedCornerShape(20.dp)
+        val trayShape = DeckShapes.tray
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(trayShape)
                 .background(DeckSurfaceWell)
                 .border(1.dp, DeckHairline, trayShape)
-                .padding(4.dp),
+                .padding(DeckSpacing.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TouchpadSegment(
@@ -376,7 +381,7 @@ private fun TouchpadSegment(
     )
     Box(
         modifier = modifier
-            .heightIn(min = 56.dp)
+            .defaultMinSize(minWidth = 48.dp, minHeight = 56.dp)
             .pressScale(interaction, enabled)
             .clip(DeckShapes.segment)
             .background(backgroundColor)

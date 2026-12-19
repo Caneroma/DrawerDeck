@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -45,6 +44,8 @@ import com.rijhan.deck.ui.components.deckTextFieldColors
 import com.rijhan.deck.ui.theme.DeckDanger
 import com.rijhan.deck.ui.theme.DeckMonoSmall
 import com.rijhan.deck.ui.theme.DeckMuted
+import com.rijhan.deck.ui.theme.DeckShapes
+import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckPrimaryDim
 import com.rijhan.deck.ui.theme.DeckText
@@ -71,10 +72,10 @@ fun PairingScreen(
             .background(MaterialTheme.colorScheme.background)
             .safeDrawingPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp),
+            .padding(horizontal = DeckSpacing.xxl, vertical = DeckSpacing.xxl),
+        verticalArrangement = Arrangement.spacedBy(DeckSpacing.xxl),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(DeckSpacing.lg)) {
             DeckMark(size = 58.dp)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 DeckMicroLabel(
@@ -90,7 +91,7 @@ fun PairingScreen(
                     text = "Your PC's usage, system, and macros — controlled from your phone.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = DeckMuted,
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.padding(top = DeckSpacing.xs),
                 )
             }
         }
@@ -99,17 +100,17 @@ fun PairingScreen(
             val status = pairingStatusText(state.connection) ?: ""
             DeckCard(
                 modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(18.dp),
+                contentPadding = PaddingValues(DeckSpacing.xl),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(DeckSpacing.md),
                 ) {
                     DeckSpinner(size = 20.dp)
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalArrangement = Arrangement.spacedBy(DeckSpacing.xs),
                     ) {
                         Text(
                             text = status,
@@ -145,7 +146,7 @@ fun PairingScreen(
             )
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(DeckSpacing.sm)) {
             DeckPrimaryButton(
                 text = "Scan QR on PC",
                 onClick = onScanQr,
@@ -166,7 +167,7 @@ fun PairingScreen(
         }
 
         if (showPaste) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(DeckSpacing.sm)) {
                 OutlinedTextField(
                     value = linkText,
                     onValueChange = { value ->
@@ -178,7 +179,7 @@ fun PairingScreen(
                     singleLine = true,
                     enabled = !busy,
                     isError = pasteError != null,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = DeckShapes.field,
                     colors = deckTextFieldColors(),
                     textStyle = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.fillMaxWidth(),
@@ -209,10 +210,10 @@ fun PairingScreen(
 
         DeckInset(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(DeckSpacing.lg),
         ) {
             DeckMicroLabel(text = "ON YOUR PC")
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(DeckSpacing.sm)) {
                 PcStep(
                     number = "01",
                     text = "Run deck-host --dev",
@@ -232,7 +233,7 @@ fun PairingScreen(
             color = DeckMuted,
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(DeckSpacing.sm))
     }
 }
 

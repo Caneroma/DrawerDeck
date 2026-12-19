@@ -16,12 +16,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
@@ -75,6 +74,7 @@ import com.rijhan.deck.ui.theme.DeckMonoSmall
 import com.rijhan.deck.ui.theme.DeckMuted
 import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckShapes
+import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckSurfaceHighest
 import com.rijhan.deck.ui.theme.DeckSurfaceRaised
 import com.rijhan.deck.ui.theme.DeckText
@@ -157,7 +157,7 @@ fun DeckHomeScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(24.dp),
+                                .padding(DeckSpacing.xxl),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                         ) {
@@ -221,7 +221,7 @@ fun DeckHomeScreen(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(12.dp),
+                .padding(DeckSpacing.md),
         ) { data ->
             Snackbar(
                 snackbarData = data,
@@ -230,7 +230,7 @@ fun DeckHomeScreen(
                 contentColor = DeckText,
                 actionContentColor = DeckPrimary,
                 dismissActionContentColor = DeckMuted,
-                modifier = Modifier.padding(horizontal = 4.dp),
+                modifier = Modifier.padding(horizontal = DeckSpacing.xs),
             )
         }
     }
@@ -305,17 +305,22 @@ private fun TopBar(
         animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing),
         label = "pagesButtonBackground",
     )
-    val pagesShape = RoundedCornerShape(14.dp)
+    val pagesShape = DeckShapes.banner
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
+            .padding(
+                start = DeckSpacing.screenGutter,
+                end = DeckSpacing.md,
+                top = DeckSpacing.md,
+                bottom = DeckSpacing.xs,
+            ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(DeckSpacing.md),
     ) {
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(DeckSpacing.xxs),
         ) {
             DeckMicroLabel(text = "Deck", color = DeckPrimary)
             Text(
@@ -350,7 +355,7 @@ private fun TopBar(
         }
         Box(
             modifier = Modifier
-                .heightIn(min = 48.dp)
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 .pressScale(interaction)
                 .clip(pagesShape)
                 .background(pagesBg)
@@ -361,7 +366,7 @@ private fun TopBar(
                     role = Role.Button,
                     onClick = onOpenPages,
                 )
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = DeckSpacing.md, vertical = DeckSpacing.sm),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -384,7 +389,7 @@ private fun HomeTabs(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 2.dp),
+            .padding(horizontal = DeckSpacing.lg, vertical = DeckSpacing.xxs),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -401,10 +406,10 @@ private fun HomeTabs(
                 animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
                 label = "tabText",
             )
-            val tabShape = RoundedCornerShape(14.dp)
+            val tabShape = DeckShapes.banner
             Box(
                 modifier = Modifier
-                    .heightIn(min = 48.dp)
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .pressScale(interaction)
                     .clip(tabShape)
                     .background(tabBg)
@@ -422,7 +427,7 @@ private fun HomeTabs(
                         role = Role.Tab,
                         onClick = { onSelect(page) },
                     )
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = DeckSpacing.lg, vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(

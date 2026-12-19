@@ -22,13 +22,13 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
@@ -70,6 +70,10 @@ import com.rijhan.deck.ui.components.DeckPrimaryButton
 import com.rijhan.deck.ui.components.DeckSecondaryButton
 import com.rijhan.deck.ui.components.pressScale
 import com.rijhan.deck.ui.theme.DeckDanger
+import com.rijhan.deck.ui.theme.DeckScrim
+import com.rijhan.deck.ui.theme.DeckShapes
+import com.rijhan.deck.ui.theme.DeckSpacing
+import com.rijhan.deck.ui.theme.DeckSurfaceRaised
 import com.rijhan.deck.ui.theme.DeckMuted
 import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckText
@@ -78,7 +82,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val INVALID_QR_MESSAGE = "That QR code is not a Deck pairing code."
-private val ScrimColor = Color(0xCC070B10)
 
 @Composable
 fun QrScannerScreen(
@@ -124,15 +127,20 @@ fun QrScannerScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .safeDrawingPadding()
-                .padding(16.dp),
+                .padding(DeckSpacing.lg),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(ScrimColor, RoundedCornerShape(16.dp))
-                    .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    .background(DeckScrim, DeckShapes.control)
+                    .padding(
+                        start = DeckSpacing.lg,
+                        end = DeckSpacing.xs,
+                        top = DeckSpacing.xs,
+                        bottom = DeckSpacing.xs,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
             ) {
                 Text(
                     text = "Scan QR on PC",
@@ -164,28 +172,39 @@ fun QrScannerScreen(
                             .aspectRatio(1f),
                     )
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
+                ) {
                     Surface(
-                        color = ScrimColor,
-                        shape = RoundedCornerShape(14.dp),
+                        color = DeckScrim,
+                        shape = DeckShapes.banner,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
                             text = "Point the camera at the QR code shown by deck-host.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = DeckText,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(
+                                horizontal = DeckSpacing.lg,
+                                vertical = DeckSpacing.sm,
+                            ),
                         )
                     }
                     qrError?.let { message ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(ScrimColor)
-                                .border(1.dp, DeckDanger.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                .clip(DeckShapes.banner)
+                                .background(DeckScrim)
+                                .border(1.dp, DeckDanger.copy(alpha = 0.55f), DeckShapes.banner)
+                                .padding(
+                                    horizontal = DeckSpacing.md,
+                                    vertical = DeckSpacing.sm,
+                                ),
+                            horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(
@@ -218,7 +237,7 @@ fun QrScannerScreen(
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                         .padding(top = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(DeckSpacing.lg),
                 ) {
                     if (permissionDenied) {
                         Text(
@@ -275,20 +294,20 @@ private fun ScrimActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     contentColor: Color = DeckText,
-    containerColor: Color = ScrimColor,
+    containerColor: Color = DeckScrim,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val backgroundColor by animateColorAsState(
-        targetValue = if (pressed) Color(0xFF1B2630) else containerColor,
+        targetValue = if (pressed) DeckSurfaceRaised else containerColor,
         animationSpec = tween(durationMillis = 100, easing = FastOutSlowInEasing),
         label = "scrimButtonBackground",
     )
     Box(
         modifier = modifier
-            .heightIn(min = 48.dp)
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .pressScale(interaction)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(DeckShapes.banner)
             .background(backgroundColor)
             .clickable(
                 interactionSource = interaction,
@@ -296,7 +315,7 @@ private fun ScrimActionButton(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = DeckSpacing.lg, vertical = DeckSpacing.sm),
         contentAlignment = Alignment.Center,
     ) {
         Text(

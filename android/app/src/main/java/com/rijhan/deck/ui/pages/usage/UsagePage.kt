@@ -35,6 +35,7 @@ import com.rijhan.deck.ui.components.usageLevelColor
 import com.rijhan.deck.ui.theme.DeckDanger
 import com.rijhan.deck.ui.theme.DeckMonoNumeric
 import com.rijhan.deck.ui.theme.DeckMuted
+import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckSuccess
 import com.rijhan.deck.ui.theme.DeckText
 import com.rijhan.deck.ui.theme.DeckWarning
@@ -58,16 +59,21 @@ fun UsagePage(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(
+            start = DeckSpacing.screenGutter,
+            end = DeckSpacing.screenGutter,
+            top = DeckSpacing.md,
+            bottom = DeckSpacing.xxl,
+        ),
+        verticalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),
     ) {
         item(key = "usage-header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 2.dp),
+                    .padding(top = DeckSpacing.xxs),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
             ) {
                 Text(
                     text = "Agent usage",
@@ -160,7 +166,7 @@ private fun ProviderCard(
 
     DeckCard(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(18.dp),
+        contentPadding = PaddingValues(DeckSpacing.xl),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -169,7 +175,7 @@ private fun ProviderCard(
         ) {
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(DeckSpacing.xxs),
             ) {
                 if (provider.plan.isNotBlank()) {
                     DeckMicroLabel(text = provider.plan)
@@ -193,7 +199,7 @@ private fun ProviderCard(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
         ) {
             Text(
                 text = freshness,
@@ -228,7 +234,7 @@ private fun ProviderCard(
                 if (group.windowsList.isEmpty()) return@forEach
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(DeckSpacing.md),
                 ) {
                     if (group.label.isNotBlank()) {
                         DeckMicroLabel(text = group.label.uppercase(Locale.US))
@@ -250,7 +256,7 @@ private fun WindowRow(
     val levelColor = usageLevelColor(window.usedPercent, window.status)
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
