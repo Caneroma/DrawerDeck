@@ -34,7 +34,7 @@ class DeckForegroundService : Service() {
         return Notification.Builder(this, DeckApplication.CONNECTION_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_deck_notification)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText("Deck is keeping your PC connection ready")
+            .setContentText("Open Deck is keeping your PC connection ready")
             .setContentIntent(contentIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

@@ -5,7 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -76,6 +77,7 @@ import com.rijhan.deck.ui.theme.DeckMicroLabel
 import com.rijhan.deck.ui.theme.DeckMuted
 import com.rijhan.deck.ui.theme.DeckOutline
 import com.rijhan.deck.ui.theme.DeckOnPrimary
+import com.rijhan.deck.R
 import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckShapes
 import com.rijhan.deck.ui.theme.DeckSpacing
@@ -902,33 +904,20 @@ fun DeckKey(
     }
 }
 
-/** Brand mark: a 2 by 2 grid of keys with the top-right key in the accent. */
+/**
+ * Brand mark, drawn from the processed Open Deck mark PNG. [size] is the square edge;
+ * the artwork is cream on transparent, so it reads on every built-in palette.
+ */
 @Composable
 fun DeckMark(
     modifier: Modifier = Modifier,
     size: Dp = 56.dp,
 ) {
-    Canvas(modifier = modifier.size(size)) {
-        // Mark geometry lives in a 108 unit space: 28 unit keys, 6 unit gap,
-        // 8 unit corner radius, starting at 23 units on each axis.
-        val unit = this.size.width / 108f
-        val keySize = Size(28f * unit, 28f * unit)
-        val radius = androidx.compose.ui.geometry.CornerRadius(8f * unit)
-        val keys = listOf(
-            Offset(23f, 23f) to DeckText,
-            Offset(57f, 23f) to DeckPrimary,
-            Offset(23f, 57f) to DeckText,
-            Offset(57f, 57f) to DeckText,
-        )
-        keys.forEach { (origin, color) ->
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(origin.x * unit, origin.y * unit),
-                size = keySize,
-                cornerRadius = radius,
-            )
-        }
-    }
+    Image(
+        painter = painterResource(R.drawable.open_deck_mark),
+        contentDescription = null,
+        modifier = modifier.size(size),
+    )
 }
 
 /** Small inline progress ring matching the accent system. */

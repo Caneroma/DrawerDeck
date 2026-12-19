@@ -60,7 +60,7 @@ class DeckApplication : Application() {
                 "Connection",
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "Keeps the pairing to your PC ready while Deck is paired."
+                description = "Keeps the pairing to your PC ready while Open Deck is paired."
                 setShowBadge(false)
                 enableLights(false)
                 enableVibration(false)

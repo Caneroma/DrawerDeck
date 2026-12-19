@@ -17,8 +17,8 @@ class ShellTextTest {
 
     @Test
     fun headerTitleFallsBackToTheAppNameWithoutAPage() {
-        assertEquals("Deck", headerTitle(null))
-        assertEquals("Deck", headerTitle(PageConfig("blank", PageType.USAGE, "   ")))
+        assertEquals("Open Deck", headerTitle(null))
+        assertEquals("Open Deck", headerTitle(PageConfig("blank", PageType.USAGE, "   ")))
     }
 
     @Test

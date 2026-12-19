@@ -132,7 +132,7 @@ fun ControlsSection(
         onCheckedChange = { onChange(settings.copy(haptics = it)) },
     )
     SettingSwitchRow(
-        title = "Keep screen on while Deck is open",
+        title = "Keep screen on while the app is open",
         caption = "The phone stays awake while this app is in front",
         checked = settings.keepScreenOn,
         onCheckedChange = { onChange(settings.copy(keepScreenOn = it)) },

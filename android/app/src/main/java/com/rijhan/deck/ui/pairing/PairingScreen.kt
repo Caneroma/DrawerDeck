@@ -1,6 +1,7 @@
 package com.rijhan.deck.ui.pairing
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,9 +25,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rijhan.deck.R
 import com.rijhan.deck.core.control.DeckController
 import com.rijhan.deck.core.control.DeckState
 import com.rijhan.deck.core.net.ConnectionState
@@ -35,7 +38,6 @@ import com.rijhan.deck.ui.components.DeckButtonTone
 import com.rijhan.deck.ui.components.DeckCard
 import com.rijhan.deck.ui.components.DeckInset
 import com.rijhan.deck.ui.components.DeckInfoBanner
-import com.rijhan.deck.ui.components.DeckMark
 import com.rijhan.deck.ui.components.DeckMicroLabel
 import com.rijhan.deck.ui.components.DeckPrimaryButton
 import com.rijhan.deck.ui.components.DeckQuietButton
@@ -52,7 +54,7 @@ import com.rijhan.deck.ui.theme.DeckPrimaryDim
 import com.rijhan.deck.ui.theme.DeckText
 import com.rijhan.deck.ui.theme.DeckAccentLabel
 
-private const val INVALID_LINK_MESSAGE = "That is not a valid Deck pairing link."
+private const val INVALID_LINK_MESSAGE = "That is not a valid Open Deck pairing link."
 
 @Composable
 fun PairingScreen(
@@ -78,16 +80,15 @@ fun PairingScreen(
         verticalArrangement = Arrangement.spacedBy(DeckSpacing.xxl),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(DeckSpacing.lg)) {
-            DeckMark(size = 58.dp)
+            Image(
+                painter = painterResource(R.drawable.open_deck_lockup),
+                contentDescription = "Open Deck",
+                modifier = Modifier.width(220.dp),
+            )
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 DeckMicroLabel(
                     text = "PAIR YOUR PHONE",
                     color = DeckAccentLabel,
-                )
-                Text(
-                    text = "Deck",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = DeckText,
                 )
                 Text(
                     text = "Your PC's usage, system, and macros, controlled from your phone.",

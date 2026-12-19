@@ -91,6 +91,17 @@ class ContrastTest {
     }
 
     @Test
+    fun openDeckCreamMarkAndLockupReadAtSevenToOneOnBackgroundAndSurface() {
+        // The mark and lockup PNGs are cream on transparent, so they inherit the page fill.
+        val openDeckCream = Color(0xFFF2EFE5)
+        forEachPalette { p ->
+            for ((name, fill) in listOf("background" to p.background, "surface" to p.surface)) {
+                assertAtLeast(7.0, openDeckCream, fill, "${p.id}: Open Deck cream on $name")
+            }
+        }
+    }
+
+    @Test
     fun accentLabelIsThePrimaryWhenThePrimaryAlreadyPasses() {
         forEachPalette { p ->
             val primaryPasses = listOf(p.background, p.surface, p.raised).all { contrastRatio(p.primary, it) >= 4.5 }

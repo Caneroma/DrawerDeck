@@ -248,7 +248,7 @@ private fun SettingsFooter() {
     val context = LocalContext.current
     val version = remember(context) { versionName(context) }
     Text(
-        text = if (version.isBlank()) "Deck" else "Deck $version",
+        text = if (version.isBlank()) "Open Deck" else "Open Deck $version",
         style = DeckMonoSmall,
         color = DeckMuted,
         modifier = Modifier.fillMaxWidth(),

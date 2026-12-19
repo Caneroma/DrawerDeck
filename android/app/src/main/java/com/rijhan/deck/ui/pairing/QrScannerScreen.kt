@@ -72,7 +72,7 @@ import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-private const val INVALID_QR_MESSAGE = "That QR code is not a Deck pairing code."
+private const val INVALID_QR_MESSAGE = "That QR code is not an Open Deck pairing code."
 
 @Composable
 fun QrScannerScreen(
@@ -235,7 +235,7 @@ fun QrScannerScreen(
                             color = DeckText,
                         )
                         Text(
-                            text = "Deck needs the camera to scan the pairing QR code. Allow camera access in system settings, or enter the pairing link manually.",
+                            text = "Open Deck needs the camera to scan the pairing QR code. Allow camera access in system settings, or enter the pairing link manually.",
                             style = MaterialTheme.typography.bodyLarge,
                             color = DeckMuted,
                         )
@@ -256,7 +256,7 @@ fun QrScannerScreen(
                             color = DeckText,
                         )
                         Text(
-                            text = "Deck uses the camera to scan the one-time pairing QR code shown on your PC. Nothing is uploaded.",
+                            text = "Open Deck uses the camera to scan the one-time pairing QR code shown on your PC. Nothing is uploaded.",
                             style = MaterialTheme.typography.bodyLarge,
                             color = DeckMuted,
                         )

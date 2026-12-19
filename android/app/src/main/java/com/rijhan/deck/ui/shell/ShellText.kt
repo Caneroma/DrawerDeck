@@ -5,7 +5,7 @@ import com.rijhan.deck.core.pages.PageConfig
 
 /** Header title for the active page. Falls back to the app name when no page is visible. */
 fun headerTitle(page: PageConfig?): String =
-    page?.title?.takeIf { it.isNotBlank() } ?: "Deck"
+    page?.title?.takeIf { it.isNotBlank() } ?: "Open Deck"
 
 private const val ActionHeaderRttMinWidthDp = 400
 
