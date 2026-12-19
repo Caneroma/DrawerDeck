@@ -1,0 +1,7 @@
+/target/
+.deck-dev/
+android/.gradle/
+android/**/build/
+local.properties
+.idea/
+*.iml

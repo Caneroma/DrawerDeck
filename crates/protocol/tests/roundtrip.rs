@@ -1,0 +1,178 @@
+use deck_protocol::*;
+use prost::Message;
+
+#[test]
+fn server_hello_roundtrip() {
+    let original = ServerHello {
+        protocol_version: PROTOCOL_VERSION,
+        host_id: "host-123".into(),
+        host_name: "cane-desktop".into(),
+        server_nonce: vec![1, 2, 3, 4],
+        server_time_ms: 1_700_000_000_000,
+    };
+    let bytes = original.encode_to_vec();
+    let decoded = ServerHello::decode(bytes.as_slice()).unwrap();
+    assert_eq!(decoded, original);
+    assert_eq!(decoded.protocol_version, 1);
+    assert_eq!(decoded.host_id, "host-123");
+    assert_eq!(decoded.host_name, "cane-desktop");
+    assert_eq!(decoded.server_nonce, vec![1, 2, 3, 4]);
+    assert_eq!(decoded.server_time_ms, 1_700_000_000_000);
+}
+
+#[test]
+fn request_with_ping_roundtrip() {
+    let original = Request {
+        id: 42,
+        body: Some(request::Body::Ping(PingRequest {
+            client_time_ms: 1_700_000_123_456,
+        })),
+    };
+    let bytes = original.encode_to_vec();
+    let decoded = Request::decode(bytes.as_slice()).unwrap();
+    assert_eq!(decoded, original);
+    assert_eq!(decoded.id, 42);
+    match decoded.body {
+        Some(request::Body::Ping(ping)) => {
+            assert_eq!(ping.client_time_ms, 1_700_000_123_456);
+        }
+        other => panic!("unexpected request body: {other:?}"),
+    }
+}
+
+#[test]
+fn input_event_with_text_input_roundtrip() {
+    let original = InputEvent {
+        body: Some(input_event::Body::TextInput(TextInput {
+            text: "hello deck".into(),
+        })),
+    };
+    let bytes = original.encode_to_vec();
+    let decoded = InputEvent::decode(bytes.as_slice()).unwrap();
+    assert_eq!(decoded, original);
+    match decoded.body {
+        Some(input_event::Body::TextInput(text)) => assert_eq!(text.text, "hello deck"),
+        other => panic!("unexpected input event body: {other:?}"),
+    }
+}
+
+#[test]
+fn event_with_macro_list_roundtrip() {
+    let macro_item = Macro {
+        id: "macro-1".into(),
+        label: "Lock screen".into(),
+        description: "Lock the workstation".into(),
+        group: "System".into(),
+        icon: "lock".into(),
+        color: "#ff8800".into(),
+        confirm: true,
+    };
+    let run = MacroRun {
+        run_id: "run-1".into(),
+        macro_id: "macro-1".into(),
+        macro_label: "Lock screen".into(),
+        state: MacroRunState::Running as i32,
+        exit_code: Some(0),
+        started_at_ms: 1000,
+        finished_at_ms: 2000,
+        output_tail: "done".into(),
+        error: String::new(),
+    };
+    let original = Event {
+        body: Some(event::Body::MacroList(MacroList {
+            macros: vec![macro_item],
+            runs: vec![run],
+        })),
+    };
+    let bytes = original.encode_to_vec();
+    let decoded = Event::decode(bytes.as_slice()).unwrap();
+    assert_eq!(decoded, original);
+    match decoded.body {
+        Some(event::Body::MacroList(list)) => {
+            assert_eq!(list.macros.len(), 1);
+            let m = &list.macros[0];
+            assert_eq!(m.id, "macro-1");
+            assert_eq!(m.label, "Lock screen");
+            assert_eq!(m.description, "Lock the workstation");
+            assert_eq!(m.group, "System");
+            assert_eq!(m.icon, "lock");
+            assert_eq!(m.color, "#ff8800");
+            assert!(m.confirm);
+            assert_eq!(list.runs.len(), 1);
+            let r = &list.runs[0];
+            assert_eq!(r.run_id, "run-1");
+            assert_eq!(r.macro_id, "macro-1");
+            assert_eq!(r.macro_label, "Lock screen");
+            assert_eq!(r.state, MacroRunState::Running as i32);
+            assert_eq!(r.exit_code, Some(0));
+            assert_eq!(r.started_at_ms, 1000);
+            assert_eq!(r.finished_at_ms, 2000);
+            assert_eq!(r.output_tail, "done");
+            assert_eq!(r.error, "");
+        }
+        other => panic!("unexpected event body: {other:?}"),
+    }
+}
+
+#[test]
+fn protocol_version_is_one() {
+    assert_eq!(PROTOCOL_VERSION, 1);
+}
+
+#[test]
+fn enum_values_match_wire_contract() {
+    assert_eq!(Scope::Unspecified as i32, 0);
+    assert_eq!(Scope::UsageRead as i32, 1);
+    assert_eq!(Scope::SystemRead as i32, 2);
+    assert_eq!(Scope::MacrosRead as i32, 3);
+    assert_eq!(Scope::MacrosRun as i32, 4);
+    assert_eq!(Scope::InputControl as i32, 5);
+
+    assert_eq!(Stream::Unspecified as i32, 0);
+    assert_eq!(Stream::Usage as i32, 1);
+    assert_eq!(Stream::System as i32, 2);
+    assert_eq!(Stream::Macros as i32, 3);
+
+    assert_eq!(UsageState::Unspecified as i32, 0);
+    assert_eq!(UsageState::Ok as i32, 1);
+    assert_eq!(UsageState::Stale as i32, 2);
+    assert_eq!(UsageState::AuthRequired as i32, 3);
+    assert_eq!(UsageState::Unavailable as i32, 4);
+    assert_eq!(UsageState::Error as i32, 5);
+
+    assert_eq!(WindowKind::Unspecified as i32, 0);
+    assert_eq!(WindowKind::FiveHour as i32, 1);
+    assert_eq!(WindowKind::Weekly as i32, 2);
+    assert_eq!(WindowKind::Monthly as i32, 3);
+    assert_eq!(WindowKind::Other as i32, 4);
+
+    assert_eq!(WindowStatus::Unspecified as i32, 0);
+    assert_eq!(WindowStatus::Ok as i32, 1);
+    assert_eq!(WindowStatus::LimitReached as i32, 2);
+    assert_eq!(WindowStatus::Unknown as i32, 3);
+
+    assert_eq!(SensorKind::Unspecified as i32, 0);
+    assert_eq!(SensorKind::TemperatureC as i32, 1);
+    assert_eq!(SensorKind::FanRpm as i32, 2);
+    assert_eq!(SensorKind::PowerW as i32, 3);
+    assert_eq!(SensorKind::Percent as i32, 4);
+    assert_eq!(SensorKind::VoltageV as i32, 5);
+    assert_eq!(SensorKind::ClockMhz as i32, 6);
+
+    assert_eq!(MacroRunState::Unspecified as i32, 0);
+    assert_eq!(MacroRunState::Running as i32, 1);
+    assert_eq!(MacroRunState::Succeeded as i32, 2);
+    assert_eq!(MacroRunState::Failed as i32, 3);
+    assert_eq!(MacroRunState::TimedOut as i32, 4);
+
+    assert_eq!(MouseButton::Unspecified as i32, 0);
+    assert_eq!(MouseButton::Left as i32, 1);
+    assert_eq!(MouseButton::Right as i32, 2);
+    assert_eq!(MouseButton::Middle as i32, 3);
+
+    assert_eq!(Modifier::Unspecified as i32, 0);
+    assert_eq!(Modifier::Ctrl as i32, 1);
+    assert_eq!(Modifier::Alt as i32, 2);
+    assert_eq!(Modifier::Shift as i32, 3);
+    assert_eq!(Modifier::Meta as i32, 4);
+}

@@ -1,0 +1,325 @@
+syntax = "proto3";
+
+package deck.v1;
+
+option java_package = "com.rijhan.deck.proto";
+option java_outer_classname = "DeckProto";
+option java_multiple_files = true;
+
+message Envelope {
+  uint32 protocol_version = 1;
+  oneof body {
+    ServerHello server_hello = 10;
+    PairRequest pair_request = 11;
+    PairPending pair_pending = 12;
+    PairDecision pair_decision = 13;
+    ClientAuth client_auth = 14;
+    AuthResult auth_result = 15;
+    Request request = 16;
+    Response response = 17;
+    Event event = 18;
+    InputEvent input = 19;
+  }
+}
+
+message ServerHello {
+  uint32 protocol_version = 1;
+  string host_id = 2;
+  string host_name = 3;
+  bytes server_nonce = 4;
+  uint64 server_time_ms = 5;
+}
+
+message PairRequest {
+  string token = 1;
+  string device_name = 2;
+  bytes device_public_key = 3;
+  bytes signature = 4;
+  repeated Scope requested_scopes = 5;
+}
+
+message PairPending {}
+
+message PairDecision {
+  bool accepted = 1;
+  string device_id = 2;
+  repeated Scope granted_scopes = 3;
+  string reason = 4;
+}
+
+message ClientAuth {
+  string device_id = 1;
+  bytes client_nonce = 2;
+  bytes signature = 3;
+}
+
+message AuthResult {
+  bool ok = 1;
+  repeated Scope granted_scopes = 2;
+  string reason = 3;
+  uint64 server_time_ms = 4;
+}
+
+enum Scope {
+  SCOPE_UNSPECIFIED = 0;
+  SCOPE_USAGE_READ = 1;
+  SCOPE_SYSTEM_READ = 2;
+  SCOPE_MACROS_READ = 3;
+  SCOPE_MACROS_RUN = 4;
+  SCOPE_INPUT_CONTROL = 5;
+}
+
+message Request {
+  uint64 id = 1;
+  oneof body {
+    WatchRequest watch = 10;
+    UnwatchRequest unwatch = 11;
+    RefreshUsageRequest refresh_usage = 12;
+    RunMacroRequest run_macro = 13;
+    PingRequest ping = 14;
+  }
+}
+
+message WatchRequest {
+  Stream stream = 1;
+}
+
+message UnwatchRequest {
+  Stream stream = 1;
+}
+
+enum Stream {
+  STREAM_UNSPECIFIED = 0;
+  STREAM_USAGE = 1;
+  STREAM_SYSTEM = 2;
+  STREAM_MACROS = 3;
+}
+
+message RefreshUsageRequest {
+  string provider_id = 1;
+}
+
+message RunMacroRequest {
+  string macro_id = 1;
+  bool confirm_acknowledged = 2;
+}
+
+message PingRequest {
+  uint64 client_time_ms = 1;
+}
+
+message Response {
+  uint64 id = 1;
+  bool ok = 2;
+  ProtocolError error = 3;
+  oneof result {
+    Ack ack = 10;
+    Pong pong = 11;
+    MacroRunAck run_ack = 12;
+  }
+}
+
+message Ack {}
+
+message Pong {
+  uint64 client_time_ms = 1;
+  uint64 server_time_ms = 2;
+}
+
+message MacroRunAck {
+  string run_id = 1;
+}
+
+message ProtocolError {
+  string code = 1;
+  string message = 2;
+  bool retryable = 3;
+}
+
+message Event {
+  oneof body {
+    UsageSnapshot usage = 1;
+    SystemSnapshot system = 2;
+    MacroList macro_list = 3;
+  }
+}
+
+message UsageSnapshot {
+  uint64 fetched_at_ms = 1;
+  repeated ProviderUsage providers = 2;
+}
+
+message ProviderUsage {
+  string id = 1;
+  string display_name = 2;
+  UsageState state = 3;
+  string message = 4;
+  repeated UsageGroup groups = 5;
+  uint64 updated_at_ms = 6;
+  uint64 next_refresh_at_ms = 7;
+  string plan = 8;
+}
+
+message UsageGroup {
+  string id = 1;
+  string label = 2;
+  repeated UsageWindow windows = 3;
+}
+
+message UsageWindow {
+  string id = 1;
+  string label = 2;
+  WindowKind kind = 3;
+  double used_percent = 4;
+  uint64 resets_at_ms = 5;
+  WindowStatus status = 6;
+}
+
+enum UsageState {
+  USAGE_STATE_UNSPECIFIED = 0;
+  USAGE_STATE_OK = 1;
+  USAGE_STATE_STALE = 2;
+  USAGE_STATE_AUTH_REQUIRED = 3;
+  USAGE_STATE_UNAVAILABLE = 4;
+  USAGE_STATE_ERROR = 5;
+}
+
+enum WindowKind {
+  WINDOW_KIND_UNSPECIFIED = 0;
+  WINDOW_KIND_FIVE_HOUR = 1;
+  WINDOW_KIND_WEEKLY = 2;
+  WINDOW_KIND_MONTHLY = 3;
+  WINDOW_KIND_OTHER = 4;
+}
+
+enum WindowStatus {
+  WINDOW_STATUS_UNSPECIFIED = 0;
+  WINDOW_STATUS_OK = 1;
+  WINDOW_STATUS_LIMIT_REACHED = 2;
+  WINDOW_STATUS_UNKNOWN = 3;
+}
+
+message SystemSnapshot {
+  uint64 timestamp_ms = 1;
+  string hostname = 2;
+  string os_name = 3;
+  uint64 uptime_secs = 4;
+  double cpu_usage_percent = 5;
+  uint64 memory_used_bytes = 6;
+  uint64 memory_total_bytes = 7;
+  optional double gpu_usage_percent = 8;
+  optional uint64 gpu_memory_used_bytes = 9;
+  optional uint64 gpu_memory_total_bytes = 10;
+  double net_rx_bytes_per_sec = 11;
+  double net_tx_bytes_per_sec = 12;
+  repeated HardwareSensor sensors = 13;
+  repeated DiskUsage disks = 14;
+}
+
+message HardwareSensor {
+  string id = 1;
+  string label = 2;
+  string group = 3;
+  SensorKind kind = 4;
+  double value = 5;
+}
+
+enum SensorKind {
+  SENSOR_KIND_UNSPECIFIED = 0;
+  SENSOR_KIND_TEMPERATURE_C = 1;
+  SENSOR_KIND_FAN_RPM = 2;
+  SENSOR_KIND_POWER_W = 3;
+  SENSOR_KIND_PERCENT = 4;
+  SENSOR_KIND_VOLTAGE_V = 5;
+  SENSOR_KIND_CLOCK_MHZ = 6;
+}
+
+message DiskUsage {
+  string mount = 1;
+  uint64 total_bytes = 2;
+  uint64 used_bytes = 3;
+}
+
+message MacroList {
+  repeated Macro macros = 1;
+  repeated MacroRun runs = 2;
+}
+
+message Macro {
+  string id = 1;
+  string label = 2;
+  string description = 3;
+  string group = 4;
+  string icon = 5;
+  string color = 6;
+  bool confirm = 7;
+}
+
+message MacroRun {
+  string run_id = 1;
+  string macro_id = 2;
+  string macro_label = 3;
+  MacroRunState state = 4;
+  optional int32 exit_code = 5;
+  uint64 started_at_ms = 6;
+  uint64 finished_at_ms = 7;
+  string output_tail = 8;
+  string error = 9;
+}
+
+enum MacroRunState {
+  MACRO_RUN_STATE_UNSPECIFIED = 0;
+  MACRO_RUN_STATE_RUNNING = 1;
+  MACRO_RUN_STATE_SUCCEEDED = 2;
+  MACRO_RUN_STATE_FAILED = 3;
+  MACRO_RUN_STATE_TIMED_OUT = 4;
+}
+
+message InputEvent {
+  oneof body {
+    PointerMove pointer_move = 1;
+    PointerButton pointer_button = 2;
+    PointerScroll pointer_scroll = 3;
+    KeyChord key_chord = 4;
+    TextInput text_input = 5;
+  }
+}
+
+message PointerMove {
+  sint32 dx = 1;
+  sint32 dy = 2;
+}
+
+message PointerButton {
+  MouseButton button = 1;
+  bool pressed = 2;
+}
+
+enum MouseButton {
+  MOUSE_BUTTON_UNSPECIFIED = 0;
+  MOUSE_BUTTON_LEFT = 1;
+  MOUSE_BUTTON_RIGHT = 2;
+  MOUSE_BUTTON_MIDDLE = 3;
+}
+
+message PointerScroll {
+  sint32 dx = 1;
+  sint32 dy = 2;
+}
+
+enum Modifier {
+  MODIFIER_UNSPECIFIED = 0;
+  MODIFIER_CTRL = 1;
+  MODIFIER_ALT = 2;
+  MODIFIER_SHIFT = 3;
+  MODIFIER_META = 4;
+}
+
+message KeyChord {
+  repeated Modifier modifiers = 1;
+  string key = 2;
+}
+
+message TextInput {
+  string text = 1;
+}
