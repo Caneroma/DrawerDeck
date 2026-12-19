@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
@@ -30,24 +31,33 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rijhan.deck.DeckApplication
 import com.rijhan.deck.core.control.DeckController
 import com.rijhan.deck.core.control.DeckState
 import com.rijhan.deck.core.net.ConnectionState
+import com.rijhan.deck.core.pages.PageConfig
+import com.rijhan.deck.core.pages.PageConfigOps
+import com.rijhan.deck.core.pages.PageType
 import com.rijhan.deck.proto.Stream
 import com.rijhan.deck.ui.components.ConnectionPill
+import com.rijhan.deck.ui.components.EmptyState
 import com.rijhan.deck.ui.pages.input.KeyboardPage
 import com.rijhan.deck.ui.pages.input.TouchpadPage
 import com.rijhan.deck.ui.pages.macros.MacrosPage
 import com.rijhan.deck.ui.pages.system.SystemPage
 import com.rijhan.deck.ui.pages.usage.UsagePage
+import com.rijhan.deck.ui.settings.PagesSheet
 import com.rijhan.deck.ui.theme.DeckBackground
 import com.rijhan.deck.ui.theme.DeckDanger
 import com.rijhan.deck.ui.theme.DeckMonoSmall
@@ -55,13 +65,13 @@ import com.rijhan.deck.ui.theme.DeckMuted
 import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckSurfaceRaised
 import com.rijhan.deck.ui.theme.DeckText
+import kotlinx.coroutines.launch
 
-private enum class HomeTab(val label: String) {
-    USAGE("Usage"),
-    MACROS("Macros"),
-    SYSTEM("System"),
-    TOUCHPAD("Touchpad"),
-    KEYBOARD("Keyboard"),
+private fun streamsFor(type: PageType): Set<Stream> = when (type) {
+    PageType.USAGE -> setOf(Stream.STREAM_USAGE)
+    PageType.SYSTEM -> setOf(Stream.STREAM_SYSTEM)
+    PageType.MACROS, PageType.MACRO_GROUP -> setOf(Stream.STREAM_MACROS)
+    PageType.TOUCHPAD, PageType.KEYBOARD -> emptySet()
 }
 
 @Composable
@@ -70,9 +80,29 @@ fun DeckHomeScreen(
     state: DeckState,
     modifier: Modifier = Modifier,
 ) {
+    val app = LocalContext.current.applicationContext as DeckApplication
+    val pages by app.pageStore.pages.collectAsStateWithLifecycle(
+        initialValue = PageConfigOps.defaults(),
+    )
+    val scope = rememberCoroutineScope()
+    val savePages: (List<PageConfig>) -> Unit = { updated ->
+        scope.launch { app.pageStore.save(updated) }
+    }
+
     val snackbarHostState = remember { SnackbarHostState() }
-    var selectedTab by rememberSaveable { mutableStateOf(HomeTab.USAGE) }
+    var selectedPageId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showPagesSheet by rememberSaveable { mutableStateOf(false) }
     var showForgetDialog by rememberSaveable { mutableStateOf(false) }
+
+    val visiblePages = PageConfigOps.visible(pages)
+    val activePage = PageConfigOps.selectedOrDefault(pages, selectedPageId)
+    val groups = remember(state.macros) {
+        state.macros?.macrosList.orEmpty()
+            .map { macro -> macro.group }
+            .filter { group -> group.isNotBlank() }
+            .distinct()
+            .sorted()
+    }
 
     LaunchedEffect(controller) {
         controller.notices.collect { message ->
@@ -80,14 +110,8 @@ fun DeckHomeScreen(
         }
     }
 
-    LaunchedEffect(selectedTab) {
-        val streams = when (selectedTab) {
-            HomeTab.USAGE -> setOf(Stream.STREAM_USAGE)
-            HomeTab.MACROS -> setOf(Stream.STREAM_MACROS)
-            HomeTab.SYSTEM -> setOf(Stream.STREAM_SYSTEM)
-            HomeTab.TOUCHPAD, HomeTab.KEYBOARD -> emptySet()
-        }
-        controller.watch(streams)
+    LaunchedEffect(activePage?.id) {
+        controller.watch(activePage?.let { streamsFor(it.type) } ?: emptySet())
     }
 
     Box(
@@ -99,11 +123,12 @@ fun DeckHomeScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             TopBar(
                 state = state,
-                onForget = { showForgetDialog = true },
+                onOpenPages = { showPagesSheet = true },
             )
             HomeTabs(
-                selected = selectedTab,
-                onSelect = { selectedTab = it },
+                pages = visiblePages,
+                selectedId = activePage?.id,
+                onSelect = { page -> selectedPageId = page.id },
             )
             HorizontalDivider(color = DeckSurfaceRaised, thickness = 1.dp)
             Box(
@@ -111,34 +136,70 @@ fun DeckHomeScreen(
                     .fillMaxWidth()
                     .weight(1f),
             ) {
-                when (selectedTab) {
-                    HomeTab.USAGE -> UsagePage(
-                        usage = state.usage,
-                        connection = state.connection,
-                        onRefresh = { providerId -> controller.refreshUsage(providerId) },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    HomeTab.MACROS -> MacrosPage(
-                        macros = state.macros,
-                        connection = state.connection,
-                        onRun = { macro, confirmed -> controller.runMacro(macro.id, confirmed) },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    HomeTab.SYSTEM -> SystemPage(
-                        system = state.system,
-                        connection = state.connection,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    HomeTab.TOUCHPAD -> TouchpadPage(
-                        connection = state.connection,
-                        onInput = controller::sendInput,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    HomeTab.KEYBOARD -> KeyboardPage(
-                        connection = state.connection,
-                        onInput = controller::sendInput,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                when (val page = activePage) {
+                    null -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            EmptyState(
+                                title = "No pages visible",
+                                body = "Open Pages to show a command page again.",
+                            )
+                            Button(
+                                onClick = { showPagesSheet = true },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text("Open pages")
+                            }
+                        }
+                    }
+
+                    else -> when (page.type) {
+                        PageType.USAGE -> UsagePage(
+                            usage = state.usage,
+                            connection = state.connection,
+                            onRefresh = { providerId -> controller.refreshUsage(providerId) },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+
+                        PageType.MACROS -> MacrosPage(
+                            macros = state.macros,
+                            connection = state.connection,
+                            onRun = { macro, confirmed -> controller.runMacro(macro.id, confirmed) },
+                            groupFilter = null,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+
+                        PageType.MACRO_GROUP -> MacrosPage(
+                            macros = state.macros,
+                            connection = state.connection,
+                            onRun = { macro, confirmed -> controller.runMacro(macro.id, confirmed) },
+                            groupFilter = page.group,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+
+                        PageType.SYSTEM -> SystemPage(
+                            system = state.system,
+                            connection = state.connection,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+
+                        PageType.TOUCHPAD -> TouchpadPage(
+                            connection = state.connection,
+                            onInput = controller::sendInput,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+
+                        PageType.KEYBOARD -> KeyboardPage(
+                            connection = state.connection,
+                            onInput = controller::sendInput,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
         }
@@ -147,6 +208,19 @@ fun DeckHomeScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(12.dp),
+        )
+    }
+
+    if (showPagesSheet) {
+        PagesSheet(
+            pages = pages,
+            groups = groups,
+            onPagesChange = savePages,
+            onDismiss = { showPagesSheet = false },
+            onForgetHost = {
+                showPagesSheet = false
+                showForgetDialog = true
+            },
         )
     }
 
@@ -183,7 +257,7 @@ fun DeckHomeScreen(
 @Composable
 private fun TopBar(
     state: DeckState,
-    onForget: () -> Unit,
+    onOpenPages: () -> Unit,
 ) {
     val ready = state.connection is ConnectionState.Ready
     Row(
@@ -194,11 +268,25 @@ private fun TopBar(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "Deck",
-                style = MaterialTheme.typography.labelSmall,
-                color = DeckMuted,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = "Deck",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = DeckMuted,
+                    maxLines = 1,
+                )
+                if (ready && state.rttMs != null) {
+                    Text(
+                        text = "${state.rttMs} ms",
+                        style = DeckMonoSmall,
+                        color = DeckMuted,
+                        maxLines = 1,
+                    )
+                }
+            }
             Text(
                 text = state.pairedHost?.hostName?.takeIf { it.isNotBlank() } ?: "PC",
                 style = MaterialTheme.typography.titleMedium,
@@ -208,23 +296,16 @@ private fun TopBar(
             )
         }
         ConnectionPill(state = state.connection)
-        if (ready && state.rttMs != null) {
-            Text(
-                text = "${state.rttMs} ms",
-                style = DeckMonoSmall,
-                color = DeckMuted,
-                maxLines = 1,
-            )
-        }
         TextButton(
-            onClick = onForget,
+            onClick = onOpenPages,
             modifier = Modifier.heightIn(min = 48.dp),
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
         ) {
             Text(
-                text = "Forget",
+                text = "Pages",
                 style = MaterialTheme.typography.labelLarge,
-                color = DeckMuted,
+                color = DeckPrimary,
+                maxLines = 1,
             )
         }
     }
@@ -232,8 +313,9 @@ private fun TopBar(
 
 @Composable
 private fun HomeTabs(
-    selected: HomeTab,
-    onSelect: (HomeTab) -> Unit,
+    pages: List<PageConfig>,
+    selectedId: String?,
+    onSelect: (PageConfig) -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -242,23 +324,24 @@ private fun HomeTabs(
             .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        HomeTab.entries.forEach { tab ->
-            val isSelected = tab == selected
+        pages.forEach { page ->
+            val isSelected = page.id == selectedId
             Column(
                 modifier = Modifier
                     .selectable(
                         selected = isSelected,
-                        onClick = { onSelect(tab) },
+                        onClick = { onSelect(page) },
                         role = Role.Tab,
                     )
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = tab.label,
+                    text = page.title,
                     style = MaterialTheme.typography.titleMedium,
                     color = if (isSelected) DeckPrimary else DeckMuted,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Box(

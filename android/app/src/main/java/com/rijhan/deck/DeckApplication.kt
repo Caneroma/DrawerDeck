@@ -7,6 +7,7 @@ import android.os.Build
 import com.rijhan.deck.core.control.DeckController
 import com.rijhan.deck.core.crypto.AndroidDeviceSigner
 import com.rijhan.deck.core.net.DeckConnection
+import com.rijhan.deck.core.pages.PageConfigStore
 import com.rijhan.deck.core.storage.DataStorePairedHostStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +29,8 @@ class DeckApplication : Application() {
             deviceName = deviceName(),
         )
     }
+
+    val pageStore: PageConfigStore by lazy { PageConfigStore(this) }
 
     override fun onCreate() {
         super.onCreate()
