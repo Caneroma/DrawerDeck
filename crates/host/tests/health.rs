@@ -310,7 +310,7 @@ fn windows_firewall_is_ok_with_private_network_guidance() {
 #[test]
 fn enable_command_is_pkexec_sh_c_fixed_script() {
     let (program, args) = enable_linux_input_command();
-    assert_eq!(program, "pkexec");
+    assert_eq!(program, "/usr/bin/pkexec");
     assert_eq!(args, vec!["/bin/sh", "-c", FIXED_SCRIPT]);
 }
 
@@ -341,6 +341,18 @@ fn fixed_script_writes_the_packaged_modules_load_line_exactly() {
     assert!(FIXED_SCRIPT.contains(&format!(
         "printf '%s\\n' '{module}' > /etc/modules-load.d/deck-uinput.conf\n"
     )));
+}
+
+#[test]
+fn fixed_script_creates_target_directories_before_writing() {
+    let mkdir = "\nmkdir -p /etc/udev/rules.d /etc/modules-load.d\n";
+    assert!(FIXED_SCRIPT.starts_with("set -eu\n"));
+    assert!(FIXED_SCRIPT.contains(mkdir));
+    let mkdir_at = FIXED_SCRIPT.find(mkdir).expect("mkdir line");
+    let rule_at = FIXED_SCRIPT
+        .find("/etc/udev/rules.d/70-deck-uinput.rules")
+        .expect("rule write");
+    assert!(mkdir_at < rule_at);
 }
 
 #[test]
@@ -404,7 +416,7 @@ async fn fix_records_exact_pkexec_argv_once() {
     let (_, spawner) = fix_with_exit(Ok(0)).await;
     let calls = spawner.recorded();
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].0, "pkexec");
+    assert_eq!(calls[0].0, "/usr/bin/pkexec");
     assert_eq!(calls[0].1, vec!["/bin/sh", "-c", FIXED_SCRIPT]);
 }
 
@@ -425,7 +437,10 @@ async fn fix_exit_127_is_permission_error() {
     let (outcome, _) = fix_with_exit(Ok(127)).await;
     assert_eq!(
         outcome,
-        Err("Couldn't get permission to change this setting.".to_string())
+        Err(
+            "Couldn't get permission, or a tool this step needs is missing. Use the manual steps."
+                .to_string()
+        )
     );
 }
 

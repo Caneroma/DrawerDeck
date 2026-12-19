@@ -71,6 +71,9 @@ pub trait HealthProbe {
 
 /// Runs every health check for a listener on `port`.
 ///
+/// This call blocks for up to 2 seconds while it checks firewalld, so call it off
+/// the UI thread.
+///
 /// In development mode the input check reports simulated input and the firewall
 /// check is skipped, because simulated input never reaches the system firewall.
 pub fn run_health_checks(probe: &dyn HealthProbe, port: u16, dev_mode: bool) -> Vec<HealthCheck> {
@@ -261,6 +264,7 @@ fn firewall_blocked_check(title: &str, port: u16, command: String) -> HealthChec
 /// config, the environment or user text is interpolated into it. It runs as root
 /// through polkit, so that must stay true.
 pub const FIXED_SCRIPT: &str = r#"set -eu
+mkdir -p /etc/udev/rules.d /etc/modules-load.d
 printf '%s\n' 'KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"' > /etc/udev/rules.d/70-deck-uinput.rules
 printf '%s\n' 'uinput' > /etc/modules-load.d/deck-uinput.conf
 modprobe uinput
@@ -271,7 +275,9 @@ udevadm trigger --subsystem-match=misc --sysname-match=uinput
 /// Time allowed for the polkit prompt and the script before the child is killed.
 pub const FIX_TIMEOUT: Duration = Duration::from_secs(90);
 
-const AUTH_DENIED_MESSAGE: &str = "Couldn't get permission to change this setting.";
+const PKEXEC_PATH: &str = "/usr/bin/pkexec";
+const AUTH_DENIED_MESSAGE: &str =
+    "Couldn't get permission, or a tool this step needs is missing. Use the manual steps.";
 const DID_NOT_FINISH_MESSAGE: &str = "The change didn't finish. Try again or use the manual steps.";
 const NO_POLKIT_MESSAGE: &str =
     "This PC has no permission prompt installed (polkit). Use the manual steps.";
@@ -336,7 +342,7 @@ impl Spawner for SystemSpawner {
 /// Program and arguments that run [`FIXED_SCRIPT`] as root through polkit.
 pub fn enable_linux_input_command() -> (String, Vec<String>) {
     (
-        "pkexec".to_string(),
+        PKEXEC_PATH.to_string(),
         vec![
             "/bin/sh".to_string(),
             "-c".to_string(),
@@ -348,6 +354,11 @@ pub fn enable_linux_input_command() -> (String, Vec<String>) {
 /// Runs the Linux input fix through polkit with the production spawner.
 #[cfg(target_os = "linux")]
 pub async fn apply_linux_input_fix() -> Result<FixOutcome, String> {
+    // Check the absolute path before spawning, so a PC without polkit gets the
+    // polkit message and nothing is started.
+    if !std::path::Path::new(PKEXEC_PATH).is_file() {
+        return Err(NO_POLKIT_MESSAGE.to_string());
+    }
     apply_linux_input_fix_with(&SystemSpawner, FIX_TIMEOUT).await
 }
 
@@ -378,7 +389,8 @@ fn map_spawn_result(result: Result<i32, SpawnError>) -> Result<FixOutcome, Strin
         Ok(0) => Ok(FixOutcome::Done),
         // pkexec: 126 means the user dismissed the authentication dialog.
         Ok(126) => Ok(FixOutcome::Cancelled),
-        // pkexec: 127 means authorisation failed or pkexec could not run.
+        // pkexec: 127 means authorisation failed or pkexec could not run. The
+        // script can also exit 127 when one of its tools is missing.
         Ok(127) => Err(AUTH_DENIED_MESSAGE.to_string()),
         Ok(_) => Err(DID_NOT_FINISH_MESSAGE.to_string()),
         Err(SpawnError::NotFound) => Err(NO_POLKIT_MESSAGE.to_string()),
