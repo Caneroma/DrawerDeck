@@ -1,0 +1,96 @@
+use std::path::Path;
+
+use deck_host::config::HostConfig;
+use deck_host::macros::MacroRegistry;
+
+#[test]
+fn config_example_parses_with_expected_values_and_defaults() {
+    let path = Path::new("../../examples/config.example.toml");
+    let text = std::fs::read_to_string(path).expect("read config example");
+    let config: HostConfig = toml::from_str(&text).expect("config example parses");
+
+    assert_eq!(config.host.name.as_deref(), Some("Deck Host"));
+    assert_eq!(config.host.bind, "0.0.0.0:47653");
+    assert!(config.host.advertised_addrs.is_empty());
+    assert_eq!(config.host.pairing_ttl_secs, 300);
+    assert!(!config.host.dev);
+
+    assert!(config.usage.claude.enabled);
+    assert_eq!(config.usage.claude.poll_secs, 60);
+    assert_eq!(config.usage.claude.credentials_path, None);
+    assert_eq!(config.usage.claude.api_url, None);
+
+    assert!(config.usage.opencode.enabled);
+    assert_eq!(config.usage.opencode.poll_secs, 30);
+    assert_eq!(config.usage.opencode.api_key_env, "OPENCODE_API_KEY");
+    assert_eq!(config.usage.opencode.usage_url, None);
+
+    assert!(config.usage.antigravity.enabled);
+    assert_eq!(config.usage.antigravity.poll_secs, 60);
+    assert_eq!(config.usage.antigravity.command, "agy");
+
+    assert_eq!(config.system.sample_interval_ms, 1000);
+    assert_eq!(config.system.lhm_url, None);
+
+    // The example matches the built-in defaults for every included field.
+    let defaults = HostConfig::default();
+    assert_eq!(config.host.bind, defaults.host.bind);
+    assert_eq!(config.host.pairing_ttl_secs, defaults.host.pairing_ttl_secs);
+    assert_eq!(
+        config.usage.claude.poll_secs,
+        defaults.usage.claude.poll_secs
+    );
+    assert_eq!(
+        config.usage.opencode.poll_secs,
+        defaults.usage.opencode.poll_secs
+    );
+    assert_eq!(
+        config.usage.antigravity.poll_secs,
+        defaults.usage.antigravity.poll_secs
+    );
+    assert_eq!(
+        config.system.sample_interval_ms,
+        defaults.system.sample_interval_ms
+    );
+}
+
+#[test]
+fn macros_example_loads_and_validates() {
+    let path = Path::new("../../examples/macros.example.toml");
+    let registry = MacroRegistry::load(path).expect("macros example loads");
+
+    assert_eq!(registry.macros().len(), 3);
+
+    let hello = registry.get("echo_hello").expect("echo_hello macro");
+    assert_eq!(hello.label, "Echo Hello");
+    assert_eq!(hello.group, "Examples");
+    assert_eq!(hello.color, "#5EEAD4");
+    assert!(!hello.confirm);
+    assert_eq!(hello.command, "cmd");
+    assert_eq!(hello.args, vec!["/C", "echo hello"]);
+    assert_eq!(hello.timeout_secs, 10);
+    assert!(hello.env.is_empty());
+
+    let confirmed = registry
+        .get("echo_confirmed")
+        .expect("echo_confirmed macro");
+    assert!(confirmed.confirm);
+    assert_eq!(confirmed.timeout_secs, 15);
+    assert_eq!(
+        confirmed.env.get("DECK_EXAMPLE").map(String::as_str),
+        Some("1")
+    );
+
+    let notepad = registry.get("open_notepad").expect("open_notepad macro");
+    assert_eq!(notepad.command, "notepad.exe");
+    assert!(notepad.args.is_empty());
+    assert_eq!(notepad.timeout_secs, 30);
+    assert!(!notepad.confirm);
+
+    // Phone-facing metadata keeps labels and ids but has no command fields.
+    let metadata = registry.metadata();
+    let ids: Vec<&str> = metadata.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, vec!["echo_hello", "echo_confirmed", "open_notepad"]);
+    assert_eq!(metadata[1].label, "Echo Confirmed");
+    assert!(metadata[1].confirm);
+}

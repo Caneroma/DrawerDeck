@@ -1,0 +1,376 @@
+# Deck setup guide
+
+This guide covers installing and running the prototype on a Windows PC host, configuring
+optional providers, building/installing the Android app, pairing, and troubleshooting. For
+the security model and limitations see [security.md](security.md).
+
+> **Verification note:** The Windows host build and runtime, real provider endpoints,
+> LibreHardwareMonitor, Windows Firewall/SendInput, and real Android device behavior have
+> **not** been verified on Windows/Android hardware in the development environment used to
+> write this prototype. The Linux dev host, Rust tests, Android JVM tests, and debug APK
+> build are verified there. Treat the steps below as the intended procedure and record
+> results in [smoke-test.md](smoke-test.md).
+
+## 1. Windows host prerequisites
+
+- **Rust toolchain** installed via [rustup](https://rustup.rs/) (the project baseline is
+  stable Rust 1.100.1, edition 2024). Verify with `rustc --version` and `cargo --version` in
+  a new terminal after installation.
+- **Visual Studio Build Tools** with the "Desktop development with C++" workload (MSVC
+  linker and Windows SDK). rustup's default `stable-x86_64-pc-windows-msvc` toolchain needs
+  these to link the host executable. No WebView2 or Node.js is required; `deck-host` is a
+  terminal program.
+- No Java/Android tooling is needed on the PC unless you also want to build the Android APK
+  on it (see section 6).
+- Git is optional unless you want to inspect/update a checkout.
+
+Build the release binary from the repository root (PowerShell or cmd):
+
+```powershell
+cargo build -p deck-host --release
+```
+
+The binary is:
+
+```text
+target\release\deck-host.exe
+```
+
+## 2. Configuration and data directory
+
+By default the host stores everything under the user's local app data directory:
+
+- **Windows:** `%LOCALAPPDATA%\deck\`
+- **Linux:** `~/.local/share/deck/` (or `$XDG_DATA_HOME/deck` when set)
+- Override with `--data-dir <path>` (for example `.deck-dev` during development).
+
+On first run the host creates missing files in the data directory:
+
+```text
+config.toml          host/usage/system config
+macros.toml          host-owned macro definitions (empty template in real mode;
+                     two sample dev macros with --dev)
+identity/host.json   generated host id, name, self-signed TLS certificate and private key
+devices.json         paired devices (created after the first successful pairing)
+cache/usage.bin      normalized usage snapshot cache
+```
+
+You can pass a different config file with `--config <path>` and macros file with
+`--macros <path>`. The complete runnable examples are
+[examples/config.example.toml](examples/config.example.toml) and
+[examples/macros.example.toml](examples/macros.example.toml).
+
+### CLI flags
+
+```text
+deck-host [OPTIONS]
+
+  --data-dir <PATH>     Directory for identity, devices, config, macros, and cache files.
+                        Default: %LOCALAPPDATA%\deck (Windows) / ~/.local/share/deck (Linux)
+  --config <PATH>       Host TOML config file. Default: <data-dir>/config.toml
+  --macros <PATH>       Macros TOML file. Default: <data-dir>/macros.toml
+  --bind <ADDR>         Address to bind, such as 0.0.0.0:47653.
+  --dev                 Use simulated usage, system telemetry, and input for local testing.
+  --advertise <ADDR>    Extra host:port address to advertise in the pairing payload;
+                        may be repeated.
+  -h, --help            Print help.
+  -V, --version         Print version.
+```
+
+Behavior notes:
+
+- **Real mode (default):** binds `0.0.0.0:47653` unless configured otherwise; advertises
+  `host.advertised_addrs`, `--advertise` values, and discovered non-loopback IPv4 interface
+  addresses on the bound port; uses real Claude/OpenCode/Antigravity adapters, native system
+  telemetry (+ optional LHM), and the platform input sink (Windows `SendInput`; other
+  platforms unsupported).
+- **`--dev` (or `host.dev = true` in config):** forces simulated usage, system telemetry, and
+  `MockInputSink`; if no `--bind` is given and the config bind is still the default
+  `0.0.0.0:47653`, it binds `127.0.0.1:47653`; it also advertises `127.0.0.1:<port>` and
+  discovered LAN addresses. Use `--bind 0.0.0.0:47653` (and optionally `--advertise`) to reach
+  a real phone on the LAN. Dev mode creates two harmless sample macros (`echo_hello`,
+  `list_data_directory`) on first run.
+- Command-line `--bind` overrides config. `--dev` cannot be disabled by config once passed.
+- Logging uses `tracing`; set `RUST_LOG=debug` (or `info`, the default) for verbosity.
+- `--config` / `host.name`: `host.name` is only used when the identity file is first
+  created (`COMPUTERNAME`/`HOSTNAME` fallback, then `Deck Host`). Changing it later does not
+  rename an existing identity; edit `identity/host.json` only if you accept re-pairing
+  implications (certificate stays the same if you edit only `host_name`).
+
+### Config fields
+
+`config.toml` is TOML with defaults for omitted fields:
+
+```toml
+[host]
+# name = "Deck Host"           # optional; used when creating a new identity
+bind = "0.0.0.0:47653"         # listen address
+advertised_addrs = []          # extra addr:port entries shown in the QR
+pairing_ttl_secs = 300         # QR token lifetime; reprint interval = max(ttl - 60, 30)
+dev = false                    # same as --dev
+
+[usage.claude]
+enabled = true
+poll_secs = 60
+# credentials_path = "C:\\Users\\you\\.claude\\.credentials.json"
+# api_url = "https://api.anthropic.com/api/oauth/usage"
+
+[usage.opencode]
+enabled = true
+poll_secs = 30
+api_key_env = "OPENCODE_API_KEY"
+# usage_url = "https://opencode.ai/inference/go/v1/usage"
+
+[usage.antigravity]
+enabled = true
+poll_secs = 60
+command = "agy"
+
+[system]
+sample_interval_ms = 1000
+# lhm_url = "http://127.0.0.1:8085/data.json"
+```
+
+## 3. Provider setup
+
+Set up only the providers you use; disabled providers can be turned off with `enabled =
+false` (they then do not appear in usage snapshots). All provider state is read on the host;
+no credentials are sent to the phone.
+
+### Claude (Claude Code credentials)
+
+1. Sign in with Claude Code on the PC so it creates its credentials file. The host reads
+   `claudeAiOauth.accessToken` (and optional `subscriptionType`) from:
+   - `usage.claude.credentials_path` if set, else
+   - `%CLAUDE_CONFIG_DIR%\.credentials.json` if `CLAUDE_CONFIG_DIR` is set, else
+   - `%USERPROFILE%\.claude\.credentials.json` (on Linux/macOS:
+     `$HOME/.claude/.credentials.json`).
+2. If the login is expired or missing, the Usage page shows `Sign in needed` with "Claude
+   login expired. Open Claude Code to refresh." / credentials not found. Open Claude Code on
+   the PC to refresh the login, then tap **Refresh** (or wait for the next poll).
+3. The host calls `https://api.anthropic.com/api/oauth/usage` with the bearer token and
+   `anthropic-beta: oauth-2025-04-20`. This endpoint is **undocumented by Anthropic** and is
+   a community-verified contract as of December 2026, not an official API guarantee. It may
+   change; if it breaks, the provider shows an error/stale state rather than fabricated data.
+
+### OpenCode Go
+
+1. Get your OpenCode Go API key.
+2. Set it in the host's environment (PowerShell example):
+
+   ```powershell
+   setx OPENCODE_API_KEY "your-key-here"
+   ```
+
+   `setx` updates the persistent user environment, but **only new terminals/windows** see
+   it. Open a new terminal before starting `deck-host`. To set it only for the current
+   session, use `$env:OPENCODE_API_KEY = "your-key-here"` instead.
+3. The host reads the env var named by `usage.opencode.api_key_env` (default
+   `OPENCODE_API_KEY`) on every fetch and calls
+   `https://opencode.ai/inference/go/v1/usage` with a bearer token. If the key is missing or
+   empty, the page shows `Sign in needed` with "OpenCode Go API key is not set. Set
+   OPENCODE_API_KEY on the host." If it is rejected (401/403), update the key on the host and
+   open a new terminal/restart the host.
+
+### Antigravity
+
+1. Install Antigravity CLI **1.5.22 or newer** so `agy usage --json` exists, and sign in
+   with a supported account. Quota usage is **not available with API-key login**; `agy
+   usage --json` must be usable from the same environment that runs `deck-host`.
+2. Verify on the PC:
+
+   ```powershell
+   agy usage --json
+   ```
+
+   The host requires top-level `status == "SUCCESS"`, `command.name == "usage"`, and
+   `command.data.groups[]` buckets. It runs the command from `usage.antigravity.command`
+   (default `agy`) with arguments `usage --json`, a 15 s timeout, and a 1 MiB output cap.
+3. If `agy` is not on PATH for the host process, set `command` to its full path in
+   `config.toml`, or ensure it is on PATH before launching `deck-host`. Missing binary shows
+   `Unavailable` with "Antigravity CLI (agy) not found. Install Antigravity CLI 1.5.22+."
+
+### Optional: LibreHardwareMonitor sensors
+
+Base CPU/memory/network/disk metrics come from `sysinfo` and need no extra software.
+Temperature, fan, power, load, voltage, and clock sensors come from a **user-run**
+LibreHardwareMonitor (LHM) web server:
+
+1. Download and run LibreHardwareMonitor on Windows (run as administrator if you need
+   motherboard/CPU sensor access; some sensors require admin/kernel driver access).
+2. In LHM: **Options → Remote Web Server → Run**, port `8085` (default), bound to localhost.
+3. Verify `http://127.0.0.1:8085/data.json` returns JSON in a browser on the PC.
+4. Set `lhm_url` in `config.toml`:
+
+   ```toml
+   [system]
+   sample_interval_ms = 1000
+   lhm_url = "http://127.0.0.1:8085/data.json"
+   ```
+
+5. Restart `deck-host`. The host fetches `lhm_url` each sample with a 2 s timeout and no
+   redirects. If LHM is not running or returns invalid data, the System page still works and
+   simply shows no hardware sensors ("No temperature or fan sensors reported."). Keep the LHM
+   web server bound to localhost; it has no authentication.
+
+## 4. Windows Firewall (private network only)
+
+The default host listens on TCP `47653` on all interfaces. To allow phones on your trusted
+private LAN and block public networks, create an inbound rule for the Private profile. In an
+**administrator** PowerShell:
+
+```powershell
+New-NetFirewallRule -DisplayName "Deck Host (Private)" `
+  -Direction Inbound -Protocol TCP -LocalPort 47653 `
+  -Profile Private -Action Allow
+```
+
+Or use **Windows Defender Firewall with Advanced Security → Inbound Rules → New Rule →
+Port → TCP → 47653 → Allow the connection → Private only**. Do **not** enable the rule for
+Public networks, and do not port-forward `47653` on your router. If you change `host.bind`
+to another port, allow that port instead and make sure advertised addresses include it.
+
+## 5. Run the host and pair
+
+From the repository root (or wherever `deck-host.exe`/your checkout is):
+
+```powershell
+# Dev/simulated mode on loopback (emulator or local testing):
+cargo run -p deck-host -- --dev --data-dir .deck-dev --bind 127.0.0.1:47653
+
+# Real mode, LAN:
+.\target\release\deck-host.exe
+# or explicitly advertise the PC's LAN address if auto-discovery picks the wrong NIC:
+.\target\release\deck-host.exe --advertise 192.168.1.20:47653
+```
+
+On startup the host logs a summary and prints:
+
+- host name and `host_id`, mode (`dev (simulated)` or `live`), certificate SHA-256
+  fingerprint, advertised addresses;
+- how soon the pairing code refreshes;
+- a terminal QR code and the raw `Pairing link: deck://pair?...` URI;
+- the instruction to scan/paste the link and approve here.
+
+The QR/token is freshly generated at startup and rotated/reprinted every
+`max(pairing_ttl_secs - 60, 30)` seconds (240 s at the default 300 s TTL). The previous
+token becomes invalid immediately on rotation; the printed QR/link always corresponds to the
+currently active token. Leave the terminal open; pairing notifications and audit logs also
+appear there. Stop the host with Ctrl+C.
+
+When a phone submits a valid pairing request, it receives `PairPending` and the terminal
+prints:
+
+```text
+Approve "<device name>" requesting usage read, system read, macros read, macros run, input control from <ip:port>? [y/N]
+```
+
+Type `y` or `yes` and press Enter to approve; anything else (or closing stdin) denies. The
+approval prompt blocks other pairing requests until answered; there is no separate prompt
+timeout.
+
+### Pairing steps on the phone
+
+1. Build and install the Android app (section 6), connect the phone to the **same LAN/Wi-Fi
+   as the PC** (guest/AP isolation can block this), and open **Deck**.
+2. Tap **Scan QR on PC**. The first time, grant camera permission. Point the camera at the
+   terminal QR code. Alternatively tap **Paste pairing link**, paste the raw `deck://pair?...`
+   line from the host terminal, and tap **Pair**.
+3. The app shows "Connecting to host..." then "Waiting for approval on your PC...". Approve
+   the prompt on the PC (above). If you deny, the app shows "Denied on host" (or a generic
+   pairing-code error for invalid/expired links) and you can retry with a fresh QR.
+4. After approval the phone saves the pairing, reconnects by signing the auth challenge, and
+   opens the home screen. On Android 13+ it also requests notification permission; allow it
+   so the foreground connection notification can be displayed. The app starts a foreground
+   service (`connectedDevice`) with an ongoing notification while paired.
+
+## 6. Build and install the Android app
+
+The app is a native Kotlin/Compose project with pinned versions (Gradle wrapper 9.3.1, AGP
+8.12.0, Kotlin 2.1.20, JDK 17, Android SDK platform 36, build-tools 36.0.0). Do not change
+versions without user approval; see [development.md](development.md#frozen-toolchains).
+
+Prerequisites on the build machine:
+
+- JDK 17 on PATH / `JAVA_HOME` (Temurin 17.0.20.1 is the pinned baseline).
+- Android SDK with platform `android-36` and build-tools `36.0.0`; set `ANDROID_HOME`
+  (for example `C:\Users\you\AppData\Local\Android\Sdk` or `/home/cane/Android/Sdk`) or
+  provide an untracked `android/local.properties` containing `sdk.dir=...`. Do not commit
+  `local.properties`.
+- `adb` from platform-tools for installing to a device.
+- First Gradle resolution needs access to the normal dependency repositories (google(),
+  mavenCentral(), gradlePluginPortal()); the wrapper distribution 9.3.1 must be resolvable or
+  cached.
+
+Build and run JVM unit tests from the repository root:
+
+```bash
+cd android
+./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon
+cd ..
+```
+
+The debug APK is `android/app/build/outputs/apk/debug/app-debug.apk`. Install it on a
+connected phone/emulator:
+
+```bash
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+`--dev` host with `--bind 127.0.0.1:47653` is only reachable from an emulator using host
+loopback or adb reverse; for a physical phone use `--bind 0.0.0.0:47653` (and
+`--advertise <pc-lan-ip>:47653` if needed) so the QR lists an address on the LAN.
+
+## 7. Troubleshooting
+
+- **Pairing link/QR expired or rejected:** the token rotates every
+  `max(pairing_ttl_secs - 60, 30)` seconds (240 s default) and expires after
+  `pairing_ttl_secs`. Wait for the next QR/reprint in the host terminal (or restart the host)
+  and scan/paste the fresh link. Rotating immediately invalidates the old token, so an old
+  link cannot be approved; "Pairing code invalid or expired" is deliberately generic. If
+  scanning a stale terminal screenshot or copied link, it will fail.
+- **Phone cannot reach the host / "Could not reach the host at any listed address.":**
+  confirm phone and PC are on the same LAN and that client isolation is off. Ensure the host
+  binds an address the phone can reach (`0.0.0.0:47653`, not `127.0.0.1:47653`; loopback is
+  only for local/emulator testing). Check the `Addresses:` line in the QR panel; if the
+  discovered LAN IP is wrong (VPN/virtual adapters), pass `--advertise <pc-lan-ip>:47653` or
+  set `host.advertised_addrs` and re-pair/scan a fresh QR. Allow inbound TCP 47653 on the
+  Windows Firewall **Private** profile and confirm the network profile is Private.
+- **"Denied on host":** the operator answered anything other than `y`/`yes` (or stdin
+  closed). Start pairing again with a fresh QR and approve with `y`/`yes`.
+- **Approval prompt seems stuck / another pairing waits:** the operator hasn't answered; the
+  pairing gate serializes approvals. Answer the prompt or restart the host.
+- **"Authentication failed" / stale pairing after host changes:** the device was removed
+  from `devices.json`, the host identity/certificate changed, or the stored key no longer
+  matches. On the phone use **Pages → Forget this PC**, then pair again with a fresh QR. On
+  the host, verify `devices.json` and `identity/host.json` were not deleted/regenerated.
+- **Provider shows "Sign in needed" / stale:** for Claude, sign in/refresh in Claude Code and
+  confirm the credentials path (or set `credentials_path` / `CLAUDE_CONFIG_DIR`); for
+  OpenCode, confirm `OPENCODE_API_KEY` is set in the environment of the terminal/window that
+  launched `deck-host` (after `setx`, open a new terminal) and the key is valid; for
+  Antigravity, confirm CLI 1.5.22+, a non-API-key login with quota access, and that `agy
+  usage --json` succeeds from the same environment. Check the host terminal logs and the
+  provider's message on the Usage page. Cached windows remain visible marked `Stale` when
+  refresh fails; manual Refresh is rate-limited to once per 5 s per provider.
+- **LHM sensors missing:** confirm LibreHardwareMonitor is running with the Remote Web Server
+  enabled, the URL matches `system.lhm_url` (default `http://127.0.0.1:8085/data.json`),
+  `http://127.0.0.1:8085/data.json` loads in a PC browser, and run LHM as administrator if
+  temperatures/fans require it. Base CPU/memory/network/disk still work without LHM.
+- **Input does nothing on Windows:** clicks/keys only work on ordinary desktop windows; UIPI
+  blocks elevated windows, and the secure desktop (UAC/lock screen) is not reachable. Confirm
+  the device was granted `input control` at pairing. Non-Windows real mode has no input
+  backend.
+- **Camera scanner unavailable:** grant camera permission in Android settings, or use **Paste
+  pairing link** as a fallback.
+- **Notification missing on Android 13+:** allow notifications for Deck; the foreground
+  service notification may be hidden by system settings, but the service still keeps the
+  process alive.
+- **A pinned version/toolchain fails to resolve or build:** stop and ask the user before
+  changing versions; the project versions (Gradle 9.3.1, AGP 8.12.0, Kotlin 2.1.20, JDK 17,
+  SDK 36/build-tools 36.0.0, library pins) are frozen. `scripts/check.sh` prints a clear
+  `SKIPPED` line instead of running the Windows target check if
+  `x86_64-w64-mingw32-gcc` is not installed; never install toolchains automatically.
+- **Windows build fails during `ring` with a missing C compiler/headers:** ensure the MSVC
+  Build Tools are installed for the default `x86_64-pc-windows-msvc` toolchain. On Linux,
+  the full Windows GNU target check requires an `x86_64-w64-mingw32-gcc` cross-compiler and
+  Windows headers; it is skipped when unavailable.

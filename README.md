@@ -1,0 +1,158 @@
+# Deck
+
+Deck turns an Android phone into a command center for a Windows PC over the local network.
+It shows live Claude, OpenCode, and Antigravity usage limits, live PC health, host-owned
+macros, a touchpad, and a phone-keyboard bridge. Pairing uses a QR code, a pinned
+self-signed TLS certificate, and explicit approval on the PC. Everything stays on the LAN:
+there is no cloud service, relay, account system, or remote access.
+
+> **Prototype status:** local-only repository, no git remote. The current work is the
+> functional prototype; a final UI polish pass is planned separately and has not happened
+> yet. Screenshots are not included because no real-device capture has been done here.
+
+## What the prototype includes
+
+- **Secure pairing and auth:** Rust `deck-host` serves TLS 1.3 + WebSocket with a persisted
+  ECDSA P-256 certificate. The phone scans or pastes a single-use `deck://pair` link, proves
+  possession of an Android Keystore P-256 key, and waits for `y`/`yes` approval in the host
+  terminal. Later connections authenticate with a signed nonce challenge. Each request checks
+  the device's granted scopes on the host.
+- **Usage page:** Claude (Claude Code credentials file), OpenCode Go (`OPENCODE_API_KEY`),
+  and Antigravity (`agy usage --json`), normalized into used-percent windows with reset
+  times, stale/error states, and a host-side manual refresh cooldown. `--dev` serves clearly
+  labeled simulated readings.
+- **System page:** CPU, memory, network rate, disks, uptime, CPU sparkline, and optional
+  LibreHardwareMonitor temperature/fan/power/load/voltage/clock sensors.
+- **Macros page:** host-defined `macros.toml` buttons with confirm dialogs, busy protection,
+  timeout/process-tree kill, and the latest run's bounded output tail. Phones only receive
+  macro metadata, never commands, arguments, working directories, or env values.
+- **Touchpad page:** one-finger drag to move, one-finger tap for left click, two-finger tap
+  for right click, two-finger drag for scroll, Left/Right buttons, and drag lock that releases
+  on page leave or disconnect.
+- **Keyboard page:** local text buffer with Send/Backspace, special-key grid, and common
+  shortcuts. On Windows the host injects input with `SendInput`; Linux builds use an
+  unsupported sink outside `--dev`.
+- **Configurable pages:** each phone stores its own tab layout (show/hide, reorder, add macro
+  group pages, remove, reset; at least one page stays visible) in Android DataStore.
+- **Foreground service:** while paired, a low-importance notification keeps the connection
+  process alive; Android 13+ asks for notification permission.
+
+## Repository map
+
+```text
+protocol/deck/v1/deck.proto     Shared protobuf wire contract (source of truth)
+crates/protocol/                Rust deck-protocol crate (prost-generated types)
+crates/host/                    Rust deck-host binary, library modules, integration tests
+android/                        Native Kotlin + Jetpack Compose app (Gradle 9.3.1, AGP 8.12.0)
+android/app/src/main/java/com/rijhan/deck/
+  core/net/                     Pairing URI parser, TLS pinning, signing, WebSocket lifecycle
+  core/crypto/                  Android Keystore device signer
+  core/control/                 DeckController state machine
+  core/storage/, core/pages/    DataStore-backed pairing and page layout
+  ui/                           Pairing, home tabs, usage/system/macros/touchpad/keyboard pages
+docs/                           Protocol, setup, security, development, smoke-test checklist
+examples/                       Example host config and macros TOML files
+scripts/check.sh                Full local verification (Rust + Android + APK hash)
+```
+
+## Quick start (development host on Linux)
+
+Prerequisites for the dev loop are Rust stable with Cargo, JDK 17, and the Android SDK
+(platform 36, build-tools 36.0.0) as described in [docs/setup.md](docs/setup.md) and
+[docs/development.md](docs/development.md).
+
+Run the host in simulated mode with an isolated data directory:
+
+```bash
+export PATH="$HOME/.cargo/bin:$PATH"
+cargo run -p deck-host -- --dev --data-dir .deck-dev --bind 127.0.0.1:47653
+```
+
+On first run this creates `.deck-dev/config.toml`, `.deck-dev/macros.toml` (with two sample
+dev macros), the host identity, and an empty device store. It prints a terminal QR code and
+the raw `deck://pair?...` link, then waits. When the phone submits a pairing request, the
+terminal prompts `Approve "<name>" requesting ... from <addr>? [y/N]`; type `y` or `yes` plus
+Enter to approve, anything else (or EOF) denies. Stop the host with Ctrl+C.
+
+The pairing code rotates and the QR is reprinted periodically. With the default
+`pairing_ttl_secs = 300`, the host reprints every 240 seconds and invalidates the previous
+token. Invalid or expired tokens, denied approvals, and wrong signatures are rejected.
+
+`127.0.0.1` is loopback only (emulator or local testing). For a real phone, bind and
+advertise a LAN-reachable address, for example:
+
+```bash
+cargo run -p deck-host -- --dev --data-dir .deck-dev --bind 0.0.0.0:47653 --advertise 192.168.1.20:47653
+```
+
+Real (non-dev) mode uses the default `0.0.0.0:47653`, discovered LAN IPv4 addresses, and
+the configured real adapters. Pass `--advertise` or `host.advertised_addrs` if discovery
+does not match the address the phone can reach.
+
+### Android build and install
+
+```bash
+cd android && ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon
+```
+
+The debug APK is at `android/app/build/outputs/apk/debug/app-debug.apk`. Install it from
+the repository root:
+
+```bash
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+### Pairing a phone
+
+1. Start `deck-host` (dev or real mode) so it prints the QR and pairing link.
+2. Open Deck on the phone and tap **Scan QR on PC**. Grant camera permission when asked,
+   or use **Paste pairing link** with the raw `deck://pair?...` URI. The scanner accepts only
+   valid Deck pairing links; malformed links are rejected with an error.
+3. On the PC, approve the request in the host terminal (`y` or `yes`). After acceptance the
+   phone saves the host, closes the pairing connection, reconnects with its device key, and
+   opens the home screen. Android 13+ asks for notification permission so the ongoing
+   connection notification can be shown.
+4. To unpair, open **Pages** -> **Forget this PC**. The phone clears its stored pairing and
+   stops the connection, but the host keeps the device record until you remove it manually
+   (see [docs/security.md](docs/security.md#lost-or-stolen-phone)).
+
+Phone and host must reach each other on the same LAN. See [docs/setup.md](docs/setup.md)
+for Windows prerequisites, provider configuration, firewall rules, and troubleshooting.
+
+## Verification status
+
+Verified locally on Linux in this environment:
+
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
+  and `cargo test --workspace` pass (Rust host unit and integration tests, including real TLS
+  WebSocket pairing/auth/watch/macro/input flows on loopback).
+- Android JVM unit tests pass (`:app:testDebugUnitTest`) and the debug APK builds
+  (`:app:assembleDebug`).
+
+Not verified here:
+
+- Full Windows host target compilation/linking: this environment has no x86_64 Windows C
+  cross-compiler/headers required by the pre-existing `ring` dependency, so
+  `scripts/check.sh` prints a skip message unless `x86_64-w64-mingw32-gcc` is available. The
+  `windows.rs` input backend was separately type-checked against `windows` 0.57 in an
+  isolated harness, but the full host Windows target has not been compiled or linked here.
+- Real Windows host runtime: firewall, `SendInput`, live Claude/OpenCode/Antigravity
+  endpoints, and LibreHardwareMonitor.
+- Real Android device/emulator smoke testing: camera/ML Kit QR scanning, Android Keystore
+  signing, foreground service, DataStore persistence, and on-device UI behavior.
+
+Use [docs/smoke-test.md](docs/smoke-test.md) for the pending real-hardware checklist.
+
+## Documentation
+
+- [docs/setup.md](docs/setup.md) — Windows host setup, provider credentials, firewall,
+  running the host, Android install, pairing, troubleshooting.
+- [docs/security.md](docs/security.md) — threat model, pairing/auth, scopes, credential
+  handling, file permissions, limitations, lost-phone steps.
+- [docs/protocol.md](docs/protocol.md) — wire envelope, handshake, transcripts, messages,
+  streams, errors, and semantics (with `protocol/deck/v1/deck.proto` as the authority).
+- [docs/development.md](docs/development.md) — toolchains, commands, test strategy,
+  architecture decisions, follow-ups.
+- [docs/smoke-test.md](docs/smoke-test.md) — manual real-hardware checklist (pending).
+- [docs/superpowers/specs/2026-12-19-deck-prototype.md](docs/superpowers/specs/2026-12-19-deck-prototype.md)
+  — approved prototype specification.

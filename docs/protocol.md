@@ -1,0 +1,276 @@
+# Deck wire protocol (version 1)
+
+**Authority:** `protocol/deck/v1/deck.proto` is the source of truth for message names, field
+numbers, and enum numeric values. This document records the semantics the schema cannot
+express. Wire protocol version is `1` (`Envelope.protocol_version = 1`,
+`PROTOCOL_VERSION = 1` on both Rust and Android).
+
+## Transport
+
+- TCP with TLS 1.3 (rustls; no client certificates). The host presents a persisted
+  self-signed ECDSA P-256 certificate; the phone pins its lower-case SHA-256 certificate DER
+  fingerprint.
+- One WebSocket endpoint at `https://<addr>/` (any address/port advertised in the pairing
+  URI). Binary frames only; every binary frame is one serialized protobuf `Envelope`.
+- The host accepts TLS within 5 seconds, WebSocket frames up to 128 KiB per message/frame,
+  and rejects text frames, malformed envelopes, and unexpected envelopes by closing the
+  connection. `protocol_version` must be `1` on every envelope.
+- Application-level frames are protobuf-encoded `Envelope` messages. WebSocket Ping/Pong
+  control frames are handled normally.
+
+## Handshake
+
+1. On connect, the host sends `ServerHello { protocol_version = 1, host_id, host_name,
+   server_nonce (32 random bytes), server_time_ms }`.
+2. The client has **10 seconds** to send its first envelope, which must be `PairRequest` or
+   `ClientAuth`. Any other first envelope, a wrong/malformed envelope, or timeout closes the
+   connection. Handshake-only connections reject post-auth messages.
+3. Pairing connections end after `PairDecision`; the phone then reconnects and authenticates.
+
+### Pairing flow
+
+1. Phone generates/loads its non-exportable ECDSA P-256 key in Android Keystore, takes the
+   `ServerHello.server_nonce`, and sends:
+
+   `PairRequest { token, device_name, device_public_key, signature, requested_scopes }`
+
+   - `token`: 64 lower-case hex characters from the QR URI.
+   - `device_name`: trimmed, 1..=64 characters.
+   - `device_public_key`: X.509 SubjectPublicKeyInfo DER bytes of the device key.
+   - `signature`: ASN.1 DER ECDSA P-256 SHA-256 signature over the pairing transcript.
+   - `requested_scopes`: non-empty list of valid scopes; `SCOPE_UNSPECIFIED` is invalid,
+     duplicates are removed preserving order. The Android app requests all five scopes.
+2. The host validates token existence/expiry (constant-time comparison), scopes, name,
+   public-key SPKI, and signature. On failure it sends
+   `PairDecision { accepted: false, reason: "Pairing code invalid or expired" }` and closes.
+   (The reason is deliberately generic and does not reveal which check failed.)
+3. On a valid request the host sends `PairPending {}`, then asks the terminal operator to
+   approve. Approval is serialized behind a server-wide pairing gate so a single token can
+   never admit two devices; the gate is held while the operator answers and has no separate
+   approval timeout.
+4. Denied: `PairDecision { accepted: false, reason: "Denied on host" }`, then close. Nothing
+   is persisted and the token is not consumed.
+5. Approved: the host persists the device (`device_id` is a UUID v4 assigned by the host,
+   name, SPKI public key, scope numbers, paired timestamp), consumes that token so it cannot
+   be reused, sends `PairDecision { accepted: true, device_id, granted_scopes }`, and closes.
+   The phone reconnects and performs authentication.
+
+### Authentication flow
+
+1. On a new connection the phone receives `ServerHello`, generates a fresh 32-byte
+   `client_nonce`, and sends `ClientAuth { device_id, client_nonce, signature }` where the
+   signature covers the authentication transcript.
+2. The host looks up the device record, requires a 32-byte nonce and a DER signature of
+   8..=128 bytes, and verifies the signature against the stored SPKI public key.
+3. Success: `AuthResult { ok: true, granted_scopes, reason: "", server_time_ms }`.
+   Failure (unknown device, bad signature, bad lengths): generic
+   `AuthResult { ok: false, granted_scopes: [], reason: "Authentication failed",
+   server_time_ms }` then close. The connection proceeds only after a successful
+   `AuthResult`.
+
+## Signatures
+
+- Device keys are ECDSA P-256. Signatures use SHA-256 over the exact UTF-8 transcript bytes
+  and are ASN.1 DER encoded (Android `SHA256withECDSA`; Rust `p256::ecdsa` default SHA-256).
+- Nonces are 32 bytes; in text they are 64 lower-case hex characters.
+- Device public keys are X.509 SubjectPublicKeyInfo DER; inside the pairing transcript they
+  are base64url without padding (`URL_SAFE_NO_PAD`).
+- Tokens are 32 random bytes encoded as 64 lower-case hex characters.
+- Transcript fields are separated by literal newline bytes (`0x0A`). There is no trailing
+  newline.
+
+Pairing transcript:
+
+```text
+deck-pair-v1\n<token>\n<server_nonce_hex>\n<public_key_spki_base64url_nopad>
+```
+
+Authentication transcript:
+
+```text
+deck-auth-v1\n<device_id>\n<server_nonce_hex>\n<client_nonce_hex>
+```
+
+## Pairing URI and QR
+
+```text
+deck://pair?v=1&host=<id>&name=<urlencoded host name>&addr=<urlencoded ip:port>&addr=...&fp=<sha256 hex>&token=<token hex>
+```
+
+- Scheme/authority: exactly `deck://pair`, no userinfo, port, path, or fragment.
+- Query keys: `v` (must be `1`), `host` (non-blank, single value), `name` (non-blank,
+  single value, UTF-8 percent-encoded), `addr` (one or more, repeated in preferred
+  connection order), `fp` (lower-case SHA-256 hex of the host certificate DER, 64 chars),
+  `token` (64 lower-case hex chars). Unknown query keys are ignored by the Android parser;
+  missing, duplicate single-value fields, invalid percent-encoding, invalid addresses/ports,
+  or wrong versions are rejected.
+- `addr` is `ip:port`, `hostname:port`, or `[ipv6]:port`; ports must be 1..=65535. Android
+  tries addresses in order.
+- Rust percent-encodes every value with uppercase hex escapes for bytes outside
+  unreserved ASCII (`A-Z a-z 0-9 - . _ ~`).
+- The host prints the URI as a terminal Unicode QR code plus the raw link. The token is
+  single-use and expires after `host.pairing_ttl_secs` (default 300 s). The host reprints
+  and rotates the token every `max(pairing_ttl_secs - 60, 30)` seconds (240 s by default);
+  rotation immediately invalidates the previous token.
+
+## Post-authentication messages
+
+Every post-auth envelope must contain either `Request` or `InputEvent`. Other envelope bodies
+are protocol violations and close the connection.
+
+### Requests and responses
+
+- `Request { id, oneof body }` with a client-chosen `uint64 id`; `Response { id, ok, error,
+  oneof result }` correlates by `id`. Errors carry `ProtocolError { code, message, retryable }`.
+- Stable error codes: `PERMISSION_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`,
+  `CONFIRM_REQUIRED`, `BUSY`, `RATE_LIMITED`, `INTERNAL`.
+
+| Request body | Required scope | Success result | Errors (code, retryable, message) |
+|---|---|---|---|
+| `Watch { stream }` | stream's scope: `USAGE`→`USAGE_READ`, `SYSTEM`→`SYSTEM_READ`, `MACROS`→`MACROS_READ` | `Ack` first, then current `Event` | `INVALID_ARGUMENT` (false, "Invalid stream"); `PERMISSION_DENIED` (false, "Permission denied") |
+| `Unwatch { stream }` | stream's scope (same mapping) | `Ack` | `INVALID_ARGUMENT`; `PERMISSION_DENIED` |
+| `RefreshUsage { provider_id }` | `USAGE_READ` | `Ack` after the refresh attempt | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Provider not found") for unknown id; `RATE_LIMITED` (true, "Refresh rate limited; try again shortly") during 5 s per-provider cooldown; `INTERNAL` (true, "Provider refresh failed") when a named provider fetch fails; `INTERNAL` (false, "Internal error") |
+| `RunMacro { macro_id, confirm_acknowledged }` | `MACROS_RUN` | `MacroRunAck { run_id }` once accepted | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Macro not found"); `CONFIRM_REQUIRED` (false, "Macro requires confirmation"); `BUSY` (true, "Macro is busy") for same-macro or concurrency limit; `INTERNAL` |
+| `Ping { client_time_ms }` | any non-unspecified granted scope | `Pong { client_time_ms, server_time_ms }` | `PERMISSION_DENIED` |
+
+Details:
+
+- `Watch` sends `Ack` before starting the stream forwarder, and the forwarder immediately
+  sends the current state as an `Event`. Watching an already watched stream replaces the
+  existing forwarder (old one cancelled) rather than duplicating events. Streams use
+  latest-value channels (`tokio::sync::watch`): the initial value followed by each newer
+  value; if updates outpace the socket, intermediate values may collapse to the latest and a
+  stale value never replaces a newer one. `Unwatch` stops the forwarder and replies `Ack`
+  (even if the stream was not watched). Disconnecting drops all forwarders.
+- `RefreshUsage` with an empty `provider_id` refreshes all configured providers. For an
+  all-providers refresh the host still returns `Ack` when individual fetches fail (their
+  failure/stale state is published on the usage stream); it returns `RATE_LIMITED` if any
+  provider is within the manual cooldown. For a named provider, a fetch failure returns
+  `INTERNAL` retryable while still updating provider state. If no usage stream is watched,
+  the snapshot still updates and is returned on the next watch.
+- `RunMacro` validates existence and `confirm_acknowledged` (when `confirm = true`) before
+  accepting. Accepted runs publish `RUNNING` first, then `SUCCEEDED` / `FAILED` / `TIMED_OUT`
+  through the `MacroList` stream; `run_id` is a UUID v4. A client need not watch macros to
+  run them, though state transitions are only pushed while watched.
+- `Ping` is the only request allowed with any authenticated scope; a device with no valid
+  scopes is rejected. The Android controller uses the echoed `client_time_ms` to compute RTT.
+- Errors are deliberately generic for permission and internal failures.
+
+### Events
+
+`Event` carries exactly one of `UsageSnapshot`, `SystemSnapshot`, or `MacroList`, matching
+the watched stream. Events are only sent to connections that currently watch that stream.
+
+#### Usage stream (`STREAM_USAGE`)
+
+- `UsageSnapshot { fetched_at_ms, providers[] }`, where each `ProviderUsage` has `id`,
+  `display_name`, `state` (`USAGE_STATE_OK`, `STALE`, `AUTH_REQUIRED`, `UNAVAILABLE`,
+  `ERROR`), short `message`, `groups[]`, `updated_at_ms`, `next_refresh_at_ms`, `plan`.
+- `UsageGroup { id, label, windows[] }`; `UsageWindow { id, label, kind (FIVE_HOUR, WEEKLY,
+  MONTHLY, OTHER), used_percent (0..100), resets_at_ms (0 = unknown), status (OK,
+  LIMIT_REACHED, UNKNOWN) }`. `used_percent` is always normalized used percentage; clients
+  derive remaining text.
+- Provider IDs/display names: `claude`/`Claude`, `opencode`/`OpenCode Go`,
+  `antigravity`/`Antigravity`. Providers stay in the snapshot when unhealthy; cached windows
+  remain visible with state `STALE`.
+- Scheduler defaults: Claude poll 60 s, OpenCode 30 s, Antigravity 60 s. Manual refresh
+  cooldown is 5 s per provider (server returns remaining whole seconds rounded up, at least
+  1). Failures keep previous windows as `STALE` (or `AUTH_REQUIRED`/`UNAVAILABLE`/`ERROR` if
+  there are none) and back off: doubling from the poll interval, at least
+  `max(poll_interval, Retry-After)` for rate limits, capped at 300 s. Normalized snapshots
+  (no secrets) are cached as protobuf at `<data-dir>/cache/usage.bin` and reloaded as
+  `STALE` at startup.
+- Adapters:
+  - **Claude** reads `claudeAiOauth.accessToken` from the Claude Code credentials file
+    (`usage.claude.credentials_path`, else `$CLAUDE_CONFIG_DIR/.credentials.json`, else
+    `~/.claude/.credentials.json`), then `GET https://api.anthropic.com/api/oauth/usage`
+    with `Authorization: Bearer`, `anthropic-beta: oauth-2025-04-20`,
+    `User-Agent: deck-host/0.1`, no redirects, 15 s timeout. Parses `five_hour` (label
+    `5-hour`, `FIVE_HOUR`), `seven_day` (label `Weekly`, `WEEKLY`), and object-valued
+    `seven_day_*` keys with numeric `utilization` as `WEEKLY` labeled from the suffix.
+    `utilization` is used directly as percent clamped 0..100; `resets_at` is RFC 3339.
+    Missing/unreadable/invalid credentials or 401/403 → `AUTH_REQUIRED`; 429 →
+    rate-limited (uses `Retry-After`, capped 300 s); other statuses/parse errors →
+    transient. The endpoint is undocumented by Anthropic and may change.
+  - **OpenCode Go** reads env var `usage.opencode.api_key_env` (default
+    `OPENCODE_API_KEY`) on each fetch and calls `GET
+    https://opencode.ai/inference/go/v1/usage` with `Authorization: Bearer <key>`, no
+    redirects, 15 s timeout. Parses `usage.{rolling,weekly,monthly}` with labels `5-hour`,
+    `Weekly`, `Monthly`; `percent` is used percent; status `rate-limited` (or used ≥ 100)
+    maps to `LIMIT_REACHED`. Missing/empty key or 401/403 → `AUTH_REQUIRED`; 429 →
+    rate-limited; other failures/parse errors → transient.
+  - **Antigravity** runs `<usage.antigravity.command> usage --json` (default `agy`), 15 s
+    timeout, bounded 1 MiB stdout, stdin null, stderr discarded. Requires top-level
+    `status == "SUCCESS"`, `command.name == "usage"`, and `command.data.groups[]` buckets.
+    Buckets with numeric `remaining_fraction` and not `disabled` become windows:
+    `used = (1 - remaining_fraction) * 100`; window `"5h"` → `FIVE_HOUR` label `5-hour`,
+    `"weekly"` → `WEEKLY` label `Weekly`, otherwise `OTHER` with the raw window label;
+    `reset_time` is RFC 3339; remaining 0 → `LIMIT_REACHED`. Missing binary → `UNAVAILABLE`;
+    non-zero exit/timeout/bad JSON/oversized output → transient.
+  - **`--dev`** uses deterministic mock adapters for all three providers with display/group
+    labels or plan text marking them as simulated (`Dev mock (simulated)`, `(simulated)`).
+    Real mode never mixes mocks into real providers.
+
+#### System stream (`STREAM_SYSTEM`)
+
+- `SystemSnapshot { timestamp_ms, hostname, os_name, uptime_secs, cpu_usage_percent,
+  memory_used_bytes, memory_total_bytes, optional gpu_usage_percent, optional
+  gpu_memory_used_bytes, optional gpu_memory_total_bytes, net_rx_bytes_per_sec,
+  net_tx_bytes_per_sec, sensors[], disks[] }`.
+- `HardwareSensor { id, label, group, kind, value }` with kinds `TEMPERATURE_C`, `FAN_RPM`,
+  `POWER_W`, `PERCENT`, `VOLTAGE_V`, `CLOCK_MHZ`. `DiskUsage { mount, total_bytes,
+  used_bytes }`.
+- Sampled at `system.sample_interval_ms` (default 1000 ms; zero is treated as 1 ms) by
+  `sysinfo` (CPU, memory, aggregate non-loopback network rates using monotonic elapsed time,
+  non-zero disks, uptime, hostname, OS). The native source currently leaves the optional GPU
+  fields unset; the dev mock reports a simulated GPU load.
+- Optional sensors come from a user-run LibreHardwareMonitor web server at
+  `system.lhm_url` (for example `http://127.0.0.1:8085/data.json`). The host fetches it each
+  sample with a 2 s timeout and no redirects, walks the recursive `{Text, Value, Children}`
+  tree, keeps numeric temperature (`°C`), fan (`RPM`), power (`W`), load (`%`), voltage (`V`),
+  and clock (`MHz`) readings, and skips `N/A`, disabled, generic nodes, and unknown units.
+  LHM errors only omit sensors; the base snapshot still succeeds. `--dev` uses a
+  deterministic mock source.
+- If sampling fails, the service keeps the previous snapshot and logs a warning. A newly
+  watched system stream sends the current snapshot if one exists, then newer snapshots.
+
+#### Macro stream (`STREAM_MACROS`)
+
+- `MacroList { macros[], runs[] }`. `Macro { id, label, description, group, icon, color,
+  confirm }` never includes command, args, cwd, or env. `MacroRun { run_id, macro_id,
+  macro_label, state (RUNNING, SUCCEEDED, FAILED, TIMED_OUT), optional exit_code,
+  started_at_ms, finished_at_ms, output_tail, error }`.
+- `runs` is newest first, up to 20 recent runs, active runs included. Latest finished render
+  state is published as a `MacroList` event on every run state change; subscribers see
+  ordered updates.
+- Host `macros.toml` validation: top-level key only `macros`; each `[[macros]]` allows only
+  `id` (`[a-z0-9_-]{1,64}`, unique), `label` (1..=48 chars after trim),
+  `description`, `group`, `icon`, `color` (`#RRGGBB`, default `#5EEAD4`), `confirm`
+  (default false), `command` (required non-blank), `args` (string array), `cwd` (optional),
+  `timeout_secs` (1..=3600, default 30), `env` (string map). Unknown fields are rejected.
+- Processes run directly with the args array (no implicit shell), optional cwd/env, and
+  `stdin` null. Stdout and stderr are captured separately, combined as `[stdout]\n...` and
+  `[stderr]\n...`, and truncated to the last 8 KiB on a UTF-8 boundary. At most 4 macros run
+  concurrently; a second run of the same macro returns `BUSY`. Timeout kills the process
+  tree (Unix process group `SIGKILL`; Windows `taskkill /PID <pid> /T /F`) and marks
+  `TIMED_OUT`. Exit 0 → `SUCCEEDED`; non-zero → `FAILED` with exit code; spawn error →
+  `FAILED` with no exit code.
+
+### Input events
+
+`InputEvent` is fire-and-forget: it has no response. After auth the host checks
+`INPUT_CONTROL`; missing scope logs a permission denial and drops the event. Invalid input
+events and backend errors are dropped silently (never echoed or logged with contents).
+
+| Body | Validation / meaning |
+|---|---|
+| `PointerMove { dx, dy }` | Relative pointer pixels (sint32). |
+| `PointerButton { button, pressed }` | `LEFT`, `RIGHT`, or `MIDDLE`; `UNSPECIFIED` invalid. |
+| `PointerScroll { dx, dy }` | Wheel notches; positive `dy` scrolls down, positive `dx` scrolls right. Windows sends `-120 * dy` via `MOUSEEVENTF_WHEEL` and `+120 * dx` via `MOUSEEVENTF_HWHEEL`. |
+| `KeyChord { modifiers, key }` | Modifiers `CTRL`, `ALT`, `SHIFT`, `META` (no `UNSPECIFIED`). `key` is lowercase: `a`..`z`, `0`..`9`, or one of `enter`, `escape`, `tab`, `backspace`, `delete`, `insert`, `home`, `end`, `page_up`, `page_down`, `up`, `down`, `left`, `right`, `space`, `f1`..`f12`. Unknown names invalid. |
+| `TextInput { text }` | UTF-8 text of 1..=4096 bytes; empty or oversized rejected. Windows sends UTF-16 code units with `KEYEVENTF_UNICODE`. |
+
+`InputController` validates and dispatches to an `InputSink`. `--dev` uses `MockInputSink`
+(records calls for tests); non-Windows production builds use `UnsupportedInputSink`; Windows
+uses `WindowsInputSink` (`SendInput`). Input injection cannot target the Windows secure
+desktop, UAC prompts, or elevated windows (UIPI).

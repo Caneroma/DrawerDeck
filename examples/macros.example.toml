@@ -1,0 +1,44 @@
+# Deck host macros example.
+# Copy to the host macros path (%LOCALAPPDATA%\deck\macros.toml on Windows,
+# ~/.local/share/deck/macros.toml on Linux) or pass --macros <path>.
+#
+# Commands run directly with the args array (no implicit shell). The examples
+# below use harmless Windows commands; on Linux/macOS replace command/args with
+# an explicit interpreter, for example command = "sh", args = ["-c", "echo hello"].
+
+[[macros]]
+id = "echo_hello"
+label = "Echo Hello"
+description = "Windows: print a greeting"
+group = "Examples"
+icon = ">_"
+color = "#5EEAD4"
+confirm = false
+command = "cmd"
+args = ["/C", "echo hello"]
+timeout_secs = 10
+
+[[macros]]
+id = "echo_confirmed"
+label = "Echo Confirmed"
+description = "Windows: asks for confirmation before printing"
+group = "Examples"
+icon = "?"
+color = "#FBBF24"
+confirm = true
+command = "cmd"
+args = ["/C", "echo confirmed"]
+timeout_secs = 15
+env = { DECK_EXAMPLE = "1" }
+
+[[macros]]
+id = "open_notepad"
+label = "Open Notepad"
+description = "Windows: open Notepad"
+group = "Daily"
+icon = "N"
+color = "#60A5FA"
+confirm = false
+command = "notepad.exe"
+args = []
+timeout_secs = 30

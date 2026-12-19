@@ -1,0 +1,33 @@
+# Deck host configuration example.
+# Copy to the host config path and edit values as needed:
+#   Windows: %LOCALAPPDATA%\deck\config.toml
+#   Linux:   ~/.local/share/deck/config.toml
+# Command-line flags override matching values in this file.
+
+[host]
+name = "Deck Host"
+bind = "0.0.0.0:47653"
+advertised_addrs = []
+pairing_ttl_secs = 300
+dev = false
+
+[usage.claude]
+enabled = true
+poll_secs = 60
+# credentials_path = "C:\\Users\\you\\.claude\\.credentials.json"
+# api_url = "https://api.anthropic.com/api/oauth/usage"
+
+[usage.opencode]
+enabled = true
+poll_secs = 30
+api_key_env = "OPENCODE_API_KEY"
+# usage_url = "https://opencode.ai/inference/go/v1/usage"
+
+[usage.antigravity]
+enabled = true
+poll_secs = 60
+command = "agy"
+
+[system]
+sample_interval_ms = 1000
+# lhm_url = "http://127.0.0.1:8085/data.json"

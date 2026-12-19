@@ -1,0 +1,237 @@
+# Deck manual smoke-test checklist (real hardware)
+
+**Status: PENDING.** Every box below is unchecked because the development environment used
+for this prototype had no Windows hardware, no real Android device/emulator, no real provider
+credentials/endpoints, and no LibreHardwareMonitor installation. Host/Android JVM tests and
+the debug APK build are verified; the items here require real hardware and must be run before
+claiming the prototype works end-to-end on Windows + phone. Record date, OS/phone versions,
+build hash, and any failures beside the checklist when you run it.
+
+Use a build from the current commit (`scripts/check.sh` passes; note APK path/size/SHA-256
+from its output).
+
+## 1. Windows host build and startup
+
+- [ ] `cargo build -p deck-host --release` succeeds on Windows with MSVC Build Tools; binary
+      exists at `target\release\deck-host.exe`.
+- [ ] `.\target\release\deck-host.exe --help` shows the documented flags
+      (`--data-dir`, `--config`, `--macros`, `--bind`, `--dev`, `--advertise`).
+- [ ] First real-mode run creates `%LOCALAPPDATA%\deck\config.toml`, `macros.toml`,
+      `identity\host.json`, and prints host id/name, `Mode: live`, fingerprint, addresses,
+      reprint timing, terminal QR, and `Pairing link: deck://pair?...`.
+- [ ] Second run reuses the same `host_id`/fingerprint and does not overwrite config/macros.
+- [ ] `--dev --data-dir .deck-dev --bind 127.0.0.1:47653` runs with `Mode: dev (simulated)`,
+      creates the two dev sample macros, and shows clearly labeled simulated usage/system.
+- [ ] Ctrl+C stops the host cleanly.
+- [ ] `RUST_LOG=info` logs contain no tokens, credentials, typed text, or macro output.
+
+## 2. Firewall and LAN reachability
+
+- [ ] Windows Firewall has an inbound TCP 47653 rule for the **Private** profile only (no
+      Public rule, no router port-forwarding).
+- [ ] Phone and PC are on the same LAN/Wi-Fi; client isolation is off.
+- [ ] QR `Addresses:` line lists an address the phone can reach (or use
+      `--advertise <pc-lan-ip>:47653` / `host.advertised_addrs`).
+- [ ] Loopback binding `127.0.0.1:47653` is reachable from an emulator/local test only, not
+      from a physical phone (expected failure).
+
+## 3. Real providers and manual refresh
+
+- [ ] Claude: after Claude Code login, Usage shows real 5-hour/Weekly (and any
+      `seven_day_*`) windows with reset times; after a poll or **Refresh** the update time and
+      data change. Expired login shows `Sign in needed` with the refresh instruction, and
+      refreshing Claude Code login recovers on the next poll/Refresh.
+- [ ] OpenCode Go: with `OPENCODE_API_KEY` set in the environment of the host process (new
+      terminal after `setx`), Usage shows rolling/weekly/monthly windows and plan if present.
+      Missing/empty or rejected key shows `Sign in needed` with guidance and no key text.
+- [ ] Antigravity: with CLI 1.5.22+ and a quota-supporting login, `agy usage --json` works
+      and the Usage page shows the groups/windows and reset times. API-key-only login does
+      not supply quotas (expected error/unavailable state), and a missing `agy` shows
+      `Unavailable` with install guidance.
+- [ ] Manual **Refresh** per provider updates state; tapping again immediately is rejected
+      with the rate-limit notice (5 s cooldown). **Refresh all** behaves as expected.
+- [ ] Stop/disable a provider or simulate failure (for example temporarily unset the key):
+      previous windows stay visible marked `Stale`, not empty or fabricated.
+- [ ] Host restart reloads cached usage as `Stale` and then refreshes (`cache\usage.bin`).
+
+## 4. LibreHardwareMonitor sensors (optional; admin if needed)
+
+- [ ] Run LibreHardwareMonitor (admin if required for motherboard/CPU sensors) with Remote
+      Web Server enabled; `http://127.0.0.1:8085/data.json` loads in a PC browser.
+- [ ] With `system.lhm_url = "http://127.0.0.1:8085/data.json"`, System shows temperature
+      (°C), fan (RPM), and other supported sensors (W, %, V, MHz); no `N/A`/disabled entries
+      appear as sensors.
+- [ ] Without LHM running (or with `lhm_url` unset), base CPU/memory/network/disk/uptime
+      still update and sensors are honestly empty ("No temperature or fan sensors reported.").
+
+## 5. Macros on Windows
+
+- [ ] Add harmless test macros to `macros.toml` (or use examples): success (`cmd /C echo
+      hello`), confirm-required (`confirm = true`), failure (`cmd /C exit 3`), timeout
+      (long-running command with short `timeout_secs` that spawns a child), busy (long macro
+      tapped again while running), and output (more than 8 KiB stdout/stderr).
+- [ ] Success shows `Succeeded`, exit 0, duration, and output tail.
+- [ ] Confirm macro shows a confirmation dialog; cancel sends nothing; confirm runs with the
+      flag and succeeds. A custom/forged client without `confirm_acknowledged` receives
+      `CONFIRM_REQUIRED` (covered by host tests; verify phone behavior is only UX).
+- [ ] Failure shows `Failed` with exit code 3 and combined stdout/stderr tail.
+- [ ] Timeout shows `Timed out` after the configured timeout and leaves no orphaned child
+      process (`tasklist` check; Windows `taskkill /T /F`).
+- [ ] Duplicate run while active is rejected/disabled (`BUSY`); concurrent runs beyond 4 are
+      rejected if tested with multiple macros.
+- [ ] Output tail is truncated to the last 8 KiB and contains the ending marker.
+- [ ] Macro metadata on the phone contains labels/colors/icons/groups, never command/args/
+      cwd/env; logs do not include macro output.
+- [ ] Edit `macros.toml`, restart host, confirm catalog updates; invalid TOML/duplicate id/
+      bad color fails startup with a clear error.
+
+## 6. Phone pairing: QR, paste, approval/denial
+
+- [ ] Fresh install opens the pairing screen with **Scan QR on PC** and **Paste pairing link**.
+- [ ] Camera permission prompt appears on first scan attempt; denying shows the manual-entry
+      flow and "Allow camera" retry; granting opens the preview.
+- [ ] Scanning the terminal QR pairs successfully; an unrelated QR shows an invalid-code
+      error and does not send a request.
+- [ ] Pasting the raw `deck://pair?...` link works; malformed/unknown-version/missing-field/
+      bad-address/bad-pin links are rejected.
+- [ ] After scanning/pasting, phone shows "Waiting for approval on your PC..." (host sent
+      `PairPending`), and host terminal shows the device name, requested scopes, and remote
+      address.
+- [ ] Answering `n`/Enter denies: phone shows "Denied on host", nothing is saved on phone,
+      and `devices.json` is unchanged.
+- [ ] Letting a QR expire/rotate, then using the old link: host rejects with the generic
+      "Pairing code invalid or expired"; phone shows failure; a fresh QR succeeds. Confirm
+      the terminal reprints a new QR/link at the expected interval (~240 s default).
+- [ ] Approving with `y` or `yes` saves the pairing, phone reconnects and authenticates, home
+      screen appears, and `devices.json` contains the new device with UUID id and all five
+      scopes.
+- [ ] Reused token cannot pair a second device; two simultaneous requests with one token
+      admit only one device (host test also covers this).
+
+## 7. Foreground notification and service
+
+- [ ] On Android 13+, notification permission is requested after pairing; granting shows the
+      ongoing low-importance notification ("Deck is keeping your PC connection ready"); denying
+      still allows the connection behavior as implemented.
+- [ ] Notification persists while app is backgrounded; tapping it returns to the app.
+- [ ] While paired, swiping the app away (where applicable) does not immediately drop the
+      foreground service/notification.
+- [ ] **Pages → Forget this PC** stops the foreground service and removes the notification.
+
+## 8. Reconnect behavior
+
+- [ ] Toggle phone Wi-Fi off and on: connection enters reconnecting state and returns to
+      Ready, resubscribing active page streams without duplicating events or losing the host.
+- [ ] Stop and restart `deck-host` (same data dir/identity): phone reconnects and
+      re-authenticates automatically; active page reloads current snapshot(s).
+- [ ] Change to an unreachable host address (e.g. PC off Wi-Fi): phone shows reconnecting/
+      failed state with backoff, not a crash.
+- [ ] Host identity regeneration (or removed device while host restarted) makes phone show
+      authentication failure and requires Forget + re-pair.
+
+## 9. Watch streams / traffic behavior
+
+- [ ] On Usage page, usage updates arrive; leaving the page (switch to Touchpad/Keyboard)
+      stops background usage updates visibly (no fresh usage arriving/displayed; confirm
+      with host debug logs or a local proxy if desired, no packet capture required).
+- [ ] System page streams ~1 Hz updates; leaving System stops background system pushes;
+      returning shows a fresh current snapshot immediately after Ack.
+- [ ] Macros page receives catalog and live run state; leaving and returning still shows the
+      current catalog and recent runs (Watch sends current state first).
+- [ ] Touchpad/Keyboard watch no streams (no usage/system/macros events while active).
+- [ ] Multiple phones (if available) watching pages independently receive events without
+      cross-talk; one device's requested scopes gate what it can request.
+
+## 10. Touchpad gestures and input (Windows)
+
+- [ ] One-finger drag moves the PC pointer with correct direction/relative scaling.
+- [ ] One-finger tap clicks left; two-finger tap clicks right; Left/Right buttons work.
+- [ ] Two-finger drag scrolls vertically/horizontally with expected direction; a gesture
+      that partially scrolls then transitions to a one-finger drag (or vice versa) does not
+      jump or leak fractional deltas (pointer and scroll accumulators stay isolated).
+- [ ] **Drag** lock presses and holds left mouse button; moving pointer drags items; tapping
+      **Drag on** releases. Switching pages while drag lock is active releases the left
+      button. Hiding the Touchpad page or disconnecting releases the left button.
+- [ ] Touchpad/Keyboard show a clear disabled message when not connected; inputs do nothing
+      while disconnected.
+
+## 11. Keyboard input
+
+- [ ] Typing in the text field and tapping **Send** injects the whole buffer as Unicode text
+      into the focused PC app and clears the buffer; IME Send action does the same.
+- [ ] **Backspace** edits the local buffer while non-empty; when empty it sends a host
+      backspace. Emoji/multi-byte characters delete as whole code points in the buffer.
+- [ ] Empty buffer cannot Send; oversized text (>4096 UTF-8 bytes) is rejected/does not
+      crash (verify phone behavior/notice).
+- [ ] Special keys grid (Esc, Tab, Enter, Backspace, Delete, Home, End, PgUp, PgDn, arrows)
+      work in a desktop text editor/browser.
+- [ ] Shortcut row (Copy, Paste, Cut, Undo, Redo, Select All, Save, Find, Alt+Tab) performs
+      the expected actions on ordinary desktop apps (with Ctrl on Windows).
+- [ ] Verify known UIPI limits: input does not target elevated windows or UAC/secure desktop
+      (expected limitation; document actual behavior, do not treat as a bug unless different).
+
+## 12. Pages sheet and layout persistence
+
+- [ ] Defaults are Usage, Macros, System, Touchpad, Keyboard, all visible, in that order.
+- [ ] Up/Down reorder tiles and tab bar immediately; disabled at list ends.
+- [ ] Hide/show toggles visibility; hiding the last visible page is refused/disabled with
+      the "At least one page stays visible" explanation. Hiding the active page falls back to
+      the first visible page.
+- [ ] Add macro page: blank title falls back to group name or "Macros"; optional title
+      trimmed/capped; group filter "All macros" or a specific group lists only that group's
+      macros; empty group shows a clear empty state.
+- [ ] Remove a macro page works; built-in pages cannot be removed. Removing the active macro
+      page selects a remaining visible page.
+- [ ] Reset pages asks for confirmation, restores defaults, removes custom macro pages.
+- [ ] Rotate device with the Pages sheet open, and background/restore the process while it is
+      open: layout edits are preserved, the sheet does not overwrite persisted custom layout
+      with defaults, and the draft does not revert from async DataStore writes.
+- [ ] Kill/relaunch the app: page layout persists in DataStore while pairing persists.
+- [ ] Forget this PC asks for confirmation, clears the paired-host record, stops the service,
+      and returns to onboarding; layout remains stored for the next pairing.
+
+## 13. Pairing lifecycle / host device removal
+
+- [ ] **Forget this PC** on phone: onboarding returns; host still lists old device in
+      `devices.json` (documented limitation).
+- [ ] Stop host, remove the phone's entry from `devices.json`, restart: phone shows
+      authentication failure and cannot connect; Forget + new QR pairing succeeds and creates
+      a new `device_id`.
+- [ ] Re-pair same phone without Forget (e.g. after host identity reset) works with fresh QR.
+
+## 14. Security negatives
+
+- [ ] Wrong certificate pin (tamper `fp` in a pasted `deck://pair` link / run a different
+      TLS server with the real host address) fails TLS and does not connect.
+- [ ] Wrong/unknown token, expired token, malformed scopes/name/key/signature in a custom
+      client are rejected with generic PairDecision/auth failures and connection close
+      (host integration tests cover protocol level; verify docs/behavior match).
+- [ ] Removed device cannot authenticate (`Authentication failed`).
+- [ ] Device with limited scopes (edit `devices.json` scope_numbers with host stopped, e.g.
+      only `1` = usage) can watch usage but gets `PERMISSION_DENIED` for system/macros/input
+      (verify via custom client or UI disabled state; host tests cover enforcement).
+- [ ] Input events without `INPUT_CONTROL` produce no host input and only a permission-denied
+      log; invalid input events are silently dropped and never logged with contents.
+- [ ] Logs/terminal/errors never show tokens, private keys, provider tokens/keys, typed text,
+      or macro output.
+
+## 15. Orientation and small-screen checks
+
+- [ ] Portrait and landscape on a small/large phone: no clipped primary controls; text
+      fields/buttons remain usable; scroll works on Usage, System, Macros, Keyboard, Pages,
+      Pairing and QR scanner.
+- [ ] Safe-area/edge-to-edge handling around status/navigation bars and camera cutouts.
+- [ ] Touch targets remain reasonably large (48dp+) and tab rail scrolls horizontally.
+
+## 16. Final UI polish items (Task 16, pending)
+
+The final presentation-only polish pass is planned after Task 15 and not completed here.
+When Task 16 runs, verify its `docs/ui-review.md` checklist on hardware as well:
+
+- [ ] Theme roles/typography/tabular numbers, spacing and corner-radius consistency, clear
+      state hierarchy on usage cards, system tiles/sparkline, macro grid/run card, touchpad
+      surface/drag state, keyboard spacing, Pages sheet/dialogs/snackbars.
+- [ ] Restrained motion honors reduced-motion settings (if implemented).
+- [ ] Rust CLI startup header/QR framing/approval prompt/`--help` presentation reviewed in a
+      real Windows terminal (including resizing/Unicode QR rendering).
+- [ ] Contrast/readability and accessibility labels checked on-device.
