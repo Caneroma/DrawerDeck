@@ -7,19 +7,6 @@ import kotlin.math.max
 
 /** Pure formatting helpers for the Usage page. No Compose or Android dependencies. */
 object UsageFormat {
-    fun freshness(updatedAtMs: Long, nowMs: Long, stale: Boolean = false): String {
-        if (updatedAtMs <= 0L) return "No successful update yet"
-        val diff = nowMs - updatedAtMs
-        val base = when {
-            diff <= 1_000L -> "Updated just now"
-            diff < 60_000L -> "Updated ${max(1L, diff / 1_000L)}s ago"
-            diff < 3_600_000L -> "Updated ${diff / 60_000L}m ago"
-            diff < 86_400_000L -> "Updated ${diff / 3_600_000L}h ago"
-            else -> "Updated ${diff / 86_400_000L}d ago"
-        }
-        return if (stale) "$base (stale)" else base
-    }
-
     fun resetCountdown(resetsAtMs: Long, nowMs: Long): String {
         if (resetsAtMs <= 0L) return "Reset time unknown"
         val diff = resetsAtMs - nowMs
@@ -69,15 +56,12 @@ object UsageFormat {
         }
     }
 
-    /** Label for a locked refresh button: "Wait 42s", "Wait 1m 05s". */
-    fun waitLabel(seconds: Int): String = "Wait ${countdown(seconds)}"
-
-    /** "Next check in 4m 12s" while the host's next scheduled check is in the future. */
-    fun nextCheckLabel(nextRefreshAtMs: Long, nowMs: Long): String? {
-        if (nextRefreshAtMs <= nowMs) return null
-        val seconds = ((nextRefreshAtMs - nowMs + 999L) / 1_000L).toInt()
-        return "Next check in ${countdown(seconds)}"
-    }
+    /**
+     * Accessible name for a refresh icon button. "Refresh" when it is available,
+     * "Refresh, available in 42s" or "Refresh, available in 1m 05s" while it is locked.
+     */
+    fun refreshDescription(remainingSeconds: Int, action: String = "Refresh"): String =
+        if (remainingSeconds <= 0) action else "$action, available in ${countdown(remainingSeconds)}"
 
     /** Layout for one provider: a full card, or a compact row for providers that are not available. */
     enum class ProviderRow { FULL_CARD, NOT_AVAILABLE }

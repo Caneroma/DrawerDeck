@@ -215,6 +215,19 @@ background, the surface and the raised surface. At 34 percent it reached 2.83:1 
 so the alpha is 40 percent (3.48, 3.52 and 3.49). Labels must reach 4.5:1 on the raised fill: lime
 14.64, danger 6.13 and cream on the pressed fill 13.31. `ContrastTest` enforces these pairs.
 
+### Usage page
+
+- Refresh is an icon everywhere (`DeckIconButton`, Accent tone): one at the top right of each card
+  header after the state badge, one in the header for `Refresh all providers`, and one on each
+  not-available row named `Check again`. The icon is 40 dp (36 dp compact) with the gear's raised
+  fill and outline, inside a 48 dp touch target.
+- While the lock runs the icon is disabled at 45 percent alpha and its accessible name reads
+  `Refresh, available in 42s`, with the state `Locked`. A tap turns the icon once in 600 ms, unless the
+  system animator scale is 0. The rate limit notice is still a snackbar.
+- Cards no longer show `Updated ... ago` or `Next check in` lines. The state badge (Live, Stale, Sign in
+  needed) and the warning banner carry the status.
+- Each card header reserves a 28 dp logo slot at the start for a later change. It draws nothing yet.
+
 ### Landscape rules
 
 - Touchpad, landscape: the pad takes the remaining width. A 112 dp column on the right holds Left,

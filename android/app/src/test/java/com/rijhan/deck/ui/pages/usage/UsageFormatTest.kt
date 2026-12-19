@@ -6,45 +6,9 @@ import com.rijhan.deck.proto.UsageState
 import com.rijhan.deck.proto.UsageWindow
 import com.rijhan.deck.proto.WindowStatus
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class UsageFormatTest {
-    @Test
-    fun freshnessHandlesMissingAndFutureTimestamps() {
-        assertEquals("No successful update yet", UsageFormat.freshness(0, 10_000))
-        assertEquals("No successful update yet", UsageFormat.freshness(-5, 10_000))
-        assertEquals("No successful update yet", UsageFormat.freshness(0, 10_000, stale = true))
-        assertEquals("Updated just now", UsageFormat.freshness(10_000, 9_000))
-        assertEquals("Updated just now", UsageFormat.freshness(10_000, 10_000))
-    }
-
-    @Test
-    fun freshnessFormatsSecondsMinutesHoursAndDays() {
-        val t = 1_700_000_000_000L
-        assertEquals("Updated just now", UsageFormat.freshness(t, t + 1_000))
-        assertEquals("Updated 1s ago", UsageFormat.freshness(t, t + 1_001))
-        assertEquals("Updated 12s ago", UsageFormat.freshness(t, t + 12_900))
-        assertEquals("Updated 45s ago", UsageFormat.freshness(t, t + 45_900))
-        assertEquals("Updated 59s ago", UsageFormat.freshness(t, t + 59_999))
-        assertEquals("Updated 1m ago", UsageFormat.freshness(t, t + 60_000))
-        assertEquals("Updated 4m ago", UsageFormat.freshness(t, t + 4 * 60_000 + 30_000))
-        assertEquals("Updated 59m ago", UsageFormat.freshness(t, t + 3_599_999))
-        assertEquals("Updated 1h ago", UsageFormat.freshness(t, t + 3_600_000))
-        assertEquals("Updated 23h ago", UsageFormat.freshness(t, t + 86_399_999))
-        assertEquals("Updated 1d ago", UsageFormat.freshness(t, t + 86_400_000))
-        assertEquals("Updated 2d ago", UsageFormat.freshness(t, t + 2 * 86_400_000 + 123))
-    }
-
-    @Test
-    fun freshnessAppendsStaleSuffixOnlyWhenThereIsAnUpdate() {
-        val t = 1_700_000_000_000L
-        assertEquals("Updated just now (stale)", UsageFormat.freshness(t, t + 500, stale = true))
-        assertEquals("Updated 12s ago (stale)", UsageFormat.freshness(t, t + 12_500, stale = true))
-        assertEquals("Updated 4m ago (stale)", UsageFormat.freshness(t, t + 4 * 60_000, stale = true))
-        assertEquals("Updated 2d ago (stale)", UsageFormat.freshness(t, t + 2 * 86_400_000, stale = true))
-    }
-
     @Test
     fun resetCountdownHandlesUnknownAndPastTimes() {
         val now = 1_700_000_000_000L
@@ -130,13 +94,14 @@ class UsageFormatTest {
     }
 
     @Test
-    fun waitAndNextCheckLabelsReadPlainly() {
-        assertEquals("Wait 42s", UsageFormat.waitLabel(42))
-        assertEquals("Wait 1m 05s", UsageFormat.waitLabel(65))
-        assertEquals("Next check in 4m 12s", UsageFormat.nextCheckLabel(nextRefreshAtMs = 252_000L, nowMs = 0L))
-        assertEquals("Next check in 1s", UsageFormat.nextCheckLabel(nextRefreshAtMs = 1_001L, nowMs = 1_000L))
-        assertNull(UsageFormat.nextCheckLabel(nextRefreshAtMs = 1_000L, nowMs = 1_000L))
-        assertNull(UsageFormat.nextCheckLabel(nextRefreshAtMs = 0L, nowMs = 1_000L))
+    fun refreshDescriptionSaysWhenALockedButtonIsAvailable() {
+        assertEquals("Refresh", UsageFormat.refreshDescription(0))
+        assertEquals("Refresh", UsageFormat.refreshDescription(-3))
+        assertEquals("Refresh, available in 42s", UsageFormat.refreshDescription(42))
+        assertEquals("Refresh, available in 1m 05s", UsageFormat.refreshDescription(65))
+        assertEquals("Check again", UsageFormat.refreshDescription(0, action = "Check again"))
+        assertEquals("Check again, available in 9s", UsageFormat.refreshDescription(9, action = "Check again"))
+        assertEquals("Refresh all providers, available in 1m 00s", UsageFormat.refreshDescription(60, action = "Refresh all providers"))
     }
 
     @Test

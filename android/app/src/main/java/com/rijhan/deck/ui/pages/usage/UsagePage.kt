@@ -2,6 +2,7 @@ package com.rijhan.deck.ui.pages.usage
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -22,10 +24,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.rijhan.deck.core.control.refreshLockRemainingSeconds
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.proto.ProviderUsage
@@ -33,12 +33,9 @@ import com.rijhan.deck.proto.UsageSnapshot
 import com.rijhan.deck.proto.UsageState
 import com.rijhan.deck.proto.UsageWindow
 import com.rijhan.deck.proto.WindowStatus
-import com.rijhan.deck.ui.components.DeckButtonTone
 import com.rijhan.deck.ui.components.DeckCard
 import com.rijhan.deck.ui.components.DeckInfoBanner
 import com.rijhan.deck.ui.components.DeckMicroLabel
-import com.rijhan.deck.ui.components.DeckQuietButton
-import com.rijhan.deck.ui.components.rememberQuietActionWidth
 import com.rijhan.deck.ui.components.EmptyState
 import com.rijhan.deck.ui.components.Meter
 import com.rijhan.deck.ui.components.StatusBadge
@@ -59,14 +56,7 @@ import kotlinx.coroutines.delay
 
 private val ProviderCardMinWidthDp = 300
 private val CompactRowShape = RoundedCornerShape(16.dp)
-/** Widest countdown label; sets the minimum width of refresh buttons so they do not jump. */
-internal const val LongestWaitLabel = "Wait 1m 05s"
-
-internal val WaitLabelStyle = DeckMonoNumeric.copy(
-    fontSize = 14.sp,
-    lineHeight = 18.sp,
-    fontWeight = FontWeight.Medium,
-)
+private val ProviderLogoSlotSize = 28.dp
 
 /** Epoch milliseconds that tick once a second while a usage snapshot is shown. */
 @Composable
@@ -218,14 +208,12 @@ private fun NotAvailableRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            DeckQuietButton(
-                text = if (waitSeconds > 0) UsageFormat.waitLabel(waitSeconds) else "Check again",
+            RefreshIconButton(
+                label = "Check again",
+                waitSeconds = waitSeconds,
+                available = ready,
                 onClick = onCheckAgain,
-                enabled = ready && waitSeconds == 0,
-                tone = DeckButtonTone.Accent,
                 compact = true,
-                minWidth = rememberQuietActionWidth(LongestWaitLabel, WaitLabelStyle),
-                labelStyle = if (waitSeconds > 0) WaitLabelStyle else null,
             )
         }
     }
@@ -250,12 +238,6 @@ private fun ProviderCard(
         UsageState.UNRECOGNIZED,
         -> DeckMuted
     }
-    val freshness = UsageFormat.freshness(
-        updatedAtMs = provider.updatedAtMs,
-        nowMs = nowMs,
-        stale = provider.state == UsageState.USAGE_STATE_STALE,
-    )
-    val nextCheck = UsageFormat.nextCheckLabel(provider.nextRefreshAtMs, nowMs)
     val message = provider.message
     val bannerText = when {
         provider.state == UsageState.USAGE_STATE_OK -> null
@@ -282,6 +264,7 @@ private fun ProviderCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            ProviderLogoSlot()
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(DeckSpacing.xxs),
@@ -303,38 +286,12 @@ private fun ProviderCard(
                 text = UsageFormat.statusLabel(provider.state),
                 color = badgeColor,
             )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(DeckSpacing.xxs),
-            ) {
-                Text(
-                    text = freshness,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = DeckMuted,
-                )
-                if (nextCheck != null) {
-                    Text(
-                        text = nextCheck,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = DeckFaintMuted,
-                    )
-                }
-            }
-            DeckQuietButton(
-                text = if (waitSeconds > 0) UsageFormat.waitLabel(waitSeconds) else "Refresh",
+            RefreshIconButton(
+                label = "Refresh",
+                waitSeconds = waitSeconds,
+                available = ready,
                 onClick = onRefresh,
-                enabled = ready && waitSeconds == 0,
-                tone = DeckButtonTone.Accent,
                 compact = true,
-                minWidth = rememberQuietActionWidth(LongestWaitLabel, WaitLabelStyle),
-                labelStyle = if (waitSeconds > 0) WaitLabelStyle else null,
             )
         }
 
@@ -370,6 +327,12 @@ private fun ProviderCard(
             }
         }
     }
+}
+
+/** Reserved space at the start of a card header for the provider logo. Draws nothing yet. */
+@Composable
+private fun ProviderLogoSlot() {
+    Box(modifier = Modifier.size(ProviderLogoSlotSize))
 }
 
 @Composable

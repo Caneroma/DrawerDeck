@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -39,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -51,10 +53,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -668,8 +673,7 @@ private fun deckActionLabelStyle(): TextStyle =
 /**
  * Text action with a raised fill and 1dp outline. [tone] picks the label and outline colour.
  * [compact] gives the 36dp visible height used inside cards. The touch target is at least
- * [minHeight] tall and [minWidth] wide. Use [minWidth] with [rememberQuietActionWidth] when the
- * label changes length, such as a refresh countdown, so the button does not jump.
+ * [minHeight] tall and [minWidth] wide.
  */
 @Composable
 fun DeckQuietButton(
@@ -756,16 +760,72 @@ fun DeckActionPill(
     }
 }
 
+private const val DeckIconDisabledAlpha = 0.45f
+
 /**
- * Width of [label] in [style] plus the horizontal padding of a quiet action. Pass it as
- * `minWidth` so a label that changes length (a countdown) keeps the button width steady.
+ * Icon-only low emphasis action in the header gear style: a 40dp circle (36dp when [compact])
+ * with a raised fill and 1dp outline, inside a 48dp touch target. The icon takes the label
+ * colour of [tone]. [contentDescription] is what assistive tech reads, and [stateDescription]
+ * says why the button is unavailable. [iconModifier] lets the caller animate the glyph.
  */
 @Composable
-fun rememberQuietActionWidth(label: String, style: TextStyle): Dp {
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    val labelWidthPx = measurer.measure(text = label, style = style, maxLines = 1).size.width
-    return with(density) { labelWidthPx.toDp() } + DeckSpacing.md * 2f
+fun DeckIconButton(
+    icon: Painter,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    tone: DeckButtonTone = DeckButtonTone.Neutral,
+    compact: Boolean = false,
+    stateDescription: String? = null,
+    iconModifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val animatedFill by animateColorAsState(
+        targetValue = if (enabled && pressed) DeckSurfaceHighest else DeckSurfaceRaised,
+        animationSpec = tween(durationMillis = 100, easing = FastOutSlowInEasing),
+        label = "iconButtonFill",
+    )
+    val label = contentDescription
+    val state = stateDescription
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .semantics {
+                this.contentDescription = label
+                if (state != null) this.stateDescription = state
+                role = Role.Button
+            }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(if (compact) 36.dp else 40.dp)
+                .alpha(if (enabled) 1f else DeckIconDisabledAlpha)
+                .pressScale(interaction, enabled)
+                .clip(CircleShape)
+                .background(animatedFill, CircleShape)
+                .border(1.dp, tone.outlineColor(), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = icon,
+                contentDescription = null,
+                tint = tone.labelColor(),
+                modifier = Modifier
+                    .size(22.dp)
+                    .then(iconModifier),
+            )
+        }
+    }
 }
 
 /** Tactile keycap: tonal surface, 12dp radius, top-edge highlight, press scale. */
