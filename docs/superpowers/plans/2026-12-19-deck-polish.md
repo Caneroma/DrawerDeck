@@ -552,6 +552,25 @@
 
 ---
 
+### Task 24: System page, one Disk space card with a volumes drop-down, CPU and GPU side by side in landscape (user request)
+
+**Why:** After Task 20 the Storage card still shows one row per merged volume plus its note ("/ +6 more mounts"), and in landscape the CPU card takes the whole first row. The user wants the volumes consolidated into one Disk space summary with the detail behind a drop-down, and CPU and GPU sharing a row in landscape.
+
+**Files:** `ui/pages/system/{SystemSections,SystemSectionCards,SystemPage}.kt`, `SystemSectionsTest.kt`, `docs/ui-review.md` (update the System subsection). Android only.
+
+**Requirements:**
+1. Storage becomes a card titled `Disk space` (micro label), with the hottest drive temperature in the header as now. Body: ONE summary: used of total across the primary (distinct, real) volumes after the Task 20 merge and hide rules (sum their `used` and `total`), a large percent figure (same style as the Memory card), the line `218.6 GiB of 476.4 GiB used`, and one meter with the existing thresholds (lime, amber from 85 percent, red from 95 percent). A pure function `diskSummary(volumeView): DiskSummary(usedBytes, totalBytes, percent, volumeCount, mountCount)` with tests (one volume, several distinct volumes summed, merged mounts counted once, none).
+2. Under the summary, a drop-down row `Volumes` with the count (`Volumes · 3`; count = primary volumes plus hidden and merged-away mounts) and a Canvas chevron, collapsed by default, `rememberSaveable`, 48dp `Role.Button` target, `stateDescription` expanded or collapsed, same visual pattern as the `Other sensors` header. When expanded it lists, first, each primary volume as a row (mount path with the `+N more mounts` note, used of total, meter) and then a muted `Also mounted` sub-heading with the hidden and merged-away mounts (mount path left, used of total right, no meters). The row is hidden when there is only one primary volume and nothing else is mounted.
+3. Remove the `Other volumes` sub-group from the `Other sensors` card (the same data now lives in the drop-down), and drop those rows from its count. Keep the one-item-exactly-once invariant test (every disk appears exactly once across the summary rows, the drop-down rows and `Other sensors`), updated to the new places, and re-run it on the real ten-mount list from Task 20.
+4. Landscape and wide layouts: CPU and GPU sit side by side in the first row, each taking half the width (so the CPU card no longer spans the full row). Replace `cpuSpansFullWidth` with a pure `primarySpans(sections: List<HardwareSection>, columns: Int): List<Int>` (span per section) with these rules: with 1 column everything spans 1; with 2 or more columns CPU and GPU are placed first and adjacent when both exist, with the remaining sections (Memory, Disk space, Network) flowing in order after them; when there is no GPU CPU spans the full row in landscape only if fewer than 3 primary sections exist, otherwise it takes one cell. The `Other sensors` card and the footer keep spanning the full width. Test the rules for columns 1, 2 and 3 with and without GPU. The compact CPU sparkline must fit a half-width card (it already uses fixed dp heights).
+5. Portrait behaviour unchanged except the Disk space card.
+
+**Verify:** Android gate.
+
+**Commit:** `android: disk space summary with volumes drop-down and CPU beside GPU in landscape`
+
+---
+
 ### Task 16: Documentation and honesty pass
 
 **Files:** `README.md`, `docs/{setup,development,security,smoke-test,ui-review}.md`, `docs/compatibility.md` (from Task 7), `AGENTS.md` (layout and commands only), `examples/*`.
