@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -41,13 +40,14 @@ import com.rijhan.deck.ui.theme.DeckPalettes
 import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckSpacing
 
-private val ThemeCardHeight = 56.dp
+private val ThemeCardHeight = 52.dp
 private val ThemeCardShape = RoundedCornerShape(12.dp)
 private val SwatchSize = 12.dp
 
 /**
- * APPEARANCE section of the settings sheet: one card per colour theme, two per row.
- * Selecting a card applies the theme at once and reports the id through [onThemeSelect] to be saved.
+ * APPEARANCE section of the settings sheet: one full width card per colour theme, one per row, so
+ * every theme name is shown in full. Selecting a card applies the theme at once and reports the id
+ * through [onThemeSelect] to be saved.
  */
 @Composable
 fun AppearanceSection(
@@ -56,26 +56,16 @@ fun AppearanceSection(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(DeckSpacing.sm)) {
         DeckMicroLabel(text = "APPEARANCE")
-        DeckPalettes.all.chunked(2).forEach { pair ->
-            Row(
+        DeckPalettes.all.forEach { palette ->
+            ThemeCard(
+                palette = palette,
+                selected = palette.id == themeId,
+                onSelect = {
+                    DeckPaletteState.current = palette
+                    onThemeSelect(palette.id)
+                },
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
-            ) {
-                pair.forEach { palette ->
-                    ThemeCard(
-                        palette = palette,
-                        selected = palette.id == themeId,
-                        onSelect = {
-                            DeckPaletteState.current = palette
-                            onThemeSelect(palette.id)
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                if (pair.size == 1) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
-            }
+            )
         }
     }
 }
@@ -111,13 +101,13 @@ private fun ThemeCard(
                 indication = LocalIndication.current,
             )
             .semantics { contentDescription = palette.name }
-            .padding(horizontal = DeckSpacing.md),
+            .padding(horizontal = DeckSpacing.lg),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
     ) {
         Text(
             text = palette.name,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyLarge,
             color = palette.text,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

@@ -62,6 +62,12 @@ outline alpha. Hairline (text at 10 percent), strong hairline (20 percent), outl
 `outlineAlpha`, 40 percent unless the contrast rule needs more), camera scrim (background at 80 percent)
 and sheet scrim (background at 70 percent) are derived from those fields.
 
+The picker is one full width card per theme, one per row, so every name is shown in full. Each card is
+52 dp tall and paints the theme's own background, outline and text colour. It has the name on the left
+and three 12 dp swatches (accent, surface, text) and a check mark on the right. The selected card has a
+2 dp border in the current accent. Each card is a `Role.RadioButton` with the theme name as its description.
+`PalettesTest` keeps every name at 22 characters or fewer.
+
 `DeckPaletteState.current` holds the active palette. The root in `MainActivity` writes it from the
 saved `themeId` in a `SideEffect` above `DeckTheme`. `DeckTheme` builds the Material colour scheme
 from it. The picker in the settings sheet applies a theme as soon as it is tapped and saves it through

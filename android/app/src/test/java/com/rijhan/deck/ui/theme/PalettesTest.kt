@@ -70,6 +70,17 @@ class PalettesTest {
     }
 
     @Test
+    fun paletteNamesFitOneFullWidthCardPerRow() {
+        // The picker shows each name in full, one card per row, so names must stay short.
+        for (palette in DeckPalettes.all) {
+            assertTrue(
+                "${palette.id}: name '${palette.name}' is longer than 22 characters",
+                palette.name.length <= 22,
+            )
+        }
+    }
+
+    @Test
     fun byIdFindsThemeAndFallsBackToDeck() {
         assertEquals("nord", DeckPalettes.byId("nord").id)
         assertEquals(DeckPalettes.Deck, DeckPalettes.byId("missing"))
