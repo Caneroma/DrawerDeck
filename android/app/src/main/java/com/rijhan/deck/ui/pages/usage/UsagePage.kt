@@ -1,14 +1,17 @@
 package com.rijhan.deck.ui.pages.usage
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +27,7 @@ import com.rijhan.deck.proto.UsageSnapshot
 import com.rijhan.deck.proto.UsageState
 import com.rijhan.deck.proto.UsageWindow
 import com.rijhan.deck.proto.WindowStatus
+import com.rijhan.deck.ui.layout.columnsFor
 import com.rijhan.deck.ui.components.DeckCard
 import com.rijhan.deck.ui.components.DeckInfoBanner
 import com.rijhan.deck.ui.components.DeckMicroLabel
@@ -42,6 +46,8 @@ import com.rijhan.deck.ui.theme.DeckWarning
 import java.util.Locale
 import kotlinx.coroutines.delay
 
+private val ProviderCardMinWidthDp = 320
+
 @Composable
 fun UsagePage(
     usage: UsageSnapshot?,
@@ -57,68 +63,86 @@ fun UsagePage(
     }
     val ready = connection is ConnectionState.Ready
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = DeckSpacing.screenGutter,
-            end = DeckSpacing.screenGutter,
-            top = DeckSpacing.md,
-            bottom = DeckSpacing.xxl,
-        ),
-        verticalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),
-    ) {
-        item(key = "usage-header") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = DeckSpacing.xxs),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
-            ) {
-                Text(
-                    text = "Agent usage",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = DeckText,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                DeckQuietButton(
-                    text = "Refresh all",
-                    onClick = { onRefresh(null) },
-                    enabled = ready,
-                )
-            }
-        }
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val columns = columnsFor(
+            contentWidthDp = (maxWidth - DeckSpacing.screenGutter * 2).value.toInt(),
+            minCardDp = ProviderCardMinWidthDp,
+        )
 
-        if (usage == null) {
-            item(key = "usage-empty") {
-                EmptyState(
-                    title = "No usage yet",
-                    body = "Connect to your PC and keep this page open. " +
-                        "Usage appears as soon as the host refreshes.",
-                )
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(columns),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = DeckSpacing.screenGutter,
+                end = DeckSpacing.screenGutter,
+                top = DeckSpacing.md,
+                bottom = DeckSpacing.xxl,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),
+            verticalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),
+        ) {
+            item(
+                key = "usage-header",
+                span = { GridItemSpan(maxLineSpan) },
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = DeckSpacing.xxs),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
+                ) {
+                    Text(
+                        text = "Agent usage",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = DeckText,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    DeckQuietButton(
+                        text = "Refresh all",
+                        onClick = { onRefresh(null) },
+                        enabled = ready,
+                    )
+                }
             }
-        } else if (usage.providersList.isEmpty()) {
-            item(key = "usage-no-providers") {
-                EmptyState(
-                    title = "No providers reported",
-                    body = "The host did not include any usage providers in its latest snapshot.",
-                )
-            }
-        } else {
-            itemsIndexed(
-                items = usage.providersList,
-                key = { index, provider ->
-                    if (provider.id.isNotBlank()) provider.id else "provider-$index"
-                },
-            ) { _, provider ->
-                ProviderCard(
-                    provider = provider,
-                    nowMs = nowMs,
-                    ready = ready,
-                    onRefresh = onRefresh,
-                )
+
+            if (usage == null) {
+                item(
+                    key = "usage-empty",
+                    span = { GridItemSpan(maxLineSpan) },
+                ) {
+                    EmptyState(
+                        title = "No usage yet",
+                        body = "Connect to your PC and keep this page open. " +
+                            "Usage appears as soon as the host refreshes.",
+                    )
+                }
+            } else if (usage.providersList.isEmpty()) {
+                item(
+                    key = "usage-no-providers",
+                    span = { GridItemSpan(maxLineSpan) },
+                ) {
+                    EmptyState(
+                        title = "No providers reported",
+                        body = "The host did not include any usage providers in its latest snapshot.",
+                    )
+                }
+            } else {
+                itemsIndexed(
+                    items = usage.providersList,
+                    key = { index, provider ->
+                        if (provider.id.isNotBlank()) provider.id else "provider-$index"
+                    },
+                ) { _, provider ->
+                    ProviderCard(
+                        provider = provider,
+                        nowMs = nowMs,
+                        ready = ready,
+                        onRefresh = onRefresh,
+                    )
+                }
             }
         }
     }

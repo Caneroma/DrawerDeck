@@ -2,19 +2,20 @@ package com.rijhan.deck.ui.pages.system
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,6 +44,7 @@ import com.rijhan.deck.ui.components.DeckMicroLabel
 import com.rijhan.deck.ui.components.EmptyState
 import com.rijhan.deck.ui.components.Meter
 import com.rijhan.deck.ui.components.SectionHeader
+import com.rijhan.deck.ui.layout.columnsFor
 import com.rijhan.deck.ui.theme.DeckHairline
 import com.rijhan.deck.ui.theme.DeckHairlineStrong
 import com.rijhan.deck.ui.theme.DeckMonoHero
@@ -53,6 +55,11 @@ import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckText
 import kotlin.math.roundToInt
+
+private const val SpanUnits = 6
+private const val TileMinWidthDp = 220
+private const val ListMinWidthDp = 320
+private val TileMinHeight = 120.dp
 
 @Composable
 fun SystemPage(
@@ -75,70 +82,88 @@ fun SystemPage(
         }
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = DeckSpacing.screenGutter,
-            end = DeckSpacing.screenGutter,
-            top = DeckSpacing.md,
-            bottom = DeckSpacing.xxl,
-        ),
-        verticalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),
-    ) {
-        item(key = "system-header") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = DeckSpacing.xxs),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "System",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = DeckText,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                )
-            }
-        }
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val contentWidthDp = (maxWidth - DeckSpacing.screenGutter * 2).value.toInt()
+        val tileSpan = SpanUnits / columnsFor(contentWidthDp, TileMinWidthDp)
+        val listSpan = SpanUnits / columnsFor(contentWidthDp, ListMinWidthDp)
 
-        if (system == null) {
-            item(key = "system-empty") {
-                EmptyState(
-                    title = "Waiting for PC metrics",
-                    body = "Live CPU, memory, network, and hardware readings " +
-                        "appear while this page is open.",
-                )
-            }
-            if (connection !is ConnectionState.Ready) {
-                item(key = "system-connection") {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(SpanUnits),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = DeckSpacing.screenGutter,
+                end = DeckSpacing.screenGutter,
+                top = DeckSpacing.md,
+                bottom = DeckSpacing.xxl,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),
+            verticalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),
+        ) {
+            item(
+                key = "system-header",
+                span = { GridItemSpan(maxLineSpan) },
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = DeckSpacing.xxs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        text = "Waiting for the host connection to become ready.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = DeckMuted,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = DeckSpacing.lg),
+                        text = "System",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = DeckText,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
                     )
                 }
             }
-        } else {
-            val sensors = system.sensorsList
-            val disks = system.disksList
-            val cpuPercent = if (system.cpuUsagePercent.isFinite()) {
-                system.cpuUsagePercent.coerceIn(0.0, 100.0)
-            } else {
-                0.0
-            }
-            val gpuUsage = system.gpuUsagePercent.takeIf {
-                system.hasGpuUsagePercent() && it.isFinite()
-            }
-            val gpuTemp = SystemFormat.primaryGpuTemp(sensors)
-            val cpuTemp = SystemFormat.primaryCpuTemp(sensors)
 
-            item(key = "system-tiles") {
-                Column(verticalArrangement = Arrangement.spacedBy(DeckSpacing.md)) {
+            if (system == null) {
+                item(
+                    key = "system-empty",
+                    span = { GridItemSpan(maxLineSpan) },
+                ) {
+                    EmptyState(
+                        title = "Waiting for PC metrics",
+                        body = "Live CPU, memory, network, and hardware readings " +
+                            "appear while this page is open.",
+                    )
+                }
+                if (connection !is ConnectionState.Ready) {
+                    item(
+                        key = "system-connection",
+                        span = { GridItemSpan(maxLineSpan) },
+                    ) {
+                        Text(
+                            text = "Waiting for the host connection to become ready.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DeckMuted,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = DeckSpacing.lg),
+                        )
+                    }
+                }
+            } else {
+                val sensors = system.sensorsList
+                val disks = system.disksList
+                val cpuPercent = if (system.cpuUsagePercent.isFinite()) {
+                    system.cpuUsagePercent.coerceIn(0.0, 100.0)
+                } else {
+                    0.0
+                }
+                val gpuUsage = system.gpuUsagePercent.takeIf {
+                    system.hasGpuUsagePercent() && it.isFinite()
+                }
+                val gpuTemp = SystemFormat.primaryGpuTemp(sensors)
+                val cpuTemp = SystemFormat.primaryCpuTemp(sensors)
+
+                item(
+                    key = "system-cpu",
+                    span = { GridItemSpan(maxLineSpan) },
+                ) {
                     DeckCard(
                         modifier = Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(DeckSpacing.xl),
@@ -187,46 +212,53 @@ fun SystemPage(
                                 .height(62.dp),
                         )
                     }
+                }
 
-                    Row(
+                item(
+                    key = "system-memory",
+                    span = { GridItemSpan(tileSpan) },
+                ) {
+                    SecondaryTile(
+                        title = "Memory",
+                        value = SystemFormat.bytesGiB(system.memoryUsedBytes),
+                        caption = "of ${SystemFormat.bytesGiB(system.memoryTotalBytes)} · " +
+                            "${SystemFormat.memoryPercent(system.memoryUsedBytes, system.memoryTotalBytes)}%",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                item(
+                    key = "system-gpu",
+                    span = { GridItemSpan(tileSpan) },
+                ) {
+                    val gpuValue: String
+                    val gpuCaption: String
+                    if (gpuUsage != null) {
+                        gpuValue = "${gpuUsage.roundToInt()}%"
+                        gpuCaption = "Load"
+                    } else if (gpuTemp != null) {
+                        gpuValue = SystemFormat.sensorValue(gpuTemp)
+                        gpuCaption = "Temp"
+                    } else {
+                        gpuValue = "—"
+                        gpuCaption = "No GPU sensor"
+                    }
+                    SecondaryTile(
+                        title = "GPU",
+                        value = gpuValue,
+                        caption = gpuCaption,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                item(
+                    key = "system-cpu-temp",
+                    span = { GridItemSpan(tileSpan) },
+                ) {
+                    DeckCard(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.spacedBy(DeckSpacing.md),
-                    ) {
-                        SecondaryTile(
-                            title = "Memory",
-                            value = SystemFormat.bytesGiB(system.memoryUsedBytes),
-                            caption = "of ${SystemFormat.bytesGiB(system.memoryTotalBytes)} · " +
-                                "${SystemFormat.memoryPercent(system.memoryUsedBytes, system.memoryTotalBytes)}%",
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                        )
-                        val gpuValue: String
-                        val gpuCaption: String
-                        if (gpuUsage != null) {
-                            gpuValue = "${gpuUsage.roundToInt()}%"
-                            gpuCaption = "Load"
-                        } else if (gpuTemp != null) {
-                            gpuValue = SystemFormat.sensorValue(gpuTemp)
-                            gpuCaption = "Temp"
-                        } else {
-                            gpuValue = "—"
-                            gpuCaption = "No GPU sensor"
-                        }
-                        SecondaryTile(
-                            title = "GPU",
-                            value = gpuValue,
-                            caption = gpuCaption,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                        )
-                    }
-
-                    DeckCard(
-                        modifier = Modifier.fillMaxWidth(),
+                            .heightIn(min = TileMinHeight),
                         contentPadding = PaddingValues(
                             horizontal = DeckSpacing.xl,
                             vertical = DeckSpacing.lg,
@@ -259,114 +291,135 @@ fun SystemPage(
                         }
                     }
                 }
-            }
 
-            item(key = "system-network") {
-                DeckInset(modifier = Modifier.fillMaxWidth()) {
-                    DeckMicroLabel(text = "Network")
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(DeckSpacing.md),
+                item(
+                    key = "system-network",
+                    span = { GridItemSpan(tileSpan) },
+                ) {
+                    DeckInset(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = TileMinHeight),
                     ) {
-                        NetworkColumn(
-                            label = "Down",
-                            value = SystemFormat.rate(system.netRxBytesPerSec),
-                            modifier = Modifier.weight(1f),
-                        )
-                        NetworkColumn(
-                            label = "Up",
-                            value = SystemFormat.rate(system.netTxBytesPerSec),
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            }
-
-            item(key = "system-hardware-header") {
-                SectionHeader(
-                    title = "Hardware",
-                    trailing = "${sensors.size} ${if (sensors.size == 1) "sensor" else "sensors"}",
-                )
-            }
-
-            if (sensors.isEmpty()) {
-                item(key = "system-hardware-empty") {
-                    DeckInset(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "No temperature or fan sensors reported. " +
-                                "Hardware sensors are optional on the host.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = DeckMuted,
-                        )
-                    }
-                }
-            } else {
-                val grouped = sensors.groupBy { it.group.ifBlank { "Sensors" } }
-                items(
-                    items = grouped.entries.toList(),
-                    key = { "hw-group-${it.key}" },
-                ) { entry ->
-                    HardwareGroupCard(group = entry.key, sensors = entry.value)
-                }
-            }
-
-            if (disks.isNotEmpty()) {
-                item(key = "system-storage-header") {
-                    SectionHeader(
-                        title = "Storage",
-                        trailing = "${disks.size} ${if (disks.size == 1) "volume" else "volumes"}",
-                    )
-                }
-                itemsIndexed(
-                    items = disks,
-                    key = { index, disk -> "disk-${disk.mount}-$index" },
-                ) { _, disk ->
-                    val percent = SystemFormat.memoryPercent(disk.usedBytes, disk.totalBytes)
-                    DeckInset(modifier = Modifier.fillMaxWidth()) {
+                        DeckMicroLabel(text = "Network")
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(DeckSpacing.md),
                         ) {
-                            Text(
-                                text = disk.mount.ifBlank { "Disk" },
-                                style = DeckMonoSmall,
-                                color = DeckText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                            NetworkColumn(
+                                label = "Down",
+                                value = SystemFormat.rate(system.netRxBytesPerSec),
                                 modifier = Modifier.weight(1f),
                             )
-                            Text(
-                                text = "${SystemFormat.bytesGiB(disk.usedBytes)} / " +
-                                    SystemFormat.bytesGiB(disk.totalBytes),
-                                style = DeckMonoSmall,
-                                color = DeckMuted,
-                                maxLines = 1,
+                            NetworkColumn(
+                                label = "Up",
+                                value = SystemFormat.rate(system.netTxBytesPerSec),
+                                modifier = Modifier.weight(1f),
                             )
                         }
-                        Meter(
-                            usedPercent = percent.toDouble(),
-                            status = WindowStatus.WINDOW_STATUS_OK,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
                     }
                 }
-            }
 
-            item(key = "system-footer") {
-                val footer = listOfNotNull(
-                    system.hostname.trim().takeIf { it.isNotEmpty() },
-                    system.osName.trim().takeIf { it.isNotEmpty() },
-                    "up ${SystemFormat.uptime(system.uptimeSecs)}",
-                ).joinToString(" · ")
-                Text(
-                    text = footer,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = DeckMuted,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = DeckSpacing.xs),
-                )
+                item(
+                    key = "system-hardware-header",
+                    span = { GridItemSpan(maxLineSpan) },
+                ) {
+                    SectionHeader(
+                        title = "Hardware",
+                        trailing = "${sensors.size} ${if (sensors.size == 1) "sensor" else "sensors"}",
+                    )
+                }
+
+                if (sensors.isEmpty()) {
+                    item(
+                        key = "system-hardware-empty",
+                        span = { GridItemSpan(maxLineSpan) },
+                    ) {
+                        DeckInset(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "No temperature or fan sensors reported. " +
+                                    "Hardware sensors are optional on the host.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = DeckMuted,
+                            )
+                        }
+                    }
+                } else {
+                    val grouped = sensors.groupBy { it.group.ifBlank { "Sensors" } }
+                    items(
+                        items = grouped.entries.toList(),
+                        key = { "hw-group-${it.key}" },
+                        span = { GridItemSpan(listSpan) },
+                    ) { entry ->
+                        HardwareGroupCard(group = entry.key, sensors = entry.value)
+                    }
+                }
+
+                if (disks.isNotEmpty()) {
+                    item(
+                        key = "system-storage-header",
+                        span = { GridItemSpan(maxLineSpan) },
+                    ) {
+                        SectionHeader(
+                            title = "Storage",
+                            trailing = "${disks.size} ${if (disks.size == 1) "volume" else "volumes"}",
+                        )
+                    }
+                    itemsIndexed(
+                        items = disks,
+                        key = { index, disk -> "disk-${disk.mount}-$index" },
+                        span = { _, _ -> GridItemSpan(listSpan) },
+                    ) { _, disk ->
+                        val percent = SystemFormat.memoryPercent(disk.usedBytes, disk.totalBytes)
+                        DeckInset(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = disk.mount.ifBlank { "Disk" },
+                                    style = DeckMonoSmall,
+                                    color = DeckText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = "${SystemFormat.bytesGiB(disk.usedBytes)} / " +
+                                        SystemFormat.bytesGiB(disk.totalBytes),
+                                    style = DeckMonoSmall,
+                                    color = DeckMuted,
+                                    maxLines = 1,
+                                )
+                            }
+                            Meter(
+                                usedPercent = percent.toDouble(),
+                                status = WindowStatus.WINDOW_STATUS_OK,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+
+                item(
+                    key = "system-footer",
+                    span = { GridItemSpan(maxLineSpan) },
+                ) {
+                    val footer = listOfNotNull(
+                        system.hostname.trim().takeIf { it.isNotEmpty() },
+                        system.osName.trim().takeIf { it.isNotEmpty() },
+                        "up ${SystemFormat.uptime(system.uptimeSecs)}",
+                    ).joinToString(" · ")
+                    Text(
+                        text = footer,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DeckMuted,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = DeckSpacing.xs),
+                    )
+                }
             }
         }
     }
@@ -380,7 +433,7 @@ private fun SecondaryTile(
     modifier: Modifier = Modifier,
 ) {
     DeckCard(
-        modifier = modifier,
+        modifier = modifier.heightIn(min = TileMinHeight),
         contentPadding = PaddingValues(DeckSpacing.lg),
     ) {
         DeckMicroLabel(text = title)
