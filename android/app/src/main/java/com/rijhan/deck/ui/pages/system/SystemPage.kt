@@ -42,8 +42,8 @@ import com.rijhan.deck.ui.theme.DeckText
 
 private const val SpanUnits = 6
 private const val SectionMinWidthDp = 340
-private val SparklineHeightPortrait = 62.dp
-private val SparklineHeightLandscape = 96.dp
+private val SparklineHeightPortrait = 44.dp
+private val SparklineHeightLandscape = 72.dp
 
 @Composable
 fun SystemPage(
