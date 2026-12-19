@@ -4,6 +4,8 @@ import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.core.pages.PageConfig
 import com.rijhan.deck.core.pages.PageType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ShellTextTest {
@@ -17,6 +19,16 @@ class ShellTextTest {
     fun headerTitleFallsBackToTheAppNameWithoutAPage() {
         assertEquals("Deck", headerTitle(null))
         assertEquals("Deck", headerTitle(PageConfig("blank", PageType.USAGE, "   ")))
+    }
+
+    @Test
+    fun rttHidesOnlyWhenAnActionSharesANarrowHeader() {
+        assertFalse(showRtt(widthDp = 320, hasAction = true))
+        assertFalse(showRtt(widthDp = 360, hasAction = true))
+        assertFalse(showRtt(widthDp = 399, hasAction = true))
+        assertTrue(showRtt(widthDp = 400, hasAction = true))
+        assertTrue(showRtt(widthDp = 320, hasAction = false))
+        assertTrue(showRtt(widthDp = 360, hasAction = false))
     }
 
     @Test

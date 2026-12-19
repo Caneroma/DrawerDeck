@@ -84,26 +84,6 @@ fun SystemPage(
             horizontalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),
             verticalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),
         ) {
-            item(
-                key = "system-header",
-                span = { GridItemSpan(maxLineSpan) },
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = DeckSpacing.xxs),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "System",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = DeckText,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                    )
-                }
-            }
-
             if (system == null) {
                 item(
                     key = "system-empty",

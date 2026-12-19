@@ -26,7 +26,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.rijhan.deck.core.control.USAGE_ALL_LOCK_KEY
 import com.rijhan.deck.core.control.refreshLockRemainingSeconds
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.proto.ProviderUsage
@@ -61,13 +60,25 @@ import kotlinx.coroutines.delay
 private val ProviderCardMinWidthDp = 300
 private val CompactRowShape = RoundedCornerShape(16.dp)
 /** Widest countdown label; sets the minimum width of refresh buttons so they do not jump. */
-private const val LongestWaitLabel = "Wait 1m 05s"
+internal const val LongestWaitLabel = "Wait 1m 05s"
 
-private val WaitLabelStyle = DeckMonoNumeric.copy(
+internal val WaitLabelStyle = DeckMonoNumeric.copy(
     fontSize = 14.sp,
     lineHeight = 18.sp,
     fontWeight = FontWeight.Medium,
 )
+
+/** Epoch milliseconds that tick once a second while a usage snapshot is shown. */
+@Composable
+internal fun rememberUsageNowMs(fetchedAtMs: Long?): Long {
+    val nowMs by produceState(System.currentTimeMillis(), fetchedAtMs) {
+        while (true) {
+            value = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    return nowMs
+}
 
 @Composable
 fun UsagePage(
@@ -75,23 +86,12 @@ fun UsagePage(
     connection: ConnectionState,
     refreshLocks: Map<String, Long>,
     onRefresh: (String) -> Unit,
-    onRefreshAll: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val nowMs by produceState(System.currentTimeMillis(), usage?.fetchedAtMs) {
-        while (true) {
-            value = System.currentTimeMillis()
-            delay(1000)
-        }
-    }
+    val nowMs = rememberUsageNowMs(usage?.fetchedAtMs)
     val ready = connection is ConnectionState.Ready
     val providers = usage?.providersList.orEmpty()
     val sorted = UsageFormat.sortProviders(providers)
-    val refreshAllTargets = UsageFormat.refreshAllTargets(providers)
-    val allWait = refreshLockRemainingSeconds(
-        nowMs = nowMs,
-        lockedUntilMs = refreshLocks[USAGE_ALL_LOCK_KEY] ?: 0L,
-    )
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val columns = columnsFor(
@@ -111,36 +111,6 @@ fun UsagePage(
             horizontalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),
             verticalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),
         ) {
-            item(
-                key = "usage-header",
-                span = { GridItemSpan(maxLineSpan) },
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = DeckSpacing.xxs),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
-                ) {
-                    Text(
-                        text = "Agent usage",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = DeckText,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    DeckQuietButton(
-                        text = if (allWait > 0) UsageFormat.waitLabel(allWait) else "Refresh all",
-                        onClick = { onRefreshAll(refreshAllTargets) },
-                        enabled = ready && allWait == 0 && refreshAllTargets.isNotEmpty(),
-                        tone = DeckButtonTone.Accent,
-                        minWidth = rememberQuietActionWidth(LongestWaitLabel, WaitLabelStyle),
-                        labelStyle = if (allWait > 0) WaitLabelStyle else null,
-                    )
-                }
-            }
-
             if (usage == null) {
                 item(
                     key = "usage-empty",

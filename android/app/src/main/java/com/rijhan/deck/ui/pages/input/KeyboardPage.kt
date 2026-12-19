@@ -42,7 +42,6 @@ import com.rijhan.deck.ui.components.deckTextFieldColors
 import com.rijhan.deck.ui.components.rememberHaptic
 import com.rijhan.deck.ui.theme.DeckShapes
 import com.rijhan.deck.ui.theme.DeckSpacing
-import com.rijhan.deck.ui.theme.DeckText
 import com.rijhan.deck.ui.theme.DeckWarning
 import kotlin.math.roundToInt
 
@@ -115,13 +114,6 @@ fun KeyboardPage(
     }
 
     val entry: @Composable () -> Unit = {
-        Text(
-            text = "Keyboard",
-            style = MaterialTheme.typography.titleLarge,
-            color = DeckText,
-            modifier = Modifier.padding(top = DeckSpacing.xxs),
-        )
-
         OutlinedTextField(
             value = buffer,
             onValueChange = { buffer = it },

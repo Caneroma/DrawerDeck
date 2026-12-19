@@ -48,6 +48,7 @@ import com.rijhan.deck.ui.pages.input.KeyboardPage
 import com.rijhan.deck.ui.pages.input.TouchpadPage
 import com.rijhan.deck.ui.pages.macros.MacrosPage
 import com.rijhan.deck.ui.pages.system.SystemPage
+import com.rijhan.deck.ui.pages.usage.UsageHeaderAction
 import com.rijhan.deck.ui.pages.usage.UsagePage
 import com.rijhan.deck.ui.settings.SettingsSheet
 import com.rijhan.deck.ui.shell.DeckShell
@@ -108,6 +109,20 @@ fun DeckHomeScreen(
 
     val visiblePages = PageConfigOps.visible(pages)
     val activePage = PageConfigOps.selectedOrDefault(pages, selectedPageId)
+    val pageAction: (@Composable () -> Unit)? = when (activePage?.type) {
+        PageType.USAGE -> {
+            {
+                UsageHeaderAction(
+                    usage = state.usage,
+                    connection = state.connection,
+                    refreshLocks = state.usageRefreshLocks,
+                    onRefreshAll = { providerIds -> controller.refreshUsageProviders(providerIds) },
+                )
+            }
+        }
+
+        else -> null
+    }
 
     LaunchedEffect(controller) {
         controller.notices.collect { message ->
@@ -133,6 +148,7 @@ fun DeckHomeScreen(
             selectedId = activePage?.id,
             onSelect = { page -> selectedPageId = page.id },
             onOpenSettings = { showSettingsSheet = true },
+            pageAction = pageAction,
         ) {
             when (val page = activePage) {
                 null -> {
@@ -160,7 +176,6 @@ fun DeckHomeScreen(
                         connection = state.connection,
                         refreshLocks = state.usageRefreshLocks,
                         onRefresh = { providerId -> controller.refreshUsage(providerId) },
-                        onRefreshAll = { providerIds -> controller.refreshUsageProviders(providerIds) },
                         modifier = Modifier.fillMaxSize(),
                     )
 

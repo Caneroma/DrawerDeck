@@ -98,7 +98,8 @@ private val TabLabelStyle = TextStyle(
 
 /**
  * Adaptive chrome for the home screen. Portrait stacks a slim header (page
- * title, connection status, settings gear), the content and a bottom tab bar.
+ * title, connection status, optional page action, settings gear), the content
+ * and a bottom tab bar.
  * Landscape puts a left rail of page icons beside a status strip with the same
  * items and the content. The content receives a plain Box that fills the space
  * left after the chrome.
@@ -114,6 +115,7 @@ fun DeckShell(
     onSelect: (PageConfig) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    pageAction: (@Composable () -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val layout = rememberDeckLayout()
@@ -126,11 +128,13 @@ fun DeckShell(
                 onSelect = onSelect,
                 modifier = Modifier.fillMaxHeight(),
             )
+            val stripWidthDp = layout.widthDp - RailWidth.value.toInt()
             Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                 DeckStatusStrip(
                     title = title,
                     connection = connection,
-                    rttMs = rttMs,
+                    rttMs = rttMs.takeIf { showRtt(stripWidthDp, pageAction != null) },
+                    pageAction = pageAction,
                     onOpenSettings = onOpenSettings,
                     height = if (layout.isCompactHeight) {
                         StatusStripCompactHeight
@@ -146,7 +150,8 @@ fun DeckShell(
             DeckHeader(
                 title = title,
                 connection = connection,
-                rttMs = rttMs,
+                rttMs = rttMs.takeIf { showRtt(layout.widthDp, pageAction != null) },
+                pageAction = pageAction,
                 onOpenSettings = onOpenSettings,
             )
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), content = content)
@@ -161,11 +166,16 @@ fun DeckShell(
     }
 }
 
+/**
+ * Title, then status, the optional page action, and the gear. The title takes the leftover
+ * width and ellipsises only when the header is out of room. Status and action wrap their content.
+ */
 @Composable
 private fun DeckHeader(
     title: String,
     connection: ConnectionState,
     rttMs: Long?,
+    pageAction: (@Composable () -> Unit)?,
     onOpenSettings: () -> Unit,
 ) {
     Row(
@@ -185,6 +195,7 @@ private fun DeckHeader(
             modifier = Modifier.weight(1f),
         )
         ConnectionStatus(connection = connection, rttMs = rttMs)
+        pageAction?.invoke()
         SettingsGear(onClick = onOpenSettings, size = GearSize)
     }
 }
@@ -194,6 +205,7 @@ private fun DeckStatusStrip(
     title: String,
     connection: ConnectionState,
     rttMs: Long?,
+    pageAction: (@Composable () -> Unit)?,
     onOpenSettings: () -> Unit,
     height: Dp,
 ) {
@@ -214,6 +226,7 @@ private fun DeckStatusStrip(
             modifier = Modifier.weight(1f),
         )
         ConnectionStatus(connection = connection, rttMs = rttMs)
+        pageAction?.invoke()
         SettingsGear(onClick = onOpenSettings, size = GearSizeCompact)
     }
 }
