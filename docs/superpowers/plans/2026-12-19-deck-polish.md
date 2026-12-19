@@ -337,6 +337,26 @@
 
 ---
 
+### Task 17: Icon tabs (user request)
+
+**Why:** The user finds text labels in the tab bar and rail hard to read at a glance and asked for real icons.
+
+**Files:** new vector drawables `android/app/src/main/res/drawable/ic_tab_{usage,macros,system,touchpad,keyboard,group}.xml`, `ui/shell/DeckShell.kt`, new `ui/shell/PageIcons.kt` (pure mapping plus a small composable), `ui/shell/` tests, and the shell paragraph of `docs/ui-review.md` (one short subsection).
+
+**Requirements:**
+1. Six hand-drawn 24dp vector icons in one consistent outline style: 24 by 24 viewport, 1.75 stroke width, round caps and joins, no fills except tiny dots, drawn with `android:strokeColor="#FFFFFF"` (tinted at runtime). Designs: `usage` = three vertical bars of different heights on a baseline; `macros` = 2 by 2 rounded squares; `system` = a chip (rounded square with pins on all four sides and a smaller inner square); `touchpad` = a rounded rectangle with a horizontal divider near the bottom and a short vertical split in the bottom strip (two button zones) and a small dot in the upper area; `keyboard` = a rounded rectangle with a 3 by 3 pattern of small key dots or short dashes and a longer space bar line beneath; `group` = a 2 by 2 grid where the top-right square is a plus sign (macro page). Keep every shape inside a 2dp margin so tinting at 24dp never clips; prefer simple paths (rectangles with rx, lines, circles via arcs).
+2. `PageIcons.kt`: `fun pageIconRes(type: PageType): Int` mapping USAGE, MACROS, SYSTEM, TOUCHPAD, KEYBOARD and MACRO_GROUP to the drawables, and `@Composable fun PageIcon(type, tint, modifier)` using `Icon(painter = painterResource(id), contentDescription = null, tint = tint)` at 24dp. Test the mapping covers every enum value, ids are non-zero and the five main types map to distinct drawables.
+3. Portrait bottom tab bar: replace the uppercase label with the icon centred in each tab. The selected tab shows its icon in lime and its page title as a tiny label (Mono 10sp, lime) below the icon; unselected tabs show the muted icon only. The lime 2dp indicator line stays. Each tab keeps at least a 48dp touch target and equal weight when they fit; with many pages the bar scrolls and the selected tab still scrolls into view (reuse the existing scroll helper). Accessibility: every tab has `contentDescription` equal to the page title and `Role.Tab` plus `selected` semantics; do not rely on colour alone (the selected tab also shows its label and indicator).
+4. Landscape rail: same rule (icon for every item; the selected item also shows its title below the icon). Rail width may drop back to 88dp since labels are mostly gone; keep at least 12dp inner padding; update any constant or test that pins the rail width, and say so in the report.
+5. Press feedback unchanged (`pressScale`), no new animation, nothing animated when reduced motion is on.
+6. Do not touch page content composables, state logic or tests other than shell tests. Custom macro group pages use the `group` icon and show their title when selected.
+
+**Verify:** Android gate.
+
+**Commit:** `android: icon tabs for the bottom bar and rail`
+
+---
+
 ### Task 16: Documentation and honesty pass
 
 **Files:** `README.md`, `docs/{setup,development,security,smoke-test,ui-review}.md`, `docs/compatibility.md` (from Task 7), `AGENTS.md` (layout and commands only), `examples/*`.
