@@ -8,6 +8,8 @@
 //! keeps running without discovery.
 
 use std::net::{IpAddr, SocketAddr};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use mdns_sd::{ServiceDaemon, ServiceInfo};
@@ -38,17 +40,46 @@ pub enum DiscoveryError {
     Register(String),
 }
 
-/// A registered `_deck._tcp` service. Dropping it unregisters the service and
-/// shuts the mDNS daemon down.
+/// How often the PC's LAN IPv4 addresses are re-read while the host runs.
+const REFRESH_INTERVAL: Duration = Duration::from_secs(30);
+
+/// A registered `_deck._tcp` service. A worker re-reads the LAN addresses every
+/// [`REFRESH_INTERVAL`] and re-registers when they change. Dropping the
+/// advertiser stops the worker, unregisters the service and shuts the daemon down.
 pub struct Advertiser {
     daemon: ServiceDaemon,
     fullname: String,
+    refresh_stop: Option<Sender<()>>,
+    refresh: Option<JoinHandle<()>>,
+}
+
+/// Everything except the addresses needed to build the same service record.
+#[derive(Clone)]
+struct Registration {
+    instance: String,
+    hostname: String,
+    port: u16,
+    txt: Vec<(String, String)>,
+}
+
+impl Registration {
+    fn info(&self, addrs: &[IpAddr]) -> Result<ServiceInfo, DiscoveryError> {
+        ServiceInfo::new(
+            SERVICE_TYPE,
+            &self.instance,
+            &self.hostname,
+            addrs,
+            self.port,
+            self.txt.as_slice(),
+        )
+        .map_err(|error| DiscoveryError::Register(error.to_string()))
+    }
 }
 
 impl Advertiser {
     /// Register this host on the LAN. `lan_addrs` are the addresses already
     /// chosen for the pairing QR; anything that is not a usable IPv4 LAN
-    /// address is dropped.
+    /// address is dropped. Later address changes are picked up by the worker.
     pub fn start(
         host_id: &str,
         host_name: &str,
@@ -59,18 +90,13 @@ impl Advertiser {
         if addrs.is_empty() {
             return Err(DiscoveryError::NoAddresses);
         }
-        let instance = instance_name(host_name);
-        let hostname = hostname_label(host_id);
-        let txt = txt_records(host_id);
-        let info = ServiceInfo::new(
-            SERVICE_TYPE,
-            &instance,
-            &hostname,
-            addrs.as_slice(),
+        let registration = Registration {
+            instance: instance_name(host_name),
+            hostname: hostname_label(host_id),
             port,
-            txt.as_slice(),
-        )
-        .map_err(|error| DiscoveryError::Register(error.to_string()))?;
+            txt: txt_records(host_id),
+        };
+        let info = registration.info(&addrs)?;
         let daemon =
             ServiceDaemon::new().map_err(|error| DiscoveryError::Daemon(error.to_string()))?;
         let fullname = info.get_fullname().to_string();
@@ -78,12 +104,44 @@ impl Advertiser {
             let _ = daemon.shutdown();
             return Err(DiscoveryError::Register(error.to_string()));
         }
-        Ok(Self { daemon, fullname })
+        let (stop_tx, stop_rx) = mpsc::channel::<()>();
+        let worker_daemon = daemon.clone();
+        let refresh = std::thread::Builder::new()
+            .name("deck-mdns-refresh".to_string())
+            .spawn(move || {
+                refresh_loop(
+                    worker_daemon,
+                    registration,
+                    addrs,
+                    stop_rx,
+                    REFRESH_INTERVAL,
+                )
+            });
+        let refresh = match refresh {
+            Ok(handle) => handle,
+            Err(error) => {
+                let _ = daemon.shutdown();
+                return Err(DiscoveryError::Daemon(format!(
+                    "could not start the address refresh thread: {error}"
+                )));
+            }
+        };
+        Ok(Self {
+            daemon,
+            fullname,
+            refresh_stop: Some(stop_tx),
+            refresh: Some(refresh),
+        })
     }
 }
 
 impl Drop for Advertiser {
     fn drop(&mut self) {
+        // Dropping the sender wakes the worker so it exits without waiting a full interval.
+        self.refresh_stop = None;
+        if let Some(handle) = self.refresh.take() {
+            let _ = handle.join();
+        }
         if let Ok(status) = self.daemon.unregister(&self.fullname) {
             let _ = status.recv_timeout(SHUTDOWN_WAIT);
         }
@@ -91,6 +149,67 @@ impl Drop for Advertiser {
             let _ = status.recv_timeout(SHUTDOWN_WAIT);
         }
     }
+}
+
+/// Re-reads the LAN addresses until told to stop, re-registering the service
+/// with the same instance name whenever the usable set changes. A refresh that
+/// finds no addresses keeps the last advertisement, so a brief network gap
+/// does not withdraw the service.
+fn refresh_loop(
+    daemon: ServiceDaemon,
+    registration: Registration,
+    mut registered: Vec<IpAddr>,
+    stop: Receiver<()>,
+    interval: Duration,
+) {
+    loop {
+        match stop.recv_timeout(interval) {
+            Err(RecvTimeoutError::Timeout) => {}
+            Ok(()) | Err(RecvTimeoutError::Disconnected) => return,
+        }
+        let current = current_lan_ipv4();
+        if current.is_empty() || !addresses_changed(&registered, &current) {
+            continue;
+        }
+        let result = registration.info(&current).and_then(|info| {
+            daemon
+                .register(info)
+                .map_err(|error| DiscoveryError::Register(error.to_string()))
+        });
+        match result {
+            Ok(()) => {
+                tracing::debug!(
+                    addresses = current.len(),
+                    "re-advertising Deck Host on the current LAN addresses"
+                );
+                registered = current;
+            }
+            Err(error) => {
+                tracing::warn!(error = %error, "could not refresh the LAN advertisement");
+            }
+        }
+    }
+}
+
+/// The PC's current usable LAN IPv4 addresses, read from the interfaces.
+pub fn current_lan_ipv4() -> Vec<IpAddr> {
+    let Ok(interfaces) = if_addrs::get_if_addrs() else {
+        return Vec::new();
+    };
+    let addrs: Vec<IpAddr> = interfaces.iter().map(if_addrs::Interface::ip).collect();
+    advertised_ipv4(&addrs)
+}
+
+/// True when the usable IPv4 set differs. Order, duplicates, loopback,
+/// link-local and IPv6 entries do not count.
+pub fn addresses_changed(registered: &[IpAddr], current: &[IpAddr]) -> bool {
+    normalised_ipv4(registered) != normalised_ipv4(current)
+}
+
+fn normalised_ipv4(addrs: &[IpAddr]) -> Vec<IpAddr> {
+    let mut usable = advertised_ipv4(addrs);
+    usable.sort();
+    usable
 }
 
 /// Start the advertisement for a listener that is already bound. Returns
@@ -286,6 +405,62 @@ mod tests {
                 IpAddr::V6(Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1))
             ]
         );
+    }
+
+    #[test]
+    fn addresses_changed_ignores_order_and_duplicates() {
+        let a = v4(192, 168, 1, 20);
+        let b = v4(10, 0, 0, 7);
+        assert!(!addresses_changed(&[a, b], &[b, a]));
+        assert!(!addresses_changed(&[a, a], &[a]));
+        assert!(!addresses_changed(&[], &[]));
+    }
+
+    #[test]
+    fn addresses_changed_ignores_loopback_link_local_and_ipv6() {
+        let a = v4(192, 168, 1, 20);
+        let noise = [
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+            v4(169, 254, 3, 4),
+            IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+            IpAddr::V6(Ipv6Addr::LOCALHOST),
+            IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 5)),
+        ];
+        let mut with_noise = vec![a];
+        with_noise.extend_from_slice(&noise);
+        assert!(!addresses_changed(&[a], &with_noise));
+        assert!(!addresses_changed(&with_noise, &[a]));
+        assert!(!addresses_changed(&noise, &[]));
+    }
+
+    #[test]
+    fn addresses_changed_detects_added_removed_and_replaced_addresses() {
+        let a = v4(192, 168, 1, 20);
+        let b = v4(10, 0, 0, 7);
+        let c = v4(192, 168, 50, 9);
+        assert!(addresses_changed(&[a], &[a, b]));
+        assert!(addresses_changed(&[a, b], &[a]));
+        assert!(addresses_changed(&[a], &[c]));
+        assert!(addresses_changed(&[a], &[]));
+    }
+
+    #[test]
+    fn registration_keeps_instance_and_fullname_when_addresses_change() {
+        let registration = Registration {
+            instance: instance_name("Desk"),
+            hostname: hostname_label(HOST_ID),
+            port: 47653,
+            txt: txt_records(HOST_ID),
+        };
+        let before = registration
+            .info(&[v4(192, 168, 1, 20)])
+            .expect("first record");
+        let after = registration
+            .info(&[v4(10, 0, 0, 7)])
+            .expect("second record");
+        assert_eq!(before.get_fullname(), after.get_fullname());
+        assert_eq!(before.get_port(), 47653);
+        assert_eq!(after.get_port(), 47653);
     }
 
     #[test]
