@@ -205,13 +205,15 @@ the watched stream. Events are only sent to connections that currently watch tha
     Missing/unreadable/invalid credentials or 401/403 → `AUTH_REQUIRED`; 429 →
     rate-limited (uses `Retry-After`, capped 300 s); other statuses/parse errors →
     transient. The endpoint is undocumented by Anthropic and may change.
-  - **OpenCode Go** reads env var `usage.opencode.api_key_env` (default
-    `OPENCODE_API_KEY`) on each fetch and calls `GET
-    https://opencode.ai/inference/go/v1/usage` with `Authorization: Bearer <key>`, no
-    redirects, 15 s timeout. Parses `usage.{rolling,weekly,monthly}` with labels `5-hour`,
-    `Weekly`, `Monthly`; `percent` is used percent; status `rate-limited` (or used ≥ 100)
-    maps to `LIMIT_REACHED`. Missing/empty key or 401/403 → `AUTH_REQUIRED`; 429 →
-    rate-limited; other failures/parse errors → transient.
+  - **OpenCode Go** checks env var `usage.opencode.api_key_env` (default
+    `OPENCODE_API_KEY`) on each fetch, then falls back to the active `opencode-go` credential
+    read-only from OpenCode's local store (`usage.opencode.credentials_db` override or the
+    default path), and calls `GET https://opencode.ai/inference/go/v1/usage` with
+    `Authorization: Bearer <key>`, no redirects, 15 s timeout. Parses
+    `usage.{rolling,weekly,monthly}` with labels `5-hour`, `Weekly`, `Monthly`; `percent` is
+    used percent; status `rate-limited` (or used ≥ 100) maps to `LIMIT_REACHED`.
+    Missing/unusable key or 401/403 → `AUTH_REQUIRED`; 429 → rate-limited; other
+    failures/parse errors → transient.
   - **Antigravity** runs `<usage.antigravity.command> usage --json` (default `agy`), 15 s
     timeout, bounded 1 MiB stdout, stdin null, stderr discarded. Requires top-level
     `status == "SUCCESS"`, `command.name == "usage"`, and `command.data.groups[]` buckets.

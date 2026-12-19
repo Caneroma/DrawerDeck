@@ -1,8 +1,10 @@
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use deck_protocol::{UsageGroup, UsageWindow, WindowKind, WindowStatus};
 use reqwest::StatusCode;
+use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 
 use super::{
@@ -12,8 +14,24 @@ use super::{
 
 pub(crate) const DEFAULT_USAGE_URL: &str = "https://opencode.ai/inference/go/v1/usage";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum KeyOrigin {
+    Env,
+    Store,
+    Fixed,
+}
+
+struct ResolvedKey {
+    key: String,
+    origin: KeyOrigin,
+}
+
 enum KeySource {
     Env(String),
+    Auto {
+        api_key_env: String,
+        credentials_db: Option<PathBuf>,
+    },
     Fixed(String),
 }
 
@@ -23,17 +41,119 @@ impl KeySource {
             KeySource::Env(name) => {
                 format!("OpenCode Go API key is not set. Set {name} on the host.")
             }
+            KeySource::Auto { api_key_env, .. } => format!(
+                "OpenCode Go API key is unavailable. Set {api_key_env} on the host or sign in to OpenCode Go."
+            ),
             KeySource::Fixed(_) => "OpenCode Go API key is not set. Set the configured OpenCode Go API key on the host.".into(),
         }
     }
 
-    fn rejected_message(&self) -> String {
+    fn rejected_message(&self, origin: KeyOrigin) -> String {
         match self {
             KeySource::Env(name) => {
                 format!("OpenCode Go key was rejected. Update {name} on the host.")
             }
+            KeySource::Auto { api_key_env, .. } => match origin {
+                KeyOrigin::Store => format!(
+                    "OpenCode Go key was rejected. Sign in to OpenCode Go again or update {api_key_env} on the host."
+                ),
+                _ => format!("OpenCode Go key was rejected. Update {api_key_env} on the host."),
+            },
             KeySource::Fixed(_) => "Configured OpenCode Go API key was rejected.".into(),
         }
+    }
+
+    fn resolve_key_with_env(
+        &self,
+        env_value: Option<&str>,
+        default_db: Option<&Path>,
+    ) -> Result<ResolvedKey, UsageFetchError> {
+        match self {
+            KeySource::Env(_) => {
+                let key = env_value.map(str::trim).filter(|value| !value.is_empty());
+                match key {
+                    Some(key) => Ok(ResolvedKey {
+                        key: key.to_string(),
+                        origin: KeyOrigin::Env,
+                    }),
+                    None => Err(UsageFetchError::AuthRequired(self.missing_message())),
+                }
+            }
+            KeySource::Auto { credentials_db, .. } => {
+                if let Some(key) = env_value.map(str::trim).filter(|value| !value.is_empty()) {
+                    return Ok(ResolvedKey {
+                        key: key.to_string(),
+                        origin: KeyOrigin::Env,
+                    });
+                }
+                let db_path = credentials_db.as_deref().or(default_db);
+                match db_path.and_then(read_store_key) {
+                    Some(key) => Ok(ResolvedKey {
+                        key,
+                        origin: KeyOrigin::Store,
+                    }),
+                    None => Err(UsageFetchError::AuthRequired(self.missing_message())),
+                }
+            }
+            KeySource::Fixed(configured) => {
+                let key = configured.trim();
+                if key.is_empty() {
+                    Err(UsageFetchError::AuthRequired(self.missing_message()))
+                } else {
+                    Ok(ResolvedKey {
+                        key: key.to_string(),
+                        origin: KeyOrigin::Fixed,
+                    })
+                }
+            }
+        }
+    }
+}
+
+fn default_credentials_db() -> Option<PathBuf> {
+    if let Ok(path) = std::env::var("OPENCODE_DB")
+        && !path.trim().is_empty()
+    {
+        return Some(PathBuf::from(path));
+    }
+    if let Ok(data_home) = std::env::var("XDG_DATA_HOME")
+        && !data_home.trim().is_empty()
+    {
+        return Some(
+            PathBuf::from(data_home)
+                .join("opencode")
+                .join("opencode.db"),
+        );
+    }
+    dirs::home_dir().map(|home| {
+        home.join(".local")
+            .join("share")
+            .join("opencode")
+            .join("opencode.db")
+    })
+}
+
+fn read_store_key(db_path: &Path) -> Option<String> {
+    if !db_path.is_file() {
+        return None;
+    }
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let connection = Connection::open_with_flags(db_path, flags).ok()?;
+    let _ = connection.busy_timeout(Duration::from_millis(250));
+    let mut statement = connection
+        .prepare(
+            "SELECT value FROM credential WHERE integration_id = 'opencode-go' AND active = 1 ORDER BY time_updated DESC LIMIT 1",
+        )
+        .ok()?;
+    let mut rows = statement.query([]).ok()?;
+    let row = rows.next().ok()??;
+    let value: String = row.get(0).ok()?;
+    let parsed: Value = serde_json::from_str(&value).ok()?;
+    let key = parsed.as_object()?.get("key")?.as_str()?.trim();
+    if key.is_empty() {
+        None
+    } else {
+        Some(key.to_string())
     }
 }
 
@@ -54,6 +174,23 @@ impl OpenCodeAdapter {
         }
     }
 
+    pub fn from_config(
+        api_key_env: String,
+        credentials_db: Option<PathBuf>,
+        usage_url: String,
+        poll_interval: Duration,
+    ) -> Self {
+        Self {
+            key_source: KeySource::Auto {
+                api_key_env,
+                credentials_db,
+            },
+            usage_url,
+            poll_interval,
+            client: http_client(),
+        }
+    }
+
     pub fn with_key(api_key: String, usage_url: String, poll_interval: Duration) -> Self {
         Self {
             key_source: KeySource::Fixed(api_key),
@@ -63,25 +200,16 @@ impl OpenCodeAdapter {
         }
     }
 
-    fn resolve_key(&self) -> Result<String, UsageFetchError> {
-        match &self.key_source {
-            KeySource::Env(name) => match std::env::var(name) {
-                Ok(value) if !value.trim().is_empty() => Ok(value.trim().to_string()),
-                _ => Err(UsageFetchError::AuthRequired(
-                    self.key_source.missing_message(),
-                )),
-            },
-            KeySource::Fixed(key) => {
-                let key = key.trim();
-                if key.is_empty() {
-                    Err(UsageFetchError::AuthRequired(
-                        self.key_source.missing_message(),
-                    ))
-                } else {
-                    Ok(key.to_string())
-                }
+    fn resolve_key(&self) -> Result<ResolvedKey, UsageFetchError> {
+        let (env_value, default_db) = match &self.key_source {
+            KeySource::Env(name) => (std::env::var(name).ok(), None),
+            KeySource::Auto { api_key_env, .. } => {
+                (std::env::var(api_key_env).ok(), default_credentials_db())
             }
-        }
+            KeySource::Fixed(_) => (None, None),
+        };
+        self.key_source
+            .resolve_key_with_env(env_value.as_deref(), default_db.as_deref())
     }
 }
 
@@ -100,11 +228,11 @@ impl UsageAdapter for OpenCodeAdapter {
     }
 
     async fn fetch(&self) -> Result<ProviderReading, UsageFetchError> {
-        let key = self.resolve_key()?;
+        let resolved = self.resolve_key()?;
         let response = self
             .client
             .get(&self.usage_url)
-            .bearer_auth(&key)
+            .bearer_auth(&resolved.key)
             .header(reqwest::header::USER_AGENT, "deck-host/0.1")
             .header(reqwest::header::ACCEPT, "application/json")
             .send()
@@ -120,7 +248,7 @@ impl UsageAdapter for OpenCodeAdapter {
         let status = response.status();
         if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
             return Err(UsageFetchError::AuthRequired(
-                self.key_source.rejected_message(),
+                self.key_source.rejected_message(resolved.origin),
             ));
         }
         if status == StatusCode::TOO_MANY_REQUESTS {
@@ -257,6 +385,44 @@ fn parse_reset_ms(object: &serde_json::Map<String, Value>) -> u64 {
 mod tests {
     use super::*;
 
+    const STORE_KEY: &str = "store-key-SENTINEL-3f9a";
+    const ENV_KEY: &str = "env-key-SENTINEL-7c21";
+
+    fn create_db(path: &Path, rows: &[(&str, i64, bool, &str)]) {
+        let connection = Connection::open(path).expect("open fixture db");
+        connection
+            .execute_batch(
+                "CREATE TABLE credential (
+                    id TEXT,
+                    integration_id TEXT,
+                    label TEXT,
+                    value TEXT,
+                    connector_id TEXT,
+                    method_id TEXT,
+                    active INTEGER,
+                    time_created INTEGER,
+                    time_updated INTEGER
+                );",
+            )
+            .expect("create credential table");
+        for (integration_id, updated, active, value) in rows {
+            connection
+                .execute(
+                    "INSERT INTO credential (id, integration_id, label, value, connector_id, method_id, active, time_created, time_updated)
+                     VALUES ('id', ?1, 'label', ?2, NULL, 'api', ?3, 1, ?4)",
+                    rusqlite::params![integration_id, value, *active as i64, updated],
+                )
+                .expect("insert credential row");
+        }
+    }
+
+    fn auto_source(api_key_env: &str, credentials_db: Option<PathBuf>) -> KeySource {
+        KeySource::Auto {
+            api_key_env: api_key_env.into(),
+            credentials_db,
+        }
+    }
+
     #[test]
     fn auth_messages_reference_configured_env_or_use_generic_fixed_wording() {
         let env = KeySource::Env("CUSTOM_OPENCODE_KEY".into());
@@ -265,8 +431,22 @@ mod tests {
             "OpenCode Go API key is not set. Set CUSTOM_OPENCODE_KEY on the host."
         );
         assert_eq!(
-            env.rejected_message(),
+            env.rejected_message(KeyOrigin::Env),
             "OpenCode Go key was rejected. Update CUSTOM_OPENCODE_KEY on the host."
+        );
+
+        let auto = auto_source("CUSTOM_OPENCODE_KEY", None);
+        assert_eq!(
+            auto.missing_message(),
+            "OpenCode Go API key is unavailable. Set CUSTOM_OPENCODE_KEY on the host or sign in to OpenCode Go."
+        );
+        assert_eq!(
+            auto.rejected_message(KeyOrigin::Env),
+            "OpenCode Go key was rejected. Update CUSTOM_OPENCODE_KEY on the host."
+        );
+        assert_eq!(
+            auto.rejected_message(KeyOrigin::Store),
+            "OpenCode Go key was rejected. Sign in to OpenCode Go again or update CUSTOM_OPENCODE_KEY on the host."
         );
 
         let fixed = KeySource::Fixed("dummy-key".into());
@@ -275,9 +455,199 @@ mod tests {
             "OpenCode Go API key is not set. Set the configured OpenCode Go API key on the host."
         );
         assert_eq!(
-            fixed.rejected_message(),
+            fixed.rejected_message(KeyOrigin::Fixed),
             "Configured OpenCode Go API key was rejected."
         );
-        assert!(!fixed.rejected_message().contains("dummy-key"));
+        assert!(
+            !fixed
+                .rejected_message(KeyOrigin::Fixed)
+                .contains("dummy-key")
+        );
+    }
+
+    #[test]
+    fn auto_resolves_store_key_when_env_missing_or_blank() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let db = dir.path().join("opencode.db");
+        let value = format!(r#"{{"type":"api","key":"{STORE_KEY}"}}"#);
+        create_db(&db, &[("opencode-go", 10, true, &value)]);
+
+        let source = auto_source("CUSTOM_OPENCODE_KEY", None);
+        for env_value in [None, Some(""), Some("   ")] {
+            let resolved = source
+                .resolve_key_with_env(env_value, Some(&db))
+                .expect("store key resolves");
+            assert_eq!(resolved.key, STORE_KEY);
+            assert_eq!(resolved.origin, KeyOrigin::Store);
+        }
+
+        // Configured path wins over the default discovery path.
+        let override_source = auto_source("CUSTOM_OPENCODE_KEY", Some(db.clone()));
+        let resolved = override_source
+            .resolve_key_with_env(None, Some(Path::new("/nonexistent/default.db")))
+            .expect("configured db resolves");
+        assert_eq!(resolved.key, STORE_KEY);
+        assert_eq!(resolved.origin, KeyOrigin::Store);
+    }
+
+    #[test]
+    fn env_key_takes_precedence_over_store_key() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let db = dir.path().join("opencode.db");
+        let value = format!(r#"{{"type":"api","key":"{STORE_KEY}"}}"#);
+        create_db(&db, &[("opencode-go", 10, true, &value)]);
+
+        let source = auto_source("CUSTOM_OPENCODE_KEY", Some(db.clone()));
+        let resolved = source
+            .resolve_key_with_env(Some(&format!("  {ENV_KEY}  ")), Some(&db))
+            .expect("env key resolves");
+        assert_eq!(resolved.key, ENV_KEY);
+        assert_eq!(resolved.origin, KeyOrigin::Env);
+    }
+
+    #[test]
+    fn inactive_and_other_provider_rows_are_ignored() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let db = dir.path().join("opencode.db");
+        let go_value = format!(r#"{{"type":"api","key":"{STORE_KEY}"}}"#);
+        create_db(
+            &db,
+            &[
+                ("opencode-go", 99, false, &go_value),
+                (
+                    "opencode",
+                    100,
+                    true,
+                    r#"{"type":"api","key":"other-SENTINEL"}"#,
+                ),
+            ],
+        );
+
+        let source = auto_source("CUSTOM_OPENCODE_KEY", Some(db.clone()));
+        let error = source
+            .resolve_key_with_env(None, Some(&db))
+            .err()
+            .expect("no active opencode-go row");
+        match error {
+            UsageFetchError::AuthRequired(message) => {
+                assert_eq!(
+                    message,
+                    "OpenCode Go API key is unavailable. Set CUSTOM_OPENCODE_KEY on the host or sign in to OpenCode Go."
+                );
+                assert!(!message.contains("SENTINEL"));
+            }
+            other => panic!("expected AuthRequired, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn latest_updated_active_row_wins() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let db = dir.path().join("opencode.db");
+        let older = r#"{"type":"api","key":"older-key-SENTINEL"}"#.to_string();
+        let newer = format!(r#"{{"type":"api","key":"{STORE_KEY}"}}"#);
+        create_db(
+            &db,
+            &[
+                ("opencode-go", 50, true, &older),
+                ("opencode-go", 75, true, &newer),
+                ("opencode-go", 60, true, &older),
+            ],
+        );
+
+        let source = auto_source("CUSTOM_OPENCODE_KEY", Some(db.clone()));
+        let resolved = source
+            .resolve_key_with_env(None, Some(&db))
+            .expect("latest row resolves");
+        assert_eq!(resolved.key, STORE_KEY);
+        assert_eq!(resolved.origin, KeyOrigin::Store);
+    }
+
+    #[test]
+    fn invalid_or_missing_db_yields_unavailable_auth_required_without_leaking() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let source = auto_source("CUSTOM_OPENCODE_KEY", None);
+        let expected = "OpenCode Go API key is unavailable. Set CUSTOM_OPENCODE_KEY on the host or sign in to OpenCode Go.";
+
+        let missing = dir.path().join("missing.db");
+        assert!(source.resolve_key_with_env(None, Some(&missing)).is_err());
+
+        let corrupt = dir.path().join("corrupt.db");
+        std::fs::write(&corrupt, b"not a sqlite database SENTINEL").expect("write corrupt db");
+        let error = source
+            .resolve_key_with_env(None, Some(&corrupt))
+            .err()
+            .expect("corrupt db has no key");
+        assert_eq!(error, UsageFetchError::AuthRequired(expected.into()));
+
+        let no_table = dir.path().join("no-table.db");
+        Connection::open(&no_table)
+            .expect("open db")
+            .execute_batch("CREATE TABLE other (id TEXT);")
+            .expect("create unrelated table");
+        assert!(source.resolve_key_with_env(None, Some(&no_table)).is_err());
+
+        for value in [
+            "not-json-SENTINEL",
+            r#"{"type":"api"}"#,
+            r#"{"type":"api","key":"   "}"#,
+            r#"{"type":"api","key":123}"#,
+            r#"["key"]"#,
+        ] {
+            let db = dir.path().join(format!("bad-{}.db", value.len()));
+            create_db(&db, &[("opencode-go", 10, true, value)]);
+            let error = source
+                .resolve_key_with_env(None, Some(&db))
+                .err()
+                .expect("invalid stored value has no key");
+            match error {
+                UsageFetchError::AuthRequired(message) => {
+                    assert_eq!(message, expected);
+                    assert!(!message.contains("SENTINEL"));
+                    assert!(!message.contains("bad-"));
+                }
+                other => panic!("expected AuthRequired, got {other:?}"),
+            }
+        }
+
+        let empty_table = dir.path().join("empty.db");
+        create_db(&empty_table, &[]);
+        assert!(
+            source
+                .resolve_key_with_env(None, Some(&empty_table))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn resolved_store_and_env_rejection_messages_never_include_keys() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let db = dir.path().join("opencode.db");
+        let value = format!(r#"{{"type":"api","key":"{STORE_KEY}"}}"#);
+        create_db(&db, &[("opencode-go", 28, true, &value)]);
+
+        let source = auto_source("CUSTOM_OPENCODE_KEY", Some(db.clone()));
+        let store = source
+            .resolve_key_with_env(None, Some(&db))
+            .expect("store key");
+        assert_eq!(store.origin, KeyOrigin::Store);
+        let store_rejected = source.rejected_message(store.origin);
+        assert_eq!(
+            store_rejected,
+            "OpenCode Go key was rejected. Sign in to OpenCode Go again or update CUSTOM_OPENCODE_KEY on the host."
+        );
+        assert!(!store_rejected.contains(STORE_KEY));
+        assert!(!store_rejected.contains("opencode.db"));
+
+        let env = source
+            .resolve_key_with_env(Some(ENV_KEY), Some(&db))
+            .expect("env key");
+        assert_eq!(env.origin, KeyOrigin::Env);
+        let env_rejected = source.rejected_message(env.origin);
+        assert_eq!(
+            env_rejected,
+            "OpenCode Go key was rejected. Update CUSTOM_OPENCODE_KEY on the host."
+        );
+        assert!(!env_rejected.contains(ENV_KEY));
     }
 }

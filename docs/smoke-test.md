@@ -56,9 +56,13 @@ from its output).
       `seven_day_*`) windows with reset times; after a poll or **Refresh** the update time and
       data change. Expired login shows `Sign in needed` with the refresh instruction, and
       refreshing Claude Code login recovers on the next poll/Refresh.
-- [ ] OpenCode Go: with `OPENCODE_API_KEY` set in the environment of the host process (new
-      terminal after `setx`), Usage shows rolling/weekly/monthly windows and plan if present.
-      Missing/empty or rejected key shows `Sign in needed` with guidance and no key text.
+- [ ] OpenCode Go: after signing in to OpenCode Go on the PC, the host reads the active
+      `opencode-go` credential read-only from OpenCode's local store, and Usage shows
+      rolling/weekly/monthly windows and plan if present. If an env key is set
+      (`OPENCODE_API_KEY` or configured `api_key_env`, new terminal after `setx`), it
+      overrides the stored key. Missing/unusable or rejected key shows `Sign in needed` with
+      guidance and no key text. For custom OpenCode installs, confirm
+      `usage.opencode.credentials_db` points at the credentials database.
 - [ ] Antigravity: with CLI 1.5.22+ and a quota-supporting login, `agy usage --json` works
       and the Usage page shows the groups/windows and reset times. API-key-only login does
       not supply quotas (expected error/unavailable state), and a missing `agy` shows

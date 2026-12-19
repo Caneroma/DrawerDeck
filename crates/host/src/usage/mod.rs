@@ -51,6 +51,7 @@ pub struct OpenCodeConfig {
     pub enabled: bool,
     pub poll_secs: u64,
     pub api_key_env: String,
+    pub credentials_db: Option<PathBuf>,
     pub usage_url: Option<String>,
 }
 
@@ -60,6 +61,7 @@ impl Default for OpenCodeConfig {
             enabled: true,
             poll_secs: 30,
             api_key_env: "OPENCODE_API_KEY".into(),
+            credentials_db: None,
             usage_url: None,
         }
     }
@@ -103,8 +105,9 @@ impl UsageConfig {
                 .usage_url
                 .clone()
                 .unwrap_or_else(|| opencode::DEFAULT_USAGE_URL.to_string());
-            adapters.push(Box::new(OpenCodeAdapter::from_env(
+            adapters.push(Box::new(OpenCodeAdapter::from_config(
                 self.opencode.api_key_env.clone(),
+                self.opencode.credentials_db.clone(),
                 usage_url,
                 Duration::from_secs(self.opencode.poll_secs),
             )));

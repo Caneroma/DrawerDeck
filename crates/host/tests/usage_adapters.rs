@@ -15,6 +15,7 @@ use tokio::net::TcpListener;
 
 const CLAUDE_TOKEN: &str = "claude-token-SENTINEL-7f3a";
 const OPENCODE_KEY: &str = "opencode-key-SENTINEL-9b2c";
+const OPENCODE_STORE_KEY: &str = "opencode-store-key-SENTINEL-6e4a";
 const RESPONSE_SECRET: &str = "response-secret-SENTINEL-4d1e";
 
 // These tests write executable shell scripts and immediately spawn them. On
@@ -160,7 +161,12 @@ fn write_claude_creds(dir: &std::path::Path, contents: &str) -> std::path::PathB
 }
 
 fn assert_no_sentinels(message: &str) {
-    for sentinel in [CLAUDE_TOKEN, OPENCODE_KEY, RESPONSE_SECRET] {
+    for sentinel in [
+        CLAUDE_TOKEN,
+        OPENCODE_KEY,
+        OPENCODE_STORE_KEY,
+        RESPONSE_SECRET,
+    ] {
         assert!(
             !message.contains(sentinel),
             "error message leaked sentinel {sentinel}: {message}"
@@ -457,6 +463,109 @@ async fn opencode_maps_rolling_weekly_monthly_and_rate_limited_status() {
         requests[0].headers.get("authorization").map(String::as_str),
         Some(format!("Bearer {OPENCODE_KEY}").as_str())
     );
+}
+
+fn create_opencode_store_db(path: &std::path::Path, value: &str) {
+    let connection = rusqlite::Connection::open(path).expect("open fixture db");
+    connection
+        .execute_batch(
+            "CREATE TABLE credential (
+                id TEXT,
+                integration_id TEXT,
+                label TEXT,
+                value TEXT,
+                connector_id TEXT,
+                method_id TEXT,
+                active INTEGER,
+                time_created INTEGER,
+                time_updated INTEGER
+            );",
+        )
+        .expect("create credential table");
+    connection
+        .execute(
+            "INSERT INTO credential (id, integration_id, label, value, connector_id, method_id, active, time_created, time_updated)
+             VALUES ('id', 'opencode-go', 'label', ?1, NULL, 'api', 1, 1, 1)",
+            [value],
+        )
+        .expect("insert fixture credential");
+}
+
+#[tokio::test]
+async fn opencode_auto_reads_store_key_and_authorizes_usage_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("opencode.db");
+    let stored_value = serde_json::json!({"type": "api", "key": OPENCODE_STORE_KEY}).to_string();
+    create_opencode_store_db(&db_path, &stored_value);
+
+    let body = serde_json::json!({
+        "usage": {
+            "rolling": {"percent": 25.0, "resets_at": "2026-12-19T20:00:00Z", "status": "ok"},
+            "weekly": {"percent": 60.0, "resets_at": "2026-12-26T00:00:00Z", "status": "rate-limited"},
+            "monthly": {"percent": 5.0, "resets_at": "2027-01-01T00:00:00Z"}
+        }
+    })
+    .to_string();
+    let server = TestServer::start(move |_| MockReply::json(200, body.clone())).await;
+    let missing_env = "DECK_TEST_MISSING_OPENCODE_KEY_8F3B";
+    let adapter = OpenCodeAdapter::from_config(
+        missing_env.into(),
+        Some(db_path),
+        server.url("/inference/go/v1/usage"),
+        Duration::from_secs(30),
+    );
+
+    let reading = adapter.fetch().await.unwrap();
+    assert_eq!(reading.groups.len(), 1);
+    let group = &reading.groups[0];
+    assert_eq!(group.id, "opencode");
+    assert_eq!(group.label, "OpenCode Go");
+    assert_eq!(group.windows.len(), 3);
+    assert_eq!(group.windows[0].id, "rolling");
+    assert_eq!(group.windows[0].kind, WindowKind::FiveHour as i32);
+    assert!((group.windows[0].used_percent - 25.0).abs() < 1e-9);
+    assert_eq!(group.windows[1].id, "weekly");
+    assert_eq!(group.windows[1].kind, WindowKind::Weekly as i32);
+    assert_eq!(group.windows[1].status, WindowStatus::LimitReached as i32);
+    assert_eq!(group.windows[2].id, "monthly");
+    assert_eq!(group.windows[2].kind, WindowKind::Monthly as i32);
+
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].path, "/inference/go/v1/usage");
+    assert_eq!(
+        requests[0].headers.get("authorization").map(String::as_str),
+        Some(format!("Bearer {OPENCODE_STORE_KEY}").as_str())
+    );
+}
+
+#[tokio::test]
+async fn opencode_auto_missing_store_and_env_reports_unavailable_without_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing_db = dir.path().join("does-not-exist-opencode.db");
+    let server = TestServer::start(|_| MockReply::json(200, "{}")).await;
+    let missing_env = "DECK_TEST_MISSING_OPENCODE_KEY_3C1D";
+    let adapter = OpenCodeAdapter::from_config(
+        missing_env.into(),
+        Some(missing_db),
+        server.url("/inference/go/v1/usage"),
+        Duration::from_secs(30),
+    );
+    match adapter.fetch().await.unwrap_err() {
+        UsageFetchError::AuthRequired(message) => {
+            assert_eq!(
+                message,
+                format!(
+                    "OpenCode Go API key is unavailable. Set {missing_env} on the host or sign in to OpenCode Go."
+                )
+            );
+            assert!(message.contains("OpenCode Go"));
+            assert!(!message.contains("does-not-exist-opencode.db"));
+            assert_no_sentinels(&message);
+        }
+        other => panic!("expected AuthRequired for missing key, got {other:?}"),
+    }
+    assert!(server.requests().is_empty());
 }
 
 #[tokio::test]

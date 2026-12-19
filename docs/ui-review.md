@@ -174,15 +174,20 @@ all fixed in the follow-up commit:
 
 ## Verification evidence
 
-- Final full `./scripts/check.sh` after the final review fix wave and docs updates:
-  **PASSED** (exit 0). Rust fmt/clippy pass; Rust workspace tests: 127 passed; Windows GNU
-  host target check (`cargo check -p deck-host --target x86_64-pc-windows-gnu`, mingw
-  16.2.0): passed; Android JVM tests (`:app:testDebugUnitTest`): 130 passed; Android debug
-  APK (`:app:assembleDebug`): built at `android/app/build/outputs/apk/debug/app-debug.apk`
+- Final full `./scripts/check.sh` after the OpenCode Go credential auto-discovery change
+  and docs updates: **PASSED** (exit 0). Rust fmt/clippy pass; Rust workspace tests: 135
+  passed (8 new host unit/integration tests for read-only OpenCode store key resolution);
+  Windows GNU host target check (`cargo check -p deck-host --target x86_64-pc-windows-gnu`,
+  mingw 16.2.0, including bundled SQLite via `rusqlite`): passed; Android JVM tests
+  (`:app:testDebugUnitTest`): 130 passed (unchanged); Android debug APK
+  (`:app:assembleDebug`): built at `android/app/build/outputs/apk/debug/app-debug.apk`
   (36,128,916 bytes, SHA-256
-  `2cb6c31890e05a82d474b637bfef3bc8da2c22df2037d08b86f2a9b441a17aef`). The full check log
-  was captured and the script exited 0. No on-device, Windows-runtime, or hardware behavior
-  was verified by this wave; the caveats below still apply.
+  `2cb6c31890e05a82d474b637bfef3bc8da2c22df2037d08b86f2a9b441a17aef`, unchanged). The full
+  check log was captured and the script exited 0. No on-device, Windows-runtime, or hardware
+  behavior was verified by this wave; the caveats below still apply. The OpenCode
+  credential change was verified with fixture SQLite databases and a loopback mock HTTP
+  server only; real OpenCode Go payload validation still depends on the user's credentials
+  and network.
 - CLI smoke: `cargo run -q -p deck-host -- --help`; dev loopback smoke (plain and with
   `--advertise`) confirms panel output, raw QR/link, and the loopback warning; exit 124 from
   `timeout` is expected. Unit tests cover wrapping, wide Unicode, long values, mode labels,

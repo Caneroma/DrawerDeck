@@ -21,7 +21,7 @@ optionally runs the local `agy` CLI and reads a local LibreHardwareMonitor web s
   possession of an Android Keystore P-256 key, and waits for `y`/`yes` approval in the host
   terminal. Later connections authenticate with a signed nonce challenge. Each request checks
   the device's granted scopes on the host.
-- **Usage page:** Claude (Claude Code credentials file), OpenCode Go (`OPENCODE_API_KEY`),
+- **Usage page:** Claude (Claude Code credentials file), OpenCode Go (OpenCode Go local store, or `OPENCODE_API_KEY` env override),
   and Antigravity (`agy usage --json`), normalized into used-percent windows with reset
   times, stale/error states, and a host-side manual refresh cooldown. `--dev` serves clearly
   labeled simulated readings.

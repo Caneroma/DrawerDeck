@@ -43,10 +43,13 @@ poll_secs = 60
 # api_url = "https://api.anthropic.com/api/oauth/usage"
 
 [usage.opencode]
-# Read OpenCode Go usage using an API key from the named env variable.
+# Read OpenCode Go usage. The named env var takes precedence if set; otherwise
+# the host reads the active opencode-go key from OpenCode's local store (read-only).
 enabled = true
 poll_secs = 30
 api_key_env = "OPENCODE_API_KEY"
+# Optional path override for OpenCode's credentials database:
+# credentials_db = "C:\\Users\\you\\.local\\share\\opencode\\opencode.db"
 # usage_url = "https://opencode.ai/inference/go/v1/usage"
 
 [usage.antigravity]
@@ -152,6 +155,7 @@ mod tests {
         assert!(!config.host.dev);
         assert_eq!(config.usage.claude.poll_secs, 60);
         assert_eq!(config.usage.opencode.poll_secs, 30);
+        assert_eq!(config.usage.opencode.credentials_db, None);
         assert_eq!(config.usage.antigravity.poll_secs, 60);
         assert_eq!(config.system.sample_interval_ms, 1000);
         assert_eq!(config.system.lhm_url, None);
@@ -162,6 +166,7 @@ mod tests {
         assert!(!parsed.host.dev);
         assert_eq!(parsed.system.sample_interval_ms, 1000);
         assert_eq!(parsed.usage.opencode.api_key_env, "OPENCODE_API_KEY");
+        assert_eq!(parsed.usage.opencode.credentials_db, None);
     }
 
     #[test]

@@ -182,7 +182,11 @@ Keystore signing, DataStore, foreground service behavior, Windows MSVC build/run
 - **Usage:** per-provider async scheduler tasks with cache, exponential backoff capped at
   300 s, manual refresh cooldown 5 s, and cache reload as `STALE`. Adapters isolate the
   undocumented Claude OAuth usage endpoint, OpenCode Go bearer endpoint, and `agy usage
-  --json` CLI parsing. HTTP clients have 15 s timeout and redirects disabled.
+  --json` CLI parsing. The OpenCode adapter prefers its configured env key and otherwise
+  reads the active `opencode-go` credential read-only from OpenCode's local SQLite store
+  (`~/.local/share/opencode/opencode.db`, override `usage.opencode.credentials_db`) using
+  bundled SQLite via `rusqlite`; it never modifies the database. HTTP clients have 15 s
+  timeout and redirects disabled.
 - **System:** `sysinfo` native source + optional LibreHardwareMonitor recursive JSON parser
   (`{Text, Value, Children}`), 1 Hz default, LHM failure never fails the base snapshot.
 - **Macros:** host-owned TOML registry validated strictly; phone receives metadata only.

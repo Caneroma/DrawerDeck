@@ -21,6 +21,8 @@ poll_secs = 60
 enabled = true
 poll_secs = 30
 api_key_env = "OPENCODE_API_KEY"
+# Optional path override for OpenCode's credentials database (default: OpenCode's local store):
+# credentials_db = "C:\\Users\\you\\.local\\share\\opencode\\opencode.db"
 # usage_url = "https://opencode.ai/inference/go/v1/usage"
 
 [usage.antigravity]

@@ -135,12 +135,20 @@ state messages.
   change; error messages include only generic guidance (for example "Claude login expired.
   Open Claude Code to refresh.") and never response bodies or tokens. Missing/unreadable
   credentials or 401/403 produce `AUTH_REQUIRED`; cached windows remain as `STALE`.
-- **OpenCode Go:** the host reads the environment variable named by
-  `usage.opencode.api_key_env` (default `OPENCODE_API_KEY`) on every fetch and calls
-  `GET https://opencode.ai/inference/go/v1/usage` with `Authorization: Bearer <key>`.
-  Missing/empty key or 401/403 produce `AUTH_REQUIRED` without echoing the key or env value;
-  env-sourced errors name the configured variable, while fixed/test keys use generic
-  configured-key wording.
+- **OpenCode Go:** on every fetch the host first checks the environment variable named by
+  `usage.opencode.api_key_env` (default `OPENCODE_API_KEY`); a non-empty trimmed value is an
+  explicit override. Otherwise it reads the active `opencode-go` row (newest `time_updated`)
+  from OpenCode's local SQLite store read-only: `usage.opencode.credentials_db` if set, else
+  `OPENCODE_DB` if non-empty, else `$XDG_DATA_HOME/opencode/opencode.db` if set, else
+  `~/.local/share/opencode/opencode.db`
+  (`%USERPROFILE%\.local\share\opencode\opencode.db` on Windows). The database is opened
+  read-only/no-mutex and is never created, written, or migrated; only the JSON `key` field
+  is extracted. The host calls `GET https://opencode.ai/inference/go/v1/usage` with
+  `Authorization: Bearer <key>`; the key is never sent to the phone, logged, or echoed in
+  errors. Missing/unusable key or 401/403 produce `AUTH_REQUIRED` with static guidance
+  naming only the configured env variable (store rejections say to sign in again or update
+  it; env rejections say to update it), while fixed/test keys use generic configured-key
+  wording.
 - **Antigravity:** the host executes the configured `agy` (default `agy` from PATH) with
   arguments `usage --json`, stdin null, stderr discarded, 15 s timeout, and 1 MiB output cap.
   Output is parsed for quota windows only; raw output is never returned or logged. Parse or

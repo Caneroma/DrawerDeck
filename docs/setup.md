@@ -147,6 +147,7 @@ poll_secs = 60
 enabled = true
 poll_secs = 30
 api_key_env = "OPENCODE_API_KEY"
+# credentials_db = "C:\\Users\\you\\.local\\share\\opencode\\opencode.db"
 # usage_url = "https://opencode.ai/inference/go/v1/usage"
 
 [usage.antigravity]
@@ -183,8 +184,20 @@ no credentials are sent to the phone.
 
 ### OpenCode Go
 
-1. Get your OpenCode Go API key.
-2. Set it in the host's environment (PowerShell example):
+1. Sign in to OpenCode Go with OpenCode on the PC. The host automatically reads the active
+   `opencode-go` credential (read-only) from OpenCode's local store:
+   - `~/.local/share/opencode/opencode.db` on Linux/macOS
+     (`$XDG_DATA_HOME/opencode/opencode.db` if `XDG_DATA_HOME` is set;
+     `%USERPROFILE%\.local\share\opencode\opencode.db` on Windows); `OPENCODE_DB`
+     overrides the path if set.
+   - `usage.opencode.credentials_db` overrides the path if configured (useful for custom or
+     nonstandard OpenCode installs).
+   The database is only opened read-only and is never created, modified, or migrated. The
+   stored key is sent only as a bearer token to the usage endpoint and is never sent to the
+   phone or logged.
+2. Optional environment override: set the env var named by `usage.opencode.api_key_env`
+   (default `OPENCODE_API_KEY`) if you prefer an explicit key. A non-empty env key takes
+   precedence over the stored credential even when the store has a key.
 
    ```powershell
    setx OPENCODE_API_KEY "your-key-here"
@@ -193,12 +206,13 @@ no credentials are sent to the phone.
    `setx` updates the persistent user environment, but **only new terminals/windows** see
    it. Open a new terminal before starting `deck-host`. To set it only for the current
    session, use `$env:OPENCODE_API_KEY = "your-key-here"` instead.
-3. The host reads the env var named by `usage.opencode.api_key_env` (default
-   `OPENCODE_API_KEY`) on every fetch and calls
-   `https://opencode.ai/inference/go/v1/usage` with a bearer token. If the key is missing or
-   empty, the page shows `Sign in needed` with "OpenCode Go API key is not set. Set
-   OPENCODE_API_KEY on the host." If it is rejected (401/403), update the key on the host and
-   open a new terminal/restart the host.
+3. On each fetch the host uses the env key if set, otherwise the stored key, and calls
+   `https://opencode.ai/inference/go/v1/usage` with a bearer token. If neither is available,
+   the page shows `Sign in needed` with "OpenCode Go API key is unavailable. Set
+   OPENCODE_API_KEY on the host or sign in to OpenCode Go." If a stored key is rejected
+   (401/403), sign in to OpenCode Go again or update the key env var on the host; if an env
+   key is rejected, update that env var. After changing an env var, open a new
+   terminal/restart the host.
 
 ### Antigravity
 
@@ -390,8 +404,11 @@ loopback or adb reverse; for a physical phone use `--bind 0.0.0.0:47653` (and
   unintentionally deleted/regenerated.
 - **Provider shows "Sign in needed" / stale:** for Claude, sign in/refresh in Claude Code and
   confirm the credentials path (or set `credentials_path` / `CLAUDE_CONFIG_DIR`); for
-  OpenCode, confirm `OPENCODE_API_KEY` is set in the environment of the terminal/window that
-  launched `deck-host` (after `setx`, open a new terminal) and the key is valid; for
+  OpenCode, sign in to OpenCode Go on the PC so OpenCode's local store has an active
+  `opencode-go` credential (the host reads it read-only), or confirm `OPENCODE_API_KEY` /
+  the configured `api_key_env` is set in the environment of the terminal/window that
+  launched `deck-host` (after `setx`, open a new terminal) and the key is valid; for custom
+  OpenCode installs set `usage.opencode.credentials_db`; for
   Antigravity, confirm CLI 1.5.22+, a non-API-key login with quota access, and that `agy
   usage --json` succeeds from the same environment. Check the host terminal logs and the
   provider's message on the Usage page. Cached windows remain visible marked `Stale` when

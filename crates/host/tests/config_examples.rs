@@ -23,6 +23,7 @@ fn config_example_parses_with_expected_values_and_defaults() {
     assert!(config.usage.opencode.enabled);
     assert_eq!(config.usage.opencode.poll_secs, 30);
     assert_eq!(config.usage.opencode.api_key_env, "OPENCODE_API_KEY");
+    assert_eq!(config.usage.opencode.credentials_db, None);
     assert_eq!(config.usage.opencode.usage_url, None);
 
     assert!(config.usage.antigravity.enabled);
