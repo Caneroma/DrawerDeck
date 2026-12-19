@@ -1,0 +1,402 @@
+package com.rijhan.deck.ui.shell
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.rijhan.deck.core.net.ConnectionState
+import com.rijhan.deck.core.pages.PageConfig
+import com.rijhan.deck.ui.components.ConnectionPill
+import com.rijhan.deck.ui.components.pressScale
+import com.rijhan.deck.ui.layout.rememberDeckLayout
+import com.rijhan.deck.ui.layout.tabsFitSideBySide
+import com.rijhan.deck.ui.theme.DeckHairline
+import com.rijhan.deck.ui.theme.DeckMicroLabel
+import com.rijhan.deck.ui.theme.DeckMonoSmall
+import com.rijhan.deck.ui.theme.DeckMuted
+import com.rijhan.deck.ui.theme.DeckPrimary
+import com.rijhan.deck.ui.theme.DeckSpacing
+import com.rijhan.deck.ui.theme.DeckSurface
+import com.rijhan.deck.ui.theme.DeckText
+import java.util.Locale
+
+private val HeaderHeight = 56.dp
+private val StatusStripHeight = 36.dp
+private val TabBarHeight = 56.dp
+private val RailWidth = 88.dp
+private val RailTabHeight = 48.dp
+private val IndicatorThickness = 2.dp
+private val TabHorizontalPadding = DeckSpacing.md
+private val RailTextStart = DeckSpacing.md
+
+private val TabLabelStyle = DeckMicroLabel.copy(fontWeight = FontWeight.Medium)
+
+/**
+ * Adaptive chrome for the home screen. Portrait stacks a slim header, the
+ * content and a bottom tab bar. Landscape puts a left rail beside a status
+ * strip and the content. The content receives a plain Box that fills the
+ * space left after the chrome.
+ */
+@Composable
+fun DeckShell(
+    hostName: String,
+    connection: ConnectionState,
+    rttMs: Long?,
+    tabs: List<PageConfig>,
+    selectedId: String?,
+    onSelect: (PageConfig) -> Unit,
+    onOpenPages: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val layout = rememberDeckLayout()
+    if (layout.isLandscape) {
+        Row(modifier = modifier.fillMaxSize()) {
+            DeckRail(
+                tabs = tabs,
+                selectedId = selectedId,
+                onSelect = onSelect,
+                onOpenPages = onOpenPages,
+                modifier = Modifier.fillMaxHeight(),
+            )
+            Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                DeckStatusStrip(hostName = hostName, connection = connection, rttMs = rttMs)
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), content = content)
+            }
+        }
+    } else {
+        Column(modifier = modifier.fillMaxSize()) {
+            DeckHeader(
+                hostName = hostName,
+                connection = connection,
+                rttMs = rttMs,
+                onOpenPages = onOpenPages,
+            )
+            Box(modifier = Modifier.weight(1f).fillMaxWidth(), content = content)
+            DeckTabBar(
+                tabs = tabs,
+                selectedId = selectedId,
+                onSelect = onSelect,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DeckHeader(
+    hostName: String,
+    connection: ConnectionState,
+    rttMs: Long?,
+    onOpenPages: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(HeaderHeight)
+            .padding(start = DeckSpacing.screenGutter, end = DeckSpacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
+    ) {
+        Text(
+            text = hostName,
+            style = MaterialTheme.typography.titleMedium,
+            color = DeckText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        ConnectionStatus(connection = connection, rttMs = rttMs)
+        PagesAction(onClick = onOpenPages)
+    }
+}
+
+@Composable
+private fun DeckStatusStrip(
+    hostName: String,
+    connection: ConnectionState,
+    rttMs: Long?,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(StatusStripHeight)
+            .padding(horizontal = DeckSpacing.screenGutter),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
+    ) {
+        Text(
+            text = hostName,
+            style = MaterialTheme.typography.titleSmall,
+            color = DeckText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        ConnectionStatus(connection = connection, rttMs = rttMs)
+    }
+}
+
+@Composable
+private fun ConnectionStatus(
+    connection: ConnectionState,
+    rttMs: Long?,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
+    ) {
+        ConnectionPill(state = connection)
+        if (connection is ConnectionState.Ready && rttMs != null) {
+            Text(
+                text = "$rttMs ms",
+                style = DeckMonoSmall,
+                color = DeckMuted,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DeckTabBar(
+    tabs: List<PageConfig>,
+    selectedId: String?,
+    onSelect: (PageConfig) -> Unit,
+) {
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val tabPaddingPx = with(density) { TabHorizontalPadding.roundToPx() }
+    val requiredPx = remember(tabs, density, textMeasurer) {
+        tabs.map { page ->
+            textMeasurer.measure(page.title.uppercase(Locale.US), TabLabelStyle).size.width +
+                2 * tabPaddingPx
+        }
+    }
+    val scrollState = rememberScrollState()
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(DeckHairline),
+        )
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(DeckSurface),
+        ) {
+            val fits = tabsFitSideBySide(requiredPx, with(density) { maxWidth.roundToPx() })
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(TabBarHeight)
+                    .then(if (fits) Modifier else Modifier.horizontalScroll(scrollState)),
+            ) {
+                tabs.forEach { page ->
+                    DeckTab(
+                        page = page,
+                        selected = page.id == selectedId,
+                        onSelect = onSelect,
+                        modifier = if (fits) Modifier.weight(1f) else Modifier,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeckTab(
+    page: PageConfig,
+    selected: Boolean,
+    onSelect: (PageConfig) -> Unit,
+    modifier: Modifier,
+) {
+    val interaction = remember(page.id) { MutableInteractionSource() }
+    val textColor by animateColorAsState(
+        targetValue = if (selected) DeckPrimary else DeckMuted,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        label = "tabText",
+    )
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            .drawBehind {
+                if (selected) {
+                    drawRect(DeckPrimary, size = Size(size.width, IndicatorThickness.toPx()))
+                }
+            }
+            .pressScale(interaction)
+            .selectable(
+                selected = selected,
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Tab,
+                onClick = { onSelect(page) },
+            )
+            .padding(horizontal = TabHorizontalPadding),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = page.title.uppercase(Locale.US),
+            style = TabLabelStyle,
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun DeckRail(
+    tabs: List<PageConfig>,
+    selectedId: String?,
+    onSelect: (PageConfig) -> Unit,
+    onOpenPages: () -> Unit,
+    modifier: Modifier,
+) {
+    Box(
+        modifier = modifier
+            .width(RailWidth)
+            .background(DeckSurface),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(vertical = DeckSpacing.sm),
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                tabs.forEach { page ->
+                    RailTab(
+                        page = page,
+                        selected = page.id == selectedId,
+                        onSelect = onSelect,
+                    )
+                }
+            }
+            PagesAction(
+                onClick = onOpenPages,
+                modifier = Modifier.fillMaxWidth(),
+                alignment = Alignment.CenterStart,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .width(1.dp)
+                .fillMaxHeight()
+                .background(DeckHairline),
+        )
+    }
+}
+
+@Composable
+private fun RailTab(
+    page: PageConfig,
+    selected: Boolean,
+    onSelect: (PageConfig) -> Unit,
+) {
+    val interaction = remember(page.id) { MutableInteractionSource() }
+    val textColor by animateColorAsState(
+        targetValue = if (selected) DeckPrimary else DeckMuted,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        label = "railTabText",
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(RailTabHeight)
+            .drawBehind {
+                if (selected) {
+                    drawRect(DeckPrimary, size = Size(IndicatorThickness.toPx(), size.height))
+                }
+            }
+            .pressScale(interaction)
+            .selectable(
+                selected = selected,
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Tab,
+                onClick = { onSelect(page) },
+            )
+            .padding(start = RailTextStart),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            text = page.title.uppercase(Locale.US),
+            style = TabLabelStyle,
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun PagesAction(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    alignment: Alignment = Alignment.Center,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .pressScale(interaction)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = DeckSpacing.md),
+        contentAlignment = alignment,
+    ) {
+        Text(
+            text = "Pages",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+            color = DeckText,
+            maxLines = 1,
+        )
+    }
+}
