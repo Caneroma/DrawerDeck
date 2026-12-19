@@ -683,7 +683,10 @@ class DeckConnection(
     private fun sendLocked(envelope: Envelope): Boolean {
         val ws = activeSocket ?: return false
         val bytes = try {
-            envelope.toByteArray()
+            envelope.toBuilder()
+                .setProtocolVersion(PROTOCOL_VERSION)
+                .build()
+                .toByteArray()
         } catch (_: Exception) {
             return false
         }

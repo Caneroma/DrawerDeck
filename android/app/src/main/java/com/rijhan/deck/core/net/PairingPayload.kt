@@ -3,6 +3,8 @@ package com.rijhan.deck.core.net
 import com.rijhan.deck.proto.Scope
 import kotlinx.serialization.Serializable
 import java.io.ByteArrayOutputStream
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.URI
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
@@ -156,25 +158,58 @@ private fun isValidAddress(addr: String): Boolean {
         if (close + 1 >= addr.length || addr[close + 1] != ':') return false
         hostPart = addr.substring(1, close)
         portPart = addr.substring(close + 2)
-        if (hostPart.any { it == '[' || it == ']' }) return false
-        if (!hostPart.contains(':')) return false
-        if (hostPart.any { !(it == ':' || it == '.' || isHexDigitChar(it)) }) return false
+        if (!isValidIpv6Literal(hostPart)) return false
     } else {
         val colon = addr.indexOf(':')
         if (colon <= 0) return false
         if (addr.lastIndexOf(':') != colon) return false
         hostPart = addr.substring(0, colon)
         portPart = addr.substring(colon + 1)
-        if (hostPart.any { it == '[' || it == ']' }) return false
+        if (!isValidHostnameOrIpv4(hostPart)) return false
     }
-    if (hostPart.isBlank()) return false
-    if (hasWhitespaceOrControl(hostPart)) return false
     if (!isValidPort(portPart)) return false
     return true
 }
 
 private fun isHexDigitChar(c: Char): Boolean =
     c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F'
+
+private fun isAsciiLetterOrDigit(c: Char): Boolean =
+    c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9'
+
+private fun isValidHostnameOrIpv4(host: String): Boolean {
+    if (host.isEmpty() || host.length > 253) return false
+    if (hasWhitespaceOrControl(host)) return false
+    if (host.any { !(isAsciiLetterOrDigit(it) || it == '-' || it == '.') }) return false
+    val labels = host.split('.')
+    if (labels.any { it.isEmpty() || it.length > 63 }) return false
+    if (labels.any { !isAsciiLetterOrDigit(it.first()) || !isAsciiLetterOrDigit(it.last()) }) return false
+    // If every label is numeric, require a strict dotted-quad IPv4 literal.
+    if (labels.all { label -> label.all { it in '0'..'9' } }) {
+        if (labels.size != 4) return false
+        for (label in labels) {
+            if (label.length > 3) return false
+            if (label.length > 1 && label.startsWith('0')) return false
+            val value = label.toIntOrNull() ?: return false
+            if (value !in 0..255) return false
+        }
+    }
+    return true
+}
+
+private fun isValidIpv6Literal(hostPart: String): Boolean {
+    if (hostPart.isEmpty() || hostPart.contains('%') || hostPart.length > 45) return false
+    if (hasWhitespaceOrControl(hostPart)) return false
+    if (hostPart.any { !(it == ':' || it == '.' || isHexDigitChar(it)) }) return false
+    if (!hostPart.contains(':')) return false
+    return try {
+        // Contains ':' and only IPv6 literal characters, so InetAddress parses
+        // it as a numeric literal and never performs a DNS lookup.
+        InetAddress.getByName(hostPart) is Inet6Address
+    } catch (_: Exception) {
+        false
+    }
+}
 
 private fun hasWhitespaceOrControl(value: String): Boolean =
     value.any { it.isWhitespace() || it.isISOControl() }

@@ -81,6 +81,33 @@ class PairingPayloadTest {
     }
 
     @Test
+    fun acceptsValidHostnamesIpv4AndIpv6Addresses() {
+        val raw = uri(
+            query = "v=1&host=h&name=n" +
+                "&addr=host-1.example%3A9443" +
+                "&addr=example%3A8443" +
+                "&addr=0.0.0.0%3A1" +
+                "&addr=255.255.255.255%3A65535" +
+                "&addr=%5B2001%3Adb8%3A%3A1%5D%3A9443" +
+                "&fp=$fpLower&token=$tokenLower",
+        )
+
+        val payload = parsePairingUri(raw)
+
+        assertNotNull(payload)
+        assertEquals(
+            listOf(
+                "host-1.example:9443",
+                "example:8443",
+                "0.0.0.0:1",
+                "255.255.255.255:65535",
+                "[2001:db8::1]:9443",
+            ),
+            payload!!.addresses,
+        )
+    }
+
+    @Test
     fun ignoresUnknownExtraParametersAndPreservesPlusInValues() {
         val raw = uri(
             query = "v=1&host=h&name=Cane+Desktop&addr=10.0.0.2%3A1&extra=ignored&x=1&fp=$fpLower&token=$tokenLower",
@@ -152,6 +179,38 @@ class PairingPayloadTest {
             "%5B%5D%3A9443",
             "%5B2001%3Adb8%3A%3A1%5D%3A0",
             "host%3A080a",
+            // Characters that could alter URL authority/path/query/fragment.
+            "user%40host%3A9443",
+            "host%2Fpath%3A9443",
+            "host%3Fquery%3A9443",
+            "host%23fragment%3A9443",
+            "host%5Cbackslash%3A9443",
+            "host%25percent%3A9443",
+            "host_name%3A9443",
+            // Invalid DNS label shapes.
+            "-leading.example%3A9443",
+            "trailing-.example%3A9443",
+            ".leadingdot%3A9443",
+            "trailingdot.%3A9443",
+            "double..dot%3A9443",
+            "${"a".repeat(64)}.example%3A9443",
+            "${("a".repeat(63) + ".").repeat(4)}example%3A9443",
+            // All-numeric hosts must be strict dotted-quad IPv4 literals.
+            "1.2.3%3A9443",
+            "1.2.3.4.5%3A9443",
+            "256.1.1.1%3A9443",
+            "1.2.3.999%3A9443",
+            "01.2.3.4%3A9443",
+            "2130706433%3A9443",
+            // Malformed bracketed IPv6 literals.
+            "%5B%3A%3A%3A%3A%5D%3A9443",
+            "%5B1%3A2%3A3%3A4%3A5%3A6%3A7%3A8%3A9%5D%3A9443",
+            "%5B12345%3A%3A1%5D%3A9443",
+            "%5B1%3A%3A2%3A%3A3%5D%3A9443",
+            "%5Bfe80%3A%3A1%25eth0%5D%3A9443",
+            "%5Bfe80%3A%3A1%25%5D%3A9443",
+            "%5B2001%3Adb8%3A%3A1%5Dextra%3A9443",
+            "%5Bnotipv6%5D%3A9443",
         )
         assertNull(parsePairingUri(uri(query = "v=1&host=h&name=n$suffix")))
         for (addr in badAddresses) {
