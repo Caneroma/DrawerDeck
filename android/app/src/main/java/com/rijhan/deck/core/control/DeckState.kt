@@ -18,4 +18,6 @@ data class DeckState(
     val system: SystemSnapshot? = null,
     val macros: MacroList? = null,
     val rttMs: Long? = null,
+    /** True while the PC is being searched for on the local network. */
+    val discovering: Boolean = false,
 )

@@ -1,7 +1,9 @@
 package com.rijhan.deck.core.control
 
+import com.rijhan.deck.core.net.AddressHealing
 import com.rijhan.deck.core.net.ConnectionEvent
 import com.rijhan.deck.core.net.ConnectionState
+import com.rijhan.deck.core.net.HostLocator
 import com.rijhan.deck.core.net.PairedHost
 import com.rijhan.deck.core.net.PairingPayload
 import com.rijhan.deck.core.storage.PairedHostStore
@@ -18,6 +20,9 @@ import com.rijhan.deck.proto.WatchRequest
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -45,6 +50,7 @@ import kotlinx.coroutines.launch
 class DeckController(
     private val transport: DeckTransport,
     private val store: PairedHostStore,
+    private val locator: HostLocator,
     private val scope: CoroutineScope,
     private val deviceName: String = "Android phone",
     private val nowMs: () -> Long = System::currentTimeMillis,
@@ -68,6 +74,8 @@ class DeckController(
     private val pending = mutableMapOf<Long, PendingRequest>()
 
     private var started = false
+    private var discoveryTimer: Job? = null
+    private var discoveryJob: Job? = null
     private var desiredStreams: Set<Stream> = emptySet()
     private var subscribedStreams: Set<Stream> = emptySet()
 
@@ -117,6 +125,7 @@ class DeckController(
 
     fun unpair() {
         transport.stop()
+        synchronized(lock) { stopDiscoveryLocked() }
         scope.launch {
             try {
                 store.clear()
@@ -286,6 +295,86 @@ class DeckController(
                 if (wasReady) {
                     _state.update { it.copy(rttMs = null) }
                 }
+            }
+            updateDiscoveryLocked(connection)
+        }
+    }
+
+    /**
+     * Discovery runs only while the paired connection has been out of Ready for
+     * [AddressHealing.DISCOVERY_DELAY_MS]. Ready stops it at once.
+     */
+    private fun updateDiscoveryLocked(connection: ConnectionState) {
+        if (connection is ConnectionState.Ready || _state.value.pairedHost == null) {
+            stopDiscoveryLocked()
+            return
+        }
+        if (discoveryTimer != null || discoveryJob != null) return
+        discoveryTimer = scope.launch {
+            delay(AddressHealing.DISCOVERY_DELAY_MS)
+            synchronized(lock) {
+                discoveryTimer = null
+                val stillNotReady = _state.value.connection !is ConnectionState.Ready
+                if (stillNotReady && _state.value.pairedHost != null) {
+                    startDiscoveryLocked()
+                }
+            }
+        }
+    }
+
+    private fun startDiscoveryLocked() {
+        val hostId = _state.value.pairedHost?.hostId ?: return
+        _state.update { it.copy(discovering = true) }
+        discoveryJob = scope.launch {
+            val self = currentCoroutineContext()[Job]
+            try {
+                locator.candidates(hostId).collect { found -> onDiscovered(hostId, found) }
+            } finally {
+                synchronized(lock) {
+                    if (discoveryJob === self) {
+                        discoveryJob = null
+                        _state.update { it.copy(discovering = false) }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stopDiscoveryLocked() {
+        discoveryTimer?.cancel()
+        discoveryTimer = null
+        discoveryJob?.cancel()
+        discoveryJob = null
+        if (_state.value.discovering) {
+            _state.update { it.copy(discovering = false) }
+        }
+    }
+
+    /**
+     * Merges discovered addresses in front of the saved ones, persists the result
+     * when it changed, and retries the connection with the new list unless it is
+     * already Ready.
+     */
+    private suspend fun onDiscovered(hostId: String, found: List<String>) {
+        if (found.isEmpty()) return
+        val healed = synchronized(lock) {
+            val current = _state.value.pairedHost?.takeIf { it.hostId == hostId } ?: return
+            val merged = AddressHealing.mergeAddresses(current.addresses, found)
+            if (merged == current.addresses) return
+            val updated = current.copy(addresses = merged)
+            _state.update { it.copy(pairedHost = updated) }
+            updated
+        }
+        try {
+            store.save(healed)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The healed list still works for this session if persistence failed.
+        }
+        synchronized(lock) {
+            if (_state.value.connection !is ConnectionState.Ready) {
+                transport.connect(healed)
             }
         }
     }

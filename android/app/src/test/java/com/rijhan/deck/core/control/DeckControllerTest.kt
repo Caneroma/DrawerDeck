@@ -141,9 +141,11 @@ class DeckControllerTest {
         store: FakeStore = FakeStore(),
         now: () -> Long = { 1_000L },
         deviceName: String = "Test Phone",
+        locator: FakeHostLocator = FakeHostLocator(),
     ): DeckController = DeckController(
         transport = transport,
         store = store,
+        locator = locator,
         scope = newControllerScope(),
         deviceName = deviceName,
         nowMs = now,

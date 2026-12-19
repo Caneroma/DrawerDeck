@@ -133,6 +133,7 @@ fun DeckHomeScreen(
             hostName = state.pairedHost?.hostName?.takeIf { it.isNotBlank() } ?: "PC",
             connection = state.connection,
             rttMs = state.rttMs,
+            discovering = state.discovering,
             tabs = visiblePages,
             selectedId = activePage?.id,
             onSelect = { page -> selectedPageId = page.id },

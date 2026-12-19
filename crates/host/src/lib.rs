@@ -2,6 +2,7 @@
 
 pub mod config;
 pub mod devices;
+pub mod discovery;
 pub mod error;
 pub mod health;
 pub mod identity;

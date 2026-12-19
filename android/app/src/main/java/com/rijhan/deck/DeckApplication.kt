@@ -7,6 +7,7 @@ import android.os.Build
 import com.rijhan.deck.core.control.DeckController
 import com.rijhan.deck.core.crypto.AndroidDeviceSigner
 import com.rijhan.deck.core.net.DeckConnection
+import com.rijhan.deck.core.net.NsdHostLocator
 import com.rijhan.deck.core.pages.PageConfigStore
 import com.rijhan.deck.core.settings.InputSettingsStore
 import com.rijhan.deck.core.storage.DataStorePairedHostStore
@@ -26,6 +27,7 @@ class DeckApplication : Application() {
         DeckController(
             transport = DeckConnection(AndroidDeviceSigner(this), appScope),
             store = DataStorePairedHostStore(this),
+            locator = NsdHostLocator(this),
             scope = appScope,
             deviceName = deviceName(),
         )

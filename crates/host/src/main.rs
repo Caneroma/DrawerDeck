@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime};
 use clap::Parser;
 use deck_host::config::{DEFAULT_BIND, HostConfig, HostSection};
 use deck_host::devices::DeviceStore;
+use deck_host::discovery;
 use deck_host::identity::HostIdentity;
 use deck_host::input::{InputController, InputSink, MockInputSink, platform_sink};
 use deck_host::macros::starter::{STARTER_TEMPLATE, create_macros_file_if_missing};
@@ -174,6 +175,12 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     let local_addr = listener.local_addr()?;
     let port = local_addr.port();
     let addresses = advertised_addresses(&config.host, &cli.advertise, local_addr, dev);
+    let _advertiser = discovery::start_best_effort(
+        &identity.host_id,
+        &identity.host_name,
+        local_addr,
+        &addresses,
+    );
 
     let initial_token = pairing.rotate_token(SystemTime::now());
     let reprint_interval =

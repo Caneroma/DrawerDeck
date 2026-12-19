@@ -98,6 +98,7 @@ fun DeckShell(
     onSelect: (PageConfig) -> Unit,
     onOpenPages: () -> Unit,
     modifier: Modifier = Modifier,
+    discovering: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val layout = rememberDeckLayout()
@@ -116,6 +117,7 @@ fun DeckShell(
                     hostName = hostName,
                     connection = connection,
                     rttMs = rttMs,
+                    discovering = discovering,
                     height = if (layout.isCompactHeight) {
                         StatusStripCompactHeight
                     } else {
@@ -131,6 +133,7 @@ fun DeckShell(
                 hostName = hostName,
                 connection = connection,
                 rttMs = rttMs,
+                discovering = discovering,
                 onOpenPages = onOpenPages,
             )
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), content = content)
@@ -150,6 +153,7 @@ private fun DeckHeader(
     hostName: String,
     connection: ConnectionState,
     rttMs: Long?,
+    discovering: Boolean,
     onOpenPages: () -> Unit,
 ) {
     Row(
@@ -168,7 +172,7 @@ private fun DeckHeader(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        ConnectionStatus(connection = connection, rttMs = rttMs)
+        ConnectionStatus(connection = connection, rttMs = rttMs, discovering = discovering)
         PagesAction(onClick = onOpenPages)
     }
 }
@@ -178,6 +182,7 @@ private fun DeckStatusStrip(
     hostName: String,
     connection: ConnectionState,
     rttMs: Long?,
+    discovering: Boolean,
     height: Dp,
 ) {
     Row(
@@ -196,7 +201,7 @@ private fun DeckStatusStrip(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        ConnectionStatus(connection = connection, rttMs = rttMs)
+        ConnectionStatus(connection = connection, rttMs = rttMs, discovering = discovering)
     }
 }
 
@@ -204,12 +209,13 @@ private fun DeckStatusStrip(
 private fun ConnectionStatus(
     connection: ConnectionState,
     rttMs: Long?,
+    discovering: Boolean,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
     ) {
-        ConnectionPill(state = connection)
+        ConnectionPill(state = connection, discovering = discovering)
         if (connection is ConnectionState.Ready && rttMs != null) {
             Text(
                 text = "$rttMs ms",

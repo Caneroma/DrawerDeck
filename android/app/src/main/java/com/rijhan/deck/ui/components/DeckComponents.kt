@@ -346,6 +346,7 @@ fun EmptyState(
 fun ConnectionPill(
     state: ConnectionState,
     modifier: Modifier = Modifier,
+    discovering: Boolean = false,
 ) {
     val label: String
     val dotTarget: Color
@@ -375,7 +376,7 @@ fun ConnectionPill(
             dotTarget = DeckSuccess
         }
         is ConnectionState.Reconnecting -> {
-            label = "Reconnecting"
+            label = reconnectingLabel(discovering)
             dotTarget = DeckWarning
         }
         is ConnectionState.Failed -> {
@@ -408,6 +409,10 @@ fun ConnectionPill(
         )
     }
 }
+
+/** Wording for the reconnecting state; names the search only while discovery runs. */
+internal fun reconnectingLabel(discovering: Boolean): String =
+    if (discovering) "Looking for this PC on your network" else "Reconnecting"
 
 /** Section header row: tracked micro title with optional muted trailing text. */
 @Composable
