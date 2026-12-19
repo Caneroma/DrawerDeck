@@ -1,17 +1,36 @@
-use std::process::Stdio;
+use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use deck_protocol::{UsageGroup, UsageWindow, WindowKind, WindowStatus};
 use serde_json::Value;
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncRead, AsyncReadExt};
 
 use super::{ProviderReading, UsageAdapter, UsageFetchError, clamp_percent, parse_rfc3339_ms};
 
 const CHILD_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
+const ERROR_PREFIX_BYTES: usize = 4096;
+const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
+const VERSION_OUTPUT_BYTES: usize = 256;
 const MISSING_BINARY_MESSAGE: &str =
     "Antigravity CLI (agy) not found. Install Antigravity CLI 1.5.22+.";
+const UNSUPPORTED_MARKERS: [&str; 5] = [
+    "unexpected argument \"usage\"",
+    "unrecognized subcommand",
+    "unknown command",
+    "unknown subcommand",
+    "unrecognized command",
+];
+const SIGN_IN_MARKERS: [&str; 5] = [
+    "login",
+    "log in",
+    "sign in",
+    "not authenticated",
+    "authenticate",
+];
+const SIGN_IN_MESSAGE: &str =
+    "Sign in to Antigravity (run agy and complete sign-in), then check again.";
 
 pub struct AntigravityAdapter {
     program: String,
@@ -57,7 +76,7 @@ impl UsageAdapter for AntigravityAdapter {
             .args(&self.args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .kill_on_drop(true);
         let mut child = command.spawn().map_err(|error| {
             if error.kind() == std::io::ErrorKind::NotFound {
@@ -69,6 +88,12 @@ impl UsageAdapter for AntigravityAdapter {
         let stdout = child.stdout.take().ok_or_else(|| {
             UsageFetchError::Transient("Antigravity CLI output was unavailable.".into())
         })?;
+        let stderr = child.stderr.take().ok_or_else(|| {
+            UsageFetchError::Transient("Antigravity CLI output was unavailable.".into())
+        })?;
+        // Read stderr on its own task so the child never blocks on a full pipe.
+        // Only the first bytes are kept; the rest is discarded.
+        let stderr_task = tokio::spawn(read_bounded(stderr, ERROR_PREFIX_BYTES));
 
         let output = tokio::time::timeout(CHILD_TIMEOUT, async {
             let mut limited = stdout.take((MAX_OUTPUT_BYTES + 1) as u64);
@@ -95,16 +120,11 @@ impl UsageAdapter for AntigravityAdapter {
                     ));
                 }
             };
-            if !status.success() {
-                return Err(UsageFetchError::Transient(
-                    "Antigravity CLI exited with an error.".into(),
-                ));
-            }
-            Ok(buffer)
+            Ok((status, buffer))
         })
         .await;
 
-        let buffer = match output {
+        let (status, buffer) = match output {
             Ok(result) => result?,
             Err(_) => {
                 return Err(UsageFetchError::Transient(
@@ -112,8 +132,129 @@ impl UsageAdapter for AntigravityAdapter {
                 ));
             }
         };
-        parse_response(&buffer)
+        if status.success() {
+            return parse_response(&buffer);
+        }
+        let stderr_prefix = stderr_task.await.unwrap_or_default();
+        Err(self.classify_failure(status, &buffer, &stderr_prefix).await)
     }
+}
+
+impl AntigravityAdapter {
+    /// Map a non-zero exit to a user-actionable error. Captured output is only
+    /// used to classify; it is never copied into the message.
+    async fn classify_failure(
+        &self,
+        status: ExitStatus,
+        stdout: &[u8],
+        stderr: &[u8],
+    ) -> UsageFetchError {
+        let stdout_prefix = &stdout[..stdout.len().min(ERROR_PREFIX_BYTES)];
+        let mut text = String::from_utf8_lossy(stdout_prefix).to_ascii_lowercase();
+        text.push('\n');
+        text.push_str(&String::from_utf8_lossy(stderr).to_ascii_lowercase());
+
+        if UNSUPPORTED_MARKERS
+            .iter()
+            .any(|marker| text.contains(marker))
+        {
+            return UsageFetchError::Unavailable(match self.probe_version().await {
+                Some(version) => format!(
+                    "Antigravity CLI {version} cannot report usage. Update it to 1.5.22 or newer."
+                ),
+                None => {
+                    "This Antigravity CLI cannot report usage. Update it to 1.5.22 or newer.".into()
+                }
+            });
+        }
+        if SIGN_IN_MARKERS.iter().any(|marker| text.contains(marker)) {
+            return UsageFetchError::AuthRequired(SIGN_IN_MESSAGE.into());
+        }
+        match status.code() {
+            Some(code) => UsageFetchError::Transient(format!(
+                "Antigravity CLI could not read usage (exit code {code})."
+            )),
+            None => {
+                UsageFetchError::Transient("Antigravity CLI stopped before reporting usage.".into())
+            }
+        }
+    }
+
+    /// Run `<program> --version` and return the first version-like token, if any.
+    async fn probe_version(&self) -> Option<String> {
+        let mut command = tokio::process::Command::new(&self.program);
+        command
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        let mut child = command.spawn().ok()?;
+        let stdout = child.stdout.take()?;
+        let (status, bytes) = tokio::time::timeout(VERSION_TIMEOUT, async {
+            let bytes = read_bounded(stdout, VERSION_OUTPUT_BYTES).await;
+            let status = child.wait().await.ok()?;
+            Some((status, bytes))
+        })
+        .await
+        .ok()??;
+        if !status.success() {
+            return None;
+        }
+        scan_version(&String::from_utf8_lossy(&bytes))
+    }
+}
+
+/// Read up to `bound` bytes, keep them, and drain the rest until EOF so the
+/// writer never blocks on a full pipe.
+async fn read_bounded<R: AsyncRead + Unpin>(mut reader: R, bound: usize) -> Vec<u8> {
+    let mut kept = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        match reader.read(&mut chunk).await {
+            Ok(0) | Err(_) => break,
+            Ok(read) => {
+                let room = bound.saturating_sub(kept.len());
+                kept.extend_from_slice(&chunk[..read.min(room)]);
+            }
+        }
+    }
+    kept
+}
+
+/// First `digits.digits.digits` run in `text`, e.g. `1.5.22` from `agy 1.5.22-beta`.
+fn scan_version(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    for start in 0..bytes.len() {
+        let at_run_start = start == 0 || !bytes[start - 1].is_ascii_digit();
+        if at_run_start
+            && bytes[start].is_ascii_digit()
+            && let Some(end) = version_end(bytes, start)
+        {
+            return Some(text[start..end].to_string());
+        }
+    }
+    None
+}
+
+fn version_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut pos = start;
+    for part in 0..3 {
+        let digits_start = pos;
+        while pos < bytes.len() && bytes[pos].is_ascii_digit() {
+            pos += 1;
+        }
+        if pos == digits_start {
+            return None;
+        }
+        if part < 2 {
+            if bytes.get(pos) != Some(&b'.') {
+                return None;
+            }
+            pos += 1;
+        }
+    }
+    Some(pos)
 }
 
 fn parse_response(bytes: &[u8]) -> Result<ProviderReading, UsageFetchError> {

@@ -952,3 +952,212 @@ async fn antigravity_rejects_failures_without_echoing_output() {
         other => panic!("expected Unavailable for missing binary, got {other:?}"),
     }
 }
+
+fn agy_usage_adapter(script: String) -> AntigravityAdapter {
+    AntigravityAdapter::with_args(
+        script,
+        vec!["usage".into(), "--json".into()],
+        Duration::from_secs(60),
+    )
+}
+
+#[tokio::test]
+async fn antigravity_old_cli_without_usage_reports_version_as_unavailable() {
+    let _script_lock = ANTIGRAVITY_SCRIPT_TEST_LOCK.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let script = write_script(
+        dir.path(),
+        "agy-1.4.0",
+        r#"if [ "$1" = "--version" ]; then echo 1.4.0; exit 0; fi
+echo 'Error: unexpected argument "usage".' >&2
+echo 'Prompts are read only from -p/--print, -i/--prompt-interactive, or stdin, so this argument would have been ignored.' >&2
+exit 2"#,
+    );
+    match agy_usage_adapter(script).fetch().await.unwrap_err() {
+        UsageFetchError::Unavailable(message) => {
+            assert_eq!(
+                message,
+                "Antigravity CLI 1.4.0 cannot report usage. Update it to 1.5.22 or newer."
+            );
+        }
+        other => panic!("expected Unavailable for an old CLI, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn antigravity_unsupported_cli_without_readable_version_omits_version() {
+    let _script_lock = ANTIGRAVITY_SCRIPT_TEST_LOCK.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let script = write_script(
+        dir.path(),
+        "agy-no-version",
+        &format!(
+            r#"if [ "$1" = "--version" ]; then echo 'SENTINEL-{RESPONSE_SECRET}'; exit 1; fi
+echo "error: unrecognized subcommand 'usage'"
+exit 2"#
+        ),
+    );
+    match agy_usage_adapter(script).fetch().await.unwrap_err() {
+        UsageFetchError::Unavailable(message) => {
+            assert_eq!(
+                message,
+                "This Antigravity CLI cannot report usage. Update it to 1.5.22 or newer."
+            );
+            assert_no_sentinels(&message);
+        }
+        other => panic!("expected Unavailable without a version, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn antigravity_version_scan_takes_first_numeric_triple() {
+    let _script_lock = ANTIGRAVITY_SCRIPT_TEST_LOCK.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let cases = [
+        (
+            "agy version 1.5.22-beta",
+            "Antigravity CLI 1.5.22 cannot report usage. Update it to 1.5.22 or newer.",
+        ),
+        (
+            "v2.0.1",
+            "Antigravity CLI 2.0.1 cannot report usage. Update it to 1.5.22 or newer.",
+        ),
+        (
+            "no version here",
+            "This Antigravity CLI cannot report usage. Update it to 1.5.22 or newer.",
+        ),
+    ];
+    for (index, (version_output, expected)) in cases.iter().enumerate() {
+        let script = write_script(
+            dir.path(),
+            &format!("agy-version-{index}"),
+            &format!(
+                "if [ \"$1\" = \"--version\" ]; then echo '{version_output}'; exit 0; fi\necho 'unknown command: usage' >&2\nexit 2"
+            ),
+        );
+        match agy_usage_adapter(script).fetch().await.unwrap_err() {
+            UsageFetchError::Unavailable(message) => assert_eq!(message, *expected),
+            other => panic!("expected Unavailable for {version_output:?}, got {other:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn antigravity_unsupported_marker_on_stdout_is_classified() {
+    let _script_lock = ANTIGRAVITY_SCRIPT_TEST_LOCK.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let script = write_script(
+        dir.path(),
+        "agy-stdout-marker",
+        r#"if [ "$1" = "--version" ]; then echo 1.4.0; exit 0; fi
+echo 'Unknown Command: usage'
+exit 1"#,
+    );
+    match agy_usage_adapter(script).fetch().await.unwrap_err() {
+        UsageFetchError::Unavailable(message) => assert_eq!(
+            message,
+            "Antigravity CLI 1.4.0 cannot report usage. Update it to 1.5.22 or newer."
+        ),
+        other => panic!("expected Unavailable for stdout marker, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn antigravity_generic_failure_reports_exit_code_without_output() {
+    let _script_lock = ANTIGRAVITY_SCRIPT_TEST_LOCK.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let script = write_script(
+        dir.path(),
+        "agy-code-3",
+        &format!("echo 'SENTINEL-{RESPONSE_SECRET}' >&2\nexit 3"),
+    );
+    match agy_usage_adapter(script).fetch().await.unwrap_err() {
+        UsageFetchError::Transient(message) => {
+            assert_eq!(
+                message,
+                "Antigravity CLI could not read usage (exit code 3)."
+            );
+            assert_no_sentinels(&message);
+        }
+        other => panic!("expected Transient for exit code 3, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn antigravity_signal_exit_reports_stopped_before_usage() {
+    let _script_lock = ANTIGRAVITY_SCRIPT_TEST_LOCK.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let script = write_script(dir.path(), "agy-killed", "kill -KILL $$");
+    match agy_usage_adapter(script).fetch().await.unwrap_err() {
+        UsageFetchError::Transient(message) => {
+            assert_eq!(message, "Antigravity CLI stopped before reporting usage.");
+        }
+        other => panic!("expected Transient for a signal exit, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn antigravity_sign_in_hint_requires_sign_in() {
+    let _script_lock = ANTIGRAVITY_SCRIPT_TEST_LOCK.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let script = write_script(
+        dir.path(),
+        "agy-sign-in",
+        &format!("echo 'Not authenticated. Run agy login SENTINEL-{RESPONSE_SECRET}' >&2\nexit 1"),
+    );
+    match agy_usage_adapter(script).fetch().await.unwrap_err() {
+        UsageFetchError::AuthRequired(message) => {
+            assert_eq!(
+                message,
+                "Sign in to Antigravity (run agy and complete sign-in), then check again."
+            );
+            assert_no_sentinels(&message);
+        }
+        other => panic!("expected AuthRequired for a sign-in hint, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn antigravity_bounds_stderr_and_stdout_output() {
+    let _script_lock = ANTIGRAVITY_SCRIPT_TEST_LOCK.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+
+    let noisy_stderr = write_script(
+        dir.path(),
+        "agy-noisy-stderr",
+        "head -c 1048576 /dev/zero | tr '\\0' 'x' >&2\nexit 2",
+    );
+    let outcome = tokio::time::timeout(
+        Duration::from_secs(10),
+        agy_usage_adapter(noisy_stderr).fetch(),
+    )
+    .await
+    .expect("a noisy stderr must not hang the adapter");
+    match outcome.unwrap_err() {
+        UsageFetchError::Transient(message) => {
+            assert_eq!(
+                message,
+                "Antigravity CLI could not read usage (exit code 2)."
+            );
+        }
+        other => panic!("expected Transient for noisy stderr, got {other:?}"),
+    }
+
+    let noisy_stdout = write_script(
+        dir.path(),
+        "agy-noisy-stdout",
+        "head -c 2097152 /dev/zero | tr '\\0' 'x'\nexit 0",
+    );
+    let outcome = tokio::time::timeout(
+        Duration::from_secs(10),
+        agy_usage_adapter(noisy_stdout).fetch(),
+    )
+    .await
+    .expect("a noisy stdout must not hang the adapter");
+    match outcome.unwrap_err() {
+        UsageFetchError::Transient(message) => {
+            assert_eq!(message, "Antigravity CLI output was too large.");
+        }
+        other => panic!("expected Transient for noisy stdout, got {other:?}"),
+    }
+}

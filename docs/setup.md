@@ -572,6 +572,7 @@ no credentials are sent to the phone.
 3. If `agy` is not on PATH for the host process, set `command` to its full path in
    `config.toml`, or ensure it is on PATH before launching `deck-host`. Missing binary shows
    `Unavailable` with "Antigravity CLI (agy) not found. Install Antigravity CLI 1.5.22+."
+   Antigravity CLI versions before 1.5.22 cannot report usage, so the Usage page shows them as Not available with a hint to update.
 
 ### Usage polling, rate limits and missing providers
 
