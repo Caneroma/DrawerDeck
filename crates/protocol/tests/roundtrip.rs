@@ -132,6 +132,7 @@ fn enum_values_match_wire_contract() {
     assert_eq!(Stream::Usage as i32, 1);
     assert_eq!(Stream::System as i32, 2);
     assert_eq!(Stream::Macros as i32, 3);
+    assert_eq!(Stream::Media as i32, 4);
 
     assert_eq!(UsageState::Unspecified as i32, 0);
     assert_eq!(UsageState::Ok as i32, 1);
@@ -175,4 +176,165 @@ fn enum_values_match_wire_contract() {
     assert_eq!(Modifier::Alt as i32, 2);
     assert_eq!(Modifier::Shift as i32, 3);
     assert_eq!(Modifier::Meta as i32, 4);
+
+    assert_eq!(PlaybackState::Unspecified as i32, 0);
+    assert_eq!(PlaybackState::Playing as i32, 1);
+    assert_eq!(PlaybackState::Paused as i32, 2);
+    assert_eq!(PlaybackState::Stopped as i32, 3);
+
+    assert_eq!(RepeatMode::Unspecified as i32, 0);
+    assert_eq!(RepeatMode::Off as i32, 1);
+    assert_eq!(RepeatMode::Track as i32, 2);
+    assert_eq!(RepeatMode::All as i32, 3);
+
+    assert_eq!(MediaAction::Unspecified as i32, 0);
+    assert_eq!(MediaAction::Play as i32, 1);
+    assert_eq!(MediaAction::Pause as i32, 2);
+    assert_eq!(MediaAction::PlayPause as i32, 3);
+    assert_eq!(MediaAction::Stop as i32, 4);
+    assert_eq!(MediaAction::Next as i32, 5);
+    assert_eq!(MediaAction::Previous as i32, 6);
+    assert_eq!(MediaAction::SeekBy as i32, 7);
+    assert_eq!(MediaAction::SeekTo as i32, 8);
+    assert_eq!(MediaAction::SetShuffle as i32, 9);
+    assert_eq!(MediaAction::SetRepeat as i32, 10);
+    assert_eq!(MediaAction::SetVolume as i32, 11);
+    assert_eq!(MediaAction::SetMute as i32, 12);
+    assert_eq!(MediaAction::SelectPlayer as i32, 13);
+}
+
+#[test]
+fn media_snapshot_roundtrip_keeps_every_field() {
+    let original = MediaSnapshot {
+        timestamp_ms: 1_700_000_000_001,
+        available: true,
+        unavailable_reason: String::new(),
+        players: vec![
+            MediaPlayer {
+                id: "spotify".into(),
+                name: "Spotify".into(),
+                state: PlaybackState::Playing as i32,
+            },
+            MediaPlayer {
+                id: "browser".into(),
+                name: "Browser".into(),
+                state: PlaybackState::Paused as i32,
+            },
+        ],
+        active_player_id: "spotify".into(),
+        title: "Song".into(),
+        artist: "Artist".into(),
+        album: "Album".into(),
+        artwork_id: "0123456789abcdef".into(),
+        state: PlaybackState::Playing as i32,
+        position_ms: 61_000,
+        duration_ms: 214_000,
+        position_updated_at_ms: 1_700_000_000_000,
+        can_control: true,
+        can_seek: true,
+        can_next: true,
+        can_previous: false,
+        can_shuffle: true,
+        can_repeat: true,
+        shuffle: true,
+        repeat: RepeatMode::All as i32,
+        volume: Some(0.5),
+        muted: Some(false),
+    };
+    let bytes = original.encode_to_vec();
+    let decoded = MediaSnapshot::decode(bytes.as_slice()).unwrap();
+    assert_eq!(decoded, original);
+    assert_eq!(decoded.players.len(), 2);
+    assert_eq!(decoded.volume, Some(0.5));
+    assert_eq!(decoded.muted, Some(false));
+}
+
+#[test]
+fn media_snapshot_unknown_volume_and_mute_stay_absent() {
+    let original = MediaSnapshot {
+        available: false,
+        unavailable_reason: "Media control is not set up on this PC yet.".into(),
+        ..MediaSnapshot::default()
+    };
+    let decoded = MediaSnapshot::decode(original.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(decoded.volume, None);
+    assert_eq!(decoded.muted, None);
+    assert!(!decoded.available);
+}
+
+#[test]
+fn media_control_request_roundtrip() {
+    let original = Request {
+        id: 7,
+        body: Some(request::Body::MediaControl(MediaControlRequest {
+            action: MediaAction::SeekBy as i32,
+            player_id: "spotify".into(),
+            seek_offset_ms: -15_000,
+            position_ms: 42_000,
+            flag: true,
+            repeat: RepeatMode::Track as i32,
+            volume: 0.25,
+        })),
+    };
+    let decoded = Request::decode(original.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(decoded, original);
+    match decoded.body {
+        Some(request::Body::MediaControl(control)) => {
+            assert_eq!(control.action, MediaAction::SeekBy as i32);
+            assert_eq!(control.seek_offset_ms, -15_000);
+            assert_eq!(control.repeat, RepeatMode::Track as i32);
+            assert!(control.flag);
+            assert_eq!(control.volume, 0.25);
+        }
+        other => panic!("unexpected request body: {other:?}"),
+    }
+}
+
+#[test]
+fn get_media_artwork_request_and_response_roundtrip() {
+    let request = Request {
+        id: 8,
+        body: Some(request::Body::GetMediaArtwork(GetMediaArtworkRequest {
+            artwork_id: "0123456789abcdef".into(),
+        })),
+    };
+    let decoded = Request::decode(request.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(decoded, request);
+
+    let response = Response {
+        id: 8,
+        ok: true,
+        error: None,
+        result: Some(response::Result::MediaArtwork(MediaArtwork {
+            artwork_id: "0123456789abcdef".into(),
+            mime_type: "image/png".into(),
+            data: vec![0x89, 0x50, 0x4e, 0x47],
+        })),
+    };
+    let decoded = Response::decode(response.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(decoded, response);
+    match decoded.result {
+        Some(response::Result::MediaArtwork(artwork)) => {
+            assert_eq!(artwork.mime_type, "image/png");
+            assert_eq!(artwork.data.len(), 4);
+        }
+        other => panic!("unexpected response result: {other:?}"),
+    }
+}
+
+#[test]
+fn event_with_media_snapshot_roundtrip() {
+    let original = Event {
+        body: Some(event::Body::Media(MediaSnapshot {
+            available: true,
+            title: "Episode".into(),
+            ..MediaSnapshot::default()
+        })),
+    };
+    let decoded = Event::decode(original.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(decoded, original);
+    match decoded.body {
+        Some(event::Body::Media(snapshot)) => assert_eq!(snapshot.title, "Episode"),
+        other => panic!("unexpected event body: {other:?}"),
+    }
 }

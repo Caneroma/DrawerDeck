@@ -12,6 +12,9 @@ use deck_host::identity::HostIdentity;
 use deck_host::input::{InputController, InputSink, MockInputSink, platform_sink};
 use deck_host::macros::starter::{STARTER_TEMPLATE, create_macros_file_if_missing};
 use deck_host::macros::{MacroRegistry, MacroService, MacroSettings, SystemMacroActions};
+use deck_host::media::{
+    MediaBackend, MediaService, MediaSettings, MockMediaBackend, UnsupportedMediaBackend,
+};
 use deck_host::pairing::{ApprovalRequest, PairingApprover, PairingManager};
 use deck_host::qr::{encode_pairing_uri, render_terminal_qr};
 use deck_host::server::{Server, ServerDeps, ensure_crypto_provider};
@@ -152,6 +155,12 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         MacroSettings::default(),
         Arc::new(SystemMacroActions::new(input.clone())),
     );
+    let media_backend: Arc<dyn MediaBackend> = if dev {
+        Arc::new(MockMediaBackend::new())
+    } else {
+        Arc::new(UnsupportedMediaBackend)
+    };
+    let media = MediaService::start(media_backend, MediaSettings::default());
 
     let pairing = PairingManager::new(
         Duration::from_secs(config.host.pairing_ttl_secs),
@@ -166,6 +175,7 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         usage,
         system,
         macros,
+        media,
         input,
     };
     let server = Server::new(deps);

@@ -9,6 +9,7 @@ use deck_host::devices::DeviceStore;
 use deck_host::identity::HostIdentity;
 use deck_host::input::{InputController, MockInputSink};
 use deck_host::macros::{MacroRegistry, MacroService, MacroSettings};
+use deck_host::media::{MediaBackend, MediaService, MediaSettings, MockMediaBackend};
 use deck_host::pairing::{
     ApprovalRequest, PairingApprover, PairingManager, auth_signing_bytes, pairing_signing_bytes,
 };
@@ -458,6 +459,8 @@ pub struct HostOptions {
     pub macros: Option<MacroRegistry>,
     pub system_interval: Duration,
     pub pre_paired: Option<PrePairedDevice>,
+    /// Media backend for the test host. `None` uses the simulated backend.
+    pub media: Option<Arc<dyn MediaBackend>>,
 }
 
 impl Default for HostOptions {
@@ -475,6 +478,7 @@ impl Default for HostOptions {
             macros: None,
             system_interval: Duration::from_millis(25),
             pre_paired: None,
+            media: None,
         }
     }
 }
@@ -486,6 +490,7 @@ pub struct Harness {
     pub usage: UsageService,
     pub system: Arc<SystemService>,
     pub macros: MacroService,
+    pub media: MediaService,
     pub input_sink: Arc<MockInputSink>,
     pub data_dir: tempfile::TempDir,
     pub pre_paired: Option<deck_host::devices::DeviceRecord>,
@@ -556,6 +561,10 @@ pub async fn start_harness(options: HostOptions) -> Harness {
     );
     let input_sink = Arc::new(MockInputSink::new());
     let input = InputController::new(input_sink.clone());
+    let media_backend = options
+        .media
+        .unwrap_or_else(|| Arc::new(MockMediaBackend::new()));
+    let media = MediaService::start(media_backend, MediaSettings::default());
 
     let pairing = PairingManager::new(options.ttl, SystemTime::now());
     let server = Server::new(ServerDeps {
@@ -566,6 +575,7 @@ pub async fn start_harness(options: HostOptions) -> Harness {
         usage: usage.clone(),
         system: system.clone(),
         macros: macros.clone(),
+        media: media.clone(),
         input,
     });
     let pairing = server.pairing();
@@ -585,6 +595,7 @@ pub async fn start_harness(options: HostOptions) -> Harness {
         usage,
         system,
         macros,
+        media,
         input_sink,
         data_dir,
         pre_paired,

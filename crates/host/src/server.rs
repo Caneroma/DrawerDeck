@@ -24,6 +24,7 @@ pub use crate::error::ServerError;
 use crate::identity::HostIdentity;
 use crate::input::InputController;
 use crate::macros::MacroService;
+use crate::media::MediaService;
 use crate::pairing::{
     ApprovalRequest, PairingApprover, PairingManager, auth_signing_bytes, verify_device_signature,
 };
@@ -50,6 +51,7 @@ pub struct ServerDeps {
     pub usage: UsageService,
     pub system: Arc<SystemService>,
     pub macros: MacroService,
+    pub media: MediaService,
     pub input: InputController,
 }
 
@@ -98,6 +100,7 @@ pub struct Server {
     usage: UsageService,
     system: Arc<SystemService>,
     macros: MacroService,
+    media: MediaService,
     input: InputController,
     /// Serializes pairing verification, host approval, device persistence, and
     /// token consumption so a single-use token can never admit two devices.
@@ -116,6 +119,7 @@ impl Server {
             usage: deps.usage,
             system: deps.system,
             macros: deps.macros,
+            media: deps.media,
             input: deps.input,
             pairing_gate: Mutex::new(()),
         }
@@ -517,6 +521,7 @@ async fn run_authenticated(
         server.usage.clone(),
         Arc::clone(&server.system),
         server.macros.clone(),
+        server.media.clone(),
         server.input.clone(),
         scopes,
         out_tx.clone(),

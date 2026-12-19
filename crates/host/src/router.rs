@@ -12,13 +12,19 @@ use deck_protocol::{
 };
 use thiserror::Error;
 use tokio::sync::{mpsc, oneshot, watch};
+use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::input::InputController;
 use crate::macros::{MacroError, MacroService};
+use crate::media::{MediaCommand, MediaError, MediaService, MediaSnapshotData};
 use crate::server::encode_message;
 use crate::system::SystemService;
 use crate::usage::{UsageError, UsageService, WatcherGuard};
+
+/// Media control requests allowed per connection: a burst of 20, refilled at 20 per second.
+const MEDIA_CONTROL_BURST: f64 = 20.0;
+const MEDIA_CONTROL_PER_SECOND: f64 = 20.0;
 
 /// Fatal protocol violations that end an authenticated connection.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -32,12 +38,16 @@ pub struct Router {
     usage: UsageService,
     system: Arc<SystemService>,
     macros: MacroService,
+    media: MediaService,
     input: InputController,
     scopes: Vec<i32>,
     out_tx: mpsc::Sender<Message>,
     watches: HashMap<Stream, oneshot::Sender<()>>,
     /// Held while this connection watches usage; dropping it releases the count.
     usage_watch: Option<WatcherGuard>,
+    /// Held while this connection watches media; dropping it releases the count.
+    media_watch: Option<WatcherGuard>,
+    media_limiter: ControlRateLimiter,
 }
 
 impl Router {
@@ -45,6 +55,7 @@ impl Router {
         usage: UsageService,
         system: Arc<SystemService>,
         macros: MacroService,
+        media: MediaService,
         input: InputController,
         scopes: Vec<i32>,
         out_tx: mpsc::Sender<Message>,
@@ -53,11 +64,14 @@ impl Router {
             usage,
             system,
             macros,
+            media,
             input,
             scopes,
             out_tx,
             watches: HashMap::new(),
             usage_watch: None,
+            media_watch: None,
+            media_limiter: ControlRateLimiter::new(),
         }
     }
 
@@ -167,6 +181,53 @@ impl Router {
                 Ok(())
             }
             request::Body::Ping(ping) => self.handle_ping(id, ping).await,
+            request::Body::MediaControl(control) => {
+                if !self.require_scope(id, Scope::InputControl).await? {
+                    return Ok(());
+                }
+                if !self.media_limiter.allow() {
+                    return self.send_error(id, ErrorSpec::media_rate_limited()).await;
+                }
+                let command = match MediaCommand::from_proto(&control) {
+                    Ok(command) => command,
+                    Err(error) => return self.send_error(id, media_error_spec(&error)).await,
+                };
+                // Awaited inline so controls reach the player in the order they were sent.
+                match self.media.control(command).await {
+                    Ok(()) => self.send_ack(id).await,
+                    Err(error) => self.send_error(id, media_error_spec(&error)).await,
+                }
+            }
+            request::Body::GetMediaArtwork(artwork) => {
+                if !self.require_scope(id, Scope::SystemRead).await? {
+                    return Ok(());
+                }
+                if artwork.artwork_id.trim().is_empty() {
+                    return self
+                        .send_error(id, ErrorSpec::invalid_argument("Invalid artwork id"))
+                        .await;
+                }
+                let media = self.media.clone();
+                let out_tx = self.out_tx.clone();
+                tokio::spawn(async move {
+                    match media.artwork(&artwork.artwork_id).await {
+                        Ok(bytes) => {
+                            let response = Response {
+                                id,
+                                ok: true,
+                                error: None,
+                                result: Some(response::Result::MediaArtwork(bytes.to_proto())),
+                            };
+                            let _ = send_response(&out_tx, response).await;
+                        }
+                        Err(error) => {
+                            let _ =
+                                send_error_response(&out_tx, id, artwork_error_spec(&error)).await;
+                        }
+                    }
+                });
+                Ok(())
+            }
         }
     }
 
@@ -205,6 +266,13 @@ impl Router {
                 let rx = self.macros.subscribe();
                 tokio::spawn(forward_macros(rx, cancel_rx, out_tx));
             }
+            Stream::Media => {
+                // Same guard rule as usage: a repeat Watch counts once per connection.
+                self.media_watch = None;
+                self.media_watch = Some(self.media.watcher_guard());
+                let rx = self.media.subscribe();
+                tokio::spawn(forward_media(rx, cancel_rx, out_tx));
+            }
             Stream::Unspecified => {}
         }
         Ok(())
@@ -229,6 +297,9 @@ impl Router {
         }
         if stream == Stream::Usage {
             self.usage_watch = None;
+        }
+        if stream == Stream::Media {
+            self.media_watch = None;
         }
         self.send_ack(id).await
     }
@@ -282,6 +353,34 @@ impl Router {
     }
 }
 
+/// Token bucket that limits media control requests on one connection.
+struct ControlRateLimiter {
+    tokens: f64,
+    updated: Instant,
+}
+
+impl ControlRateLimiter {
+    fn new() -> Self {
+        Self {
+            tokens: MEDIA_CONTROL_BURST,
+            updated: Instant::now(),
+        }
+    }
+
+    fn allow(&mut self) -> bool {
+        let now = Instant::now();
+        let elapsed = now.saturating_duration_since(self.updated).as_secs_f64();
+        self.updated = now;
+        self.tokens = (self.tokens + elapsed * MEDIA_CONTROL_PER_SECOND).min(MEDIA_CONTROL_BURST);
+        if self.tokens >= 1.0 {
+            self.tokens -= 1.0;
+            true
+        } else {
+            false
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ErrorSpec {
     code: &'static str,
@@ -304,6 +403,51 @@ impl ErrorSpec {
             message,
             retryable: false,
         }
+    }
+
+    fn media_rate_limited() -> Self {
+        Self {
+            code: "RATE_LIMITED",
+            message: "Too many media controls. Slow down.",
+            retryable: true,
+        }
+    }
+}
+
+/// Fixed phone-facing text for media control failures. Raw backend errors are never echoed.
+fn media_error_spec(error: &MediaError) -> ErrorSpec {
+    match error {
+        MediaError::Unsupported => ErrorSpec {
+            code: "INVALID_ARGUMENT",
+            message: "This media action is not supported on this PC.",
+            retryable: false,
+        },
+        MediaError::InvalidArgument => ErrorSpec::invalid_argument("Invalid media control."),
+        MediaError::NotFound => ErrorSpec {
+            code: "NOT_FOUND",
+            message: "Media player not found.",
+            retryable: false,
+        },
+        MediaError::Unavailable(_) => ErrorSpec {
+            code: "INTERNAL",
+            message: "Media is not available right now.",
+            retryable: true,
+        },
+    }
+}
+
+fn artwork_error_spec(error: &MediaError) -> ErrorSpec {
+    match error {
+        MediaError::NotFound => ErrorSpec {
+            code: "NOT_FOUND",
+            message: "Artwork not found.",
+            retryable: false,
+        },
+        _ => ErrorSpec {
+            code: "INTERNAL",
+            message: "Artwork is not available right now.",
+            retryable: true,
+        },
     }
 }
 
@@ -362,6 +506,7 @@ fn parse_stream(number: i32) -> Option<Stream> {
         Ok(Stream::Usage) => Some(Stream::Usage),
         Ok(Stream::System) => Some(Stream::System),
         Ok(Stream::Macros) => Some(Stream::Macros),
+        Ok(Stream::Media) => Some(Stream::Media),
         _ => None,
     }
 }
@@ -371,6 +516,7 @@ fn scope_for_stream(stream: Stream) -> Scope {
         Stream::Usage => Scope::UsageRead,
         Stream::System => Scope::SystemRead,
         Stream::Macros => Scope::MacrosRead,
+        Stream::Media => Scope::SystemRead,
         Stream::Unspecified => Scope::Unspecified,
     }
 }
@@ -527,6 +673,40 @@ async fn forward_macros(
                 }
                 let latest = rx.borrow_and_update().clone();
                 if send_event(&out_tx, event::Body::MacroList(latest)).await.is_err() {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+async fn forward_media(
+    mut rx: watch::Receiver<Option<MediaSnapshotData>>,
+    mut cancel: oneshot::Receiver<()>,
+    out_tx: mpsc::Sender<Message>,
+) {
+    let initial = rx.borrow_and_update().clone();
+    if let Some(snapshot) = initial
+        && send_event(&out_tx, event::Body::Media(snapshot.to_proto()))
+            .await
+            .is_err()
+    {
+        return;
+    }
+
+    loop {
+        tokio::select! {
+            biased;
+            _ = &mut cancel => return,
+            changed = rx.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                let latest = rx.borrow_and_update().clone();
+                let Some(snapshot) = latest else {
+                    continue;
+                };
+                if send_event(&out_tx, event::Body::Media(snapshot.to_proto())).await.is_err() {
                     return;
                 }
             }

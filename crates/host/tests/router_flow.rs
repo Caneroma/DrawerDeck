@@ -14,7 +14,8 @@ use deck_host::input::InputCall;
 #[cfg(unix)]
 use deck_host::macros::MacroRegistry;
 use deck_protocol::{
-    Event, ProtocolError, Request, Response, Scope, Stream, SystemSnapshot, UnwatchRequest,
+    Event, GetMediaArtworkRequest, MediaAction, MediaControlRequest, MediaSnapshot, PlaybackState,
+    ProtocolError, RepeatMode, Request, Response, Scope, Stream, SystemSnapshot, UnwatchRequest,
     UsageSnapshot, WatchRequest, envelope, event, input_event, request, response,
 };
 #[cfg(unix)]
@@ -943,4 +944,406 @@ timeout_secs = 10
     assert_eq!(run_second.state, MacroRunState::Succeeded as i32);
     assert!(run_first.output_tail.contains("fanout-ok"));
     assert!(run_second.output_tail.contains("fanout-ok"));
+}
+
+// Media stream, controls, and artwork.
+
+fn media_event(event: Event) -> MediaSnapshot {
+    match event.body {
+        Some(event::Body::Media(snapshot)) => snapshot,
+        other => panic!("expected media event, got {other:?}"),
+    }
+}
+
+fn media_control(action: MediaAction) -> request::Body {
+    request::Body::MediaControl(MediaControlRequest {
+        action: action as i32,
+        ..MediaControlRequest::default()
+    })
+}
+
+async fn control_media(client: &mut TestClient, id: u64, body: request::Body) -> Response {
+    client.send_request(id, body).await
+}
+
+/// Read media events until one satisfies `predicate`, or fail after a few.
+async fn next_media_matching(
+    client: &mut TestClient,
+    predicate: impl Fn(&MediaSnapshot) -> bool,
+) -> MediaSnapshot {
+    for _ in 0..12 {
+        let snapshot = media_event(client.recv_event().await);
+        if predicate(&snapshot) {
+            return snapshot;
+        }
+    }
+    panic!("no matching media snapshot arrived");
+}
+
+async fn wait_for_media_watchers(harness: &Harness, expected: usize) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while harness.media.watcher_count() != expected {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "media watcher count stuck at {} (expected {expected})",
+            harness.media.watcher_count()
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test]
+async fn watching_media_yields_the_current_snapshot_and_follows_controls() {
+    let (harness, creds, device_id) = harness_with_device(&all_scopes()).await;
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+
+    watch(&mut client, 1, Stream::Media).await;
+    let first = media_event(client.recv_event().await);
+    assert!(first.available);
+    assert!(first.unavailable_reason.is_empty());
+    assert_eq!(first.title, "Simulated Track One");
+    assert_eq!(first.players.len(), 2);
+    assert_eq!(first.active_player_id, "spotify");
+    assert_eq!(first.artwork_id.len(), 16);
+    assert_eq!(first.state, PlaybackState::Playing as i32);
+
+    let response = control_media(&mut client, 2, media_control(MediaAction::Pause)).await;
+    expect_ack(response);
+    let paused = next_media_matching(&mut client, |snapshot| {
+        snapshot.state == PlaybackState::Paused as i32
+    })
+    .await;
+    assert_eq!(paused.title, "Simulated Track One");
+}
+
+#[tokio::test]
+async fn media_stream_and_artwork_need_system_read() {
+    let (harness, creds, device_id) =
+        harness_with_device(&[Scope::UsageRead, Scope::InputControl]).await;
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+
+    let response = client
+        .send_request(
+            1,
+            request::Body::Watch(WatchRequest {
+                stream: Stream::Media as i32,
+            }),
+        )
+        .await;
+    expect_error(response, "PERMISSION_DENIED");
+
+    let response = client
+        .send_request(
+            2,
+            request::Body::GetMediaArtwork(GetMediaArtworkRequest {
+                artwork_id: "0123456789abcdef".into(),
+            }),
+        )
+        .await;
+    expect_error(response, "PERMISSION_DENIED");
+}
+
+#[tokio::test]
+async fn media_control_needs_input_control_and_not_system_read() {
+    let (harness, creds, device_id) = harness_with_device(&[Scope::SystemRead]).await;
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+
+    let response = control_media(&mut client, 1, media_control(MediaAction::Pause)).await;
+    expect_error(response, "PERMISSION_DENIED");
+    assert_eq!(
+        harness.media.snapshot().await.state,
+        PlaybackState::Playing,
+        "a denied control never reaches the backend"
+    );
+
+    watch(&mut client, 2, Stream::Media).await;
+    let _ = media_event(client.recv_event().await);
+}
+
+#[tokio::test]
+async fn media_controls_reach_the_backend() {
+    let (harness, creds, device_id) = harness_with_device(&all_scopes()).await;
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+
+    expect_ack(control_media(&mut client, 1, media_control(MediaAction::Pause)).await);
+    assert_eq!(harness.media.snapshot().await.state, PlaybackState::Paused);
+
+    expect_ack(control_media(&mut client, 2, media_control(MediaAction::Next)).await);
+    assert_eq!(harness.media.snapshot().await.title, "Simulated Track Two");
+
+    expect_ack(
+        control_media(
+            &mut client,
+            3,
+            request::Body::MediaControl(MediaControlRequest {
+                action: MediaAction::SetVolume as i32,
+                volume: 0.3,
+                ..MediaControlRequest::default()
+            }),
+        )
+        .await,
+    );
+    assert_eq!(harness.media.snapshot().await.volume, Some(0.3));
+
+    expect_ack(control_media(&mut client, 4, media_control(MediaAction::SetMute)).await);
+    assert_eq!(
+        harness.media.snapshot().await.muted,
+        Some(false),
+        "flag false keeps it unmuted"
+    );
+    expect_ack(
+        control_media(
+            &mut client,
+            5,
+            request::Body::MediaControl(MediaControlRequest {
+                action: MediaAction::SetMute as i32,
+                flag: true,
+                ..MediaControlRequest::default()
+            }),
+        )
+        .await,
+    );
+    assert_eq!(harness.media.snapshot().await.muted, Some(true));
+
+    expect_ack(
+        control_media(
+            &mut client,
+            6,
+            request::Body::MediaControl(MediaControlRequest {
+                action: MediaAction::SetShuffle as i32,
+                flag: true,
+                ..MediaControlRequest::default()
+            }),
+        )
+        .await,
+    );
+    assert!(harness.media.snapshot().await.shuffle);
+
+    expect_ack(
+        control_media(
+            &mut client,
+            7,
+            request::Body::MediaControl(MediaControlRequest {
+                action: MediaAction::SetRepeat as i32,
+                repeat: RepeatMode::All as i32,
+                ..MediaControlRequest::default()
+            }),
+        )
+        .await,
+    );
+    assert_eq!(harness.media.snapshot().await.repeat, RepeatMode::All);
+
+    expect_ack(
+        control_media(
+            &mut client,
+            8,
+            request::Body::MediaControl(MediaControlRequest {
+                action: MediaAction::SeekTo as i32,
+                position_ms: 90_000,
+                ..MediaControlRequest::default()
+            }),
+        )
+        .await,
+    );
+    let seeked = harness.media.snapshot().await;
+    assert!(seeked.position_ms >= 90_000 && seeked.position_ms < 120_000);
+
+    expect_ack(
+        control_media(
+            &mut client,
+            9,
+            request::Body::MediaControl(MediaControlRequest {
+                action: MediaAction::SelectPlayer as i32,
+                player_id: "browser".into(),
+                ..MediaControlRequest::default()
+            }),
+        )
+        .await,
+    );
+    assert_eq!(harness.media.snapshot().await.active_player_id, "browser");
+}
+
+#[tokio::test]
+async fn media_control_validation_maps_to_protocol_errors() {
+    let (harness, creds, device_id) = harness_with_device(&all_scopes()).await;
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+
+    let unspecified = control_media(
+        &mut client,
+        1,
+        request::Body::MediaControl(MediaControlRequest::default()),
+    )
+    .await;
+    expect_error(unspecified, "INVALID_ARGUMENT");
+
+    let nan_volume = control_media(
+        &mut client,
+        2,
+        request::Body::MediaControl(MediaControlRequest {
+            action: MediaAction::SetVolume as i32,
+            volume: f64::NAN,
+            ..MediaControlRequest::default()
+        }),
+    )
+    .await;
+    expect_error(nan_volume, "INVALID_ARGUMENT");
+
+    let unspecified_repeat = control_media(
+        &mut client,
+        3,
+        request::Body::MediaControl(MediaControlRequest {
+            action: MediaAction::SetRepeat as i32,
+            ..MediaControlRequest::default()
+        }),
+    )
+    .await;
+    expect_error(unspecified_repeat, "INVALID_ARGUMENT");
+
+    let no_player = control_media(&mut client, 4, media_control(MediaAction::SelectPlayer)).await;
+    expect_error(no_player, "INVALID_ARGUMENT");
+
+    let unknown_player = control_media(
+        &mut client,
+        5,
+        request::Body::MediaControl(MediaControlRequest {
+            action: MediaAction::SelectPlayer as i32,
+            player_id: "no-such-player".into(),
+            ..MediaControlRequest::default()
+        }),
+    )
+    .await;
+    let error = expect_error(unknown_player, "NOT_FOUND");
+    assert!(
+        !error.message.contains("no-such-player"),
+        "ids are not echoed"
+    );
+
+    assert_eq!(harness.media.snapshot().await.active_player_id, "spotify");
+}
+
+#[tokio::test]
+async fn media_artwork_is_fetched_by_id_and_unknown_ids_are_not_found() {
+    let (harness, creds, device_id) = harness_with_device(&all_scopes()).await;
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+
+    watch(&mut client, 1, Stream::Media).await;
+    let first = media_event(client.recv_event().await);
+
+    let response = client
+        .send_request(
+            2,
+            request::Body::GetMediaArtwork(GetMediaArtworkRequest {
+                artwork_id: first.artwork_id.clone(),
+            }),
+        )
+        .await;
+    assert!(response.ok, "artwork fetch: {:?}", response.error);
+    match response.result {
+        Some(response::Result::MediaArtwork(artwork)) => {
+            assert_eq!(artwork.artwork_id, first.artwork_id);
+            assert_eq!(artwork.mime_type, "image/png");
+            assert_eq!(
+                &artwork.data[..8],
+                &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+            );
+            assert!(artwork.data.len() <= 1024 * 1024);
+        }
+        other => panic!("expected media artwork, got {other:?}"),
+    }
+
+    let unknown = client
+        .send_request(
+            3,
+            request::Body::GetMediaArtwork(GetMediaArtworkRequest {
+                artwork_id: "0000000000000000".into(),
+            }),
+        )
+        .await;
+    expect_error(unknown, "NOT_FOUND");
+
+    let empty = client
+        .send_request(
+            4,
+            request::Body::GetMediaArtwork(GetMediaArtworkRequest {
+                artwork_id: String::new(),
+            }),
+        )
+        .await;
+    expect_error(empty, "INVALID_ARGUMENT");
+}
+
+#[tokio::test]
+async fn media_control_rate_guard_drops_excess_requests() {
+    let (harness, creds, device_id) = harness_with_device(&all_scopes()).await;
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+
+    let started = std::time::Instant::now();
+    const SENT: u64 = 40;
+    for id in 1..=SENT {
+        let action = if id % 2 == 0 {
+            MediaAction::Play
+        } else {
+            MediaAction::Pause
+        };
+        client
+            .send_envelope(&make_envelope(envelope::Body::Request(Request {
+                id,
+                body: Some(media_control(action)),
+            })))
+            .await;
+    }
+
+    let mut acks = 0u64;
+    let mut limited = 0u64;
+    for id in 1..=SENT {
+        let response = client.recv_response(id).await;
+        if response.ok {
+            acks += 1;
+        } else {
+            let error = expect_error(response, "RATE_LIMITED");
+            assert_eq!(error.message, "Too many media controls. Slow down.");
+            assert!(error.retryable);
+            limited += 1;
+        }
+    }
+    assert_eq!(acks + limited, SENT);
+    // The bucket holds 20 tokens at the start, so the first 20 always pass.
+    assert!(acks >= 20, "burst of 20 accepted, got {acks}");
+    let elapsed = started.elapsed().as_secs_f64();
+    assert!(
+        (acks as f64) <= 21.0 + 20.0 * elapsed,
+        "acks {acks} exceed the refill allowance after {elapsed:.3}s"
+    );
+}
+
+#[tokio::test]
+async fn media_watchers_are_counted_exactly() {
+    let (harness, creds, device_id) = harness_with_device(&all_scopes()).await;
+    assert_eq!(harness.media.watcher_count(), 0);
+
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+    watch(&mut client, 1, Stream::Media).await;
+    wait_for_media_watchers(&harness, 1).await;
+
+    watch(&mut client, 2, Stream::Media).await;
+    assert_eq!(
+        harness.media.watcher_count(),
+        1,
+        "a repeat watch counts once"
+    );
+
+    unwatch(&mut client, 3, Stream::Media).await;
+    wait_for_media_watchers(&harness, 0).await;
+
+    watch(&mut client, 4, Stream::Media).await;
+    wait_for_media_watchers(&harness, 1).await;
+
+    let mut second = connect_authenticated(&harness, &creds, &device_id).await;
+    watch(&mut second, 1, Stream::Media).await;
+    wait_for_media_watchers(&harness, 2).await;
+
+    drop(client);
+    wait_for_media_watchers(&harness, 1).await;
+    drop(second);
+    wait_for_media_watchers(&harness, 0).await;
 }

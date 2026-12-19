@@ -138,10 +138,12 @@ are protocol violations and close the connection.
 
 | Request body | Required scope | Success result | Errors (code, retryable, message) |
 |---|---|---|---|
-| `Watch { stream }` | stream's scope: `USAGE`→`USAGE_READ`, `SYSTEM`→`SYSTEM_READ`, `MACROS`→`MACROS_READ` | `Ack` first, then current `Event` | `INVALID_ARGUMENT` (false, "Invalid stream"); `PERMISSION_DENIED` (false, "Permission denied") |
+| `Watch { stream }` | stream's scope: `USAGE`→`USAGE_READ`, `SYSTEM`→`SYSTEM_READ`, `MACROS`→`MACROS_READ`, `MEDIA`→`SYSTEM_READ` | `Ack` first, then current `Event` | `INVALID_ARGUMENT` (false, "Invalid stream"); `PERMISSION_DENIED` (false, "Permission denied") |
 | `Unwatch { stream }` | stream's scope (same mapping) | `Ack` | `INVALID_ARGUMENT`; `PERMISSION_DENIED` |
 | `RefreshUsage { provider_id }` | `USAGE_READ` | `Ack` after the refresh attempt | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Provider not found") for unknown id; `RATE_LIMITED` (true, "Refresh rate limited; try again in Ns.") during the per-provider manual cooldown (`manual_cooldown_secs`, default 60 s), or while the provider is backing off; `INTERNAL` (true, "Provider refresh failed") when a named provider fetch fails; `INTERNAL` (false, "Internal error") |
 | `RunMacro { macro_id, confirm_acknowledged }` | `MACROS_RUN` | `MacroRunAck { run_id }` once accepted | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Macro not found"); `CONFIRM_REQUIRED` (false, "Macro requires confirmation"); `BUSY` (true, "Macro is busy") for same-macro or concurrency limit; `INTERNAL` |
+| `MediaControl { action, ... }` | `INPUT_CONTROL` | `Ack` after the backend call | `PERMISSION_DENIED`; `INVALID_ARGUMENT` (false, "Invalid media control.") for an unspecified action, a missing repeat mode or player id, or a non-finite volume; `INVALID_ARGUMENT` (false, "This media action is not supported on this PC.") when the backend cannot do the action; `NOT_FOUND` (false, "Media player not found.") for an unknown player id; `RATE_LIMITED` (true, "Too many media controls. Slow down.") above 20 controls per second on one connection; `INTERNAL` (true, "Media is not available right now.") |
+| `GetMediaArtwork { artwork_id }` | `SYSTEM_READ` | `MediaArtwork { artwork_id, mime_type, data }` | `PERMISSION_DENIED`; `INVALID_ARGUMENT` (false, "Invalid artwork id") for an empty id; `NOT_FOUND` (false, "Artwork not found.") for an unknown id; `INTERNAL` (true, "Artwork is not available right now.") |
 | `Ping { client_time_ms }` | any non-unspecified granted scope | `Pong { client_time_ms, server_time_ms }` | `PERMISSION_DENIED` |
 
 Details:
@@ -163,14 +165,18 @@ Details:
   accepting. Accepted runs publish `RUNNING` first, then `SUCCEEDED` / `FAILED` / `TIMED_OUT`
   through the `MacroList` stream; `run_id` is a UUID v4. A client need not watch macros to
   run them, though state transitions are only pushed while watched.
+- `MediaControl` and `GetMediaArtwork` are awaited in connection order, so controls reach the
+  player in the order the phone sent them. `GetMediaArtwork` runs in its own task like
+  `RunMacro`. The `RATE_LIMITED` guard is a token bucket per connection: it starts with 20
+  tokens and refills 20 per second. A rejected control consumes nothing and is not applied.
 - `Ping` is the only request allowed with any authenticated scope; a device with no valid
   scopes is rejected. The Android controller uses the echoed `client_time_ms` to compute RTT.
 - Errors are deliberately generic for permission and internal failures.
 
 ### Events
 
-`Event` carries exactly one of `UsageSnapshot`, `SystemSnapshot`, or `MacroList`, matching
-the watched stream. Events are only sent to connections that currently watch that stream.
+`Event` carries exactly one of `UsageSnapshot`, `SystemSnapshot`, `MacroList`, or
+`MediaSnapshot`, matching the watched stream. Events are only sent to connections that currently watch that stream.
 
 #### Usage stream (`STREAM_USAGE`)
 
@@ -273,6 +279,71 @@ the watched stream. Events are only sent to connections that currently watch tha
   tree (Unix process group `SIGKILL`; Windows `taskkill /PID <pid> /T /F`) and marks
   `TIMED_OUT`. Exit 0 → `SUCCEEDED`; non-zero → `FAILED` with exit code; spawn error →
   `FAILED` with no exit code.
+
+#### Media stream (`STREAM_MEDIA`)
+
+Requires `SYSTEM_READ`. Media is sampled only while at least one connection watches it, once
+per second, and a control triggers one extra sample about 250 ms after it succeeds. Watching
+sends the current snapshot first (or the next one, if the first sample is still running).
+Events are latest-value: a stale sample never replaces a newer one.
+
+`MediaSnapshot` fields:
+
+- `timestamp_ms`: host wall-clock time of the sample.
+- `available` and `unavailable_reason`: when `available` is false, the phone shows the reason
+  and the other fields are not meaningful. A host without a platform media backend reports
+  `Media control is not set up on this PC yet.`.
+- `players[]` (`MediaPlayer { id, name, state }`) and `active_player_id`: the operating
+  system's media sessions. Controls with `player_id` address one of these ids.
+- `title`, `artist`, `album`, and `artwork_id`. `artwork_id` is a 16-character lower-case hex
+  string derived from the source. It is empty when there is no artwork. Artwork bytes are not
+  in the stream; see the artwork flow below.
+- `state` (`PLAYING`, `PAUSED`, `STOPPED`), `position_ms`, `duration_ms` (0 means unknown,
+  for example a live stream), and `position_updated_at_ms`.
+- `can_control`, `can_seek`, `can_next`, `can_previous`, `can_shuffle`, `can_repeat`: what the
+  current player accepts. The phone hides or disables controls it cannot use.
+- `shuffle`, `repeat` (`OFF`, `TRACK`, `ALL`), `optional double volume` (system output
+  volume, 0.0 to 1.0), and `optional bool muted`. A missing `volume` or `muted` means the host
+  cannot read them; the phone hides that control.
+
+Position extrapolation: `position_ms` is the position read at `position_updated_at_ms` on the
+host clock. Phones must not compare `position_updated_at_ms` with their own clock. While
+`state` is `PLAYING`, a phone shows `position_ms` plus the time elapsed since it received
+that snapshot, capped at `duration_ms` when `duration_ms` is not 0. When `PAUSED` or
+`STOPPED`, it shows `position_ms` unchanged. The next snapshot replaces the estimate.
+
+Controls (`MediaControl { action, player_id, seek_offset_ms, position_ms, flag, repeat,
+volume }`). Each action reads only the fields named here:
+
+- `PLAY`, `PAUSE`, `PLAY_PAUSE`, `STOP`, `NEXT`, `PREVIOUS`: no arguments.
+- `SEEK_BY`: `seek_offset_ms` (signed). The backend clamps the result to the track.
+- `SEEK_TO`: `position_ms`. Zero is a valid position.
+- `SET_SHUFFLE`: `flag` is the new shuffle state.
+- `SET_REPEAT`: `repeat` must be `OFF`, `TRACK`, or `ALL`. `UNSPECIFIED` is invalid.
+- `SET_VOLUME`: `volume` must be finite. Values outside 0.0 to 1.0 are clamped.
+- `SET_MUTE`: `flag` is the new mute state.
+- `SELECT_PLAYER`: `player_id` must be non-empty and must name a player in the current
+  snapshot. An unknown id returns `NOT_FOUND`.
+
+`UNSPECIFIED` (0) is invalid for every action. Actions the backend cannot perform return
+`INVALID_ARGUMENT` with the unsupported message. Backend failures never echo OS error text.
+
+Artwork flow: the phone sends `GetMediaArtwork { artwork_id }` and should cache the result
+by id, so each id is fetched once. The host returns `MediaArtwork { artwork_id, mime_type, data }`, where `mime_type` is
+one of `image/png`, `image/jpeg`, `image/webp`, or `image/gif`, sniffed from the bytes. The
+host refuses artwork over 1 MiB (1,048,576 bytes) and keeps the 8 most recently used items in
+its own cache. A phone must accept a binary frame of about 1 MiB plus protobuf overhead on
+this path. The stream itself stays small.
+
+Scope mapping: stream and artwork need `SYSTEM_READ`; every control needs `INPUT_CONTROL`.
+No new scope was added. Phones paired before this change keep their scopes.
+
+Backward compatibility within version 1: `STREAM_MEDIA`, the `MediaSnapshot` event, the two
+request bodies, the artwork response, and the new enums and fields are additions only. No
+field number or enum value was reused or renumbered. A phone that does not know these
+messages ignores them. An older host answers a `Watch` for `STREAM_MEDIA` with
+`INVALID_ARGUMENT` (Invalid stream) and an unknown request body with `INVALID_ARGUMENT`
+(Invalid request), so a phone can treat media as unavailable on that host.
 
 ### Input events
 

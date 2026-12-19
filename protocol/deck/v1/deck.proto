@@ -77,6 +77,8 @@ message Request {
     RefreshUsageRequest refresh_usage = 12;
     RunMacroRequest run_macro = 13;
     PingRequest ping = 14;
+    MediaControlRequest media_control = 15;
+    GetMediaArtworkRequest get_media_artwork = 16;
   }
 }
 
@@ -93,6 +95,7 @@ enum Stream {
   STREAM_USAGE = 1;
   STREAM_SYSTEM = 2;
   STREAM_MACROS = 3;
+  STREAM_MEDIA = 4;
 }
 
 message RefreshUsageRequest {
@@ -116,6 +119,7 @@ message Response {
     Ack ack = 10;
     Pong pong = 11;
     MacroRunAck run_ack = 12;
+    MediaArtwork media_artwork = 13;
   }
 }
 
@@ -141,6 +145,7 @@ message Event {
     UsageSnapshot usage = 1;
     SystemSnapshot system = 2;
     MacroList macro_list = 3;
+    MediaSnapshot media = 4;
   }
 }
 
@@ -322,4 +327,87 @@ message KeyChord {
 
 message TextInput {
   string text = 1;
+}
+
+enum PlaybackState {
+  PLAYBACK_STATE_UNSPECIFIED = 0;
+  PLAYBACK_STATE_PLAYING = 1;
+  PLAYBACK_STATE_PAUSED = 2;
+  PLAYBACK_STATE_STOPPED = 3;
+}
+
+enum RepeatMode {
+  REPEAT_MODE_UNSPECIFIED = 0;
+  REPEAT_MODE_OFF = 1;
+  REPEAT_MODE_TRACK = 2;
+  REPEAT_MODE_ALL = 3;
+}
+
+message MediaPlayer {
+  string id = 1;
+  string name = 2;
+  PlaybackState state = 3;
+}
+
+message MediaSnapshot {
+  uint64 timestamp_ms = 1;
+  bool available = 2;
+  string unavailable_reason = 3;
+  repeated MediaPlayer players = 4;
+  string active_player_id = 5;
+  string title = 6;
+  string artist = 7;
+  string album = 8;
+  string artwork_id = 9;
+  PlaybackState state = 10;
+  uint64 position_ms = 11;
+  uint64 duration_ms = 12;
+  uint64 position_updated_at_ms = 13;
+  bool can_control = 14;
+  bool can_seek = 15;
+  bool can_next = 16;
+  bool can_previous = 17;
+  bool can_shuffle = 18;
+  bool can_repeat = 19;
+  bool shuffle = 20;
+  RepeatMode repeat = 21;
+  optional double volume = 22;
+  optional bool muted = 23;
+}
+
+enum MediaAction {
+  MEDIA_ACTION_UNSPECIFIED = 0;
+  MEDIA_ACTION_PLAY = 1;
+  MEDIA_ACTION_PAUSE = 2;
+  MEDIA_ACTION_PLAY_PAUSE = 3;
+  MEDIA_ACTION_STOP = 4;
+  MEDIA_ACTION_NEXT = 5;
+  MEDIA_ACTION_PREVIOUS = 6;
+  MEDIA_ACTION_SEEK_BY = 7;
+  MEDIA_ACTION_SEEK_TO = 8;
+  MEDIA_ACTION_SET_SHUFFLE = 9;
+  MEDIA_ACTION_SET_REPEAT = 10;
+  MEDIA_ACTION_SET_VOLUME = 11;
+  MEDIA_ACTION_SET_MUTE = 12;
+  MEDIA_ACTION_SELECT_PLAYER = 13;
+}
+
+message MediaControlRequest {
+  MediaAction action = 1;
+  string player_id = 2;
+  int64 seek_offset_ms = 3;
+  uint64 position_ms = 4;
+  bool flag = 5;
+  RepeatMode repeat = 6;
+  double volume = 7;
+}
+
+message GetMediaArtworkRequest {
+  string artwork_id = 1;
+}
+
+message MediaArtwork {
+  string artwork_id = 1;
+  string mime_type = 2;
+  bytes data = 3;
 }

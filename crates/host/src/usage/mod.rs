@@ -18,6 +18,9 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
+use crate::watchers::{WatcherCount, new_watcher_count};
+
+pub use crate::watchers::WatcherGuard;
 pub use antigravity::AntigravityAdapter;
 pub use claude::ClaudeAdapter;
 pub use mock::MockUsageAdapter;
@@ -279,7 +282,7 @@ pub enum UsageError {
 struct Shared {
     tx: watch::Sender<UsageSnapshot>,
     /// Number of connections currently watching the usage stream.
-    watchers: watch::Sender<usize>,
+    watchers: WatcherCount,
     core: tokio::sync::Mutex<CoreState>,
     cache_path: Option<PathBuf>,
     settings: UsageSettings,
@@ -320,20 +323,6 @@ enum ManualReply {
 struct Penalty {
     failures: u32,
     rate_limits: u32,
-}
-
-/// Counts one connection watching the usage stream. Dropping it releases the count.
-#[must_use = "dropping the guard immediately stops demand-driven polling for it"]
-pub struct WatcherGuard {
-    shared: Arc<Shared>,
-}
-
-impl Drop for WatcherGuard {
-    fn drop(&mut self) {
-        self.shared
-            .watchers
-            .send_modify(|count| *count = count.saturating_sub(1));
-    }
 }
 
 struct ServiceInner {
@@ -381,7 +370,7 @@ impl UsageService {
             providers: providers.clone(),
         };
         let (tx, _initial_rx) = watch::channel(snapshot);
-        let (watchers, _initial_watchers) = watch::channel(0usize);
+        let watchers = new_watcher_count();
         let shared = Arc::new(Shared {
             tx,
             watchers,
@@ -430,10 +419,7 @@ impl UsageService {
     /// Mark one connection as watching the usage stream. Scheduled polls run only
     /// while at least one guard is alive.
     pub fn watcher_guard(&self) -> WatcherGuard {
-        self.inner.shared.watchers.send_modify(|count| *count += 1);
-        WatcherGuard {
-            shared: self.inner.shared.clone(),
-        }
+        WatcherGuard::acquire(&self.inner.shared.watchers)
     }
 
     /// Number of live watcher guards.
