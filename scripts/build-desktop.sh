@@ -15,8 +15,11 @@
 #   dist/linux/DeckHost-x86_64.AppImage.sha256           checksum for the AppImage
 #   dist/linux/deck-host_<version>_amd64.deb             Debian/Ubuntu/Mint package
 #   dist/linux/deck-host-<version>-linux-x86_64.tar.gz   tarball with install.sh and uninstall.sh
-#   dist/windows/Deck Host.exe                           Windows GUI-subsystem binary (GNU cross-build)
-#   dist/windows/deck-host.exe                           identical copy without spaces in the name
+#   dist/windows/DeckHost.exe                            Windows GUI-subsystem binary (GNU cross-build, stripped,
+#                                                        icon, version info and manifest embedded)
+#   dist/windows/DeckHost.exe.sha256                     checksum for the exe
+#   dist/windows/DeckHost-Setup.exe                      per-user NSIS installer (Debian 12 container, nsis package)
+#   dist/windows/DeckHost-Setup.exe.sha256               checksum for the installer
 #
 # Usage: ./scripts/build-desktop.sh [--linux-only] [--no-appimage]
 #                                   [--host-linux-build] [--rebuild-image] [--no-smoke]
@@ -61,6 +64,7 @@ DIST_WINDOWS="$ROOT_DIR/dist/windows"
 APPIMAGE_NAME="DeckHost-x86_64.AppImage"
 APPIMAGE_PATH="$DIST_LINUX/$APPIMAGE_NAME"
 WINDOWS_TARGET="x86_64-pc-windows-gnu"
+WINDOWS_EXE="DeckHost.exe"
 
 echo "==> Deck desktop build: $ROOT_DIR"
 mkdir -p "$DIST_LINUX"
@@ -100,6 +104,47 @@ else
 fi
 
 WINDOWS_STATUS="built"
+INSTALLER_STATUS="not built"
+DECK_VERSION="$(sed -n 's/^version = "\([^"]*\)"$/\1/p' "$ROOT_DIR/crates/desktop/Cargo.toml" | head -n 1)"
+if [[ -z "$DECK_VERSION" ]]; then
+    echo "ERROR: could not read the version from crates/desktop/Cargo.toml" >&2
+    exit 1
+fi
+
+build_windows_installer() {
+    rm -f "$DIST_WINDOWS/DeckHost-Setup.exe" "$DIST_WINDOWS/DeckHost-Setup.exe.sha256"
+    if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+        INSTALLER_STATUS="skipped (Docker is unavailable; DeckHost-Setup.exe not built)"
+        echo "==> WARNING: Docker is unavailable; skipping the Windows installer (DeckHost-Setup.exe)."
+        echo "            Start Docker and rerun to build it. The exe is still produced."
+        return 0
+    fi
+    echo "==> NSIS installer: Debian 12 container with the nsis package"
+    local part="$DIST_WINDOWS/.DeckHost-Setup.exe.part"
+    rm -f "$part"
+    docker run --rm \
+        -e HOST_UID="$(id -u)" \
+        -e HOST_GID="$(id -g)" \
+        -e DECK_VERSION="$DECK_VERSION" \
+        -v "$DIST_WINDOWS:/out" \
+        -v "$ROOT_DIR/packaging:/pkg:ro" \
+        debian:12 \
+        sh -c 'set -eu
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update >/dev/null
+            apt-get install -y --no-install-recommends nsis >/dev/null
+            makensis -V2 -DVERSION="$DECK_VERSION" -DSTAGE_EXE=/out/DeckHost.exe \
+                -DOUT_FILE=/out/.DeckHost-Setup.exe.part -DICON_FILE=/pkg/icons/deck-host.ico \
+                /pkg/windows/installer.nsi
+            chown "$HOST_UID:$HOST_GID" /out/.DeckHost-Setup.exe.part'
+    if [[ ! -s "$part" ]]; then
+        echo "ERROR: the NSIS build did not produce $part" >&2
+        return 1
+    fi
+    mv -f "$part" "$DIST_WINDOWS/DeckHost-Setup.exe"
+    INSTALLER_STATUS="built"
+}
+
 if [[ "$LINUX_ONLY" -eq 1 ]]; then
     WINDOWS_STATUS="skipped (--linux-only)"
     echo "==> Windows GNU release build skipped (--linux-only)"
@@ -110,18 +155,30 @@ elif command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
 
     WINDOWS_EXE_SRC="$ROOT_DIR/target/$WINDOWS_TARGET/release/deck-desktop.exe"
     mkdir -p "$DIST_WINDOWS"
-    install -m 0755 "$WINDOWS_EXE_SRC" "$DIST_WINDOWS/Deck Host.exe"
-    cp "$DIST_WINDOWS/Deck Host.exe" "$DIST_WINDOWS/deck-host.exe"
+    # Names from earlier builds of this script; replaced by the single DeckHost.exe name.
+    rm -f "$DIST_WINDOWS/Deck Host.exe" "$DIST_WINDOWS/deck-host.exe"
+    install -m 0755 "$WINDOWS_EXE_SRC" "$DIST_WINDOWS/$WINDOWS_EXE"
 
     if command -v x86_64-w64-mingw32-objdump >/dev/null 2>&1; then
-        PE_SUBSYSTEM="$(x86_64-w64-mingw32-objdump -p "$DIST_WINDOWS/Deck Host.exe" | grep -E '^[[:space:]]*Subsystem[[:space:]]' | head -n 1 | xargs)"
+        PE_SUBSYSTEM="$(x86_64-w64-mingw32-objdump -p "$DIST_WINDOWS/$WINDOWS_EXE" | grep -E '^[[:space:]]*Subsystem[[:space:]]' | head -n 1 | xargs)"
         echo "==> Windows PE: $PE_SUBSYSTEM"
         if [[ "$PE_SUBSYSTEM" != *"Windows GUI"* ]]; then
             echo "ERROR: Windows executable is not a GUI-subsystem PE (it would open a console)" >&2
             exit 1
         fi
+        if ! x86_64-w64-mingw32-objdump -h "$DIST_WINDOWS/$WINDOWS_EXE" | grep -q '\.rsrc'; then
+            echo "ERROR: Windows executable has no .rsrc section (icon, version info and manifest missing)" >&2
+            exit 1
+        fi
     else
-        echo "==> x86_64-w64-mingw32-objdump not installed; skipped PE subsystem check"
+        echo "==> x86_64-w64-mingw32-objdump not installed; skipped PE subsystem and resource check"
+    fi
+
+    (cd "$DIST_WINDOWS" && sha256sum "$WINDOWS_EXE" > "$WINDOWS_EXE.sha256")
+    (cd "$DIST_WINDOWS" && sha256sum -c "$WINDOWS_EXE.sha256")
+    build_windows_installer
+    if [[ "$INSTALLER_STATUS" == built ]]; then
+        (cd "$DIST_WINDOWS" && sha256sum DeckHost-Setup.exe > DeckHost-Setup.exe.sha256 && sha256sum -c DeckHost-Setup.exe.sha256)
     fi
 else
     WINDOWS_STATUS="skipped (x86_64-w64-mingw32-gcc not installed; no toolchains changed)"
@@ -143,12 +200,15 @@ if [[ "$APPIMAGE_BUILT" -eq 1 ]]; then
         fi
     done
 fi
-if [[ -f "$DIST_WINDOWS/Deck Host.exe" ]]; then
-    for artifact in "$DIST_WINDOWS/Deck Host.exe" "$DIST_WINDOWS/deck-host.exe"; do
-        printf '%-52s %10s bytes  sha256 %s\n' "${artifact#"$ROOT_DIR/"}" "$(stat -c '%s' "$artifact")" "$(sha256sum "$artifact" | awk '{print $1}')"
+if [[ -f "$DIST_WINDOWS/$WINDOWS_EXE" ]]; then
+    for artifact in "$DIST_WINDOWS/$WINDOWS_EXE" "$DIST_WINDOWS/DeckHost-Setup.exe"; do
+        if [[ -f "$artifact" ]]; then
+            printf '%-52s %10s bytes  sha256 %s\n' "${artifact#"$ROOT_DIR/"}" "$(stat -c '%s' "$artifact")" "$(sha256sum "$artifact" | awk '{print $1}')"
+        fi
     done
 fi
 echo "Windows build: $WINDOWS_STATUS"
+echo "Windows installer: $INSTALLER_STATUS"
 if [[ "$WINDOWS_STATUS" == skipped* && "$LINUX_ONLY" -eq 0 ]]; then
     exit 1
 fi

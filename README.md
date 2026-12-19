@@ -71,7 +71,8 @@ This builds the portable Linux release inside Debian 11 via Docker, packages an 
 |---|---|---|
 | Linux | `dist/linux/Deck Host-x86_64.AppImage` | One-file AppImage. Rename it without spaces if convenient. Run directly; if FUSE is unavailable, use `APPIMAGE_EXTRACT_AND_RUN=1 ./DeckHost-x86_64.AppImage`. |
 | Linux | `dist/linux/deck-host` + `dist/linux/Deck Host.desktop` | Portable stripped GUI binary (glibc 2.31 ceiling) and `.desktop` launcher with `Terminal=false`. Double-click the launcher or run the binary. |
-| Windows 10/11 x64 | `dist/windows/Deck Host.exe` | Double-click the GUI-subsystem executable; no console window. Cross-built, not yet runtime-tested on Windows. |
+| Windows 10/11 x64 | `dist/windows/DeckHost-Setup.exe` | Per-user installer (no administrator rights): Start Menu shortcut, optional start at sign-in, uninstaller. Cross-built, not yet runtime-tested on Windows. |
+| Windows 10/11 x64 | `dist/windows/DeckHost.exe` | Portable GUI-subsystem executable with the app icon and version info embedded; no install step. Cross-built, not yet runtime-tested on Windows. |
 
 `./scripts/build-linux-portable.sh` rebuilds only the Linux portable binary and AppImage (`--no-appimage` skips the AppImage, `--appimage-only` repackages an existing binary). If Docker is unavailable, `./scripts/build-desktop.sh --host-linux-build` falls back to a host build, which links the host's newer glibc and is not portable to older distros.
 
@@ -111,7 +112,7 @@ cargo run -p deck-host -- --dev --data-dir .deck-dev --bind 127.0.0.1:47653
 |---|---|---|
 | **Android** | Built + tested | `minSdk 26` (Android 8.0+), `compileSdk`/`targetSdk` 36. JVM tests pass (130); USB device smoke passed on OnePlus CPH2649 (Android 16): install/cold launch, paste-link pairing, live Usage/System/Macros/Touchpad/Keyboard/Pages, foreground service, Forget/unpair. Camera QR scanning and same-LAN pairing are left for manual device verification. |
 | **Linux x86_64** | Built + smoke-tested | Portable binary built in Debian 11 links no `GLIBC_` symbol newer than `GLIBC_2.30`. Intended for Ubuntu 20.04+, Debian 11+, Linux Mint 21+, RHEL/Rocky/Alma 9+, Fedora, Arch/Manjaro, openSUSE Leap 15.5+ with Wayland/X11 and OpenGL. Native sensors via hwmon/`nvidia-smi`; native input via `/dev/uinput` (needs write access; ACL/`input` group). Tested on CachyOS KDE Wayland, not on every listed distro. Not covered: older glibc (Ubuntu 18.04, Debian 10, RHEL 8), ARM64, headless/no-OpenGL, Alpine/musl-only. |
-| **Windows 10/11 x64** | Cross-built; runtime pending | `Deck Host.exe` is a PE32+ GUI-subsystem executable importing only standard Windows/UCRT DLLs. Real Windows MSVC builds, Firewall, `SendInput`, and LibreHardwareMonitor have not been run here. |
+| **Windows 10/11 x64** | Cross-built; Wine smoke only; runtime pending | `DeckHost.exe` is a stripped PE32+ GUI-subsystem executable with embedded icon, version info and manifest, importing only standard Windows/UCRT DLLs. `DeckHost-Setup.exe` is a per-user NSIS installer. Wine (not Windows) results are in `docs/compatibility.md`. Real Windows MSVC builds, Firewall, `SendInput`, and LibreHardwareMonitor have not been run here. |
 
 ## Verification
 

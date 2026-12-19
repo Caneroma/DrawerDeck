@@ -369,7 +369,7 @@ via the window close button (release smoke used `timeout`, exit 124).
 - [ ] `./scripts/build-desktop.sh` exits 0 and prints `desktop-file-validate: passed`,
       `Windows PE: Subsystem 00000002 (Windows GUI)`, and sizes/SHA-256 for
       `dist/linux/deck-host`, `dist/linux/Deck Host.desktop`, `dist/linux/deck-host.svg`,
-      `dist/windows/Deck Host.exe`, and `dist/windows/deck-host.exe`.
+      `dist/windows/DeckHost.exe`, and `dist/windows/DeckHost-Setup.exe`.
 - [ ] `desktop-file-validate "dist/linux/Deck Host.desktop"` is quiet; the file has absolute
       `Exec=/…/dist/linux/deck-host`, `Icon=/…/dist/linux/deck-host.svg`, `Terminal=false`,
       `Type=Application`.
@@ -440,10 +440,13 @@ via the window close button (release smoke used `timeout`, exit 124).
 
 **Windows executable**
 
-- [ ] Copy `dist/windows/Deck Host.exe` to a Windows 10/11 x64 PC (no DLLs to install) and
-      double-click it. No console window appears (PE subsystem is Windows GUI). If SmartScreen
-      warns because the prototype is unsigned, use "More info → Run anyway" for your own
-      build.
+- [ ] Run `dist/windows/DeckHost-Setup.exe` on a Windows 10/11 x64 PC as a normal user. It
+      installs without a UAC prompt to `%LOCALAPPDATA%\Programs\Deck Host`, and the Start Menu
+      shortcut starts the app. If SmartScreen warns because the prototype is unsigned, use
+      "More info → Run anyway" for your own build.
+- [ ] Copy `dist/windows/DeckHost.exe` to a Windows 10/11 x64 PC (no DLLs to install) and
+      double-click it. No console window appears (PE subsystem is Windows GUI), and the file
+      shows the Deck Host icon in Explorer.
 - [ ] The same dark Deck Host window, fonts, QR, and layout render correctly at 100%, 125%,
       and 150% display scaling; the window is resizable with a working scrollbar.
 - [ ] `%LOCALAPPDATA%\deck` gets `config.toml`, `macros.toml`, `identity\host.json`, and

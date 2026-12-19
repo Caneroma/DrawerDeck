@@ -293,7 +293,7 @@ QR; there is no re-pair flow without Forget.
   shows one card at a time; closing it denies the pending card.
 - **Windows protection relies on user-profile ACLs.** DPAPI/CNG protection for the host key
   and Authenticode code signing are future hardening, not present; the desktop prototype
-  executable (`dist/windows/Deck Host.exe`, cross-built) is unsigned and has not been run on
+  executable (`dist/windows/DeckHost.exe`, cross-built) is unsigned and has not been run on
   Windows in this environment.
 - **Input backend limits.** On Windows, `SendInput` cannot inject into the secure desktop
   (UAC/lock screen), elevated windows (UIPI), or some games/protected apps. On Linux real

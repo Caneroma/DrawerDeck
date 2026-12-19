@@ -69,7 +69,12 @@ pkgs_weston() {
     echo "weston"
 }
 
-# Debian 12 Wine packages for scripts/verify-windows-wine.sh (64-bit exe only).
+# Wine packages for scripts/verify-windows-wine.sh. Debian 12 ships Wine 8 (no
+# bcryptprimitives.dll); Arch ships current Wine, used by default for the Windows check.
 pkgs_wine() {
-    echo "wine64 xvfb x11-utils imagemagick libgl1-mesa-dri ca-certificates tar gzip util-linux passwd"
+    case "$DECK_MATRIX_FAMILY" in
+        apt) echo "wine64 xvfb x11-utils imagemagick libgl1-mesa-dri ca-certificates tar gzip util-linux passwd" ;;
+        pacman) echo "wine xorg-server-xvfb xorg-xwininfo imagemagick mesa ca-certificates tar gzip util-linux shadow" ;;
+        *) echo "unknown package family: $DECK_MATRIX_FAMILY" >&2; return 1 ;;
+    esac
 }

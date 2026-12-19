@@ -2,7 +2,9 @@
 
 Date of the run: 2026-12-19. Build: version 0.1.0 artifacts in `dist/linux` produced by
 `scripts/build-linux-portable.sh` (portable binary built in Debian 11, glibc 2.31 ceiling).
-Windows exe: `dist/windows/Deck Host.exe` (identical bytes to `deck-host.exe`).
+Windows: `dist/windows/DeckHost.exe` (stripped, with icon, version info and manifest) and
+`dist/windows/DeckHost-Setup.exe` (per-user NSIS installer), both cross-built and packaged by
+`scripts/build-desktop.sh`, with `.sha256` sidecars.
 
 These results come from containers on one development machine (CachyOS, KDE Wayland host).
 Each app run used `--dev --data-dir <temp> --bind 127.0.0.1:<port>`, Xvfb or a headless
@@ -36,10 +38,14 @@ desktop.
 - Before any desktop library was installed, the AppImage was started once to check that
   AppRun reports the missing libraries. On all eight images AppRun exited 1 and printed the
   missing-library message. This is recorded in the logs, not as a row.
-- Wine (`scripts/verify-windows-wine.sh`): the exe runs under Wine in a throwaway prefix on
-  Xvfb. Wine is not Windows; this does not verify Windows behaviour.
+- Wine (`scripts/verify-windows-wine.sh`, default `archlinux:latest`, current Wine from the Arch
+  repositories): two checks in one throwaway prefix on Xvfb. (1) `DeckHost.exe --dev` runs and
+  listens. (2) `DeckHost-Setup.exe /S` installs, the uninstaller `/S` removes it. Wine is not
+  Windows; this does not verify Windows behaviour.
 
 ## Results: Linux artifacts
+
+Task 8 rebuilt the Linux artifacts with the release profile (strip, thin LTO, codegen-units 4). After that rebuild, `scripts/verify-linux-matrix.sh --distro ubuntu:20.04 --distro archlinux:latest` passed all rows it ran (7 PASS, 0 FAIL, 1 SKIPPED for the deb on Arch). The other rows in the table below are from the Task 7 build and were not re-run.
 
 Summary: 31 PASS, 0 FAIL, 3 SKIPPED (required rows). Full output:
 `.superpowers/matrix/matrix-summary.txt` (untracked).
@@ -78,16 +84,27 @@ Image digests used (from `docker image inspect` on the run date):
 - `opensuse/leap:15.6` opensuse/leap@sha256:79be7751205ea84559990fb76b1bec71e38d6fad41c70a4f6c921b803b58f421
 - `archlinux:latest` archlinux@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c
 
-## Results: Windows exe under Wine
+## Results: Windows exe and installer under Wine
 
-| Image | Wine | Result | Reason |
-|---|---|---|---|
-| `debian:12` (required) | 8.0 (Debian 8.0~repack-4) | FAIL | The process exited with status 53 before listening. Wine reported `Library bcryptprimitives.dll (which is needed by ...Deck Host.exe) not found`. Wine 8.0 does not provide this Windows 10+ system DLL. |
-| `debian:trixie` (supplementary, not required) | 10.0 (Debian 10.0~repack-6) | FAIL | `wineboot --init` aborted (status 134, `free(): invalid pointer`) before the exe ran. Not investigated further. |
+Date of the run: 2026-12-19, `scripts/verify-windows-wine.sh` with the default image.
+Image: `archlinux:latest` (archlinux@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c),
+Wine 11.23 from the Arch `wine` package, Xvfb inside the container, a throwaway `WINEPREFIX`,
+`WINEDLLOVERRIDES=mscoree,mshtml=` (no Mono or Gecko download). Software GL.
 
-Debian 12 is the required Wine image. A probe of bookworm-backports found no newer `wine64`
-than the 8.0 package in bookworm. The exe was not run under a Wine version that provides
-`bcryptprimitives.dll` with a working prefix, so the Wine smoke test has not passed on any image.
+| Check | Result | Reason |
+|---|---|---|
+| `DeckHost.exe --dev --data-dir <tmp> --bind 127.0.0.1:47781` | PASS | Listening on 127.0.0.1:47781, alive at 10 s, window titled "Deck Host" found, screenshot written (`.superpowers/matrix/windows-wine-archlinux-latest.png`, untracked; it shows the dev pairing screen from a throwaway data dir). |
+| `DeckHost-Setup.exe /S`, then `Uninstall.exe /S` | PASS | Silent install exit 0. Installed `Programs\Deck Host\DeckHost.exe`, `Uninstall.exe` and the Start Menu shortcut present. HKCU uninstall key present, no HKCU Run value (the autostart box is unchecked by default). Uninstall exit 0, removed the exe, uninstaller, shortcut and both registry entries; the marker file in `%LOCALAPPDATA%\deck` was kept. |
+
+What this does not show: that the exe or installer behaves on Windows. Wine is not Windows.
+The installer's Run value with `--minimized` was not exercised (the autostart checkbox was not
+selected), and `--minimized` is not implemented in the app yet (a later task adds it).
+
+Debian 12 fallback (`--image debian:12`, Wine 8.0): FAIL in the Task 7 run. The process exited
+with status 53 before listening: `Library bcryptprimitives.dll (needed by Deck Host.exe) not
+found`. Wine 8.0 does not provide this Windows 10+ DLL. Not re-run after the Task 8 changes.
+Debian trixie (Wine 10.0, Task 7): `wineboot --init` aborted with status 134
+(`free(): invalid pointer`), so the exe never ran. Not re-run.
 
 ## Findings from this run
 
@@ -109,6 +126,7 @@ than the 8.0 package in bookworm. The exe was not run under a Wine version that 
 
 - Real hardware of any kind. Every run was a container on a software-rendered virtual display.
 - Real Windows (no Windows version was run). Wine results above do not count as Windows results.
+- Windows installer behaviour on a real Windows account: UAC and SmartScreen prompts, Start Menu and Explorer icon rendering, the autostart Run value with `--minimized`, per-monitor DPI scaling, and Windows Defender. The Wine round trip covers only the files, shortcut and registry keys listed above.
 - KDE Plasma, GNOME, XFCE, Cinnamon, or any other desktop session. No window manager, panel,
   tray, notifications, or desktop-entry integration was exercised.
 - A real Wayland compositor (only headless weston with the pixman renderer). XWayland
@@ -146,7 +164,8 @@ These changed the verification scripts only, not the product:
 ./scripts/build-linux-portable.sh --no-smoke          # builds dist/linux (needs Docker)
 scripts/verify-linux-matrix.sh                         # all distros and artifacts
 scripts/verify-linux-matrix.sh --distro ubuntu:24.04 --artifact tarball
-scripts/verify-windows-wine.sh                         # Debian 12 Wine smoke run
+scripts/verify-windows-wine.sh                         # Arch Wine: exe smoke and installer /S round trip
+scripts/verify-windows-wine.sh --image debian:12       # Debian 12 fallback (Wine 8.0, known FAIL)
 ```
 
 Logs and screenshots are written to `.superpowers/matrix/` (untracked). The screenshots show the

@@ -390,14 +390,14 @@ implementer/controller/reviewer loop:
   `devices.json` with host stopped; see security.md). Phone Forget currently leaves the host
   record and Keystore key alias in place. The desktop window's Paired devices card is
   read-only by design.
-- **Desktop app hardware verification:** the Windows `Deck Host.exe` release cross-build is
+- **Desktop app hardware verification:** the Windows `DeckHost.exe` release cross-build is
   verified as a GUI-subsystem PE only; run the smoke checklist (`docs/smoke-test.md` section
   17) on a real Windows PC (window opens without a console, live providers, firewall, GUI
   Approve/Deny, close frees the port, error/Retry). Real-phone pairing through the desktop
   window's Approve/Deny buttons and the Copy link button were not exercised end-to-end in
-  this environment. Future polish: an embedded Windows exe icon resource (the window icon is
-  currently set at runtime from code), an in-app device-removal action, and a settings UI for
-  `config.toml`.
+  this environment. The exe embeds its icon, version info and manifest (`crates/desktop/build.rs`,
+  `packaging/windows/`); the installer is built in a Debian 12 container (`makensis`). Future polish:
+  an in-app device-removal action, and a settings UI for `config.toml`.
 - **Host key protection / packaging:** DPAPI or CNG for the host private key on Windows,
   explicit ACL hardening, and Authenticode code signing.
 - **Remote access via VPN** (WireGuard/Tailscale) as an explicit later option; no relay/cloud

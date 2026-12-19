@@ -46,7 +46,8 @@ maintains them locally):
 | Linux | `dist/linux/Deck Host-x86_64.AppImage` | One-file AppImage wrapping the portable binary (+ `.sha256` checksum). Run it directly; on systems without FUSE use `APPIMAGE_EXTRACT_AND_RUN=1 "./dist/linux/Deck Host-x86_64.AppImage"`. |
 | Linux | `dist/linux/Deck Host.desktop` | Double-click the launcher (KDE may ask once to trust/allow launching). It runs `dist/linux/deck-host` with `Terminal=false` and uses `dist/linux/deck-host.svg`. |
 | Linux | `dist/linux/deck-host` | Portable stripped GUI binary built in Debian 11 (glibc 2.31). Run it directly (file manager or app launcher); no terminal window is needed. |
-| Windows | `dist/windows/Deck Host.exe` (same bytes as `dist/windows/deck-host.exe`) | Copy it to the Windows PC and double-click. It is a GUI-subsystem executable, so no console window opens. |
+| Windows | `dist/windows/DeckHost-Setup.exe` (+ `.sha256`) | Per-user installer. Double-click it; no administrator rights are needed. It installs to `%LOCALAPPDATA%\Programs\Deck Host`, adds a Start Menu shortcut, and offers "Start Deck Host when I sign in" (unchecked by default). Uninstall from Windows Settings, Apps. The uninstaller keeps your data in `%LOCALAPPDATA%\deck`. Silent install: `DeckHost-Setup.exe /S`. |
+| Windows | `dist/windows/DeckHost.exe` (+ `.sha256`) | Portable copy with no installer. It is a GUI-subsystem executable, so no console window opens, and it carries the app icon, version info and a per-monitor DPI manifest. |
 
 **Portable Linux build:** the Linux binary is compiled inside Docker from
 `packaging/linux/Dockerfile.build` (Debian 11 bullseye, glibc 2.31, Rust 1.100.1) so it links
@@ -545,8 +546,8 @@ loopback or adb reverse; for a physical phone use `--bind 0.0.0.0:47653` (and
 - **Desktop pairing request never appears / phone waits:** keep the Deck Host window open
   and check its **Pairing request** card; the approval gate serializes requests, so answer
   Approve or Deny on the current card first. Closing the window denies a pending request.
-- **Windows SmartScreen warns about `Deck Host.exe`:** the prototype executable is not code
-  signed or reputation-aged; choose "More info → Run anyway" if you trust the build source,
+- **Windows SmartScreen warns about `DeckHost-Setup.exe` or `DeckHost.exe`:** the prototype is not
+  code signed or reputation-aged; choose "More info → Run anyway" if you trust the build source,
   or build it yourself. Windows runtime behavior is not verified by this repository's checks.
 - **Pairing link/QR expired or rejected:** the token rotates every
   `max(pairing_ttl_secs - 60, 30)` seconds (240 s default) and expires after
