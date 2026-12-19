@@ -675,6 +675,25 @@
 
 ---
 
+### Task 32: No repeated page titles inside pages, and a page action slot in the header (user report, Android)
+
+**Why:** The header now shows the active page name, but the pages still print their own heading under it (`Agent usage`, `System`, `Keyboard`), which wastes vertical space. `Agent usage` also carries the `Refresh all` action, which needs a new home.
+
+**Files:** `ui/shell/DeckShell.kt` (header and status strip), `ui/DeckHome.kt`, `ui/pages/usage/UsagePage.kt`, `ui/pages/system/SystemPage.kt`, `ui/pages/input/KeyboardPage.kt`, `ui/pages/macros/MacrosPage.kt` and `TouchpadPage.kt` if they print a heading, tests for any pure helper.
+
+**Requirements:**
+1. Remove the in-page title row from every page (usage `Agent usage`, system `System`, keyboard `Keyboard`, and any other page-level heading found by reading each page's first composable). Content starts directly under the header with the normal 12dp top padding. Section micro labels inside pages (`MEDIA`, `SPECIAL KEYS`, `CPU`, ...) stay.
+2. `DeckShell` gets an optional `pageAction: (@Composable () -> Unit)?` slot rendered in the header between the connection status and the gear (portrait) and in the same place in the landscape status strip. `DeckHome` passes the active page's action: for the Usage page, the `Refresh all` control (today a text button; Task 29 turns it into an icon button, so for now keep the current quiet button but compact variant, and lay it out so Task 29 can swap the component only). Other pages pass nothing.
+3. The header must still fit at 360dp with status, action and gear: shorten the status text to the dot plus `Connected` and drop the RTT when the action slot is present and the width is under 400dp (pure function `showRtt(widthDp, hasAction)` with a test); never ellipsise the page title below 8 characters.
+4. The space saved goes to content (no extra spacers). Keyboard page: the text field becomes the first element.
+5. Landscape keeps the same rule (title strip content unchanged).
+
+**Verify:** Android gate.
+
+**Commit:** `android: remove repeated page titles and add a header action slot`
+
+---
+
 ### Task 29: Refresh icons and quieter usage cards (user request, Android)
 
 **Why:** The user wants the text `Refresh` buttons replaced by a refresh icon everywhere in the app, and no `Updated 3m ago` or `Next check in 1m 59s` lines on the usage cards; the refresh icon is enough.
@@ -684,7 +703,7 @@
 **Requirements:**
 1. `ic_refresh.xml`: 24dp outline icon, two circular arrows (a ring with two arrow heads, 1.75 stroke, round caps, same style as the tab icons). Script in `scripts/gen-refresh-icon.py`, preview PNG viewed before commit.
 2. `DeckIconButton(icon, contentDescription, onClick, enabled, tone, compact)`: 44dp visual circle or 12dp rounded square (match the header gear button from Task 26), 48dp touch target, same outline, fill, pressed and disabled language as the quiet buttons, the icon tinted with the label colour of the tone, `Role.Button`.
-3. Usage cards: the per-provider `Refresh` text button becomes a refresh `DeckIconButton` at the top right of the card header row (next to the state badge, badge on its left). `Refresh all` next to the page title becomes the same icon button (content description `Refresh all providers`). `Check again` in the not-available rows becomes the icon button too (`Check again` as its content description). All other refresh style text actions found by the grep follow the same rule; actions that are not refreshes stay text.
+3. Usage cards: the per-provider `Refresh` text button becomes a refresh `DeckIconButton` at the top right of the card header row (next to the state badge, badge on its left). `Refresh all` (rendered in the header action slot added by Task 32, no longer next to a page title) becomes the same icon button (content description `Refresh all providers`). `Check again` in the not-available rows becomes the icon button too (`Check again` as its content description). All other refresh style text actions found by the grep follow the same rule; actions that are not refreshes stay text.
 4. Lock and rate limit feedback without text on the button: while a lock is active (`refreshLockRemainingSeconds > 0`) the icon button is disabled (45 percent alpha) and its `contentDescription` and `stateDescription` read `Refresh, available in 42s`; it re-enables when the lock ends. On tap, the icon does one 360 degree rotation over 600 ms (`animateFloatAsState`, skipped when the system animator duration scale is 0) and the existing snackbar `Checked recently. Try again in 42s.` remains for a rate-limited response. No countdown text on the page.
 5. Remove the `Updated ... ago (stale)` and `Next check in ...` lines from the cards (and their now unused formatting helpers and tests, if nothing else uses them; keep helpers that other code still uses). The state badge (`Live`, `Stale`, `Sign in needed`, ...) and the warning banner stay, they carry the information that matters. A stale provider keeps showing its last windows with the `Stale` badge.
 6. Pure tests: the lock-to-description mapping function (`Refresh`, `Refresh, available in 42s`, `Refresh, available in 1m 05s`), and keep the existing `UsageRefreshLock` tests green.
