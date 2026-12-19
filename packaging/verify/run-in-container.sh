@@ -48,8 +48,8 @@ as_tester() {
 
 # run_app_check KEY EXE EXTRA_ENV MODE
 # Starts EXE as the test user with --dev, a temp data dir and a loopback port.
-# MODE x11: needs a window titled "Deck Host" on $DISPLAY_NUM and a screenshot.
-# MODE wayland: needs a Wayland toplevel titled "Deck Host" (WAYLAND_DEBUG output).
+# MODE x11: needs a window titled "Open Deck Host" on $DISPLAY_NUM and a screenshot.
+# MODE wayland: needs a Wayland toplevel titled "Open Deck Host" (WAYLAND_DEBUG output).
 # Sets RUN_REASON (empty on success) and RUN_DETAIL. Does not emit RESULT.
 run_app_check() {
     key=$1
@@ -91,23 +91,23 @@ run_app_check() {
         RUN_REASON="127.0.0.1:$port is listening but refused a TCP connection"
     fi
     if [ -z "$RUN_REASON" ] && [ "$mode" = x11 ]; then
-        if ! wid=$(wait_window "$DISPLAY_NUM" "Deck Host" "$WINDOW_WAIT_SECONDS"); then
-            RUN_REASON="no window titled \"Deck Host\" on $DISPLAY_NUM"
+        if ! wid=$(wait_window "$DISPLAY_NUM" "Open Deck Host" "$WINDOW_WAIT_SECONDS"); then
+            RUN_REASON="no window titled \"Open Deck Host\" on $DISPLAY_NUM"
         elif ! take_screenshot "$DISPLAY_NUM" "$wid" "$shot" || [ ! -s "$shot" ]; then
             RUN_REASON="screenshot was not written"
         fi
     fi
     if [ -z "$RUN_REASON" ] && [ "$mode" = wayland ]; then
-        if ! wait_log "$applog" 'set_title("Deck Host")' "$WINDOW_WAIT_SECONDS" "$pid"; then
-            RUN_REASON="no Wayland toplevel titled \"Deck Host\" (WAYLAND_DEBUG output)"
+        if ! wait_log "$applog" 'set_title("Open Deck Host")' "$WINDOW_WAIT_SECONDS" "$pid"; then
+            RUN_REASON="no Wayland toplevel titled \"Open Deck Host\" (WAYLAND_DEBUG output)"
         fi
     fi
 
     if [ -z "$RUN_REASON" ]; then
         if [ "$mode" = x11 ]; then
-            RUN_DETAIL="alive ${ALIVE_SECONDS}s, listening on 127.0.0.1:$port, window \"Deck Host\", screenshot $(basename "$shot")"
+            RUN_DETAIL="alive ${ALIVE_SECONDS}s, listening on 127.0.0.1:$port, window \"Open Deck Host\", screenshot $(basename "$shot")"
         else
-            RUN_DETAIL="alive ${ALIVE_SECONDS}s, listening on 127.0.0.1:$port, Wayland toplevel titled \"Deck Host\""
+            RUN_DETAIL="alive ${ALIVE_SECONDS}s, listening on 127.0.0.1:$port, Wayland toplevel titled \"Open Deck Host\""
         fi
     fi
     stop_app "$pid"

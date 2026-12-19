@@ -148,11 +148,11 @@ else
     fi
     wid=""
     if [ -z "$exe_reason" ]; then
-        wid=$(wait_window "$DISPLAY_NUM" "Deck Host" 15 || true)
+        wid=$(wait_window "$DISPLAY_NUM" "Open Deck Host" 15 || true)
         if [ -z "$wid" ]; then
-            log "no X11 window titled \"Deck Host\" was found (informational)"
+            log "no X11 window titled \"Open Deck Host\" was found (informational)"
         else
-            log "X11 window titled \"Deck Host\" found: $wid (informational)"
+            log "X11 window titled \"Open Deck Host\" found: $wid (informational)"
         fi
         if ! take_screenshot "$DISPLAY_NUM" "$wid" "$SHOT" || [ ! -s "$SHOT" ]; then
             exe_reason="screenshot was not written to /out"
@@ -184,7 +184,7 @@ installer_run() {
     ins_app_dir="$ins_user_dir/AppData/Local/Programs/Deck Host"
     ins_app_exe="$ins_app_dir/DeckHost.exe"
     ins_uninst="$ins_app_dir/Uninstall.exe"
-    ins_lnk="$ins_user_dir/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Deck Host/Deck Host.lnk"
+    ins_lnk="$ins_user_dir/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Open Deck Host/Open Deck Host.lnk"
     ins_key='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\DeckHost'
     ins_run='HKCU\Software\Microsoft\Windows\CurrentVersion\Run'
     ins_data="$ins_user_dir/AppData/Local/deck"
