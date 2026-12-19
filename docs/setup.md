@@ -406,12 +406,12 @@ You can pass a different config file with `--config <path>` and macros file with
 ### CLI flags
 
 ```text
-Connect the Deck Android app to this PC over your local network.
+Connect the Open Deck Android app to this PC over your local network.
 
 Usage: deck-host [OPTIONS]
 
 Options:
-      --data-dir <DATA_DIR>    Directory for all Deck data files and cache
+      --data-dir <DATA_DIR>    Directory for all Open Deck data files and cache
       --config <CONFIG>        Host settings file (TOML); defaults in data dir
       --macros <MACROS>        Macros file (TOML); defaults in data dir
       --bind <BIND>            Address to listen on, e.g. 0.0.0.0:47653

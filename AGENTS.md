@@ -96,6 +96,11 @@ Do not install, upgrade, downgrade, or modify these without explicit user approv
   discovery), `embed-resource` 3.0.12 (`crates/desktop` build dependency, Windows resources), and the
   tokio `test-util` feature (dev-dependency only). `Cargo.lock` was changed by cargo only. See
   [docs/development.md](docs/development.md#dependencies-added-in-the-polish-pass).
+- Approved dependency exceptions of the polish pass: `mdns-sd` 0.23 (`crates/host`, discovery),
+  `embed-resource` 3.0.12 (`crates/desktop` build dependency, Windows resources), `zbus` 5.19
+  (`crates/host`, Linux only, `default-features = false`, `tokio` feature), extra `windows` 0.57
+  crate feature flags (`crates/host`, Windows only: media sessions via `Media_Control`, Core Audio
+  via `Win32_Media_Audio*`), and the tokio `test-util` feature (dev feature only).
 
 ## Security invariants
 

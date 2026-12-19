@@ -48,11 +48,11 @@ Run `deck-host --dev` to try pairing without provider credentials or PC input.";
 #[command(
     name = "deck-host",
     version,
-    about = "Connect the Deck Android app to this PC over your local network.",
+    about = "Connect the Open Deck Android app to this PC over your local network.",
     after_help = HELP_AFTER
 )]
 struct Cli {
-    /// Directory for all Deck data files and cache
+    /// Directory for all Open Deck data files and cache
     #[arg(long)]
     data_dir: Option<PathBuf>,
 
