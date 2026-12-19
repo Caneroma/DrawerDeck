@@ -855,7 +855,11 @@ class DeckControllerTest {
         advanceUntilIdle()
 
         assertEquals(
-            listOf("Not connected to the PC.", "Not connected to the PC."),
+            listOf(
+                "Not connected to the PC.",
+                "Not connected to the PC.",
+                "Not connected to the PC.",
+            ),
             notices,
         )
         assertTrue(transport.sent.isEmpty())
@@ -866,7 +870,7 @@ class DeckControllerTest {
         controller.refreshUsage()
         controller.runMacro("m1", confirmAcknowledged = false)
         advanceUntilIdle()
-        assertEquals(4, notices.size)
+        assertEquals(5, notices.size)
         assertTrue(notices.all { it == "Not connected to the PC." })
         assertTrue(transport.sent.isEmpty())
 
@@ -894,7 +898,7 @@ class DeckControllerTest {
             ),
         )
         advanceUntilIdle()
-        assertEquals(4, notices.size)
+        assertEquals(5, notices.size)
 
         emitEnvelope(
             transport,
@@ -906,8 +910,71 @@ class DeckControllerTest {
             ),
         )
         advanceUntilIdle()
-        assertEquals(5, notices.size)
+        assertEquals(6, notices.size)
         assertEquals("Refresh failed: Unknown provider.", notices.last())
+    }
+
+    @Test
+    fun pingEmitsNotConnectedNoticeWhenNotReadyOrSendFailsWithoutPendingEntry() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport, now = { 1_000L })
+        controller.start()
+        advanceUntilIdle()
+        val notices = subscribeNotices(controller)
+        runCurrent()
+
+        controller.ping()
+        advanceUntilIdle()
+        assertEquals(listOf("Not connected to the PC."), notices)
+        assertTrue(transport.sent.isEmpty())
+
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+        transport.sendResult = { false }
+        controller.ping()
+        advanceUntilIdle()
+        assertEquals(
+            listOf("Not connected to the PC.", "Not connected to the PC."),
+            notices,
+        )
+        assertTrue(transport.sent.isEmpty())
+
+        // The failed attempt consumed id 1 without creating a pending entry;
+        // a late response for it is ignored.
+        transport.sendResult = { true }
+        emitEnvelope(
+            transport,
+            responseEnvelope(
+                id = 1L,
+                ok = false,
+                errorCode = "INTERNAL",
+                errorMessage = "stale",
+            ),
+        )
+        advanceUntilIdle()
+        assertEquals(2, notices.size)
+
+        // A successfully sent ping uses the next id and its error response
+        // becomes a ping-specific notice.
+        controller.ping()
+        advanceUntilIdle()
+        val sentRequest = requests(transport).single()
+        assertEquals(2L, sentRequest.id)
+        assertTrue(sentRequest.hasPing())
+        assertEquals(1_000L, sentRequest.ping.clientTimeMs)
+
+        emitEnvelope(
+            transport,
+            responseEnvelope(
+                id = sentRequest.id,
+                ok = false,
+                errorCode = "BUSY",
+                errorMessage = "",
+            ),
+        )
+        advanceUntilIdle()
+        assertEquals(3, notices.size)
+        assertEquals("Ping failed: BUSY", notices.last())
     }
 
     // ---- Unpair ----

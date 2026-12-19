@@ -223,7 +223,10 @@ class DeckController(
 
     fun ping() {
         synchronized(lock) {
-            if (!isTransportReady()) return
+            if (!isTransportReady()) {
+                _notices.tryEmit(NOT_CONNECTED_NOTICE)
+                return
+            }
             val id = nextRequestId.incrementAndGet()
             val clientTimeMs = nowMs()
             val request = Request.newBuilder()
@@ -232,6 +235,8 @@ class DeckController(
                 .build()
             if (transport.send(requestEnvelope(request))) {
                 pending[id] = PendingRequest(PendingKind.PING, clientTimeMs)
+            } else {
+                _notices.tryEmit(NOT_CONNECTED_NOTICE)
             }
         }
     }
