@@ -48,6 +48,7 @@ import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckSurfaceHighest
 import com.rijhan.deck.ui.theme.DeckSurfaceRaised
 import com.rijhan.deck.ui.theme.DeckText
+import com.rijhan.deck.ui.theme.DeckAccentLabel
 import java.util.Locale
 
 /**
@@ -62,7 +63,7 @@ fun MacroKey(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val accent = MacrosFormat.parseHexColor(macro.color) ?: DeckPrimary
+    val accent = MacrosFormat.parseHexColor(macro.color) ?: DeckAccentLabel
     val enabled = ready && !running
     val shape = DeckShapes.tile
     val interaction = remember(macro.id) { MutableInteractionSource() }

@@ -54,6 +54,7 @@ import com.rijhan.deck.ui.theme.DeckSuccess
 import com.rijhan.deck.ui.theme.DeckSurface
 import com.rijhan.deck.ui.theme.DeckSurfaceWell
 import com.rijhan.deck.ui.theme.DeckText
+import com.rijhan.deck.ui.theme.DeckAccentLabel
 
 /** Pinned 56dp strip showing the most recent run. Tapping it opens [RunDetailSheet]. */
 @Composable
@@ -237,7 +238,7 @@ private fun DetailRow(label: String, value: String) {
 }
 
 private fun statusColor(state: MacroRunState) = when (state) {
-    MacroRunState.MACRO_RUN_STATE_RUNNING -> DeckPrimary
+    MacroRunState.MACRO_RUN_STATE_RUNNING -> DeckAccentLabel
     MacroRunState.MACRO_RUN_STATE_SUCCEEDED -> DeckSuccess
     MacroRunState.MACRO_RUN_STATE_FAILED,
     MacroRunState.MACRO_RUN_STATE_TIMED_OUT,

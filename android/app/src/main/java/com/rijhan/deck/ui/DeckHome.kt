@@ -61,6 +61,7 @@ import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckSurfaceHighest
 import com.rijhan.deck.ui.theme.DeckSurfaceRaised
 import com.rijhan.deck.ui.theme.DeckText
+import com.rijhan.deck.ui.theme.DeckAccentLabel
 import kotlinx.coroutines.launch
 
 private fun streamsFor(type: PageType): Set<Stream> = when (type) {
@@ -227,7 +228,7 @@ fun DeckHomeScreen(
                     shape = DeckShapes.inset,
                     containerColor = DeckSurfaceHighest,
                     contentColor = DeckText,
-                    actionContentColor = DeckPrimary,
+                    actionContentColor = DeckAccentLabel,
                     dismissActionContentColor = DeckMuted,
                     modifier = Modifier.padding(horizontal = DeckSpacing.xs),
                 )

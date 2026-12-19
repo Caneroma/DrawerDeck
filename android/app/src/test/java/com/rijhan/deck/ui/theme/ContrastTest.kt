@@ -82,10 +82,23 @@ class ContrastTest {
     }
 
     @Test
-    fun defaultPaletteKeepsAccentLabelOnRaisedFill() {
-        // Checked for the default theme only. Some other themes' accents fall below 4.5 on raised.
-        val deck = DeckPalettes.Deck
-        assertAtLeast(4.5, deck.primary, deck.raised, "deck: accent label on raised")
+    fun accentLabelReadsOnBackgroundSurfaceAndRaised() {
+        forEachPalette { p ->
+            for ((name, fill) in listOf("background" to p.background, "surface" to p.surface, "raised" to p.raised)) {
+                assertAtLeast(4.5, p.accentLabel, fill, "${p.id}: accent label on $name")
+            }
+        }
+    }
+
+    @Test
+    fun accentLabelIsThePrimaryWhenThePrimaryAlreadyPasses() {
+        forEachPalette { p ->
+            val primaryPasses = listOf(p.background, p.surface, p.raised).all { contrastRatio(p.primary, it) >= 4.5 }
+            if (primaryPasses) {
+                assertEquals("${p.id}: accent label equals primary", p.primary, p.accentLabel)
+            }
+        }
+        assertEquals(DeckPalettes.Deck.primary, DeckPalettes.Deck.accentLabel)
     }
 
     @Test

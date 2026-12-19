@@ -38,6 +38,9 @@ val DeckPrimary: Color get() = DeckPaletteState.current.primary
 val DeckPrimaryDim: Color get() = DeckPaletteState.current.primaryDim
 val DeckOnPrimary: Color get() = DeckPaletteState.current.onPrimary
 
+/** Accent as text or icon colour. Equals [DeckPrimary] unless the accent is too dim as a label. Fills stay on [DeckPrimary]. */
+val DeckAccentLabel: Color get() = DeckPaletteState.current.accentLabel
+
 val DeckSuccess: Color get() = DeckPaletteState.current.success
 val DeckWarning: Color get() = DeckPaletteState.current.warning
 val DeckDanger: Color get() = DeckPaletteState.current.danger

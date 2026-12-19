@@ -73,6 +73,7 @@ import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckSurface
 import com.rijhan.deck.ui.theme.DeckSurfaceRaised
 import com.rijhan.deck.ui.theme.DeckText
+import com.rijhan.deck.ui.theme.DeckAccentLabel
 import java.util.Locale
 
 private val HeaderHeight = 56.dp
@@ -339,7 +340,7 @@ private fun DeckTab(
 ) {
     val interaction = remember(page.id) { MutableInteractionSource() }
     val tint by animateColorAsState(
-        targetValue = if (selected) DeckPrimary else DeckMuted,
+        targetValue = if (selected) DeckAccentLabel else DeckMuted,
         animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
         label = "tabIcon",
     )
@@ -391,7 +392,7 @@ private fun PageIconStack(
                 Text(
                     text = page.title.uppercase(Locale.US),
                     style = TabLabelStyle,
-                    color = DeckPrimary,
+                    color = DeckAccentLabel,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -450,7 +451,7 @@ private fun RailTab(
 ) {
     val interaction = remember(page.id) { MutableInteractionSource() }
     val tint by animateColorAsState(
-        targetValue = if (selected) DeckPrimary else DeckMuted,
+        targetValue = if (selected) DeckAccentLabel else DeckMuted,
         animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
         label = "railTabIcon",
     )

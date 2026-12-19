@@ -1,7 +1,5 @@
 package com.rijhan.deck.core.settings
 
-import com.rijhan.deck.ui.theme.DEFAULT_THEME_ID
-import com.rijhan.deck.ui.theme.DeckPalettes
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -24,7 +22,7 @@ data class InputSettings(
 }
 
 /** Unknown or blank theme ids fall back to the default theme. */
-fun sanitizeThemeId(id: String): String = if (DeckPalettes.isKnownId(id)) id else DEFAULT_THEME_ID
+fun sanitizeThemeId(id: String): String = if (id in KNOWN_THEME_IDS) id else DEFAULT_THEME_ID
 
 /** Clamps to the supported range. NaN and infinite values fall back to the default. */
 fun clampPointerSpeed(speed: Float): Float =

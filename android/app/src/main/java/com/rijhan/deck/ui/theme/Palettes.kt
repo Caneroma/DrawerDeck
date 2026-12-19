@@ -5,9 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-
-/** Theme id used when nothing is stored, and for any unknown id. */
-const val DEFAULT_THEME_ID = "deck"
+import kotlin.math.pow
 
 /**
  * One colour theme. Every theme is dark. The fields are the stored values;
@@ -61,6 +59,37 @@ data class DeckPalette(
 
     /** Background at 70 percent: modal sheets. */
     val sheetScrim: Color get() = background.copy(alpha = 0.70f)
+
+    /**
+     * Text and icon colour for the accent. It equals [primary] when that passes 4.5:1 on every
+     * fill. Otherwise it moves toward [text] in 5 percent steps until it does.
+     */
+    val accentLabel: Color = deriveAccentLabel(primary, text, background, surface, raised)
+}
+
+private const val LABEL_MINIMUM_CONTRAST = 4.5
+
+private fun deriveAccentLabel(accent: Color, text: Color, background: Color, surface: Color, raised: Color): Color {
+    val fills = listOf(background, surface, raised)
+    for (step in 0..20) {
+        val candidate = if (step == 0) accent else lerp(accent, text, step / 20f)
+        if (fills.all { contrastRatio(candidate, it) >= LABEL_MINIMUM_CONTRAST }) return candidate
+    }
+    return text
+}
+
+private fun contrastRatio(a: Color, b: Color): Double {
+    val la = relativeLuminance(a)
+    val lb = relativeLuminance(b)
+    return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
+}
+
+private fun relativeLuminance(color: Color): Double {
+    fun linear(channel: Double): Double =
+        if (channel <= 0.03928) channel / 12.92 else ((channel + 0.055) / 1.055).pow(2.4)
+    return 0.2126 * linear(color.red.toDouble()) +
+        0.7152 * linear(color.green.toDouble()) +
+        0.0722 * linear(color.blue.toDouble())
 }
 
 /** The built-in themes. Ids are stored in settings, so they must not change once shipped. */
@@ -301,8 +330,6 @@ object DeckPalettes {
 
     /** The palette for [id], or [Deck] when the id is unknown. */
     fun byId(id: String): DeckPalette = byIdMap[id] ?: Deck
-
-    fun isKnownId(id: String): Boolean = byIdMap.containsKey(id)
 }
 
 /**

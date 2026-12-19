@@ -50,6 +50,7 @@ import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckPrimaryDim
 import com.rijhan.deck.ui.theme.DeckText
+import com.rijhan.deck.ui.theme.DeckAccentLabel
 
 private const val INVALID_LINK_MESSAGE = "That is not a valid Deck pairing link."
 
@@ -81,7 +82,7 @@ fun PairingScreen(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 DeckMicroLabel(
                     text = "PAIR YOUR PHONE",
-                    color = DeckPrimary,
+                    color = DeckAccentLabel,
                 )
                 Text(
                     text = "Deck",
@@ -262,7 +263,7 @@ private fun PcStep(
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                     fontWeight = FontWeight.Medium,
-                    color = DeckPrimary,
+                    color = DeckAccentLabel,
                 )
             } else {
                 MaterialTheme.typography.bodyMedium.copy(color = DeckMuted)

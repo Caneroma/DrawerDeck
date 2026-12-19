@@ -87,14 +87,17 @@ Contrast rules, checked for every theme by `ContrastTest`:
 - Accent reaches 4.5:1 on background and surface. On-accent reaches 4.5:1 on accent.
 - Success, warning, danger and info reach 4.5:1 on surface. Danger also reaches 4.5:1 on raised.
 - Neutral text reaches 4.5:1 on the pressed fill (highest).
+- Accent text and icons (`DeckAccentLabel`) reach 4.5:1 on background, surface and raised. Fills, meters,
+  indicators and borders keep the accent itself (`DeckPrimary`) and only need 3:1.
 - Outline reaches 3:1 on background, surface and raised.
 - Highest is at least 1.1:1 against raised, so a pressed fill is visible.
 
 Official values for background, text and accent are kept. Where a rule failed, only muted, faint,
 surface steps and semantic tones moved, plus the outline alpha for themes where 40 percent cannot reach
 3:1. The `Deck` palette equals the values in the table above exactly, and `PalettesTest` checks this.
-The accent label on raised fills is only checked for `Deck`. Three other themes fall below 4.5:1 there
-(GitHub Dark Dimmed, Dracula and Nord), so the accent label on a raised card is weaker in those themes.
+`DeckAccentLabel` is derived. It equals the accent when that passes 4.5:1 on every fill. Otherwise it
+moves toward the cream text in 5 percent steps until it passes. Only GitHub Dark Dimmed (`#84ACDC`),
+Dracula (`#C9A7F8`) and Nord (`#92C5D4`) differ from their accent. The accent itself is unchanged.
 
 ### Type
 

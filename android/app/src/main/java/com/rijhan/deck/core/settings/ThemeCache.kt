@@ -1,8 +1,6 @@
 package com.rijhan.deck.core.settings
 
 import android.content.Context
-import com.rijhan.deck.ui.theme.DEFAULT_THEME_ID
-import com.rijhan.deck.ui.theme.DeckPalettes
 
 /**
  * Synchronous copy of the saved theme id. DataStore is asynchronous, so the
@@ -13,8 +11,7 @@ object ThemeCache {
     private const val KEY_THEME_ID = "theme_id"
 
     fun read(context: Context): String {
-        val stored = prefs(context).getString(KEY_THEME_ID, null) ?: return DEFAULT_THEME_ID
-        return if (DeckPalettes.isKnownId(stored)) stored else DEFAULT_THEME_ID
+        return sanitizeThemeId(prefs(context).getString(KEY_THEME_ID, null) ?: DEFAULT_THEME_ID)
     }
 
     fun write(context: Context, themeId: String) {

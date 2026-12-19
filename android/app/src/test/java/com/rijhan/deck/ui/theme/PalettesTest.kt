@@ -1,6 +1,7 @@
 package com.rijhan.deck.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import com.rijhan.deck.core.settings.KNOWN_THEME_IDS
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -63,22 +64,8 @@ class PalettesTest {
     }
 
     @Test
-    fun themeIdsAreUniqueAndInPickerOrder() {
-        assertEquals(
-            listOf(
-                "deck",
-                "github-dark",
-                "github-dimmed",
-                "catppuccin-mocha",
-                "dracula",
-                "nord",
-                "tokyo-night",
-                "gruvbox-dark",
-                "rose-pine",
-                "one-dark",
-            ),
-            DeckPalettes.all.map { it.id },
-        )
+    fun paletteIdsMatchKnownThemeIdsInPickerOrder() {
+        assertEquals(KNOWN_THEME_IDS, DeckPalettes.all.map { it.id })
         assertEquals(DeckPalettes.all.size, DeckPalettes.all.map { it.id }.toSet().size)
     }
 
@@ -87,8 +74,8 @@ class PalettesTest {
         assertEquals("nord", DeckPalettes.byId("nord").id)
         assertEquals(DeckPalettes.Deck, DeckPalettes.byId("missing"))
         assertEquals(DeckPalettes.Deck, DeckPalettes.byId(""))
-        assertTrue(DeckPalettes.isKnownId("dracula"))
-        assertTrue(!DeckPalettes.isKnownId("light"))
+        assertTrue(KNOWN_THEME_IDS.contains("dracula"))
+        assertTrue(!KNOWN_THEME_IDS.contains("light"))
     }
 
     @Test
@@ -121,6 +108,7 @@ class PalettesTest {
         DeckPaletteState.current = dracula
         assertEquals(dracula.background, DeckBackground)
         assertEquals(dracula.primary, DeckPrimary)
+        assertEquals(dracula.accentLabel, DeckAccentLabel)
         assertEquals(dracula.text, DeckText)
         assertEquals(dracula.danger, DeckDanger)
         assertEquals(dracula.hairline, DeckHairline)

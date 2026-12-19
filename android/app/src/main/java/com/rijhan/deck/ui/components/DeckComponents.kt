@@ -81,6 +81,7 @@ import com.rijhan.deck.ui.theme.DeckSurfaceRaised
 import com.rijhan.deck.ui.theme.DeckSurfaceWell
 import com.rijhan.deck.ui.theme.DeckText
 import com.rijhan.deck.ui.theme.DeckWarning
+import com.rijhan.deck.ui.theme.DeckAccentLabel
 import java.util.Locale
 
 /**
@@ -563,7 +564,7 @@ enum class DeckButtonTone { Neutral, Accent, Danger }
 
 private fun DeckButtonTone.labelColor(): Color = when (this) {
     DeckButtonTone.Neutral -> DeckText
-    DeckButtonTone.Accent -> DeckPrimary
+    DeckButtonTone.Accent -> DeckAccentLabel
     DeckButtonTone.Danger -> DeckDanger
 }
 
@@ -901,7 +902,7 @@ fun deckTextFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
     unfocusedBorderColor = DeckHairlineStrong,
     disabledBorderColor = DeckHairline,
     errorBorderColor = DeckDanger,
-    focusedLabelColor = DeckPrimary,
+    focusedLabelColor = DeckAccentLabel,
     unfocusedLabelColor = DeckMuted,
     disabledLabelColor = DeckFaintMuted,
     errorLabelColor = DeckDanger,

@@ -77,6 +77,7 @@ import com.rijhan.deck.ui.theme.DeckSurfaceRaised
 import com.rijhan.deck.ui.theme.DeckSurfaceWell
 import com.rijhan.deck.ui.theme.DeckText
 import com.rijhan.deck.ui.theme.DeckWarning
+import com.rijhan.deck.ui.theme.DeckAccentLabel
 import kotlin.math.roundToInt
 
 private const val TAP_TIMEOUT_MS = 350L
@@ -316,7 +317,7 @@ fun TouchpadPage(
                                 fontWeight = FontWeight.Medium,
                                 letterSpacing = 0.3.sp,
                             ),
-                            color = DeckPrimary,
+                            color = DeckAccentLabel,
                         )
                     }
                 }
