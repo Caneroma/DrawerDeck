@@ -257,6 +257,23 @@ fn to_prop(value: &Value<'_>) -> Option<PropValue> {
     })
 }
 
+/// Opens a connection to the session bus. Tests provide a fake.
+#[async_trait]
+pub trait BusConnector: Send + Sync {
+    async fn connect(&self) -> Result<Arc<dyn PlayerBus>, MediaError>;
+}
+
+/// The user's session bus through zbus. The connection is bounded by `CALL_TIMEOUT`.
+pub struct SessionBusConnector;
+
+#[async_trait]
+impl BusConnector for SessionBusConnector {
+    async fn connect(&self) -> Result<Arc<dyn PlayerBus>, MediaError> {
+        let bus: Arc<dyn PlayerBus> = Arc::new(bounded(ZbusPlayerBus::session()).await?);
+        Ok(bus)
+    }
+}
+
 /// Bounds one bus or command future. A timeout is an unavailable result.
 async fn bounded<T>(future: impl Future<Output = Result<T, MediaError>>) -> Result<T, MediaError> {
     tokio::time::timeout(CALL_TIMEOUT, future)
@@ -279,53 +296,105 @@ struct Memory {
 /// The players seen in one read. `names` lists every player bus name that
 /// answered `ListNames`. `players` lists the ones whose properties were read.
 struct PlayerSet {
+    bus: Arc<dyn PlayerBus>,
     names: Vec<String>,
     players: Vec<PlayerInfo>,
 }
 
+/// Pause before the backend tries the session bus again.
+pub const RECONNECT_INTERVAL: Duration = Duration::from_secs(5);
+
+/// The session bus connection, if one is held, and when the last attempt started.
+#[derive(Default)]
+struct Link {
+    bus: Option<Arc<dyn PlayerBus>>,
+    last_attempt: Option<tokio::time::Instant>,
+}
+
 pub struct LinuxMediaBackend {
-    bus: Arc<dyn PlayerBus>,
+    connector: Arc<dyn BusConnector>,
     audio: AudioControl,
     memory: Mutex<Memory>,
+    link: Mutex<Link>,
+}
+
+fn session_unavailable() -> MediaError {
+    MediaError::Unavailable(SESSION_REASON.into())
 }
 
 impl LinuxMediaBackend {
-    /// Connect to the session bus and build the backend. Fails when no bus is reachable.
-    pub async fn connect(input: InputController) -> Result<Self, MediaError> {
-        let bus = ZbusPlayerBus::session().await?;
+    /// A backend on the user's session bus. Nothing connects until the first
+    /// snapshot or control needs the bus.
+    pub fn session(input: InputController) -> Self {
         let audio = AudioControl::new(Arc::new(ProcessRunner), Arc::new(ControllerKeys(input)));
-        Ok(Self::new(Arc::new(bus), audio))
+        Self::new(Arc::new(SessionBusConnector), audio)
     }
 
-    pub fn new(bus: Arc<dyn PlayerBus>, audio: AudioControl) -> Self {
+    pub fn new(connector: Arc<dyn BusConnector>, audio: AudioControl) -> Self {
         Self {
-            bus,
+            connector,
             audio,
             memory: Mutex::new(Memory::default()),
+            link: Mutex::new(Link::default()),
+        }
+    }
+
+    /// The live bus. When none is held, connects at most once per
+    /// `RECONNECT_INTERVAL` and returns `None` while the bus is down.
+    async fn bus(&self) -> Option<Arc<dyn PlayerBus>> {
+        {
+            let mut link = lock(&self.link);
+            if let Some(bus) = &link.bus {
+                return Some(Arc::clone(bus));
+            }
+            if link
+                .last_attempt
+                .is_some_and(|at| at.elapsed() < RECONNECT_INTERVAL)
+            {
+                return None;
+            }
+            link.last_attempt = Some(tokio::time::Instant::now());
+        }
+        match self.connector.connect().await {
+            Ok(bus) => {
+                lock(&self.link).bus = Some(Arc::clone(&bus));
+                Some(bus)
+            }
+            Err(error) => {
+                tracing::debug!("media session bus unavailable: {error}");
+                None
+            }
+        }
+    }
+
+    /// Drops the held bus after it stopped answering, so a later call reconnects.
+    fn forget_bus(&self) {
+        lock(&self.link).bus = None;
+    }
+
+    /// The bus and every name on it. A failed listing means the bus is gone.
+    async fn bus_names(&self) -> Result<(Arc<dyn PlayerBus>, Vec<String>), MediaError> {
+        let bus = self.bus().await.ok_or_else(session_unavailable)?;
+        match bounded(bus.list_names()).await {
+            Ok(names) => Ok((bus, names)),
+            Err(error) => {
+                self.forget_bus();
+                Err(error)
+            }
         }
     }
 
     async fn read_players(&self) -> Result<PlayerSet, MediaError> {
-        let mut names: Vec<String> = bounded(self.bus.list_names())
-            .await?
-            .into_iter()
-            .filter(|name| is_player_bus_name(name))
-            .collect();
+        let (bus, mut names) = self.bus_names().await?;
+        names.retain(|name| is_player_bus_name(name));
         names.sort();
-        let reads = names.iter().map(|name| self.read_player(name));
+        let reads = names.iter().map(|name| read_player(bus.as_ref(), name));
         let players = join_all(reads).await.into_iter().flatten().collect();
-        Ok(PlayerSet { names, players })
-    }
-
-    /// Both interfaces are read in parallel, so one player costs at most one bound.
-    async fn read_player(&self, bus_name: &str) -> Option<PlayerInfo> {
-        let (player, root) = tokio::join!(
-            bounded(self.bus.get_all(bus_name, PLAYER_IFACE)),
-            bounded(self.bus.get_all(bus_name, ROOT_IFACE)),
-        );
-        let player = player.ok()?;
-        let root = root.unwrap_or_default();
-        Some(parse_player(bus_name, &root, &player))
+        Ok(PlayerSet {
+            bus,
+            names,
+            players,
+        })
     }
 
     fn active_index(&self, players: &[PlayerInfo]) -> Option<usize> {
@@ -339,14 +408,27 @@ impl LinuxMediaBackend {
         if !is_player_bus_name(player_id) {
             return Err(MediaError::NotFound);
         }
-        let names = bounded(self.bus.list_names()).await?;
+        let (_, names) = self.bus_names().await?;
         if !names.iter().any(|name| name == player_id) {
             return Err(MediaError::NotFound);
         }
         lock(&self.memory).selected = Some(player_id.to_string());
         Ok(())
     }
+}
 
+/// Both interfaces are read in parallel, so one player costs at most one bound.
+async fn read_player(bus: &dyn PlayerBus, bus_name: &str) -> Option<PlayerInfo> {
+    let (player, root) = tokio::join!(
+        bounded(bus.get_all(bus_name, PLAYER_IFACE)),
+        bounded(bus.get_all(bus_name, ROOT_IFACE)),
+    );
+    let player = player.ok()?;
+    let root = root.unwrap_or_default();
+    Some(parse_player(bus_name, &root, &player))
+}
+
+impl LinuxMediaBackend {
     async fn player_control(&self, command: &MediaCommand) -> Result<(), MediaError> {
         let set = self.read_players().await?;
         let index = self
@@ -356,15 +438,11 @@ impl LinuxMediaBackend {
         let bus_name = player.bus_name.as_str();
         match plan_player_call(command, player)? {
             PlayerCall::Method(method) => {
-                bounded(
-                    self.bus
-                        .call(bus_name, PLAYER_IFACE, method, CallArgs::None),
-                )
-                .await
+                bounded(set.bus.call(bus_name, PLAYER_IFACE, method, CallArgs::None)).await
             }
             PlayerCall::Seek(offset_us) => {
                 bounded(
-                    self.bus
+                    set.bus
                         .call(bus_name, PLAYER_IFACE, "Seek", CallArgs::Offset(offset_us)),
                 )
                 .await
@@ -373,7 +451,7 @@ impl LinuxMediaBackend {
                 track_id,
                 position_us,
             } => {
-                bounded(self.bus.call(
+                bounded(set.bus.call(
                     bus_name,
                     PLAYER_IFACE,
                     "SetPosition",
@@ -385,11 +463,11 @@ impl LinuxMediaBackend {
                 .await
             }
             PlayerCall::SeekToAbsolute(target_us) => {
-                let current = bounded(self.bus.get(bus_name, PLAYER_IFACE, "Position"))
+                let current = bounded(set.bus.get(bus_name, PLAYER_IFACE, "Position"))
                     .await?
                     .as_i64()
                     .unwrap_or(0);
-                bounded(self.bus.call(
+                bounded(set.bus.call(
                     bus_name,
                     PLAYER_IFACE,
                     "Seek",
@@ -398,7 +476,7 @@ impl LinuxMediaBackend {
                 .await
             }
             PlayerCall::SetProperty { name, value } => {
-                bounded(self.bus.set(bus_name, PLAYER_IFACE, name, value)).await
+                bounded(set.bus.set(bus_name, PLAYER_IFACE, name, value)).await
             }
         }
     }
@@ -432,7 +510,7 @@ impl MediaBackend for LinuxMediaBackend {
         };
 
         let position_us = match active {
-            Some(index) => bounded(self.bus.get(
+            Some(index) => bounded(set.bus.get(
                 &set.players[index].bus_name,
                 PLAYER_IFACE,
                 "Position",
@@ -681,9 +759,54 @@ mod tests {
         }
     }
 
+    /// Connector that hands out a shared fake bus while `reachable` is set.
+    /// Every connect attempt is counted.
+    struct FakeConnector {
+        bus: Arc<FakeBus>,
+        state: Mutex<ConnectState>,
+    }
+
+    struct ConnectState {
+        reachable: bool,
+        attempts: u32,
+    }
+
+    impl FakeConnector {
+        fn new(bus: Arc<FakeBus>, reachable: bool) -> Arc<Self> {
+            Arc::new(Self {
+                bus,
+                state: Mutex::new(ConnectState {
+                    reachable,
+                    attempts: 0,
+                }),
+            })
+        }
+
+        fn set_reachable(&self, reachable: bool) {
+            lock(&self.state).reachable = reachable;
+        }
+
+        fn attempts(&self) -> u32 {
+            lock(&self.state).attempts
+        }
+    }
+
+    #[async_trait]
+    impl BusConnector for FakeConnector {
+        async fn connect(&self) -> Result<Arc<dyn PlayerBus>, MediaError> {
+            let mut state = lock(&self.state);
+            state.attempts += 1;
+            if !state.reachable {
+                return Err(MediaError::Unavailable("no session bus".into()));
+            }
+            let bus: Arc<dyn PlayerBus> = self.bus.clone();
+            Ok(bus)
+        }
+    }
+
     fn backend(bus: Arc<FakeBus>, runner: Arc<FakeRunner>) -> LinuxMediaBackend {
         let audio = AudioControl::new(runner, Arc::new(RecordingKeys::default()));
-        LinuxMediaBackend::new(bus, audio)
+        LinuxMediaBackend::new(FakeConnector::new(bus, true), audio)
     }
 
     fn silent_audio() -> Arc<FakeRunner> {
@@ -969,7 +1092,7 @@ mod tests {
         bus.add(SPOTIFY, "Playing", "Song");
         let keys = Arc::new(RecordingKeys::default());
         let audio = AudioControl::new(silent_audio(), keys.clone());
-        let backend = LinuxMediaBackend::new(bus, audio);
+        let backend = LinuxMediaBackend::new(FakeConnector::new(bus, true), audio);
         let snapshot = backend.snapshot().await;
         assert_eq!(snapshot.volume, None, "unknown volume is absent");
         assert_eq!(snapshot.muted, None);
@@ -1051,6 +1174,71 @@ mod tests {
             to_prop(&Value::from(vec!["a", "b"])),
             Some(PropValue::Strings(vec!["a".into(), "b".into()]))
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_bus_that_is_down_at_start_is_reported_then_connected_later() {
+        let bus = Arc::new(FakeBus::default());
+        bus.add(SPOTIFY, "Playing", "Song");
+        let connector = FakeConnector::new(bus, false);
+        let audio = AudioControl::new(silent_audio(), Arc::new(RecordingKeys::default()));
+        let backend = LinuxMediaBackend::new(connector.clone(), audio);
+
+        let first = backend.snapshot().await;
+        assert!(!first.available);
+        assert_eq!(first.unavailable_reason, SESSION_REASON);
+        assert_eq!(connector.attempts(), 1);
+
+        connector.set_reachable(true);
+        tokio::time::advance(RECONNECT_INTERVAL).await;
+        let second = backend.snapshot().await;
+        assert!(second.available);
+        assert_eq!(second.title, "Song");
+        assert_eq!(connector.attempts(), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_dropped_bus_is_reported_and_reconnects_after_the_interval() {
+        let bus = Arc::new(FakeBus::default());
+        bus.add(SPOTIFY, "Playing", "Song");
+        let connector = FakeConnector::new(bus.clone(), true);
+        let audio = AudioControl::new(silent_audio(), Arc::new(RecordingKeys::default()));
+        let backend = LinuxMediaBackend::new(connector.clone(), audio);
+        assert!(backend.snapshot().await.available);
+
+        // The bus goes away: listing names fails and the held bus is dropped.
+        lock(&bus.state).fail_list = true;
+        connector.set_reachable(false);
+        let dropped = backend.snapshot().await;
+        assert!(!dropped.available);
+        assert_eq!(dropped.unavailable_reason, SESSION_REASON);
+
+        // The bus is back, but the retry waits for the interval.
+        lock(&bus.state).fail_list = false;
+        connector.set_reachable(true);
+        assert!(!backend.snapshot().await.available);
+        assert_eq!(connector.attempts(), 1);
+
+        tokio::time::advance(RECONNECT_INTERVAL).await;
+        let back = backend.snapshot().await;
+        assert!(back.available);
+        assert_eq!(back.title, "Song");
+        assert_eq!(connector.attempts(), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn bus_retries_are_at_most_one_every_five_seconds() {
+        let bus = Arc::new(FakeBus::default());
+        let connector = FakeConnector::new(bus, false);
+        let audio = AudioControl::new(silent_audio(), Arc::new(RecordingKeys::default()));
+        let backend = LinuxMediaBackend::new(connector.clone(), audio);
+
+        // Snapshots at t = 0, 1, ..., 10 seconds. Attempts happen at 0, 5 and 10.
+        for _ in 0..=10 {
+            assert!(!backend.snapshot().await.available);
+            tokio::time::advance(Duration::from_secs(1)).await;
+        }
+        assert_eq!(connector.attempts(), 3);
     }
 
     const NO_TRACK_PATH: &str = "/org/mpris/MediaPlayer2/TrackList/NoTrack";

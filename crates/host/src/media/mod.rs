@@ -362,18 +362,13 @@ impl MediaBackend for UnsupportedMediaBackend {
     }
 }
 
-/// Backend for a real (non-dev) host on this platform. On Linux this connects
-/// to the session bus. If that fails, the phone sees the session reason.
+/// Backend for a real (non-dev) host on this platform. On Linux it reads the
+/// session bus, connecting lazily: while the bus is down the phone sees the
+/// session reason, and the backend retries on later snapshots.
 pub async fn platform_backend(input: InputController) -> Arc<dyn MediaBackend> {
     #[cfg(target_os = "linux")]
     {
-        match linux::LinuxMediaBackend::connect(input).await {
-            Ok(backend) => Arc::new(backend),
-            Err(error) => {
-                tracing::warn!("media backend unavailable: {error}");
-                Arc::new(UnsupportedMediaBackend::with_reason(SESSION_REASON))
-            }
-        }
+        Arc::new(linux::LinuxMediaBackend::session(input))
     }
     #[cfg(not(target_os = "linux"))]
     {

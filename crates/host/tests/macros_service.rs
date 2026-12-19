@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 use deck_host::input::InputError;
 use deck_host::macros::starter::{STARTER_TEMPLATE, create_macros_file_if_missing};

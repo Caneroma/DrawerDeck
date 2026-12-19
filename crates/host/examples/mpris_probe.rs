@@ -17,13 +17,7 @@ async fn main() -> std::process::ExitCode {
     use deck_protocol::RepeatMode;
 
     let input = InputController::new(Arc::new(MockInputSink::new()));
-    let backend = match LinuxMediaBackend::connect(input).await {
-        Ok(backend) => backend,
-        Err(error) => {
-            println!("connect failed: {error}");
-            return std::process::ExitCode::FAILURE;
-        }
-    };
+    let backend = LinuxMediaBackend::session(input);
 
     print_snapshot("before", &backend).await;
     report("Next", backend.control(MediaCommand::Next).await);
