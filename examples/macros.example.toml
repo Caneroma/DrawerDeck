@@ -42,3 +42,26 @@ confirm = false
 command = "notepad.exe"
 args = []
 timeout_secs = 30
+
+# Hotkey macro: presses the keys in order. Modifiers (ctrl, alt, shift, meta)
+# come first, then one key name. Keys need mouse and keyboard access on this PC.
+[[macros]]
+id = "task_manager"
+label = "Task Manager"
+description = "Open Task Manager with a key chord"
+group = "Examples"
+icon = "T"
+color = "#FBBF24"
+kind = "hotkey"
+keys = ["ctrl", "shift", "escape"]
+
+# URL macro: opens an http or https link in the default browser. No other schemes.
+[[macros]]
+id = "open_docs"
+label = "Open Docs"
+description = "Open the project documentation"
+group = "Examples"
+icon = "D"
+color = "#60A5FA"
+kind = "url"
+url = "https://example.com/docs"

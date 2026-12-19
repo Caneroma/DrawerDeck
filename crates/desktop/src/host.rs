@@ -5,8 +5,6 @@
 //! serves TLS/WebSocket connections, rotates pairing tokens, and reports to the
 //! GUI through `std::sync::mpsc` channels.
 
-use std::fs::OpenOptions;
-use std::io::Write;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::mpsc::{Sender, SyncSender, sync_channel};
@@ -18,7 +16,8 @@ use deck_host::config::{DEFAULT_BIND, HostConfig};
 use deck_host::devices::DeviceStore;
 use deck_host::identity::HostIdentity;
 use deck_host::input::{InputController, InputSink, MockInputSink, platform_sink};
-use deck_host::macros::{MacroRegistry, MacroService, MacroSettings};
+use deck_host::macros::starter::{STARTER_TEMPLATE, create_macros_file_if_missing};
+use deck_host::macros::{MacroRegistry, MacroService, MacroSettings, SystemMacroActions};
 use deck_host::pairing::{ApprovalRequest, PairingApprover, PairingManager};
 use deck_host::qr::encode_pairing_uri;
 use deck_host::server::{DeviceAdmin, Server, ServerDeps, ensure_crypto_provider};
@@ -34,30 +33,6 @@ use crate::helpers::{
 
 /// Loopback default bind used by `--dev` when the config keeps the stock bind.
 pub const DEV_BIND: &str = "127.0.0.1:47653";
-
-const MACROS_TEMPLATE: &str = r##"# Deck host macros.
-#
-# Define host-owned commands as [[macros]] tables. Macros run only on this PC;
-# phones receive each macro's label, description, group, and appearance, never
-# its command, arguments, working directory, or environment.
-#
-# Windows example (adjust command and args for your OS):
-#   [[macros]]
-#   id = "echo_hello"          # lowercase letters, digits, - or _
-#   label = "Echo Hello"       # shown on the phone (1-48 characters)
-#   description = "Print a greeting"
-#   group = "Utilities"        # optional grouping on the phone
-#   icon = ">_"                # optional short glyph
-#   color = "#5EEAD4"          # optional #RRGGBB accent
-#   confirm = false            # require confirmation on the phone
-#   command = "cmd"            # executable name or full path
-#   args = ["/C", "echo hello"] # argv array; never run through an implicit shell
-#   timeout_secs = 30          # 1-3600 seconds
-#   # cwd = "C:\\path\\to\\folder"
-#   # env = { KEY = "value" }
-#
-# See examples/macros.example.toml for a complete file.
-"##;
 
 /// Launch settings parsed from optional command-line arguments.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -256,7 +231,6 @@ async fn run_host(
         .map_err(|error| format!("Couldn't prepare {}: {error}", macros_path.display()))?;
     let registry = MacroRegistry::load(&macros_path)
         .map_err(|error| format!("Couldn't load {}: {error}", macros_path.display()))?;
-    let macros = MacroService::new(registry, MacroSettings::default());
 
     let identity = HostIdentity::load_or_create(&data_dir, config.host.name.as_deref())
         .map_err(|error| format!("Couldn't load or create the host identity: {error}"))?;
@@ -294,6 +268,11 @@ async fn run_host(
     } else {
         InputController::new(platform_sink())
     };
+    let macros = MacroService::with_actions(
+        registry,
+        MacroSettings::default(),
+        Arc::new(SystemMacroActions::new(input.clone())),
+    );
 
     let ttl_secs = config.host.pairing_ttl_secs;
     let pairing = PairingManager::new(Duration::from_secs(ttl_secs), SystemTime::now());
@@ -443,30 +422,9 @@ fn discover_lan_ipv4(port: u16) -> Vec<String> {
     found
 }
 
-/// Create the comment-only macros template on first run with owner-only
-/// permissions on Unix. An existing macros file is never overwritten.
+/// Create the starter macros file on first run. An existing file is never overwritten.
 fn ensure_macros_file(path: &Path) -> Result<(), std::io::Error> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)?;
-    }
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    match options.open(path) {
-        Ok(mut file) => {
-            file.write_all(MACROS_TEMPLATE.as_bytes())?;
-            file.sync_all()?;
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(error) => return Err(error),
-    }
-    Ok(())
+    create_macros_file_if_missing(path, STARTER_TEMPLATE)
 }
 
 #[cfg(test)]
@@ -633,21 +591,14 @@ mod tests {
     }
 
     #[test]
-    fn macros_template_is_created_once_with_comment_only_contents() {
+    fn macros_template_is_created_once_with_starter_contents() {
         let dir = tempfile::tempdir().expect("temp dir");
         let path = dir.path().join("nested").join("macros.toml");
         ensure_macros_file(&path).expect("template created");
         let contents = std::fs::read_to_string(&path).expect("read template");
-        assert_eq!(contents, MACROS_TEMPLATE);
+        assert_eq!(contents, STARTER_TEMPLATE);
         assert!(contents.contains("See examples/macros.example.toml"));
-        assert!(contents.contains("timeout_secs"));
-        for line in contents.lines() {
-            let trimmed = line.trim();
-            assert!(
-                trimmed.is_empty() || trimmed.starts_with('#'),
-                "template must not define active macros: {line}"
-            );
-        }
+        assert!(contents.contains("kind = \"hotkey\""));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

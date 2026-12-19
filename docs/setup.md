@@ -86,8 +86,8 @@ cargo build -p deck-desktop --release
   host immediately in **live mode**: real usage adapters (Claude Code credentials, OpenCode Go
   env or read-only local store, Antigravity `agy`), native PC sensors (Linux hwmon plus
   best-effort `nvidia-smi`; optional LibreHardwareMonitor via `system.lhm_url`), real input
-  backend, and your `macros.toml`. Like the CLI live mode, it creates a `macros.toml` with a
-  comment-only template pointing to `examples/macros.example.toml`.
+  backend, and your `macros.toml`. Like the CLI live mode, it creates a starter `macros.toml`
+  with six media hotkeys (see [Macros file](#macros-file)).
 - Uses the standard per-user data directory: `~/.local/share/deck` on Linux (or
   `$XDG_DATA_HOME/deck`) and `%LOCALAPPDATA%\deck` on Windows. Files are the same as the CLI
   (`config.toml`, `macros.toml`, `identity/host.json`, `devices.json`, `cache/usage.bin`),
@@ -183,7 +183,7 @@ On first run the host creates missing files in the data directory:
 
 ```text
 config.toml          host/usage/system config
-macros.toml          host-owned macro definitions (empty template in real mode;
+macros.toml          host-owned macro definitions (six media hotkeys in real mode;
                      two sample dev macros with --dev)
 identity/host.json   generated host id, name, self-signed TLS certificate and private key
 devices.json         paired devices (created after the first successful pairing)
@@ -292,6 +292,77 @@ command = "agy"
 sample_interval_ms = 1000
 # lhm_url = "http://127.0.0.1:8085/data.json"
 ```
+
+### Macros file
+
+`macros.toml` defines the buttons the phone can run. Each `[[macros]]` table is one macro.
+Phones only see `id`, `label`, `description`, `group`, `icon`, `color`, and `confirm`. Keys,
+URLs, commands, arguments, working directories, and environment variables stay on the PC.
+
+On the first live-mode run the host creates `macros.toml` with six media hotkeys in the
+`Media` group: Play / Pause, Next, Previous, Volume up, Volume down, and Mute. Commented
+examples for a command, a hotkey, and a url macro follow them. The host never overwrites an
+existing file. Edit the file freely, then restart the host to load changes. Delete the file
+and start the host again to get the starter file back. A file that fails validation stops
+the host from starting. The error names the macro and the rule that failed.
+
+Every macro has a `kind`. The default is `command`.
+
+| Kind | Required field | What it does |
+|---|---|---|
+| `command` | `command`, optional `args`, `cwd`, `env` | Runs one program with an argument array. No shell is involved. |
+| `hotkey` | `keys` | Presses a key combination on this PC. |
+| `url` | `url` | Opens an `http://` or `https://` link in the default browser. |
+
+Fields that belong to another kind are an error. For example, `command` on a hotkey macro
+or `keys` on a command macro stops the host from starting.
+
+Common fields for every kind:
+
+- `id`: required. Lowercase letters, digits, `-` or `_`, up to 64 characters. Ids must be unique.
+- `label`: required. 1 to 48 characters after trimming.
+- `description`, `group`, `icon`: optional text. `icon` is a short glyph such as `>>` or `+`.
+- `color`: optional `#RRGGBB`. Defaults to `#5EEAD4`.
+- `confirm`: optional. When `true`, the phone asks before the macro runs. Defaults to `false`.
+- `timeout_secs`: optional, 1 to 3600. Defaults to 30. Command and url macros stop after this
+  time and their process tree is killed. Hotkey macros accept it but finish immediately.
+
+Hotkey macros (`kind = "hotkey"`):
+
+- `keys` is a list of 1 to 5 lowercase entries. The entries before the last are modifiers:
+  `ctrl`, `alt`, `shift`, or `meta`, each at most once. The last entry is the key.
+- The last entry must be a letter (`a` to `z`), a digit (`0` to `9`), `f1` to `f12`, or one
+  of: `enter`, `escape`, `tab`, `backspace`, `delete`, `insert`, `home`, `end`, `page_up`,
+  `page_down`, `up`, `down`, `left`, `right`, `space`, `volume_up`, `volume_down`, `mute`,
+  `play_pause`, `next_track`, `prev_track`, `stop_media`.
+- `["volume_up"]` and `["ctrl", "shift", "escape"]` are valid. `["ctrl"]` alone is not, and
+  neither is a modifier listed twice.
+- Hotkeys need mouse-and-keyboard access on the PC. On Linux, the Checks card in the Deck
+  window offers a fix for `/dev/uinput` access. On Windows, keys reach ordinary desktop
+  windows only (see troubleshooting).
+- A paired phone with the Macros (run) scope can run hotkey macros. The Mouse & keyboard
+  scope is not needed for them.
+- The run record reads `Pressed ctrl+alt+t` after a press. A failed press reads
+  "Couldn't press the keys on this PC".
+
+URL macros (`kind = "url"`):
+
+- `url` must start with `http://` or `https://` (the scheme is case-insensitive). Other
+  schemes such as `file:` or `javascript:` are rejected.
+- The URL has no spaces or control characters, is at most 2048 bytes, and includes a host
+  after `://`.
+- The host opens the link with `xdg-open` on Linux, `open` on macOS, and
+  `rundll32 url.dll,FileProtocolHandler` on Windows. No shell is used. A zero exit code counts
+  as opened; the page itself is not checked.
+- The run record shows only the host name, for example `Opened example.com`. Paths, queries,
+  and user information in the URL are never written to the run record or the logs.
+
+Command macros (`kind = "command"`) keep the rules they have always had: the `command`
+must not be empty, `args` is an array of strings passed as argv, and `env` maps strings to
+strings. Commands never run through an implicit shell.
+
+The complete runnable examples are
+[examples/macros.example.toml](../examples/macros.example.toml).
 
 ## 3. Provider setup
 

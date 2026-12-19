@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use deck_host::config::HostConfig;
-use deck_host::macros::MacroRegistry;
+use deck_host::macros::{MacroKind, MacroRegistry};
 
 #[test]
 fn config_example_parses_with_expected_values_and_defaults() {
@@ -61,7 +61,7 @@ fn macros_example_loads_and_validates() {
     let path = Path::new("../../examples/macros.example.toml");
     let registry = MacroRegistry::load(path).expect("macros example loads");
 
-    assert_eq!(registry.macros().len(), 3);
+    assert_eq!(registry.macros().len(), 5);
 
     let hello = registry.get("echo_hello").expect("echo_hello macro");
     assert_eq!(hello.label, "Echo Hello");
@@ -89,10 +89,29 @@ fn macros_example_loads_and_validates() {
     assert_eq!(notepad.timeout_secs, 30);
     assert!(!notepad.confirm);
 
+    let task_manager = registry.get("task_manager").expect("task_manager macro");
+    assert_eq!(task_manager.kind, MacroKind::Hotkey);
+    assert_eq!(task_manager.keys, vec!["ctrl", "shift", "escape"]);
+    assert!(task_manager.command.is_empty());
+
+    let docs = registry.get("open_docs").expect("open_docs macro");
+    assert_eq!(docs.kind, MacroKind::Url);
+    assert_eq!(docs.url, "https://example.com/docs");
+    assert!(docs.keys.is_empty());
+
     // Phone-facing metadata keeps labels and ids but has no command fields.
     let metadata = registry.metadata();
     let ids: Vec<&str> = metadata.iter().map(|m| m.id.as_str()).collect();
-    assert_eq!(ids, vec!["echo_hello", "echo_confirmed", "open_notepad"]);
+    assert_eq!(
+        ids,
+        vec![
+            "echo_hello",
+            "echo_confirmed",
+            "open_notepad",
+            "task_manager",
+            "open_docs"
+        ]
+    );
     assert_eq!(metadata[1].label, "Echo Confirmed");
     assert!(metadata[1].confirm);
 }

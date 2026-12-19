@@ -1,9 +1,12 @@
 //! Host-owned macro registry, validation, and execution service.
 
+pub mod actions;
 pub mod registry;
 pub mod service;
+pub mod starter;
 
-pub use registry::{MacroDefinition, MacroRegistry};
+pub use actions::{MacroActions, SystemMacroActions};
+pub use registry::{MacroDefinition, MacroKind, MacroRegistry};
 pub use service::{MacroService, MacroSettings};
 
 use thiserror::Error;

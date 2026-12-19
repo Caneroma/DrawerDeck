@@ -118,6 +118,14 @@ impl InputController {
         Self { sink }
     }
 
+    /// Presses one chord without a protocol event. Used by hotkey macros.
+    pub fn press_chord(&self, modifiers: &[Modifier], key: &str) -> Result<(), InputError> {
+        if !validate_key(key) {
+            return Err(InputError::InvalidKey(key.to_string()));
+        }
+        self.sink.key_chord(modifiers, key)
+    }
+
     pub fn handle(&self, event: &InputEvent) -> Result<(), InputError> {
         let Some(body) = &event.body else {
             return Err(InputError::InvalidEvent(

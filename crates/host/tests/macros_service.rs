@@ -1,8 +1,13 @@
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use deck_host::macros::{MacroError, MacroRegistry, MacroService, MacroSettings};
-use deck_protocol::{MacroList, MacroRun, MacroRunState};
+use deck_host::input::InputError;
+use deck_host::macros::starter::{STARTER_TEMPLATE, create_macros_file_if_missing};
+use deck_host::macros::{
+    MacroActions, MacroError, MacroKind, MacroRegistry, MacroService, MacroSettings,
+};
+use deck_protocol::{Macro, MacroList, MacroRun, MacroRunState, Modifier};
 use prost::Message as _;
 use tokio::sync::watch;
 
@@ -756,4 +761,609 @@ args = ["-c", "sleep 0.1; printf hi"]
 
     let late = service.subscribe();
     assert_eq!(late.borrow().runs[0].state, MacroRunState::Succeeded as i32);
+}
+
+fn kind_macro(body: &str) -> String {
+    format!("[[macros]]\nid = \"demo\"\nlabel = \"Demo\"\n{body}\n")
+}
+
+fn assert_valid(toml: &str) -> MacroRegistry {
+    MacroRegistry::from_toml(toml).unwrap_or_else(|error| panic!("expected valid: {error}"))
+}
+
+#[test]
+fn registry_accepts_each_kind() {
+    let command = assert_valid(&kind_macro("command = \"echo\""));
+    assert_eq!(command.macros()[0].kind, MacroKind::Command);
+
+    let explicit = assert_valid(&kind_macro("kind = \"command\"\ncommand = \"echo\""));
+    assert_eq!(explicit.macros()[0].kind, MacroKind::Command);
+
+    for keys in [
+        r#"["ctrl", "alt", "t"]"#,
+        r#"["volume_up"]"#,
+        r#"["ctrl", "shift", "escape"]"#,
+        r#"["ctrl", "alt", "shift", "meta", "f12"]"#,
+        r#"["meta", "a"]"#,
+        r#"["mute"]"#,
+    ] {
+        let registry = assert_valid(&kind_macro(&format!("kind = \"hotkey\"\nkeys = {keys}")));
+        assert_eq!(registry.macros()[0].kind, MacroKind::Hotkey, "keys {keys}");
+    }
+
+    let hotkey = assert_valid(&kind_macro(
+        "kind = \"hotkey\"\nkeys = [\"ctrl\", \"t\"]\nconfirm = true\ntimeout_secs = 5\ncolor = \"#DAFA9C\"",
+    ));
+    assert_eq!(hotkey.macros()[0].keys, vec!["ctrl", "t"]);
+    assert!(hotkey.macros()[0].confirm);
+    assert_eq!(hotkey.macros()[0].timeout_secs, 5);
+
+    for url in [
+        "https://example.com",
+        "http://example.com/",
+        "HTTPS://Example.com/path?q=1#frag",
+        "https://user:pass@example.com:8443/a",
+        "https://127.0.0.1/",
+    ] {
+        let registry = assert_valid(&kind_macro(&format!("kind = \"url\"\nurl = \"{url}\"")));
+        assert_eq!(registry.macros()[0].kind, MacroKind::Url, "url {url}");
+        assert_eq!(registry.macros()[0].url, url);
+    }
+
+    let max_len = format!("https://{}", "a".repeat(2040));
+    assert_eq!(max_len.len(), 2048);
+    assert_valid(&kind_macro(&format!("kind = \"url\"\nurl = \"{max_len}\"")));
+}
+
+#[test]
+fn registry_rejects_invalid_hotkeys() {
+    let cases = [
+        ("keys = []", "1..=5 entries"),
+        ("", "keys must have 1..=5 entries"),
+        (
+            "keys = [\"ctrl\", \"alt\", \"shift\", \"meta\", \"a\", \"b\"]",
+            "1..=5 entries",
+        ),
+        ("keys = [\"ctrl\"]", "not a modifier"),
+        ("keys = [\"ctrl\", \"ctrl\", \"t\"]", "repeats a modifier"),
+        ("keys = [\"ctrl\", \"bogus\"]", "not a supported key name"),
+        ("keys = [\"ctrl\", \"T\"]", "not a supported key name"),
+        (
+            "keys = [\"Ctrl\", \"t\"]",
+            "must be ctrl, alt, shift, or meta",
+        ),
+        (
+            "keys = [\"t\", \"ctrl\"]",
+            "must be ctrl, alt, shift, or meta",
+        ),
+        ("keys = \"ctrl\"", "must be an array of strings"),
+        ("keys = [1]", "must be an array of strings"),
+    ];
+    for (keys, expected) in cases {
+        let toml = kind_macro(&format!("kind = \"hotkey\"\n{keys}"));
+        let message = invalid_message(&toml);
+        assert!(message.contains("[0]"), "keys {keys}: {message}");
+        assert!(message.contains("demo"), "keys {keys}: {message}");
+        assert!(message.contains(expected), "keys {keys}: {message}");
+    }
+}
+
+#[test]
+fn registry_rejects_invalid_urls() {
+    let too_long = format!("https://{}", "a".repeat(2041));
+    let cases = [
+        ("", "url is required"),
+        (
+            "ftp://example.com/file",
+            "must start with http:// or https://",
+        ),
+        ("javascript:alert(1)", "must start with http:// or https://"),
+        ("file:///etc/passwd", "must start with http:// or https://"),
+        ("example.com", "must start with http:// or https://"),
+        ("https://", "must include a host"),
+        ("https:///path", "must include a host"),
+        ("https://user@/path", "must include a host"),
+        ("https://:443/", "must include a host"),
+        ("https://example.com/a b", "spaces or control characters"),
+        ("  https://example.com", "spaces or control characters"),
+        ("https://example.com/\\n", "spaces or control characters"),
+        ("https://exa\tmple.com", "spaces or control characters"),
+        (too_long.as_str(), "at most 2048 bytes"),
+    ];
+    for (url, expected) in cases {
+        let toml = kind_macro(&format!("kind = \"url\"\nurl = \"{url}\""));
+        let message = invalid_message(&toml);
+        assert!(message.contains("[0]"), "url {url:?}: {message}");
+        assert!(message.contains(expected), "url {url:?}: {message}");
+    }
+    let missing = invalid_message(&kind_macro("kind = \"url\""));
+    assert!(missing.contains("url is required"), "message: {missing}");
+}
+
+#[test]
+fn registry_rejects_fields_that_belong_to_another_kind() {
+    let cases = [
+        (
+            "kind = \"hotkey\"\nkeys = [\"t\"]\ncommand = \"echo\"",
+            "command",
+            "hotkey",
+        ),
+        (
+            "kind = \"hotkey\"\nkeys = [\"t\"]\nargs = [\"x\"]",
+            "args",
+            "hotkey",
+        ),
+        (
+            "kind = \"hotkey\"\nkeys = [\"t\"]\ncwd = \"/tmp\"",
+            "cwd",
+            "hotkey",
+        ),
+        (
+            "kind = \"hotkey\"\nkeys = [\"t\"]\nenv = { A = \"b\" }",
+            "env",
+            "hotkey",
+        ),
+        (
+            "kind = \"hotkey\"\nkeys = [\"t\"]\nurl = \"https://example.com\"",
+            "url",
+            "hotkey",
+        ),
+        (
+            "kind = \"url\"\nurl = \"https://example.com\"\ncommand = \"echo\"",
+            "command",
+            "url",
+        ),
+        (
+            "kind = \"url\"\nurl = \"https://example.com\"\nargs = []",
+            "args",
+            "url",
+        ),
+        (
+            "kind = \"url\"\nurl = \"https://example.com\"\nkeys = [\"t\"]",
+            "keys",
+            "url",
+        ),
+        ("command = \"echo\"\nkeys = [\"t\"]", "keys", "command"),
+        (
+            "command = \"echo\"\nurl = \"https://example.com\"",
+            "url",
+            "command",
+        ),
+    ];
+    for (body, field, kind) in cases {
+        let message = invalid_message(&kind_macro(body));
+        assert!(message.contains("[0]"), "body {body}: {message}");
+        assert!(
+            message.contains(&format!("field '{field}' is not valid for kind '{kind}'")),
+            "body {body}: {message}"
+        );
+    }
+
+    let unknown = invalid_message(&kind_macro("kind = \"script\"\ncommand = \"echo\""));
+    assert!(
+        unknown.contains("command, hotkey, or url"),
+        "message: {unknown}"
+    );
+
+    let typed = invalid_message(&kind_macro("kind = 7\ncommand = \"echo\""));
+    assert!(
+        typed.contains("field 'kind' must be a string"),
+        "message: {typed}"
+    );
+}
+
+#[test]
+fn registry_keeps_command_rules_for_command_kind() {
+    let message = invalid_message(&kind_macro("kind = \"command\""));
+    assert!(
+        message.contains("command is required"),
+        "message: {message}"
+    );
+}
+
+#[test]
+fn hotkey_and_url_metadata_has_only_phone_fields() {
+    let secret_url = "https://example.com/callback?token=SECRET-URL-TOKEN";
+    let toml = format!(
+        r##"
+[[macros]]
+id = "chord"
+label = "Chord"
+description = "Press a chord"
+group = "Media"
+icon = ">>"
+color = "#DAFA9C"
+confirm = true
+kind = "hotkey"
+keys = ["ctrl", "alt", "t"]
+
+[[macros]]
+id = "link"
+label = "Link"
+kind = "url"
+url = "{secret_url}"
+"##
+    );
+    let registry = MacroRegistry::from_toml(&toml).expect("valid hotkey and url macros");
+    let metadata = registry.metadata();
+    assert_eq!(
+        metadata[0],
+        Macro {
+            id: "chord".to_string(),
+            label: "Chord".to_string(),
+            description: "Press a chord".to_string(),
+            group: "Media".to_string(),
+            icon: ">>".to_string(),
+            color: "#DAFA9C".to_string(),
+            confirm: true,
+        }
+    );
+    assert_eq!(metadata[1].id, "link");
+    assert_eq!(metadata[1].color, "#5EEAD4");
+
+    let service = MacroService::new(registry, MacroSettings::default());
+    let encoded = service.catalog().encode_to_vec();
+    for secret in [
+        "SECRET-URL-TOKEN",
+        "example.com/callback",
+        "ctrl",
+        "https://",
+    ] {
+        assert!(
+            !encoded
+                .windows(secret.len())
+                .any(|window| window == secret.as_bytes()),
+            "encoded catalog leaked {secret}"
+        );
+        assert!(
+            !format!("{metadata:?}").contains(secret),
+            "metadata leaked {secret}"
+        );
+    }
+}
+
+#[derive(Default)]
+struct FakeActions {
+    presses: Mutex<Vec<(Vec<Modifier>, String)>>,
+    opened: Mutex<Vec<String>>,
+    fail_press: bool,
+    opener_script: &'static str,
+}
+
+impl FakeActions {
+    fn presses(&self) -> Vec<(Vec<Modifier>, String)> {
+        self.presses.lock().expect("presses lock").clone()
+    }
+}
+
+impl MacroActions for FakeActions {
+    fn press_chord(&self, modifiers: &[Modifier], key: &str) -> Result<(), InputError> {
+        self.presses
+            .lock()
+            .expect("presses lock")
+            .push((modifiers.to_vec(), key.to_string()));
+        if self.fail_press {
+            Err(InputError::Unsupported("fake input".to_string()))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn open_url_command(&self, url: &str) -> (String, Vec<String>) {
+        self.opened
+            .lock()
+            .expect("opened lock")
+            .push(url.to_string());
+        (
+            "sh".to_string(),
+            vec![
+                "-c".to_string(),
+                self.opener_script.to_string(),
+                url.to_string(),
+            ],
+        )
+    }
+}
+
+fn service_with_actions(
+    toml: &str,
+    settings: MacroSettings,
+    actions: Arc<FakeActions>,
+) -> MacroService {
+    let registry = MacroRegistry::from_toml(toml).expect("valid macros");
+    MacroService::with_actions(registry, settings, actions)
+}
+
+const CHORD_TOML: &str = r#"
+[[macros]]
+id = "chord"
+label = "Chord"
+kind = "hotkey"
+keys = ["ctrl", "alt", "t"]
+
+[[macros]]
+id = "volume"
+label = "Volume"
+kind = "hotkey"
+keys = ["volume_up"]
+confirm = true
+"#;
+
+#[tokio::test]
+async fn hotkey_run_presses_chord_and_reports_success() {
+    let fake = Arc::new(FakeActions::default());
+    let service = service_with_actions(CHORD_TOML, MacroSettings::default(), fake.clone());
+    let mut rx = service.subscribe();
+    rx.borrow_and_update();
+
+    let ack = service.run("chord", false).expect("hotkey run accepted");
+    let run = wait_terminal(&mut rx, &ack.run_id).await;
+    assert_eq!(run.state, MacroRunState::Succeeded as i32);
+    assert_eq!(run.output_tail, "Pressed ctrl+alt+t");
+    assert_eq!(run.exit_code, None);
+    assert!(run.error.is_empty());
+    assert!(run.finished_at_ms >= run.started_at_ms);
+
+    assert_eq!(
+        fake.presses(),
+        vec![(vec![Modifier::Ctrl, Modifier::Alt], "t".to_string())]
+    );
+}
+
+#[tokio::test]
+async fn hotkey_run_reports_fixed_failure_when_input_fails() {
+    let fake = Arc::new(FakeActions {
+        fail_press: true,
+        ..FakeActions::default()
+    });
+    let service = service_with_actions(CHORD_TOML, MacroSettings::default(), fake.clone());
+    let mut rx = service.subscribe();
+    rx.borrow_and_update();
+
+    let ack = service.run("chord", false).expect("hotkey run accepted");
+    let run = wait_terminal(&mut rx, &ack.run_id).await;
+    assert_eq!(run.state, MacroRunState::Failed as i32);
+    assert_eq!(run.error, "Couldn't press the keys on this PC");
+    assert!(run.output_tail.is_empty());
+    assert_eq!(run.exit_code, None);
+    assert_eq!(fake.presses().len(), 1);
+}
+
+#[tokio::test]
+async fn hotkey_without_input_controller_reports_failure() {
+    let service = MacroService::new(
+        MacroRegistry::from_toml(CHORD_TOML).expect("valid macros"),
+        MacroSettings::default(),
+    );
+    let mut rx = service.subscribe();
+    rx.borrow_and_update();
+
+    let ack = service.run("chord", false).expect("hotkey run accepted");
+    let run = wait_terminal(&mut rx, &ack.run_id).await;
+    assert_eq!(run.state, MacroRunState::Failed as i32);
+    assert_eq!(run.error, "Couldn't press the keys on this PC");
+}
+
+#[tokio::test]
+async fn hotkey_respects_confirm_and_busy_guard() {
+    let fake = Arc::new(FakeActions::default());
+    let service = service_with_actions(CHORD_TOML, MacroSettings::default(), fake.clone());
+    let mut rx = service.subscribe();
+    rx.borrow_and_update();
+
+    match service.run("volume", false) {
+        Err(MacroError::ConfirmRequired) => {}
+        other => panic!("expected ConfirmRequired, got {other:?}"),
+    }
+    assert!(service.catalog().runs.is_empty());
+    assert!(fake.presses().is_empty());
+
+    let first = service.run("chord", false).expect("first hotkey accepted");
+    match service.run("chord", false) {
+        Err(MacroError::Busy) => {}
+        other => panic!("expected Busy, got {other:?}"),
+    }
+    let run = wait_terminal(&mut rx, &first.run_id).await;
+    assert_eq!(run.state, MacroRunState::Succeeded as i32);
+    assert_eq!(fake.presses().len(), 1);
+
+    let ack = service
+        .run("volume", true)
+        .expect("confirmed hotkey accepted");
+    let run = wait_terminal(&mut rx, &ack.run_id).await;
+    assert_eq!(run.output_tail, "Pressed volume_up");
+}
+
+#[tokio::test]
+async fn hotkey_counts_against_max_concurrent() {
+    let fake = Arc::new(FakeActions::default());
+    let service = service_with_actions(
+        CHORD_TOML,
+        MacroSettings {
+            max_concurrent: 1,
+            ..MacroSettings::default()
+        },
+        fake.clone(),
+    );
+    let mut rx = service.subscribe();
+    rx.borrow_and_update();
+
+    let first = service.run("chord", false).expect("first hotkey accepted");
+    match service.run("volume", true) {
+        Err(MacroError::Busy) => {}
+        other => panic!("expected Busy, got {other:?}"),
+    }
+    wait_terminal(&mut rx, &first.run_id).await;
+}
+
+#[cfg(unix)]
+const URL_TOML: &str = r#"
+[[macros]]
+id = "docs"
+label = "Docs"
+kind = "url"
+url = "https://user:SECRET-USER@example.com/docs?token=SECRET-QUERY#SECRET-FRAG"
+"#;
+
+#[cfg(unix)]
+#[tokio::test]
+async fn url_run_opens_link_without_echoing_path_or_query() {
+    let fake = Arc::new(FakeActions {
+        opener_script: "printf '%s' \"$0\" >&2; exit 0",
+        ..FakeActions::default()
+    });
+    let service = service_with_actions(URL_TOML, MacroSettings::default(), fake.clone());
+    let mut rx = service.subscribe();
+    rx.borrow_and_update();
+
+    let ack = service.run("docs", false).expect("url run accepted");
+    let run = wait_terminal(&mut rx, &ack.run_id).await;
+    assert_eq!(run.state, MacroRunState::Succeeded as i32);
+    assert_eq!(run.exit_code, Some(0));
+    assert_eq!(run.output_tail, "Opened example.com");
+    assert!(run.error.is_empty());
+    assert_eq!(fake.opened.lock().expect("opened").len(), 1);
+
+    let rendered = format!("{:?}", service.catalog());
+    for secret in ["SECRET-USER", "SECRET-QUERY", "SECRET-FRAG", "token="] {
+        assert!(!rendered.contains(secret), "catalog leaked {secret}");
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn url_run_reports_fixed_failure_and_drops_opener_output() {
+    let fake = Arc::new(FakeActions {
+        opener_script: "printf '%s' \"$0\" >&2; exit 3",
+        ..FakeActions::default()
+    });
+    let service = service_with_actions(URL_TOML, MacroSettings::default(), fake);
+    let mut rx = service.subscribe();
+    rx.borrow_and_update();
+
+    let ack = service.run("docs", false).expect("url run accepted");
+    let run = wait_terminal(&mut rx, &ack.run_id).await;
+    assert_eq!(run.state, MacroRunState::Failed as i32);
+    assert_eq!(run.exit_code, Some(3));
+    assert_eq!(run.error, "Couldn't open the link on this PC");
+    assert!(run.output_tail.is_empty());
+    assert!(!format!("{run:?}").contains("SECRET-QUERY"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn url_run_reports_fixed_failure_when_opener_is_missing() {
+    let service = MacroService::with_actions(
+        MacroRegistry::from_toml(URL_TOML).expect("valid macros"),
+        MacroSettings::default(),
+        Arc::new(MissingOpener),
+    );
+    let mut rx = service.subscribe();
+    rx.borrow_and_update();
+
+    let ack = service.run("docs", false).expect("url run accepted");
+    let run = wait_terminal(&mut rx, &ack.run_id).await;
+    assert_eq!(run.state, MacroRunState::Failed as i32);
+    assert_eq!(run.exit_code, None);
+    assert_eq!(run.error, "Couldn't open the link on this PC");
+}
+
+#[cfg(unix)]
+struct MissingOpener;
+
+#[cfg(unix)]
+impl MacroActions for MissingOpener {
+    fn press_chord(&self, _modifiers: &[Modifier], _key: &str) -> Result<(), InputError> {
+        Err(InputError::Unsupported("unused".to_string()))
+    }
+
+    fn open_url_command(&self, _url: &str) -> (String, Vec<String>) {
+        (
+            "/definitely/not/a/real/deck-opener-xyz".to_string(),
+            Vec::new(),
+        )
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn url_timeout_kills_opener_and_marks_timed_out() {
+    let fake = Arc::new(FakeActions {
+        opener_script: "sleep 5 & wait",
+        ..FakeActions::default()
+    });
+    let toml = r#"
+[[macros]]
+id = "slow_link"
+label = "Slow link"
+kind = "url"
+url = "https://example.com/slow"
+timeout_secs = 1
+"#;
+    let service = service_with_actions(toml, MacroSettings::default(), fake);
+    let mut rx = service.subscribe();
+    rx.borrow_and_update();
+
+    let started = Instant::now();
+    let ack = service.run("slow_link", false).expect("url run accepted");
+    let run = wait_terminal(&mut rx, &ack.run_id).await;
+    let elapsed = started.elapsed();
+
+    assert_eq!(run.state, MacroRunState::TimedOut as i32);
+    assert_eq!(run.exit_code, None);
+    assert!(run.output_tail.is_empty());
+    assert!(elapsed < Duration::from_secs(3), "timeout took {elapsed:?}");
+}
+
+fn starter_ids(registry: &MacroRegistry) -> Vec<&str> {
+    registry.macros().iter().map(|m| m.id.as_str()).collect()
+}
+
+#[test]
+fn starter_template_parses_six_media_hotkeys() {
+    let registry = MacroRegistry::from_toml(STARTER_TEMPLATE).expect("starter template parses");
+    assert_eq!(registry.macros().len(), 6);
+    assert_eq!(
+        starter_ids(&registry),
+        vec![
+            "media-play-pause",
+            "media-next",
+            "media-previous",
+            "volume-up",
+            "volume-down",
+            "volume-mute",
+        ]
+    );
+    let expected = [
+        ("Play / Pause", vec!["play_pause"], "#DAFA9C"),
+        ("Next", vec!["next_track"], "#A3A599"),
+        ("Previous", vec!["prev_track"], "#A3A599"),
+        ("Volume up", vec!["volume_up"], "#A3A599"),
+        ("Volume down", vec!["volume_down"], "#A3A599"),
+        ("Mute", vec!["mute"], "#A3A599"),
+    ];
+    for (definition, (label, keys, color)) in registry.macros().iter().zip(expected) {
+        assert_eq!(definition.label, label);
+        assert_eq!(definition.kind, MacroKind::Hotkey);
+        assert_eq!(definition.keys, keys);
+        assert_eq!(definition.color, color);
+        assert_eq!(definition.group, "Media");
+        assert!(!definition.confirm);
+        assert!(definition.command.is_empty());
+    }
+}
+
+#[test]
+fn starter_template_written_to_temp_dir_loads_six_macros_once() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("nested").join("macros.toml");
+
+    create_macros_file_if_missing(&path, STARTER_TEMPLATE).expect("starter file created");
+    let loaded = MacroRegistry::load(&path).expect("starter file loads");
+    assert_eq!(loaded.macros().len(), 6);
+    assert_eq!(loaded.metadata().len(), 6);
+
+    std::fs::write(&path, "# custom\n").expect("overwrite");
+    create_macros_file_if_missing(&path, STARTER_TEMPLATE).expect("existing file kept");
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), "# custom\n");
 }

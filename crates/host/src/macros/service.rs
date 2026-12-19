@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -8,7 +9,12 @@ use tokio::process::{Child, Command};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
+use super::actions::{MacroActions, SystemMacroActions, chord_from_keys};
+use super::registry::{MacroKind, url_host};
 use super::{MacroDefinition, MacroError, MacroRegistry};
+
+const PRESS_FAILED: &str = "Couldn't press the keys on this PC";
+const OPEN_LINK_FAILED: &str = "Couldn't open the link on this PC";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MacroSettings {
@@ -35,6 +41,7 @@ pub struct MacroService {
 struct Inner {
     registry: MacroRegistry,
     settings: MacroSettings,
+    actions: Arc<dyn MacroActions>,
     tx: watch::Sender<MacroList>,
     runs: Mutex<Vec<MacroRun>>,
 }
@@ -55,7 +62,20 @@ impl Inner {
 }
 
 impl MacroService {
+    /// Service whose hotkey macros report input as unsupported.
     pub fn new(registry: MacroRegistry, settings: MacroSettings) -> Self {
+        Self::with_actions(
+            registry,
+            settings,
+            Arc::new(SystemMacroActions::without_input()),
+        )
+    }
+
+    pub fn with_actions(
+        registry: MacroRegistry,
+        settings: MacroSettings,
+        actions: Arc<dyn MacroActions>,
+    ) -> Self {
         let initial = MacroList {
             macros: registry.metadata(),
             runs: Vec::new(),
@@ -65,6 +85,7 @@ impl MacroService {
             inner: Arc::new(Inner {
                 registry,
                 settings,
+                actions,
                 tx,
                 runs: Mutex::new(Vec::new()),
             }),
@@ -135,7 +156,12 @@ impl MacroService {
             self.inner.publish(&runs);
         }
 
-        tracing::info!(macro_id = %definition.id, run_id = %run_id, "macro run started");
+        tracing::info!(
+            macro_id = %definition.id,
+            kind = definition.kind.as_str(),
+            run_id = %run_id,
+            "macro run started"
+        );
 
         let inner = Arc::clone(&self.inner);
         let task_run_id = run_id.clone();
@@ -167,20 +193,119 @@ struct RunOutcome {
 }
 
 async fn execute_run(inner: Arc<Inner>, definition: MacroDefinition, run_id: String) {
-    let tail_limit = inner.settings.output_tail_bytes;
-    let timeout_secs = definition.timeout_secs;
+    let outcome = match definition.kind {
+        MacroKind::Command => {
+            run_process(
+                &inner,
+                ProcessSpec {
+                    program: &definition.command,
+                    args: &definition.args,
+                    cwd: definition.cwd.as_deref(),
+                    env: &definition.env,
+                    timeout_secs: definition.timeout_secs,
+                    capture_output: true,
+                },
+            )
+            .await
+        }
+        MacroKind::Hotkey => run_hotkey(&inner, &definition),
+        MacroKind::Url => run_url(&inner, &definition).await,
+    };
+    finish_run(&inner, &run_id, outcome);
+}
 
-    let mut command = Command::new(&definition.command);
+fn run_hotkey(inner: &Inner, definition: &MacroDefinition) -> RunOutcome {
+    let failed = || RunOutcome {
+        state: MacroRunState::Failed,
+        exit_code: None,
+        output_tail: String::new(),
+        error: PRESS_FAILED.to_string(),
+    };
+    let Some((modifiers, key)) = chord_from_keys(&definition.keys) else {
+        return failed();
+    };
+    match inner.actions.press_chord(&modifiers, key) {
+        Ok(()) => RunOutcome {
+            state: MacroRunState::Succeeded,
+            exit_code: None,
+            output_tail: format!("Pressed {}", definition.keys.join("+")),
+            error: String::new(),
+        },
+        Err(_) => failed(),
+    }
+}
+
+async fn run_url(inner: &Inner, definition: &MacroDefinition) -> RunOutcome {
+    let Some(host) = url_host(&definition.url) else {
+        return RunOutcome {
+            state: MacroRunState::Failed,
+            exit_code: None,
+            output_tail: String::new(),
+            error: OPEN_LINK_FAILED.to_string(),
+        };
+    };
+    let (program, args) = inner.actions.open_url_command(&definition.url);
+    let no_env = BTreeMap::new();
+    let outcome = run_process(
+        inner,
+        ProcessSpec {
+            program: &program,
+            args: &args,
+            cwd: None,
+            env: &no_env,
+            timeout_secs: definition.timeout_secs,
+            capture_output: false,
+        },
+    )
+    .await;
+
+    match outcome.state {
+        MacroRunState::Succeeded => RunOutcome {
+            state: MacroRunState::Succeeded,
+            exit_code: Some(0),
+            output_tail: format!("Opened {host}"),
+            error: String::new(),
+        },
+        MacroRunState::TimedOut => RunOutcome {
+            output_tail: String::new(),
+            ..outcome
+        },
+        _ => RunOutcome {
+            state: MacroRunState::Failed,
+            exit_code: outcome.exit_code,
+            output_tail: String::new(),
+            error: OPEN_LINK_FAILED.to_string(),
+        },
+    }
+}
+
+struct ProcessSpec<'a> {
+    program: &'a str,
+    args: &'a [String],
+    cwd: Option<&'a str>,
+    env: &'a BTreeMap<String, String>,
+    timeout_secs: u64,
+    capture_output: bool,
+}
+
+async fn run_process(inner: &Inner, spec: ProcessSpec<'_>) -> RunOutcome {
+    let tail_limit = inner.settings.output_tail_bytes;
+    let timeout_secs = spec.timeout_secs;
+
+    let mut command = Command::new(spec.program);
     command
-        .args(&definition.args)
+        .args(spec.args)
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
         .kill_on_drop(true);
-    if let Some(cwd) = &definition.cwd {
+    if spec.capture_output {
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    } else {
+        command.stdout(Stdio::null()).stderr(Stdio::null());
+    }
+    if let Some(cwd) = spec.cwd {
         command.current_dir(cwd);
     }
-    for (key, value) in &definition.env {
+    for (key, value) in spec.env {
         command.env(key, value);
     }
     configure_process_group(&mut command);
@@ -188,17 +313,12 @@ async fn execute_run(inner: Arc<Inner>, definition: MacroDefinition, run_id: Str
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
-            finish_run(
-                &inner,
-                &run_id,
-                RunOutcome {
-                    state: MacroRunState::Failed,
-                    exit_code: None,
-                    output_tail: String::new(),
-                    error: format!("failed to start process: {error}"),
-                },
-            );
-            return;
+            return RunOutcome {
+                state: MacroRunState::Failed,
+                exit_code: None,
+                output_tail: String::new(),
+                error: format!("failed to start process: {error}"),
+            };
         }
     };
     let pid = child.id();
@@ -214,8 +334,7 @@ async fn execute_run(inner: Arc<Inner>, definition: MacroDefinition, run_id: Str
         .take()
         .map(|stderr| tokio::spawn(drain_tail(stderr, Arc::clone(&stderr_tail))));
 
-    let outcome = match tokio::time::timeout(Duration::from_secs(timeout_secs), child.wait()).await
-    {
+    match tokio::time::timeout(Duration::from_secs(timeout_secs), child.wait()).await {
         Ok(Ok(status)) => {
             let output = collect_output(
                 stdout_task,
@@ -280,9 +399,7 @@ async fn execute_run(inner: Arc<Inner>, definition: MacroDefinition, run_id: Str
                 error: format!("timed out after {timeout_secs} seconds"),
             }
         }
-    };
-
-    finish_run(&inner, &run_id, outcome);
+    }
 }
 
 fn finish_run(inner: &Inner, run_id: &str, outcome: RunOutcome) {

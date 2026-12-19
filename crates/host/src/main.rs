@@ -1,4 +1,3 @@
-use std::fs::OpenOptions;
 use std::io::{IsTerminal, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -10,7 +9,8 @@ use deck_host::config::{DEFAULT_BIND, HostConfig, HostSection};
 use deck_host::devices::DeviceStore;
 use deck_host::identity::HostIdentity;
 use deck_host::input::{InputController, InputSink, MockInputSink, platform_sink};
-use deck_host::macros::{MacroRegistry, MacroService, MacroSettings};
+use deck_host::macros::starter::{STARTER_TEMPLATE, create_macros_file_if_missing};
+use deck_host::macros::{MacroRegistry, MacroService, MacroSettings, SystemMacroActions};
 use deck_host::pairing::{ApprovalRequest, PairingApprover, PairingManager};
 use deck_host::qr::{encode_pairing_uri, render_terminal_qr};
 use deck_host::server::{Server, ServerDeps, ensure_crypto_provider};
@@ -26,29 +26,6 @@ const APPROVAL_LABEL_WIDTH: usize = 16;
 const APPROVAL_DEVICE_MAX_CHARS: usize = 64;
 const APPROVAL_ADDRESS_MAX_CHARS: usize = 96;
 const LINE_WIDTH: usize = 80;
-const MACROS_TEMPLATE: &str = r##"# Deck host macros.
-#
-# Define host-owned commands as [[macros]] tables. Macros run only on this PC;
-# phones receive each macro's label, description, group, and appearance, never
-# its command, arguments, working directory, or environment.
-#
-# Windows example (adjust command and args for your OS):
-#   [[macros]]
-#   id = "echo_hello"          # lowercase letters, digits, - or _
-#   label = "Echo Hello"       # shown on the phone (1-48 characters)
-#   description = "Print a greeting"
-#   group = "Utilities"        # optional grouping on the phone
-#   icon = ">_"                # optional short glyph
-#   color = "#5EEAD4"          # optional #RRGGBB accent
-#   confirm = false            # require confirmation on the phone
-#   command = "cmd"            # executable name or full path
-#   args = ["/C", "echo hello"] # argv array; never run through an implicit shell
-#   timeout_secs = 30          # 1-3600 seconds
-#   # cwd = "C:\\path\\to\\folder"
-#   # env = { KEY = "value" }
-#
-# See examples/macros.example.toml for a complete file.
-"##;
 
 const HELP_AFTER: &str = "\
 Examples:
@@ -137,7 +114,6 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     let macros_path = cli.macros.unwrap_or_else(|| data_dir.join("macros.toml"));
     ensure_macros_file(&macros_path, dev, &data_dir)?;
     let registry = MacroRegistry::load(&macros_path)?;
-    let macros = MacroService::new(registry, MacroSettings::default());
 
     let identity = HostIdentity::load_or_create(&data_dir, config.host.name.as_deref())?;
     let devices = DeviceStore::load(&data_dir)?;
@@ -170,6 +146,11 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     } else {
         InputController::new(platform_sink())
     };
+    let macros = MacroService::with_actions(
+        registry,
+        MacroSettings::default(),
+        Arc::new(SystemMacroActions::new(input.clone())),
+    );
 
     let pairing = PairingManager::new(
         Duration::from_secs(config.host.pairing_ttl_secs),
@@ -608,31 +589,10 @@ fn ensure_macros_file(
     dev: bool,
     data_dir: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let contents = if dev {
-        dev_macros_toml(data_dir)
+    if dev {
+        create_macros_file_if_missing(path, &dev_macros_toml(data_dir))?;
     } else {
-        MACROS_TEMPLATE.to_string()
-    };
-
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)?;
-    }
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    match options.open(path) {
-        Ok(mut file) => {
-            file.write_all(contents.as_bytes())?;
-            file.sync_all()?;
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(error) => return Err(error.into()),
+        create_macros_file_if_missing(path, STARTER_TEMPLATE)?;
     }
     Ok(())
 }
@@ -1254,17 +1214,10 @@ mod tests {
     }
 
     #[test]
-    fn macros_template_is_comment_only_and_documents_fields() {
-        assert!(MACROS_TEMPLATE.contains("See examples/macros.example.toml"));
-        assert!(MACROS_TEMPLATE.contains("timeout_secs"));
-        assert!(MACROS_TEMPLATE.contains("command = \"cmd\""));
-        assert!(MACROS_TEMPLATE.contains("args = [\"/C\", \"echo hello\"]"));
-        for line in MACROS_TEMPLATE.lines() {
-            let trimmed = line.trim();
-            assert!(
-                trimmed.is_empty() || trimmed.starts_with('#'),
-                "template should not define active macros: {line}"
-            );
-        }
+    fn macros_template_documents_every_kind() {
+        assert!(STARTER_TEMPLATE.contains("See examples/macros.example.toml"));
+        assert!(STARTER_TEMPLATE.contains("kind = \"hotkey\""));
+        assert!(STARTER_TEMPLATE.contains("command = \"notepad.exe\""));
+        assert!(STARTER_TEMPLATE.contains("kind = \"url\""));
     }
 }

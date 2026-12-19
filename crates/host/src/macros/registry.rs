@@ -6,14 +6,17 @@ use serde::{Deserialize, Serialize};
 use toml::{Table, Value};
 
 use super::MacroError;
+use crate::input::validate_key;
 
 const DEFAULT_COLOR: &str = "#5EEAD4";
 const DEFAULT_TIMEOUT_SECS: u64 = 30;
 const MAX_ID_LEN: usize = 64;
 const MAX_LABEL_CHARS: usize = 48;
 const MAX_TIMEOUT_SECS: u64 = 3600;
+const MAX_HOTKEY_ENTRIES: usize = 5;
+const MAX_URL_BYTES: usize = 2048;
 
-const ALLOWED_FIELDS: [&str; 12] = [
+const ALLOWED_FIELDS: [&str; 15] = [
     "id",
     "label",
     "description",
@@ -21,12 +24,36 @@ const ALLOWED_FIELDS: [&str; 12] = [
     "icon",
     "color",
     "confirm",
+    "kind",
     "command",
     "args",
     "cwd",
     "timeout_secs",
     "env",
+    "keys",
+    "url",
 ];
+
+/// What a macro does when it runs. `Command` is the default and runs an
+/// explicit argv array; `Hotkey` presses a key chord; `Url` opens a web link.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MacroKind {
+    #[default]
+    Command,
+    Hotkey,
+    Url,
+}
+
+impl MacroKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Command => "command",
+            Self::Hotkey => "hotkey",
+            Self::Url => "url",
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -46,6 +73,8 @@ pub struct MacroDefinition {
     #[serde(default)]
     pub confirm: bool,
     #[serde(default)]
+    pub kind: MacroKind,
+    #[serde(default)]
     pub command: String,
     #[serde(default)]
     pub args: Vec<String>,
@@ -55,6 +84,12 @@ pub struct MacroDefinition {
     pub timeout_secs: u64,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
+    /// Hotkey chord: zero or more modifiers followed by one key name.
+    #[serde(default)]
+    pub keys: Vec<String>,
+    /// Web link for `Url` macros. Only http and https are accepted.
+    #[serde(default)]
+    pub url: String,
 }
 
 fn default_color() -> String {
@@ -214,6 +249,24 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
         Some(id) => id.to_string(),
         None => return Err(context.error("id is required")),
     };
+    let kind = match table.get("kind") {
+        None => MacroKind::Command,
+        Some(Value::String(value)) => match value.as_str() {
+            "command" => MacroKind::Command,
+            "hotkey" => MacroKind::Hotkey,
+            "url" => MacroKind::Url,
+            _ => return Err(context.error("field 'kind' must be command, hotkey, or url")),
+        },
+        Some(_) => return Err(context.error("field 'kind' must be a string")),
+    };
+    for field in kind_forbidden_fields(kind) {
+        if table.contains_key(*field) {
+            return Err(context.error(&format!(
+                "field '{field}' is not valid for kind '{}'",
+                kind.as_str()
+            )));
+        }
+    }
     let label = string_field(table, "label", "", &context)?;
     let description = string_field(table, "description", "", &context)?;
     let group = string_field(table, "group", "", &context)?;
@@ -224,6 +277,21 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
         Some(Value::Boolean(value)) => *value,
         Some(_) => return Err(context.error("field 'confirm' must be a boolean")),
     };
+    let keys = match table.get("keys") {
+        None => Vec::new(),
+        Some(Value::Array(items)) => {
+            let mut keys = Vec::with_capacity(items.len());
+            for item in items {
+                match item {
+                    Value::String(key) => keys.push(key.clone()),
+                    _ => return Err(context.error("field 'keys' must be an array of strings")),
+                }
+            }
+            keys
+        }
+        Some(_) => return Err(context.error("field 'keys' must be an array of strings")),
+    };
+    let url = string_field(table, "url", "", &context)?;
     let command = string_field(table, "command", "", &context)?;
     let args = match table.get("args") {
         None => Vec::new(),
@@ -281,12 +349,24 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
         icon,
         color,
         confirm,
+        kind,
         command,
         args,
         cwd,
         timeout_secs,
         env,
+        keys,
+        url,
     })
+}
+
+/// Fields that only make sense for other kinds. Presence in the file is an error.
+fn kind_forbidden_fields(kind: MacroKind) -> &'static [&'static str] {
+    match kind {
+        MacroKind::Command => &["keys", "url"],
+        MacroKind::Hotkey => &["command", "args", "cwd", "env", "url"],
+        MacroKind::Url => &["command", "args", "cwd", "env", "keys"],
+    }
 }
 
 fn string_field(
@@ -337,11 +417,100 @@ fn validate_definition(
         ));
     }
 
-    if definition.command.trim().is_empty() {
-        return Err(invalid(index, raw_id, "command is required"));
+    match definition.kind {
+        MacroKind::Command => {
+            if definition.command.trim().is_empty() {
+                return Err(invalid(index, raw_id, "command is required"));
+            }
+        }
+        MacroKind::Hotkey => {
+            if let Err(problem) = validate_hotkey(&definition.keys) {
+                return Err(invalid(index, raw_id, &problem));
+            }
+        }
+        MacroKind::Url => {
+            if let Err(problem) = validate_url(&definition.url) {
+                return Err(invalid(index, raw_id, &problem));
+            }
+        }
     }
 
     Ok(definition)
+}
+
+fn validate_hotkey(keys: &[String]) -> Result<(), String> {
+    let Some((last, modifiers)) = keys.split_last() else {
+        return Err(format!("keys must have 1..={MAX_HOTKEY_ENTRIES} entries"));
+    };
+    if keys.len() > MAX_HOTKEY_ENTRIES {
+        return Err(format!("keys must have 1..={MAX_HOTKEY_ENTRIES} entries"));
+    }
+
+    let mut seen: Vec<&str> = Vec::with_capacity(modifiers.len());
+    for (position, key) in modifiers.iter().enumerate() {
+        if !is_modifier(key) {
+            return Err(format!(
+                "keys entry {} must be ctrl, alt, shift, or meta",
+                position + 1
+            ));
+        }
+        if seen.contains(&key.as_str()) {
+            return Err(format!("keys entry {} repeats a modifier", position + 1));
+        }
+        seen.push(key);
+    }
+
+    if is_modifier(last) {
+        return Err("the last keys entry must be a key name, not a modifier".to_string());
+    }
+    if !validate_key(last) {
+        return Err(format!(
+            "keys entry {} is not a supported key name",
+            keys.len()
+        ));
+    }
+    Ok(())
+}
+
+fn is_modifier(key: &str) -> bool {
+    matches!(key, "ctrl" | "alt" | "shift" | "meta")
+}
+
+fn validate_url(url: &str) -> Result<(), String> {
+    if url.is_empty() {
+        return Err("url is required".to_string());
+    }
+    if url.len() > MAX_URL_BYTES {
+        return Err(format!("url must be at most {MAX_URL_BYTES} bytes"));
+    }
+    if url
+        .bytes()
+        .any(|byte| byte.is_ascii_whitespace() || byte.is_ascii_control())
+    {
+        return Err("url must not contain spaces or control characters".to_string());
+    }
+    let Some((scheme, _)) = url.split_once("://") else {
+        return Err("url must start with http:// or https://".to_string());
+    };
+    if !(scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")) {
+        return Err("url must start with http:// or https://".to_string());
+    }
+    if url_host(url).is_none() {
+        return Err("url must include a host".to_string());
+    }
+    Ok(())
+}
+
+/// Host part of an http or https URL: no userinfo, path, query, or fragment.
+/// Returns `None` when the URL has no scheme separator or the host is empty.
+pub fn url_host(url: &str) -> Option<&str> {
+    let (_, rest) = url.split_once("://")?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host = authority.rsplit('@').next()?;
+    if host.is_empty() || host.starts_with(':') {
+        return None;
+    }
+    Some(host)
 }
 
 fn invalid(index: usize, id: &str, problem: &str) -> MacroError {
