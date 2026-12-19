@@ -17,6 +17,13 @@ const CLAUDE_TOKEN: &str = "claude-token-SENTINEL-7f3a";
 const OPENCODE_KEY: &str = "opencode-key-SENTINEL-9b2c";
 const RESPONSE_SECRET: &str = "response-secret-SENTINEL-4d1e";
 
+// These tests write executable shell scripts and immediately spawn them. On
+// Linux, a child forked by another test thread can inherit a freshly written
+// script's open write FD, making the spawn transiently fail with ETXTBSY.
+// Serialize all process-spawning script fixtures across tests to avoid that
+// fork/exec race.
+static ANTIGRAVITY_SCRIPT_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[derive(Debug, Clone)]
 struct RecordedRequest {
     path: String,
@@ -634,6 +641,7 @@ fn antigravity_fixture() -> serde_json::Value {
 
 #[tokio::test]
 async fn antigravity_parses_verified_fixture() {
+    let _script_lock = ANTIGRAVITY_SCRIPT_TEST_LOCK.lock().await;
     let dir = tempfile::tempdir().unwrap();
     let script = write_json_script(dir.path(), "agy-ok", &antigravity_fixture());
     let adapter = AntigravityAdapter::with_args(script, vec![], Duration::from_secs(60));
@@ -680,6 +688,7 @@ async fn antigravity_parses_verified_fixture() {
 
 #[tokio::test]
 async fn antigravity_handles_other_windows_clamping_disabled_and_limit_reached() {
+    let _script_lock = ANTIGRAVITY_SCRIPT_TEST_LOCK.lock().await;
     let dir = tempfile::tempdir().unwrap();
     let fixture = serde_json::json!({
         "status": "SUCCESS",
@@ -746,6 +755,7 @@ async fn antigravity_handles_other_windows_clamping_disabled_and_limit_reached()
 
 #[tokio::test]
 async fn antigravity_rejects_failures_without_echoing_output() {
+    let _script_lock = ANTIGRAVITY_SCRIPT_TEST_LOCK.lock().await;
     let dir = tempfile::tempdir().unwrap();
 
     let error_fixture = serde_json::json!({
