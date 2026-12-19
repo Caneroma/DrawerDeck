@@ -521,6 +521,14 @@ impl Harness {
             .remove_device(device_id)
             .expect("remove paired device")
     }
+
+    /// Remove every paired device the way the desktop window does. Returns how
+    /// many devices were removed.
+    pub fn remove_all_devices(&self) -> usize {
+        self.admin
+            .remove_all_devices()
+            .expect("remove all paired devices")
+    }
 }
 
 pub async fn start_harness(options: HostOptions) -> Harness {

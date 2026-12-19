@@ -179,6 +179,18 @@ impl HostRuntime {
             .map_err(|error| format!("could not update devices.json: {error}"))
     }
 
+    /// Remove every paired phone. Their live connections are closed and none of
+    /// them can authenticate again. Returns how many devices were removed.
+    pub fn revoke_all_devices(&self) -> Result<usize, String> {
+        let admin = self
+            .admin
+            .get()
+            .ok_or_else(|| "Deck Host is not running.".to_string())?;
+        admin
+            .remove_all_devices()
+            .map_err(|error| format!("could not update devices.json: {error}"))
+    }
+
     /// Ask the host to stop and wait for the thread to finish. Any pending
     /// approval must already have been dropped or answered by the caller.
     pub fn stop(mut self) {
@@ -592,6 +604,41 @@ mod tests {
         assert_eq!(runtime.revoke_device("missing"), Ok(false));
         assert_eq!(runtime.revoke_device(&record.device_id), Ok(true));
         assert_eq!(runtime.revoke_device(&record.device_id), Ok(false));
+        let saved = DeviceStore::load(dir.path()).expect("reload store");
+        assert!(saved.list().is_empty(), "removal is persisted");
+        runtime.stop();
+    }
+
+    #[test]
+    fn revoke_all_devices_removes_every_paired_phone_from_the_running_host() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut store = DeviceStore::load(dir.path()).expect("load store");
+        store
+            .add("Pixel 9".into(), vec![1, 2, 3], &[Scope::UsageRead])
+            .expect("add first device");
+        store
+            .add("Old Tablet".into(), vec![4, 5, 6], &[Scope::SystemRead])
+            .expect("add second device");
+        let launch = LaunchConfig {
+            data_dir: dir.path().to_path_buf(),
+            dev: true,
+            bind: Some("127.0.0.1:0".to_string()),
+            minimized: false,
+        };
+
+        let (events_tx, events_rx) = std::sync::mpsc::channel();
+        let (approvals_tx, _approvals_rx) = std::sync::mpsc::channel();
+        let runtime = HostRuntime::spawn(launch, events_tx, approvals_tx).expect("spawn");
+        match events_rx
+            .recv_timeout(Duration::from_secs(30))
+            .expect("ready event within timeout")
+        {
+            HostEvent::Ready(_) => {}
+            other => panic!("expected Ready, got {other:?}"),
+        }
+
+        assert_eq!(runtime.revoke_all_devices(), Ok(2));
+        assert_eq!(runtime.revoke_all_devices(), Ok(0));
         let saved = DeviceStore::load(dir.path()).expect("reload store");
         assert!(saved.list().is_empty(), "removal is persisted");
         runtime.stop();

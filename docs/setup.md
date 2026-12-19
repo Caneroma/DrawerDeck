@@ -211,10 +211,11 @@ The QR code and link are replaced automatically every `max(pairing_ttl_secs - 60
 ### Removing a paired phone
 
 In **Paired devices**, press **Remove** next to a phone, then **Remove** again to confirm. The
-window removes the phone from `devices.json`, closes its live connection, and makes its next
-sign-in fail with the same generic message as any other refused sign-in. The window confirms with
-"Removed <name>" for four seconds. The phone's next sign-in fails. Its app shows
-**Forget this PC** when the host refuses it, and tapping that deletes the pairing on the phone.
+window removes the phone from `devices.json`, closes its live connection, and makes its next sign-in
+fail with the same generic message as any other refused sign-in. The window confirms with "Removed
+<name>" for four seconds. The phone's next sign-in fails. Its app shows **Forget this PC** when the
+host refuses it, and tapping that deletes the pairing on the phone. When two or more phones are
+paired, **Remove all** in the same header removes every phone after one confirmation.
 
 ### Discovery and its limits
 

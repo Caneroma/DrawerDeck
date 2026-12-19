@@ -250,9 +250,11 @@ credentials, or typed text.
 
 The desktop window can remove a paired phone. In **Paired devices**, press **Remove** and then
 **Remove** again to confirm. The window deletes the record from `devices.json` (through the same
-atomic write as pairing), closes that phone's live connection, and refuses its next sign-in with
-the generic `Authentication failed`. Use this first. The phone's Forget action does not remove the
-host record. Without the desktop window, for example when you run the terminal host, do this:
+atomic write as pairing), closes that phone's live connection, and refuses its next sign-in with the
+generic `Authentication failed`. Use this first. Removing all phones with **Remove all** closes
+every live connection and requires each phone to pair again, so use it when you cannot tell which
+phone was lost. The phone's Forget action does not remove the host record. Without the desktop
+window, for example when you run the terminal host, do this:
 
 1. Stop `deck-host` on the PC (Ctrl+C) so no connection can be accepted while editing.
 2. Edit `<data-dir>/devices.json` (a JSON array of objects with `device_id`, `name`,

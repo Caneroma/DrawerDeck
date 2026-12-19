@@ -72,6 +72,20 @@ impl DeviceAdmin {
         }
         Ok(removed)
     }
+
+    /// Remove every paired device. Each removed id is announced on the
+    /// revocation channel, so its live connection closes. A burst larger than
+    /// the channel capacity makes the receivers re-check the store, which is
+    /// empty by then. Returns how many devices were removed.
+    pub fn remove_all_devices(&self) -> Result<usize, HostError> {
+        let removed = lock_devices(&self.devices).remove_all()?;
+        let count = removed.len();
+        for device_id in removed {
+            // With no connection open there is no receiver, which is fine.
+            let _ = self.revoked.send(device_id);
+        }
+        Ok(count)
+    }
 }
 
 /// Deck TLS WebSocket server.

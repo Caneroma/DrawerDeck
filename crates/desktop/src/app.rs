@@ -225,6 +225,7 @@ impl DeckApp {
         {
             self.removal.pending = None;
         }
+        self.removal.fit_to_device_count(self.devices.devices.len());
 
         let info = match &self.screen {
             Screen::Running(info) => Some(info),
@@ -301,13 +302,29 @@ impl DeckApp {
         };
         match result {
             Ok(_) => {
-                self.removal.error = None;
-                self.removal.notice = Some((name, Instant::now()));
+                self.removal.row_removed(&name, Instant::now());
                 self.refresh_devices(false);
             }
             Err(error) => {
-                self.removal.notice = None;
-                self.removal.error = Some(format!("Couldn't remove {name}: {error}"));
+                self.removal
+                    .row_failed(format!("Couldn't remove {name}: {error}"));
+            }
+        }
+    }
+
+    fn remove_all_devices(&mut self) {
+        let result = match &self.host {
+            Some(host) => host.revoke_all_devices(),
+            None => Err("Deck Host is not running.".to_string()),
+        };
+        match result {
+            Ok(count) => {
+                self.removal.all_removed(count, Instant::now());
+                self.refresh_devices(false);
+            }
+            Err(error) => {
+                self.removal
+                    .all_failed(format!("Couldn't remove the phones: {error}"));
             }
         }
     }
@@ -414,12 +431,12 @@ impl DeckApp {
     fn apply_device_action(&mut self, action: DeviceAction) {
         match action {
             DeviceAction::None => {}
-            DeviceAction::Ask(id) => {
-                self.removal.pending = Some(id);
-                self.removal.error = None;
-            }
-            DeviceAction::Cancel => self.removal.pending = None,
+            DeviceAction::Ask(id) => self.removal.ask_row(id),
+            DeviceAction::Cancel => self.removal.cancel_row(),
             DeviceAction::Remove(id) => self.remove_device(&id),
+            DeviceAction::AskAll => self.removal.ask_all(),
+            DeviceAction::CancelAll => self.removal.cancel_all(),
+            DeviceAction::RemoveAll => self.remove_all_devices(),
         }
     }
 

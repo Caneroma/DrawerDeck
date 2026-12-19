@@ -260,6 +260,8 @@ pub enum Tone {
     Quiet,
     /// Outlined in red: refusing or stopping something.
     Danger,
+    /// Quiet until hovered, then red: a secondary action that removes things.
+    QuietDanger,
 }
 
 /// Pill button with instant press feedback (scale 0.97 while the pointer is
@@ -278,6 +280,9 @@ pub fn pill_button(ui: &mut egui::Ui, label: &str, tone: Tone, size: Vec2) -> eg
         (Tone::Danger, true, _) => (WELL, DANGER, Some(DANGER_EDGE)),
         (Tone::Danger, false, true) => (DANGER_WASH_HOVER, DANGER, Some(DANGER_EDGE)),
         (Tone::Danger, false, false) => (DANGER_WASH, DANGER, Some(DANGER_EDGE)),
+        (Tone::QuietDanger, true, _) => (WELL, DANGER, Some(DANGER_EDGE)),
+        (Tone::QuietDanger, false, true) => (DANGER_WASH, DANGER, Some(DANGER_EDGE)),
+        (Tone::QuietDanger, false, false) => (SURFACE, CREAM, Some(LINE_STRONG)),
     };
     let scale = if pressed { 0.97 } else { 1.0 };
     let drawn = Rect::from_center_size(rect.center(), rect.size() * scale);

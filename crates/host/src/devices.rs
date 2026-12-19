@@ -139,6 +139,23 @@ impl DeviceStore {
         Ok(true)
     }
 
+    /// Remove every paired device, persisting the empty store atomically.
+    /// Returns the removed device ids, or an empty vector when none were paired
+    /// (nothing is written in that case).
+    pub fn remove_all(&mut self) -> Result<Vec<String>, HostError> {
+        if self.records.is_empty() {
+            return Ok(Vec::new());
+        }
+        let removed: Vec<String> = self
+            .records
+            .iter()
+            .map(|record| record.device_id.clone())
+            .collect();
+        self.persist(&[])?;
+        self.records.clear();
+        Ok(removed)
+    }
+
     pub fn get(&self, device_id: &str) -> Option<&DeviceRecord> {
         self.records
             .iter()
@@ -258,5 +275,98 @@ mod tests {
                 .is_empty()
         );
         assert!(!store.remove(&record.device_id).expect("second remove"));
+    }
+
+    #[test]
+    fn remove_all_with_no_devices_returns_empty_and_writes_nothing() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut store = DeviceStore::load(dir.path()).expect("load empty");
+        assert!(store.remove_all().expect("remove all").is_empty());
+        assert!(!dir.path().join("devices.json").exists());
+    }
+
+    #[test]
+    fn remove_all_with_one_device_returns_its_id() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut store = DeviceStore::load(dir.path()).expect("load empty");
+        let record = store
+            .add("Pixel 9".into(), vec![1], &[Scope::UsageRead])
+            .expect("add");
+        assert_eq!(
+            store.remove_all().expect("remove all"),
+            vec![record.device_id.clone()]
+        );
+        assert!(store.get(&record.device_id).is_none());
+        assert!(store.list().is_empty());
+    }
+
+    #[test]
+    fn remove_all_returns_every_id_and_persists_the_empty_store_across_reload() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut store = DeviceStore::load(dir.path()).expect("load empty");
+        let ids: Vec<String> = (0..3)
+            .map(|n| {
+                store
+                    .add(format!("Phone {n}"), vec![n as u8 + 1], &[Scope::UsageRead])
+                    .expect("add")
+                    .device_id
+            })
+            .collect();
+
+        let mut removed = store.remove_all().expect("remove all");
+        removed.sort();
+        let mut expected = ids.clone();
+        expected.sort();
+        assert_eq!(removed, expected);
+
+        let reloaded = DeviceStore::load(dir.path()).expect("reload");
+        assert!(reloaded.list().is_empty());
+        assert!(!store.remove(&ids[0]).expect("removed id is gone"));
+    }
+
+    #[test]
+    fn remove_all_leaves_a_valid_empty_json_array_on_disk() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut store = DeviceStore::load(dir.path()).expect("load empty");
+        store
+            .add("Pixel 9".into(), vec![1], &[Scope::UsageRead])
+            .expect("add");
+        store.remove_all().expect("remove all");
+
+        let text = std::fs::read_to_string(dir.path().join("devices.json")).expect("read file");
+        let parsed: serde_json::Value = serde_json::from_str(&text).expect("valid JSON");
+        assert_eq!(parsed, serde_json::json!([]));
+        assert!(
+            DeviceStore::load(dir.path())
+                .expect("reload empty file")
+                .list()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn remove_all_returns_forty_ids_when_the_store_holds_forty_devices() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut store = DeviceStore::load(dir.path()).expect("load empty");
+        let mut ids = Vec::new();
+        for n in 0..40u8 {
+            let record = store
+                .add(format!("Phone {n}"), vec![n + 1], &[Scope::SystemRead])
+                .expect("add");
+            ids.push(record.device_id);
+        }
+
+        let removed = store.remove_all().expect("remove all");
+        assert_eq!(removed.len(), 40);
+        let mut removed_sorted = removed.clone();
+        removed_sorted.sort();
+        ids.sort();
+        assert_eq!(removed_sorted, ids);
+        assert!(
+            DeviceStore::load(dir.path())
+                .expect("reload")
+                .list()
+                .is_empty()
+        );
     }
 }

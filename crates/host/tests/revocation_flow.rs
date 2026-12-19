@@ -2,7 +2,9 @@ mod common;
 
 use std::time::Duration;
 
-use common::{HostOptions, all_scopes, authenticate_client, pair_and_authenticate, start_harness};
+use common::{
+    DeviceCreds, HostOptions, all_scopes, authenticate_client, pair_and_authenticate, start_harness,
+};
 use deck_protocol::{PingRequest, request};
 
 #[tokio::test]
@@ -59,4 +61,42 @@ async fn removing_one_device_leaves_other_live_connections_working() {
         .await;
     assert!(ping.ok, "the other device stays connected");
     assert_eq!(harness.devices().len(), 1);
+}
+
+#[tokio::test]
+async fn remove_all_closes_every_live_connection_and_blocks_reauthentication() {
+    let harness = start_harness(HostOptions::default()).await;
+    let (mut first, first_creds, first_id) =
+        pair_and_authenticate(&harness, "Pixel Phone", &all_scopes()).await;
+    let (mut second, second_creds, second_id) =
+        pair_and_authenticate(&harness, "Old Tablet", &all_scopes()).await;
+
+    assert_eq!(harness.remove_all_devices(), 2, "both devices removed");
+    assert!(harness.devices().is_empty(), "removal persisted to disk");
+
+    first.expect_closed_within(Duration::from_secs(1)).await;
+    second.expect_closed_within(Duration::from_secs(1)).await;
+
+    for (creds, device_id) in [(&first_creds, &first_id), (&second_creds, &second_id)] {
+        let mut retry = harness.connect().await;
+        let auth = authenticate_client(&mut retry, creds, device_id).await;
+        assert!(!auth.ok, "removed device must not authenticate");
+        assert_eq!(auth.reason, "Authentication failed");
+        assert!(auth.granted_scopes.is_empty());
+        retry.expect_closed().await;
+    }
+
+    assert_eq!(harness.remove_all_devices(), 0, "nothing left to remove");
+}
+
+#[tokio::test]
+async fn remove_all_with_no_devices_returns_zero() {
+    let harness = start_harness(HostOptions::default()).await;
+    assert_eq!(harness.remove_all_devices(), 0);
+    assert!(harness.devices().is_empty());
+
+    let creds = DeviceCreds::generate();
+    let mut client = harness.connect().await;
+    let auth = authenticate_client(&mut client, &creds, "unpaired-device").await;
+    assert!(!auth.ok, "an empty store admits no device");
 }
