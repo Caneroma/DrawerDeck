@@ -309,6 +309,34 @@
 
 ---
 
+### Task 15b: Gentler usage polling and "Not available" providers
+
+**Why (user report):** The provider usage endpoints rate limit the host ("Claude usage is rate limited, try again later" is already visible on the phone). Today the host polls Claude every 60 s, OpenCode every 30 s and Antigravity every 60 s all the time, even with no phone watching; it fetches immediately on every start (ignoring the cache and any earlier backoff); the manual refresh cooldown is only 5 s; and providers that are not set up retry at the normal poll rate. The phone also gives a provider that is missing or signed out a full card with empty windows. Fix both ends.
+
+**Files:** `crates/host/src/usage/{mod,claude,opencode,antigravity}.rs` (cadence and gating only, keep adapter parsing and the `AuthRequired` / `Unavailable` classification exactly as is), `crates/host/src/config.rs` and `examples/config.example.toml`, `crates/host/tests/usage_service.rs` and `usage_adapters.rs`, router if the watch count needs plumbing (`crates/host/src/router.rs`, `server.rs`), Android `ui/pages/usage/{UsagePage,UsageFormat}.kt`, `core/control/DeckController.kt` (only if the refresh error needs plumbing), tests, and the usage part of `docs/setup.md`.
+
+**Host requirements:**
+1. New defaults: Claude `poll_secs = 300`, OpenCode Go `120`, Antigravity `180`. Clamp configured values to minimums (Claude 120, OpenCode 30, Antigravity 60) so a config file cannot hammer an endpoint; document the clamp. Add `[usage]` settings `manual_cooldown_secs` (default 60, minimum 30), `idle_retry_secs` (default 600, minimum 120) and `max_backoff_secs` (default 1800, minimum 300), with serde defaults so existing config files still load.
+2. Demand driven polling: scheduled polls run only while at least one connection is watching the usage stream. With no watcher the provider tasks sleep (no network calls, no `agy` runs). When a watcher appears: if the cached reading for a provider is younger than its poll interval and no backoff is active, do not fetch (the cached snapshot is sent as today); otherwise fetch once. The watcher count must be exact: decrement on unwatch, on replace (watch twice counts once per connection) and on disconnect. Implement with the smallest correct mechanism (for example a `tokio::sync::watch<usize>` or counter in the service that the router's usage forwarder increments and decrements with an RAII guard) and unit test it with `tokio::time::pause`.
+3. Persisted backoff and freshness: `ProviderUsage.next_refresh_at_ms` and `updated_at_ms` are already cached to disk. At startup honour them: a provider with a cached `next_refresh_at_ms` in the future is not fetched before that time, and a cached reading younger than the poll interval is not refetched at startup. Restarting the host must never reset a rate limit penalty.
+4. Rate limit penalty: on `RateLimited` the next attempt is `max(Retry-After, 2 x poll interval)` then doubles with each consecutive rate limit, plus up to 10 percent random jitter, capped by `max_backoff_secs`; success resets. Transient errors keep the existing doubling from the poll interval. Manual refresh must not bypass an active backoff: if a provider is in backoff until T, a manual refresh of that provider answers `RATE_LIMITED` with the remaining seconds as `retry_after`, without calling the endpoint. `refresh all` skips providers that are in backoff or in the not-available idle state and still returns Ack if at least one provider was attempted or all were skipped for those reasons; it returns `RATE_LIMITED` only when every provider is inside the manual cooldown.
+5. Not available providers: for `AuthRequired` and `Unavailable` results with no cached windows, the retry delay is `idle_retry_secs` (not the poll interval), and no extra effort is spent re-trying on every watcher change. A manual "check again" is allowed once per `manual_cooldown_secs`. Local-only detection (credentials file present, binary found) is cheap, so those cases may re-check every 60 s without touching the network, but only if it is a pure local check you can do in the adapter without restructuring it; otherwise skip this.
+6. Tests with `tokio::time::pause`: no fetch without a watcher; one fetch when a watcher appears and cache is stale; no fetch when cache is fresh; watcher count after watch, unwatch, double watch, disconnect; backoff doubling with jitter bounded (inject the jitter source so tests are deterministic); manual refresh during backoff returns RATE_LIMITED with the remaining time and makes no HTTP call (use the existing fake adapter that counts fetches); startup honours cached `next_refresh_at_ms`; refresh-all skipping rules; config clamps and defaults; existing tests keep passing (update expected defaults only where a test pins the old 60 s and 30 s numbers and say so).
+
+**Android requirements:**
+7. Providers whose state is `UNAVAILABLE` or `AUTH_REQUIRED` and that have no windows render as a compact "not available" row instead of a full card: provider name, a muted badge reading `Not available`, one line with the host's message as the reason, and a quiet `Check again` text button (disabled with a visible countdown while the host cooldown is running). They are sorted after providers that have data and never show empty meters. If a provider has cached windows (state `STALE`), keep the full card and show the reason banner as today.
+8. Refresh feedback: the `Refresh` and `Refresh all` buttons lock for 30 s after a tap (client side) and also for the `retry_after` the host returns with `RATE_LIMITED` (find how the controller surfaces that error; if the retry-after is only in the message text, parse it in a small pure tested function, falling back to 60 s). While locked the button label reads `Wait 42s` (Mono, updates each second, no animation required). The snackbar for a rate-limited refresh says "Checked recently. Try again in 42s." (plain copy, no exclamation marks, no em dashes). Show `Next check in 4m 12s` under the update time when the provider has `next_refresh_at_ms` in the future (reuse the existing ticking clock).
+9. `Refresh all` only asks for providers that are not in the not-available state.
+10. Pure formatting and lock logic in `UsageFormat.kt` (or a new `UsageRefreshLock.kt`) with JVM tests. Existing tests stay green.
+
+**Docs:** update the usage and config sections of `docs/setup.md` (new defaults, clamps, demand-driven polling, not-available behaviour). Do not touch other docs.
+
+**Verify:** Rust gate with Windows checks, and the Android gate.
+
+**Commit:** `usage: gentler polling, persisted backoff and not-available providers`
+
+---
+
 ### Task 16: Documentation and honesty pass
 
 **Files:** `README.md`, `docs/{setup,development,security,smoke-test,ui-review}.md`, `docs/compatibility.md` (from Task 7), `AGENTS.md` (layout and commands only), `examples/*`.
