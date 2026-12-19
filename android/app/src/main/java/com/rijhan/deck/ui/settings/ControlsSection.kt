@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -47,7 +46,7 @@ import com.rijhan.deck.ui.theme.DeckSurfaceHighest
 import com.rijhan.deck.ui.theme.DeckSurfaceWell
 import com.rijhan.deck.ui.theme.DeckText
 
-/** Primary-coloured switch styling shared by the Pages sheet and the settings rows. */
+/** Primary-coloured switch styling shared by the settings sheet sections. */
 @Composable
 fun deckSwitchColors(): SwitchColors = SwitchDefaults.colors(
     checkedThumbColor = DeckOnPrimary,
@@ -65,11 +64,11 @@ fun deckSwitchColors(): SwitchColors = SwitchDefaults.colors(
 )
 
 /**
- * Input settings rows shown in the Pages sheet. [settings] is the sheet's
- * draft; every change is reported through [onChange], which persists it.
+ * CONTROLS section of the settings sheet. [settings] is the sheet's draft;
+ * every change is reported through [onChange], which persists it.
  */
 @Composable
-fun SettingsSection(
+fun ControlsSection(
     settings: InputSettings,
     onChange: (InputSettings) -> Unit,
 ) {
@@ -79,7 +78,7 @@ fun SettingsSection(
         mutableFloatStateOf(settings.pointerSpeed.takeIf { it.isFinite() } ?: DEFAULT_POINTER_SPEED)
     }
 
-    DeckMicroLabel(text = "Settings", modifier = Modifier.padding(top = DeckSpacing.xs))
+    DeckMicroLabel(text = "CONTROLS")
 
     Column(verticalArrangement = Arrangement.spacedBy(DeckSpacing.sm)) {
         Row(
@@ -90,7 +89,7 @@ fun SettingsSection(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "Pointer speed",
+                text = "Mouse pointer speed",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = DeckText,
             )
@@ -114,7 +113,7 @@ fun SettingsSection(
                 inactiveTrackColor = DeckSurfaceHighest,
             ),
             modifier = Modifier.semantics {
-                contentDescription = "Pointer speed"
+                contentDescription = "Mouse pointer speed"
                 stateDescription = formatPointerSpeed(speed)
             },
         )

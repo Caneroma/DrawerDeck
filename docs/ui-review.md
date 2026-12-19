@@ -68,8 +68,10 @@ Micro labels use positive tracking. Tab labels are Martian Mono 10 sp with 0.3 s
 
 Portrait (width at most height):
 
-- Header, 56 dp: host name (one line, ellipsised), the connection pill, the round-trip time when the
-  connection is ready, and a Pages button with a 48 dp touch target.
+- Header, 56 dp: the title of the active page (titleLarge, one line, ellipsised; `Deck` when no page is
+  visible), the connection label (`Connected`, `Connecting`, `Reconnecting`, `Pairing`, `Offline` or
+  `Failed`) with its dot, the round-trip time in Mono when the connection is ready, and a settings gear
+  in a 48 dp outlined circle. The host name is not in the header; it is in the settings sheet.
 - Content, filling the remaining height.
 - Bottom tab bar on a 1 dp hairline edge. The default tabs are Usage, Macros, System, Touchpad and
   Keyboard. Every tab shows an icon (see Icon tabs). When the count times 56 dp fits the width, every
@@ -78,14 +80,39 @@ Portrait (width at most height):
 
 Landscape (width greater than height):
 
-- Left rail, 88 dp wide, with the tabs in 48 dp rows and a 2 dp indicator on the left edge. The Pages
-  button sits at the bottom of the rail.
+- Left rail, 88 dp wide, with the page icons in 48 dp rows and a 2 dp indicator on the left edge. The
+  rail has no settings item.
 - A status strip above the content, 36 dp high, or 28 dp when the height is below 480 dp. It holds the
-  host name, the connection pill and the round-trip time.
+  page title, the connection label, the round-trip time and a 36 dp settings gear.
 
 Layout decisions are in pure functions with unit tests: `DeckLayout` (`isLandscape`,
 `isCompactHeight`), `tabsFitEqualWeight`, `tabScrollTarget`, `columnsFor` and
 `touchpadArrangement`.
+
+### Settings sheet and page rows
+
+The settings gear opens one bottom sheet, scrollable and capped at 560 dp wide in landscape. Its
+sections, in order, each with a micro-label heading:
+
+- Title: `Settings`, then a muted line with the PC name and the short connection label.
+- `PAGES`: one inset list of 52 dp rows. Each row has a drag handle (a 2 by 3 dot icon in a 48 dp
+  target), the page icon, the page title and a visibility switch. Hidden pages show at 60 percent
+  alpha. A hairline separates rows. The list ends with a `Reset layout` button, which asks first.
+- `CONTROLS`: `Mouse pointer speed` (0.5x to 2.5x in 0.1 steps), `Natural scroll`,
+  `Haptic feedback` and `Keep screen on while Deck is open`.
+- A placeholder slot for the colour theme section.
+- `THIS PC`: the PC name and `Forget this PC`, which asks first.
+- Footer: `Deck` and the version name in Mono.
+
+Reordering: drag by the handle at once, or long-press the title. The dragged row lifts (scale 1.03,
+8 dp shadow) and follows the finger. The other rows slide one row height with a critically damped
+spring (stiffness 400). The new order is saved once, on release. Each slot change gives a light tick
+when haptics are on. Reduced motion (animator duration scale 0) uses snaps and no lift. Every row also
+offers `Move up` and `Move down` as accessibility actions. The last visible page cannot be hidden.
+
+The drag state is `PageDragState` and the maths is `moveItem`, `targetIndex` and `slotOffsetPx` in
+`ReorderMath.kt`, with JVM tests. Custom macro pages were removed. A stored layout that still has
+`MACRO_GROUP` entries loads without them, and keeps the order of the other pages.
 
 ### Icon tabs
 
@@ -95,7 +122,6 @@ are vector drawables in `res/drawable/ic_tab_*.xml`, tinted lime when selected a
 - Selected: the icon in lime, the page title under it in Martian Mono 10 sp, lime, on one line. The
   title slot is 12 dp high on every tab, so the icon does not move when the selection changes.
 - Unselected: the icon only.
-- Macro group pages use the grid icon with a plus sign, and show their title when selected.
 - Each tab has the page title as its content description, the `Tab` role and `selected` state. The
   selected tab also shows its title and the lime indicator, so colour is not the only cue.
 - The fit rule: every tab takes an equal share when the count times 56 dp fits the bar. Otherwise the
@@ -120,7 +146,7 @@ Macros are a grid of square keys, sized by `macroGridSpec`:
 
 ### Low emphasis actions
 
-Quiet actions (Refresh, Check again, Cancel, Forget, Pages, Details) share one look: a raised fill,
+Quiet actions (Refresh, Check again, Cancel, Forget, Reset layout, Details) share one look: a raised fill,
 a 1 dp `DeckOutline` border (cream at 40 percent alpha) and a label, at 44 dp visible height with a
 48 dp touch target. `DeckButtonTone` picks the colours. `Neutral` is cream text (the default),
 `Accent` is lime text for the next step (Refresh, Check again, Paste pairing link), and `Danger` is
@@ -226,7 +252,9 @@ Not verified on a device:
   card width change.
 - The macro key grid and the run strip.
 - The MEDIA group on the keyboard page.
-- The Pages and settings sheet, including the pointer speed slider and the switches.
+- The settings sheet, including the mouse pointer speed slider, the switches and the page drag.
+  The drag uses an immediate drag on the handle and a long press on the title. Whether the sheet's
+  own scroll and drag-to-dismiss yield to it on a real phone is not verified.
 - The usage Not available rows, the Wait label and the refresh lock.
 - The discovery label in the connection pill.
 - Keyboard behaviour with the IME open in landscape, and rotation with drag lock held.

@@ -355,6 +355,7 @@ fun ConnectionPill(
     state: ConnectionState,
     modifier: Modifier = Modifier,
     discovering: Boolean = false,
+    shortLabel: String? = null,
 ) {
     val label: String
     val dotTarget: Color
@@ -409,7 +410,7 @@ fun ConnectionPill(
                 .background(dotColor),
         )
         Text(
-            text = label,
+            text = shortLabel ?: label,
             style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp),
             color = DeckText,
             maxLines = 1,

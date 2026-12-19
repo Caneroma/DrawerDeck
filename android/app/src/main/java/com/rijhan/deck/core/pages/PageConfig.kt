@@ -10,7 +10,6 @@ enum class PageType {
     SYSTEM,
     TOUCHPAD,
     KEYBOARD,
-    MACRO_GROUP,
 }
 
 /**
@@ -23,5 +22,4 @@ data class PageConfig(
     val type: PageType,
     val title: String,
     val visible: Boolean = true,
-    val group: String? = null,
 )

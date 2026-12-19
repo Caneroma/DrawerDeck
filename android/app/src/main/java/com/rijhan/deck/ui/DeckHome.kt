@@ -49,8 +49,9 @@ import com.rijhan.deck.ui.pages.input.TouchpadPage
 import com.rijhan.deck.ui.pages.macros.MacrosPage
 import com.rijhan.deck.ui.pages.system.SystemPage
 import com.rijhan.deck.ui.pages.usage.UsagePage
-import com.rijhan.deck.ui.settings.PagesSheet
+import com.rijhan.deck.ui.settings.SettingsSheet
 import com.rijhan.deck.ui.shell.DeckShell
+import com.rijhan.deck.ui.shell.headerTitle
 import com.rijhan.deck.ui.theme.DeckBackground
 import com.rijhan.deck.ui.theme.DeckDanger
 import com.rijhan.deck.ui.theme.DeckMuted
@@ -65,7 +66,7 @@ import kotlinx.coroutines.launch
 private fun streamsFor(type: PageType): Set<Stream> = when (type) {
     PageType.USAGE -> setOf(Stream.STREAM_USAGE)
     PageType.SYSTEM -> setOf(Stream.STREAM_SYSTEM)
-    PageType.MACROS, PageType.MACRO_GROUP -> setOf(Stream.STREAM_MACROS)
+    PageType.MACROS -> setOf(Stream.STREAM_MACROS)
     PageType.TOUCHPAD, PageType.KEYBOARD -> emptySet()
 }
 
@@ -77,8 +78,8 @@ fun DeckHomeScreen(
 ) {
     val app = LocalContext.current.applicationContext as DeckApplication
     // Keep null until the page store emits its first real value so a restored
-    // Pages sheet never initializes from default pages and overwrites a
-    // persisted custom layout.
+    // settings sheet never initializes from default pages and overwrites the
+    // persisted layout.
     val storedPages by app.pageStore.pages.collectAsStateWithLifecycle(
         initialValue = null,
     )
@@ -101,18 +102,11 @@ fun DeckHomeScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedPageId by rememberSaveable { mutableStateOf<String?>(null) }
-    var showPagesSheet by rememberSaveable { mutableStateOf(false) }
+    var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
     var showForgetDialog by rememberSaveable { mutableStateOf(false) }
 
     val visiblePages = PageConfigOps.visible(pages)
     val activePage = PageConfigOps.selectedOrDefault(pages, selectedPageId)
-    val groups = remember(state.macros) {
-        state.macros?.macrosList.orEmpty()
-            .map { macro -> macro.group }
-            .filter { group -> group.isNotBlank() }
-            .distinct()
-            .sorted()
-    }
 
     LaunchedEffect(controller) {
         controller.notices.collect { message ->
@@ -131,14 +125,13 @@ fun DeckHomeScreen(
             .safeDrawingPadding(),
     ) {
         DeckShell(
-            hostName = state.pairedHost?.hostName?.takeIf { it.isNotBlank() } ?: "PC",
+            title = headerTitle(activePage),
             connection = state.connection,
             rttMs = state.rttMs,
-            discovering = state.discovering,
             tabs = visiblePages,
             selectedId = activePage?.id,
             onSelect = { page -> selectedPageId = page.id },
-            onOpenPages = { showPagesSheet = true },
+            onOpenSettings = { showSettingsSheet = true },
         ) {
             when (val page = activePage) {
                 null -> {
@@ -151,11 +144,11 @@ fun DeckHomeScreen(
                     ) {
                         EmptyState(
                             title = "No pages visible",
-                            body = "Open Pages to show a command page again.",
+                            body = "Open Settings to show a page again.",
                         )
                         DeckPrimaryButton(
-                            text = "Open pages",
-                            onClick = { showPagesSheet = true },
+                            text = "Open settings",
+                            onClick = { showSettingsSheet = true },
                         )
                     }
                 }
@@ -175,15 +168,6 @@ fun DeckHomeScreen(
                         connection = state.connection,
                         onRun = { macro, confirmed -> controller.runMacro(macro.id, confirmed) },
                         groupFilter = null,
-                        haptics = settings.haptics,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-
-                    PageType.MACRO_GROUP -> MacrosPage(
-                        macros = state.macros,
-                        connection = state.connection,
-                        onRun = { macro, confirmed -> controller.runMacro(macro.id, confirmed) },
-                        groupFilter = page.group,
                         haptics = settings.haptics,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -252,14 +236,15 @@ fun DeckHomeScreen(
     }
 
     val persistedPages = storedPages
-    if (showPagesSheet && persistedPages != null) {
-        PagesSheet(
+    if (showSettingsSheet && persistedPages != null) {
+        SettingsSheet(
             pages = persistedPages,
-            groups = groups,
+            hostName = state.pairedHost?.hostName?.takeIf { it.isNotBlank() } ?: "PC",
+            connection = state.connection,
             onPagesChange = savePages,
-            onDismiss = { showPagesSheet = false },
+            onDismiss = { showSettingsSheet = false },
             onForgetHost = {
-                showPagesSheet = false
+                showSettingsSheet = false
                 showForgetDialog = true
             },
             settings = settings,

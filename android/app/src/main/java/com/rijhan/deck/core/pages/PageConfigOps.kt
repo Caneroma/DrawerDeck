@@ -1,8 +1,14 @@
 package com.rijhan.deck.core.pages
 
-import java.util.UUID
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Pure operations on the per-phone page layout. Kept free of Android imports
@@ -13,6 +19,9 @@ object PageConfigOps {
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
+
+    /** Page types that were removed from the app. Stored entries of these types are dropped on load. */
+    private val REMOVED_PAGE_TYPES = setOf("MACRO_GROUP")
 
     fun defaults(): List<PageConfig> = listOf(
         PageConfig(id = "usage", type = PageType.USAGE, title = "Usage"),
@@ -40,32 +49,6 @@ object PageConfigOps {
         return pages.map { if (it.id == id) it.copy(visible = visible) else it }
     }
 
-    fun addMacroPage(
-        pages: List<PageConfig>,
-        title: String,
-        group: String?,
-        id: String = UUID.randomUUID().toString(),
-    ): List<PageConfig> {
-        val normalizedGroup = group?.trim()?.takeIf { it.isNotEmpty() }
-        val normalizedTitle = title.trim().take(24).ifBlank {
-            normalizedGroup?.take(24) ?: "Macros"
-        }
-        return pages + PageConfig(
-            id = id,
-            type = PageType.MACRO_GROUP,
-            title = normalizedTitle,
-            visible = true,
-            group = normalizedGroup,
-        )
-    }
-
-    fun remove(pages: List<PageConfig>, id: String): List<PageConfig> {
-        val index = pages.indexOfFirst { it.id == id }
-        if (index < 0) return pages
-        if (pages[index].type != PageType.MACRO_GROUP) return pages
-        return pages.filterNot { it.id == id }
-    }
-
     fun visible(pages: List<PageConfig>): List<PageConfig> = pages.filter { it.visible }
 
     fun selectedOrDefault(pages: List<PageConfig>, selectedId: String?): PageConfig? {
@@ -76,13 +59,25 @@ object PageConfigOps {
 
     fun encode(pages: List<PageConfig>): String = json.encodeToString(pages)
 
+    /**
+     * Reads the stored layout. Entries of removed page types are dropped here and
+     * the order of the remaining pages is kept. The next save writes the cleaned
+     * list back.
+     */
     fun decode(raw: String?): List<PageConfig> {
         if (raw.isNullOrBlank()) return defaults()
         val decoded = try {
-            json.decodeFromString<List<PageConfig>>(raw)
+            val kept = json.parseToJsonElement(raw).jsonArray
+                .filterNot(::isRemovedPageEntry)
+            json.decodeFromJsonElement<List<PageConfig>>(JsonArray(kept))
         } catch (_: Exception) {
             return defaults()
         }
         return decoded.ifEmpty { defaults() }
+    }
+
+    private fun isRemovedPageEntry(element: JsonElement): Boolean {
+        val type = (element as? JsonObject)?.get("type")?.jsonPrimitive?.contentOrNull
+        return type in REMOVED_PAGE_TYPES
     }
 }

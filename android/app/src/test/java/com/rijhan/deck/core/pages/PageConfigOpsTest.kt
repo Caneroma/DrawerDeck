@@ -2,7 +2,6 @@ package com.rijhan.deck.core.pages
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -23,7 +22,6 @@ class PageConfigOpsTest {
             pages,
         )
         assertTrue(pages.all { it.visible })
-        assertTrue(pages.all { it.group == null })
     }
 
     @Test
@@ -92,76 +90,6 @@ class PageConfigOpsTest {
     }
 
     @Test
-    fun addMacroPageNormalizesTitleAndGroup() {
-        val pages = PageConfigOps.defaults()
-
-        val blank = PageConfigOps.addMacroPage(pages, "   ", null, id = "p1")
-        val blankPage = blank.last()
-        assertEquals("p1", blankPage.id)
-        assertEquals(PageType.MACRO_GROUP, blankPage.type)
-        assertEquals("Macros", blankPage.title)
-        assertTrue(blankPage.visible)
-        assertNull(blankPage.group)
-        assertEquals(pages, blank.dropLast(1))
-
-        val withGroup = PageConfigOps.addMacroPage(pages, " ", "  Daily  ", id = "p2")
-        assertEquals("Daily", withGroup.last().title)
-        assertEquals("Daily", withGroup.last().group)
-
-        val whitespaceGroup = PageConfigOps.addMacroPage(pages, "", "   ", id = "p3")
-        assertNull(whitespaceGroup.last().group)
-        assertEquals("Macros", whitespaceGroup.last().title)
-
-        val trimmed = PageConfigOps.addMacroPage(pages, "  Morning  ", "  Work  ", id = "p4")
-        assertEquals("Morning", trimmed.last().title)
-        assertEquals("Work", trimmed.last().group)
-    }
-
-    @Test
-    fun addMacroPageTruncatesTitleTo24Chars() {
-        val pages = PageConfigOps.defaults()
-        val longTitle = "123456789012345678901234567890"
-        val added = PageConfigOps.addMacroPage(pages, " $longTitle ", null, id = "long")
-        assertEquals(longTitle.take(24), added.last().title)
-        assertEquals(24, added.last().title.length)
-
-        val exact = "x".repeat(24)
-        assertEquals(exact, PageConfigOps.addMacroPage(pages, exact, null, id = "e").last().title)
-
-        // Long group names used as fallback title are truncated too.
-        val longGroup = "g".repeat(30)
-        val fallback = PageConfigOps.addMacroPage(pages, " ", longGroup, id = "g").last()
-        assertEquals(longGroup.take(24), fallback.title)
-        assertEquals(longGroup, fallback.group)
-    }
-
-    @Test
-    fun addMacroPageGeneratesUniqueIdsWhenNotProvided() {
-        val pages = PageConfigOps.defaults()
-        val a = PageConfigOps.addMacroPage(pages, "A", null).last()
-        val b = PageConfigOps.addMacroPage(pages, "B", null).last()
-        assertNotEquals(a.id, b.id)
-        assertTrue(a.id.isNotBlank())
-        assertTrue(b.id.isNotBlank())
-        assertTrue(a.visible && b.visible)
-    }
-
-    @Test
-    fun removeOnlyRemovesCustomMacroPages() {
-        val pages = PageConfigOps.defaults()
-        for (id in listOf("usage", "macros", "system", "touchpad", "keyboard")) {
-            assertSame(pages, PageConfigOps.remove(pages, id))
-        }
-        assertSame(pages, PageConfigOps.remove(pages, "missing"))
-
-        val withCustom = PageConfigOps.addMacroPage(pages, "Work", "Work", id = "custom")
-        val removed = PageConfigOps.remove(withCustom, "custom")
-        assertEquals(pages, removed)
-        assertSame(withCustom, PageConfigOps.remove(withCustom, "nope"))
-        assertSame(withCustom, PageConfigOps.remove(withCustom, "usage"))
-    }
-
-    @Test
     fun visibleFiltersAndPreservesOrder() {
         val pages = PageConfigOps.defaults()
             .map { if (it.id == "system" || it.id == "touchpad") it.copy(visible = false) else it }
@@ -179,12 +107,6 @@ class PageConfigOpsTest {
         assertEquals("macros", PageConfigOps.selectedOrDefault(hidden, "usage")?.id)
         assertEquals("system", PageConfigOps.selectedOrDefault(hidden, "system")?.id)
 
-        val removedSelection = PageConfigOps.selectedOrDefault(
-            PageConfigOps.addMacroPage(pages, "Extra", null, id = "extra"),
-            "gone",
-        )
-        assertEquals("usage", removedSelection?.id)
-
         val reordered = PageConfigOps.move(pages, "keyboard", -99)
         assertEquals("keyboard", PageConfigOps.selectedOrDefault(reordered, null)?.id)
     }
@@ -198,21 +120,14 @@ class PageConfigOpsTest {
     }
 
     @Test
-    fun encodeDecodeRoundTripPreservesDefaultsAndCustomPages() {
+    fun encodeDecodeRoundTripPreservesOrderAndVisibility() {
         val pages = PageConfigOps.defaults()
             .map { if (it.id == "touchpad") it.copy(visible = false) else it }
             .let { PageConfigOps.move(it, "keyboard", -1) }
-            .let { PageConfigOps.addMacroPage(it, "  Work  ", "  Daily ", id = "custom-1") }
-            .let { PageConfigOps.addMacroPage(it, "", null, id = "custom-2") }
         val encoded = PageConfigOps.encode(pages)
         val decoded = PageConfigOps.decode(encoded)
         assertEquals(pages, decoded)
         assertEquals("keyboard", decoded[3].id)
-        assertEquals("custom-1", decoded[decoded.lastIndex - 1].id)
-        assertEquals("Work", decoded[decoded.lastIndex - 1].title)
-        assertEquals("Daily", decoded[decoded.lastIndex - 1].group)
-        assertEquals("custom-2", decoded.last().id)
-        assertEquals("Macros", decoded.last().title)
         assertFalse(decoded.first { it.id == "touchpad" }.visible)
     }
 
@@ -237,12 +152,47 @@ class PageConfigOpsTest {
     fun decodeIgnoresUnknownKeys() {
         val raw = """[
             {"id":"usage","type":"USAGE","title":"Usage","visible":true,"extra":"ignored"},
-            {"id":"custom","type":"MACRO_GROUP","title":"Work","visible":true,"group":"Work","future":1}
+            {"id":"keyboard","type":"KEYBOARD","title":"Keyboard","visible":false,"future":1}
         ]"""
         val decoded = PageConfigOps.decode(raw)
-        assertEquals(2, decoded.size)
-        assertEquals(PageType.USAGE, decoded[0].type)
-        assertEquals("Work", decoded[1].group)
-        assertNull(decoded[0].group)
+        assertEquals(
+            listOf(
+                PageConfig("usage", PageType.USAGE, "Usage", visible = true),
+                PageConfig("keyboard", PageType.KEYBOARD, "Keyboard", visible = false),
+            ),
+            decoded,
+        )
+    }
+
+    @Test
+    fun decodeDropsStoredGroupPagesAndKeepsTheOrderOfTheRest() {
+        val raw = """[
+            {"id":"usage","type":"USAGE","title":"Usage","visible":true},
+            {"id":"custom-1","type":"MACRO_GROUP","title":"Work","visible":true,"group":"Work"},
+            {"id":"system","type":"SYSTEM","title":"System","visible":false},
+            {"id":"custom-2","type":"MACRO_GROUP","title":"Daily","visible":true,"group":"Daily"},
+            {"id":"keyboard","type":"KEYBOARD","title":"Keyboard","visible":true}
+        ]"""
+        val decoded = PageConfigOps.decode(raw)
+        assertEquals(listOf("usage", "system", "keyboard"), decoded.map { it.id })
+        assertEquals(listOf(PageType.USAGE, PageType.SYSTEM, PageType.KEYBOARD), decoded.map { it.type })
+        assertFalse(decoded[1].visible)
+    }
+
+    @Test
+    fun decodeFallsBackToDefaultsWhenOnlyGroupPagesAreStored() {
+        val raw = """[{"id":"custom-1","type":"MACRO_GROUP","title":"Work","visible":true}]"""
+        assertEquals(PageConfigOps.defaults(), PageConfigOps.decode(raw))
+    }
+
+    @Test
+    fun encodedLayoutAfterDroppingGroupPagesHasNoGroupEntries() {
+        val raw = """[
+            {"id":"usage","type":"USAGE","title":"Usage","visible":true},
+            {"id":"custom-1","type":"MACRO_GROUP","title":"Work","visible":true}
+        ]"""
+        val encoded = PageConfigOps.encode(PageConfigOps.decode(raw))
+        assertFalse(encoded.contains("MACRO_GROUP"))
+        assertFalse(encoded.contains("group"))
     }
 }

@@ -16,7 +16,6 @@ fun pageIconRes(type: PageType): Int = when (type) {
     PageType.SYSTEM -> R.drawable.ic_tab_system
     PageType.TOUCHPAD -> R.drawable.ic_tab_touchpad
     PageType.KEYBOARD -> R.drawable.ic_tab_keyboard
-    PageType.MACRO_GROUP -> R.drawable.ic_tab_group
 }
 
 /** Tab icon drawn at 24 dp. The label next to it carries the meaning for assistive tech. */

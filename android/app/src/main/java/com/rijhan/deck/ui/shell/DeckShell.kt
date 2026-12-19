@@ -4,6 +4,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -12,6 +14,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -22,9 +26,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,10 +39,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -46,10 +54,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rijhan.deck.R
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.core.pages.PageConfig
 import com.rijhan.deck.ui.components.ConnectionPill
-import com.rijhan.deck.ui.components.DeckQuietButton
 import com.rijhan.deck.ui.components.pressScale
 import com.rijhan.deck.ui.layout.rememberDeckLayout
 import com.rijhan.deck.ui.layout.tabScrollTarget
@@ -59,9 +67,11 @@ import com.rijhan.deck.ui.theme.DeckHairline
 import com.rijhan.deck.ui.theme.DeckMono
 import com.rijhan.deck.ui.theme.DeckMonoSmall
 import com.rijhan.deck.ui.theme.DeckMuted
+import com.rijhan.deck.ui.theme.DeckOutline
 import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckSurface
+import com.rijhan.deck.ui.theme.DeckSurfaceRaised
 import com.rijhan.deck.ui.theme.DeckText
 import java.util.Locale
 
@@ -74,6 +84,8 @@ private val RailTabHeight = 48.dp
 private val IndicatorThickness = 2.dp
 private val TabLabelSlotHeight = 12.dp
 private val RailInnerPadding = DeckSpacing.md
+private val GearSize = 48.dp
+private val GearSizeCompact = 36.dp
 
 private val TabLabelStyle = TextStyle(
     fontFamily = DeckMono,
@@ -84,23 +96,23 @@ private val TabLabelStyle = TextStyle(
 )
 
 /**
- * Adaptive chrome for the home screen. Portrait stacks a slim header, the
- * content and a bottom tab bar. Landscape puts a left rail beside a status
- * strip and the content. The content receives a plain Box that fills the
- * space left after the chrome.
+ * Adaptive chrome for the home screen. Portrait stacks a slim header (page
+ * title, connection status, settings gear), the content and a bottom tab bar.
+ * Landscape puts a left rail of page icons beside a status strip with the same
+ * items and the content. The content receives a plain Box that fills the space
+ * left after the chrome.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeckShell(
-    hostName: String,
+    title: String,
     connection: ConnectionState,
     rttMs: Long?,
     tabs: List<PageConfig>,
     selectedId: String?,
     onSelect: (PageConfig) -> Unit,
-    onOpenPages: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
-    discovering: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val layout = rememberDeckLayout()
@@ -111,15 +123,14 @@ fun DeckShell(
                 tabs = tabs,
                 selectedId = selectedId,
                 onSelect = onSelect,
-                onOpenPages = onOpenPages,
                 modifier = Modifier.fillMaxHeight(),
             )
             Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                 DeckStatusStrip(
-                    hostName = hostName,
+                    title = title,
                     connection = connection,
                     rttMs = rttMs,
-                    discovering = discovering,
+                    onOpenSettings = onOpenSettings,
                     height = if (layout.isCompactHeight) {
                         StatusStripCompactHeight
                     } else {
@@ -132,11 +143,10 @@ fun DeckShell(
     } else {
         Column(modifier = modifier.fillMaxSize()) {
             DeckHeader(
-                hostName = hostName,
+                title = title,
                 connection = connection,
                 rttMs = rttMs,
-                discovering = discovering,
-                onOpenPages = onOpenPages,
+                onOpenSettings = onOpenSettings,
             )
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), content = content)
             if (!imeVisible) {
@@ -152,58 +162,58 @@ fun DeckShell(
 
 @Composable
 private fun DeckHeader(
-    hostName: String,
+    title: String,
     connection: ConnectionState,
     rttMs: Long?,
-    discovering: Boolean,
-    onOpenPages: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(HeaderHeight)
-            .padding(start = DeckSpacing.screenGutter, end = DeckSpacing.xs),
+            .padding(start = DeckSpacing.screenGutter, end = DeckSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
     ) {
         Text(
-            text = hostName,
-            style = MaterialTheme.typography.titleMedium,
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
             color = DeckText,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        ConnectionStatus(connection = connection, rttMs = rttMs, discovering = discovering)
-        PagesAction(onClick = onOpenPages)
+        ConnectionStatus(connection = connection, rttMs = rttMs)
+        SettingsGear(onClick = onOpenSettings, size = GearSize)
     }
 }
 
 @Composable
 private fun DeckStatusStrip(
-    hostName: String,
+    title: String,
     connection: ConnectionState,
     rttMs: Long?,
-    discovering: Boolean,
+    onOpenSettings: () -> Unit,
     height: Dp,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(height)
-            .padding(horizontal = DeckSpacing.screenGutter),
+            .padding(start = DeckSpacing.screenGutter, end = DeckSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
     ) {
         Text(
-            text = hostName,
+            text = title,
             style = MaterialTheme.typography.titleSmall,
             color = DeckText,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        ConnectionStatus(connection = connection, rttMs = rttMs, discovering = discovering)
+        ConnectionStatus(connection = connection, rttMs = rttMs)
+        SettingsGear(onClick = onOpenSettings, size = GearSizeCompact)
     }
 }
 
@@ -211,13 +221,12 @@ private fun DeckStatusStrip(
 private fun ConnectionStatus(
     connection: ConnectionState,
     rttMs: Long?,
-    discovering: Boolean,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
     ) {
-        ConnectionPill(state = connection, discovering = discovering)
+        ConnectionPill(state = connection, shortLabel = shortStatusLabel(connection))
         if (connection is ConnectionState.Ready && rttMs != null) {
             Text(
                 text = "$rttMs ms",
@@ -226,6 +235,38 @@ private fun ConnectionStatus(
                 maxLines = 1,
             )
         }
+    }
+}
+
+/** Outlined circular settings button in the quiet button style. [size] is the full touch target. */
+@Composable
+private fun SettingsGear(
+    onClick: () -> Unit,
+    size: Dp,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .size(size)
+            .pressScale(interaction)
+            .clip(CircleShape)
+            .background(DeckSurfaceRaised, CircleShape)
+            .border(1.dp, DeckOutline, CircleShape)
+            .semantics { contentDescription = "Settings" }
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_settings),
+            contentDescription = null,
+            tint = DeckText,
+            modifier = Modifier.size(if (size >= GearSize) 24.dp else 20.dp),
+        )
     }
 }
 
@@ -364,7 +405,6 @@ private fun DeckRail(
     tabs: List<PageConfig>,
     selectedId: String?,
     onSelect: (PageConfig) -> Unit,
-    onOpenPages: () -> Unit,
     modifier: Modifier,
 ) {
     Box(
@@ -391,11 +431,6 @@ private fun DeckRail(
                     )
                 }
             }
-            PagesAction(
-                onClick = onOpenPages,
-                modifier = Modifier.fillMaxWidth(),
-                alignment = Alignment.CenterStart,
-            )
         }
         Box(
             modifier = Modifier
@@ -441,23 +476,5 @@ private fun RailTab(
         contentAlignment = Alignment.Center,
     ) {
         PageIconStack(page = page, selected = selected, tint = tint)
-    }
-}
-
-@Composable
-private fun PagesAction(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    alignment: Alignment = Alignment.Center,
-) {
-    Box(
-        modifier = modifier.padding(end = DeckSpacing.lg),
-        contentAlignment = alignment,
-    ) {
-        DeckQuietButton(
-            text = "Pages",
-            onClick = onClick,
-            compact = true,
-        )
     }
 }
