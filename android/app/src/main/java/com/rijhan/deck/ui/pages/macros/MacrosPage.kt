@@ -300,7 +300,6 @@ private fun ConfirmRunDialog(
             DeckQuietButton(
                 text = "Cancel",
                 onClick = onDismiss,
-                contentColor = DeckMuted,
             )
         },
     )

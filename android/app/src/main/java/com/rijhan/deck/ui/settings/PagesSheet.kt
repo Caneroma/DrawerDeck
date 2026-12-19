@@ -47,6 +47,7 @@ import com.rijhan.deck.core.pages.PageConfig
 import com.rijhan.deck.core.pages.PageConfigOps
 import com.rijhan.deck.core.pages.PageType
 import com.rijhan.deck.core.settings.InputSettings
+import com.rijhan.deck.ui.components.DeckButtonTone
 import com.rijhan.deck.ui.components.DeckInset
 import com.rijhan.deck.ui.components.DeckMicroLabel
 import com.rijhan.deck.ui.components.DeckMiniButton
@@ -54,7 +55,6 @@ import com.rijhan.deck.ui.components.DeckPrimaryButton
 import com.rijhan.deck.ui.components.DeckQuietButton
 import com.rijhan.deck.ui.components.DeckSecondaryButton
 import com.rijhan.deck.ui.components.deckTextFieldColors
-import com.rijhan.deck.ui.theme.DeckDanger
 import com.rijhan.deck.ui.theme.DeckShapes
 import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckHairline
@@ -228,6 +228,7 @@ fun PagesSheet(
                                     commit(PageConfigOps.move(draft, page.id, -1))
                                 },
                                 enabled = index > 0,
+                                compact = true,
                                 modifier = Modifier.semantics {
                                     contentDescription = "Move ${page.title} up"
                                 },
@@ -238,6 +239,7 @@ fun PagesSheet(
                                     commit(PageConfigOps.move(draft, page.id, 1))
                                 },
                                 enabled = index < draft.lastIndex,
+                                compact = true,
                                 modifier = Modifier.semantics {
                                     contentDescription = "Move ${page.title} down"
                                 },
@@ -248,9 +250,8 @@ fun PagesSheet(
                                     onClick = {
                                         commit(PageConfigOps.remove(draft, page.id))
                                     },
-                                    contentColor = DeckDanger,
-                                    containerColor = DeckDanger.copy(alpha = 0.10f),
-                                    borderColor = DeckDanger.copy(alpha = 0.30f),
+                                    tone = DeckButtonTone.Danger,
+                                    compact = true,
                                     modifier = Modifier.semantics {
                                         contentDescription = "Remove ${page.title}"
                                     },
@@ -344,7 +345,6 @@ fun PagesSheet(
             DeckQuietButton(
                 text = "Reset pages",
                 onClick = { showResetConfirm = true },
-                contentColor = DeckMuted,
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -352,7 +352,7 @@ fun PagesSheet(
                 DeckQuietButton(
                     text = "Forget this PC",
                     onClick = onForgetHost,
-                    contentColor = DeckDanger,
+                    tone = DeckButtonTone.Danger,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -396,14 +396,13 @@ fun PagesSheet(
                         commit(PageConfigOps.defaults())
                         showResetConfirm = false
                     },
-                    contentColor = DeckDanger,
+                    tone = DeckButtonTone.Danger,
                 )
             },
             dismissButton = {
                 DeckQuietButton(
                     text = "Cancel",
                     onClick = { showResetConfirm = false },
-                    contentColor = DeckMuted,
                 )
             },
         )

@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rijhan.deck.proto.MacroRun
 import com.rijhan.deck.proto.MacroRunState
+import com.rijhan.deck.ui.components.DeckActionPill
 import com.rijhan.deck.ui.components.DeckInset
 import com.rijhan.deck.ui.components.DeckMicroLabel
 import com.rijhan.deck.ui.components.DeckSpinner
@@ -93,12 +94,7 @@ fun LatestRunStrip(
                 color = statusColor(run.state),
             )
         }
-        Text(
-            text = "Details",
-            style = MaterialTheme.typography.labelMedium,
-            color = DeckMuted,
-            maxLines = 1,
-        )
+        DeckActionPill(text = "Details")
     }
 }
 

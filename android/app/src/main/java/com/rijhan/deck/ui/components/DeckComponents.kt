@@ -44,11 +44,17 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +69,7 @@ import com.rijhan.deck.ui.theme.DeckHairline
 import com.rijhan.deck.ui.theme.DeckHairlineStrong
 import com.rijhan.deck.ui.theme.DeckMicroLabel
 import com.rijhan.deck.ui.theme.DeckMuted
+import com.rijhan.deck.ui.theme.DeckOutline
 import com.rijhan.deck.ui.theme.DeckOnPrimary
 import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckShapes
@@ -550,116 +557,213 @@ fun DeckSecondaryButton(
     }
 }
 
-/** Text-only quiet action with a soft tonal press wash; 48dp min touch target. */
+/** Tone of a low emphasis action: neutral cream, lime for the next step, red for removal. */
+enum class DeckButtonTone { Neutral, Accent, Danger }
+
+private fun DeckButtonTone.labelColor(): Color = when (this) {
+    DeckButtonTone.Neutral -> DeckText
+    DeckButtonTone.Accent -> DeckPrimary
+    DeckButtonTone.Danger -> DeckDanger
+}
+
+private fun DeckButtonTone.outlineColor(): Color = when (this) {
+    DeckButtonTone.Neutral -> DeckOutline
+    DeckButtonTone.Accent -> DeckPrimary.copy(alpha = 0.55f)
+    DeckButtonTone.Danger -> DeckDanger
+}
+
+/** Visible height of a low emphasis action. Compact sits inside cards and sheet rows. */
+private fun deckActionHeight(compact: Boolean): Dp = if (compact) 36.dp else 44.dp
+
+/**
+ * Paints the 12dp keycap-style fill and 1dp outline, vertically centred inside the
+ * modifier's bounds. The bounds can be taller than the visible shape so the touch
+ * target stays at 48dp while the drawn control stays at 44dp or 36dp.
+ */
+private fun Modifier.deckActionChrome(fill: Color, outline: Color, compact: Boolean): Modifier =
+    drawBehind {
+        val visual = deckActionHeight(compact).toPx()
+        val top = ((size.height - visual) / 2f).coerceAtLeast(0f)
+        val outlined = DeckShapes.key.createOutline(Size(size.width, visual), layoutDirection, this)
+        val path = Path().apply {
+            when (outlined) {
+                is Outline.Rectangle -> addRect(outlined.rect)
+                is Outline.Rounded -> addRoundRect(outlined.roundRect)
+                is Outline.Generic -> addPath(outlined.path)
+            }
+        }
+        translate(top = top) {
+            drawPath(path = path, color = fill)
+            drawPath(path = path, color = outline, style = Stroke(width = 1.dp.toPx()))
+        }
+    }
+
+/**
+ * Visible but low emphasis action. It is not a filled primary button: it has a raised
+ * fill, a 1dp outline, a label, and presses to [DeckSurfaceHighest] with the usual scale.
+ */
 @Composable
-fun DeckQuietButton(
+private fun DeckLowEmphasisAction(
     text: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    contentColor: Color = DeckPrimary,
-    minHeight: Dp = 48.dp,
-    labelStyle: TextStyle? = null,
+    modifier: Modifier,
+    enabled: Boolean,
+    compact: Boolean,
+    minWidth: Dp,
+    minHeight: Dp,
+    labelStyle: TextStyle,
+    labelColor: Color,
+    fillColor: Color,
+    outlineColor: Color,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val animatedContainer by animateColorAsState(
-        targetValue = if (enabled && pressed) DeckSurfaceRaised.copy(alpha = 0.75f) else Color.Transparent,
+    val animatedFill by animateColorAsState(
+        targetValue = if (enabled && pressed) DeckSurfaceHighest else fillColor,
         animationSpec = tween(durationMillis = 100, easing = FastOutSlowInEasing),
-        label = "quietButtonBackground",
+        label = "lowEmphasisFill",
     )
-    val animatedContent by animateColorAsState(
-        targetValue = if (enabled) contentColor else DeckFaintMuted,
+    val animatedLabel by animateColorAsState(
+        targetValue = if (enabled) labelColor else labelColor.copy(alpha = 0.45f),
         animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
-        label = "quietButtonContent",
+        label = "lowEmphasisLabel",
+    )
+    val animatedOutline by animateColorAsState(
+        targetValue = if (enabled) outlineColor else outlineColor.copy(alpha = outlineColor.alpha * 0.5f),
+        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+        label = "lowEmphasisOutline",
     )
     Box(
         modifier = modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = minHeight)
+            .defaultMinSize(minWidth = minWidth, minHeight = minHeight)
             .pressScale(interaction, enabled)
-            .clip(DeckShapes.key)
-            .background(animatedContainer)
             .clickable(
                 interactionSource = interaction,
-                indication = LocalIndication.current,
+                indication = null,
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = DeckSpacing.md, vertical = DeckSpacing.sm),
+            .deckActionChrome(fill = animatedFill, outline = animatedOutline, compact = compact)
+            .padding(horizontal = DeckSpacing.md),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            style = labelStyle ?: MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-            color = animatedContent,
+            style = labelStyle,
+            color = animatedLabel,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
-/** Compact tonal control for sheet row actions (Up/Down/Remove). */
+/** Default label style for low emphasis actions: labelLarge, medium weight. */
+@Composable
+private fun deckActionLabelStyle(): TextStyle =
+    MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium)
+
+/**
+ * Text action with a raised fill and 1dp outline. [tone] picks the label and outline colour.
+ * [compact] gives the 36dp visible height used inside cards. The touch target is at least
+ * [minHeight] tall and [minWidth] wide. Use [minWidth] with [rememberQuietActionWidth] when the
+ * label changes length, such as a refresh countdown, so the button does not jump.
+ */
+@Composable
+fun DeckQuietButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    tone: DeckButtonTone = DeckButtonTone.Neutral,
+    compact: Boolean = false,
+    contentColor: Color? = null,
+    minHeight: Dp = 48.dp,
+    minWidth: Dp = 48.dp,
+    labelStyle: TextStyle? = null,
+) {
+    DeckLowEmphasisAction(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        compact = compact,
+        minWidth = minWidth,
+        minHeight = minHeight,
+        labelStyle = labelStyle ?: deckActionLabelStyle(),
+        labelColor = contentColor ?: tone.labelColor(),
+        fillColor = DeckSurfaceRaised,
+        outlineColor = tone.outlineColor(),
+    )
+}
+
+/** Compact low emphasis action for sheet row actions (Up, Down, Remove). Same look as [DeckQuietButton]. */
 @Composable
 fun DeckMiniButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    contentColor: Color = DeckText,
-    containerColor: Color = DeckSurfaceRaised,
-    borderColor: Color = DeckHairlineStrong,
+    tone: DeckButtonTone = DeckButtonTone.Neutral,
+    compact: Boolean = false,
+    contentColor: Color? = null,
+    containerColor: Color? = null,
+    borderColor: Color? = null,
     minHeight: Dp = 48.dp,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val animatedContainer by animateColorAsState(
-        targetValue = when {
-            !enabled -> Color.Transparent
-            pressed -> lerp(containerColor, Color.White, 0.08f)
-            else -> containerColor
-        },
-        animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing),
-        label = "miniButtonContainer",
+    DeckLowEmphasisAction(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        compact = compact,
+        minWidth = 48.dp,
+        minHeight = minHeight,
+        labelStyle = deckActionLabelStyle(),
+        labelColor = contentColor ?: tone.labelColor(),
+        fillColor = containerColor ?: DeckSurfaceRaised,
+        outlineColor = borderColor ?: tone.outlineColor(),
     )
-    val animatedContent by animateColorAsState(
-        targetValue = if (enabled) contentColor else DeckFaintMuted,
-        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
-        label = "miniButtonContent",
-    )
-    val animatedBorder by animateColorAsState(
-        targetValue = if (enabled) borderColor else DeckHairline,
-        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
-        label = "miniButtonBorder",
-    )
+}
+
+/**
+ * Non-interactive pill with the quiet action look. Use it inside a row that is already the
+ * tap target, so the row keeps a single button for accessibility.
+ */
+@Composable
+fun DeckActionPill(
+    text: String,
+    modifier: Modifier = Modifier,
+    tone: DeckButtonTone = DeckButtonTone.Neutral,
+    compact: Boolean = true,
+) {
     Box(
         modifier = modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = minHeight)
-            .pressScale(interaction, enabled)
-            .clip(DeckShapes.key)
-            .background(animatedContainer)
-            .border(1.dp, animatedBorder, DeckShapes.key)
-            .clickable(
-                interactionSource = interaction,
-                indication = LocalIndication.current,
-                enabled = enabled,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .padding(horizontal = DeckSpacing.md, vertical = DeckSpacing.sm),
+            .defaultMinSize(minHeight = deckActionHeight(compact))
+            .deckActionChrome(fill = DeckSurfaceRaised, outline = tone.outlineColor(), compact = compact)
+            .padding(horizontal = DeckSpacing.md),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = FontWeight.Medium,
-                letterSpacing = 0.2.sp,
-            ),
-            color = animatedContent,
+            style = deckActionLabelStyle(),
+            color = tone.labelColor(),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+/**
+ * Width of [label] in [style] plus the horizontal padding of a quiet action. Pass it as
+ * `minWidth` so a label that changes length (a countdown) keeps the button width steady.
+ */
+@Composable
+fun rememberQuietActionWidth(label: String, style: TextStyle): Dp {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val labelWidthPx = measurer.measure(text = label, style = style, maxLines = 1).size.width
+    return with(density) { labelWidthPx.toDp() } + DeckSpacing.md * 2f
 }
 
 /** Tactile keycap: tonal surface, 12dp radius, top-edge highlight, press scale. */

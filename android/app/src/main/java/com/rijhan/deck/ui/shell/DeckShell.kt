@@ -5,7 +5,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.core.pages.PageConfig
 import com.rijhan.deck.ui.components.ConnectionPill
+import com.rijhan.deck.ui.components.DeckQuietButton
 import com.rijhan.deck.ui.components.pressScale
 import com.rijhan.deck.ui.layout.rememberDeckLayout
 import com.rijhan.deck.ui.layout.tabScrollTarget
@@ -451,25 +450,13 @@ private fun PagesAction(
     modifier: Modifier = Modifier,
     alignment: Alignment = Alignment.Center,
 ) {
-    val interaction = remember { MutableInteractionSource() }
     Box(
-        modifier = modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .pressScale(interaction)
-            .clickable(
-                interactionSource = interaction,
-                indication = LocalIndication.current,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .padding(horizontal = DeckSpacing.md),
+        modifier = modifier,
         contentAlignment = alignment,
     ) {
-        Text(
+        DeckQuietButton(
             text = "Pages",
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-            color = DeckText,
-            maxLines = 1,
+            onClick = onClick,
         )
     }
 }

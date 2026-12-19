@@ -10,19 +10,11 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,7 +45,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -66,14 +57,14 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import com.rijhan.deck.core.net.PairingPayload
 import com.rijhan.deck.core.net.parsePairingUri
+import com.rijhan.deck.ui.components.DeckButtonTone
 import com.rijhan.deck.ui.components.DeckPrimaryButton
+import com.rijhan.deck.ui.components.DeckQuietButton
 import com.rijhan.deck.ui.components.DeckSecondaryButton
-import com.rijhan.deck.ui.components.pressScale
 import com.rijhan.deck.ui.theme.DeckDanger
 import com.rijhan.deck.ui.theme.DeckScrim
 import com.rijhan.deck.ui.theme.DeckShapes
 import com.rijhan.deck.ui.theme.DeckSpacing
-import com.rijhan.deck.ui.theme.DeckSurfaceRaised
 import com.rijhan.deck.ui.theme.DeckMuted
 import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckText
@@ -151,11 +142,9 @@ fun QrScannerScreen(
                     maxLines = 1,
                     modifier = Modifier.weight(1f),
                 )
-                ScrimActionButton(
+                DeckQuietButton(
                     text = "Close",
                     onClick = onClose,
-                    contentColor = DeckText,
-                    containerColor = Color.Transparent,
                 )
             }
 
@@ -223,10 +212,10 @@ fun QrScannerScreen(
                         }
                     }
                     Row(modifier = Modifier.fillMaxWidth()) {
-                        ScrimActionButton(
+                        DeckQuietButton(
                             text = "Enter link manually",
                             onClick = onManualEntry,
-                            contentColor = DeckPrimary,
+                            tone = DeckButtonTone.Accent,
                         )
                     }
                 }
@@ -285,45 +274,6 @@ fun QrScannerScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ScrimActionButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    contentColor: Color = DeckText,
-    containerColor: Color = DeckScrim,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val backgroundColor by animateColorAsState(
-        targetValue = if (pressed) DeckSurfaceRaised else containerColor,
-        animationSpec = tween(durationMillis = 100, easing = FastOutSlowInEasing),
-        label = "scrimButtonBackground",
-    )
-    Box(
-        modifier = modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .pressScale(interaction)
-            .clip(DeckShapes.banner)
-            .background(backgroundColor)
-            .clickable(
-                interactionSource = interaction,
-                indication = LocalIndication.current,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .padding(horizontal = DeckSpacing.lg, vertical = DeckSpacing.sm),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-            color = contentColor,
-            maxLines = 1,
-        )
     }
 }
 

@@ -38,6 +38,7 @@ import com.rijhan.deck.core.pages.PageConfigOps
 import com.rijhan.deck.core.pages.PageType
 import com.rijhan.deck.core.settings.InputSettings
 import com.rijhan.deck.proto.Stream
+import com.rijhan.deck.ui.components.DeckButtonTone
 import com.rijhan.deck.ui.components.DeckInfoBanner
 import com.rijhan.deck.ui.components.DeckPrimaryButton
 import com.rijhan.deck.ui.components.DeckQuietButton
@@ -295,14 +296,13 @@ fun DeckHomeScreen(
                         showForgetDialog = false
                         controller.unpair()
                     },
-                    contentColor = DeckDanger,
+                    tone = DeckButtonTone.Danger,
                 )
             },
             dismissButton = {
                 DeckQuietButton(
                     text = "Cancel",
                     onClick = { showForgetDialog = false },
-                    contentColor = DeckMuted,
                 )
             },
         )

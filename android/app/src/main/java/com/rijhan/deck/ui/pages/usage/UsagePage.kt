@@ -34,10 +34,12 @@ import com.rijhan.deck.proto.UsageSnapshot
 import com.rijhan.deck.proto.UsageState
 import com.rijhan.deck.proto.UsageWindow
 import com.rijhan.deck.proto.WindowStatus
+import com.rijhan.deck.ui.components.DeckButtonTone
 import com.rijhan.deck.ui.components.DeckCard
 import com.rijhan.deck.ui.components.DeckInfoBanner
 import com.rijhan.deck.ui.components.DeckMicroLabel
 import com.rijhan.deck.ui.components.DeckQuietButton
+import com.rijhan.deck.ui.components.rememberQuietActionWidth
 import com.rijhan.deck.ui.components.EmptyState
 import com.rijhan.deck.ui.components.Meter
 import com.rijhan.deck.ui.components.StatusBadge
@@ -58,6 +60,9 @@ import kotlinx.coroutines.delay
 
 private val ProviderCardMinWidthDp = 300
 private val CompactRowShape = RoundedCornerShape(16.dp)
+/** Widest countdown label; sets the minimum width of refresh buttons so they do not jump. */
+private const val LongestWaitLabel = "Wait 1m 05s"
+
 private val WaitLabelStyle = DeckMonoNumeric.copy(
     fontSize = 14.sp,
     lineHeight = 18.sp,
@@ -129,6 +134,8 @@ fun UsagePage(
                         text = if (allWait > 0) UsageFormat.waitLabel(allWait) else "Refresh all",
                         onClick = { onRefreshAll(refreshAllTargets) },
                         enabled = ready && allWait == 0 && refreshAllTargets.isNotEmpty(),
+                        tone = DeckButtonTone.Accent,
+                        minWidth = rememberQuietActionWidth(LongestWaitLabel, WaitLabelStyle),
                         labelStyle = if (allWait > 0) WaitLabelStyle else null,
                     )
                 }
@@ -245,6 +252,9 @@ private fun NotAvailableRow(
                 text = if (waitSeconds > 0) UsageFormat.waitLabel(waitSeconds) else "Check again",
                 onClick = onCheckAgain,
                 enabled = ready && waitSeconds == 0,
+                tone = DeckButtonTone.Accent,
+                compact = true,
+                minWidth = rememberQuietActionWidth(LongestWaitLabel, WaitLabelStyle),
                 labelStyle = if (waitSeconds > 0) WaitLabelStyle else null,
             )
         }
@@ -351,6 +361,9 @@ private fun ProviderCard(
                 text = if (waitSeconds > 0) UsageFormat.waitLabel(waitSeconds) else "Refresh",
                 onClick = onRefresh,
                 enabled = ready && waitSeconds == 0,
+                tone = DeckButtonTone.Accent,
+                compact = true,
+                minWidth = rememberQuietActionWidth(LongestWaitLabel, WaitLabelStyle),
                 labelStyle = if (waitSeconds > 0) WaitLabelStyle else null,
             )
         }

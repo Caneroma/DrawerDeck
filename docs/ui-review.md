@@ -118,6 +118,23 @@ Macros are a grid of square keys, sized by `macroGridSpec`:
 - A tap is accepted only when the connection is ready and the macro is not already running. An
   accepted tap gives a haptic tick when haptics are on.
 
+### Low emphasis actions
+
+Quiet actions (Refresh, Check again, Cancel, Forget, Pages, Details) share one look: a raised fill,
+a 1 dp `DeckOutline` border (cream at 40 percent alpha) and a label, at 44 dp visible height with a
+48 dp touch target. `DeckButtonTone` picks the colours. `Neutral` is cream text (the default),
+`Accent` is lime text for the next step (Refresh, Check again, Paste pairing link), and `Danger` is
+red text for removal (Forget, Remove, Reset). Pressed fills `DeckSurfaceHighest` and scales to 0.97.
+Disabled labels sit at 45 percent alpha and the outline at half its alpha. `compact` gives the 36 dp
+visible height used inside cards and sheet rows. `DeckActionPill` is the same look without a touch
+handler, for rows that are already the tap target (the macro run strip). Refresh buttons take a
+minimum width from the widest countdown label, so the label does not change the button width.
+
+Contrast rule: the outline is a non-text control edge, so it must reach 3:1 against the ink
+background, the surface and the raised surface. At 34 percent it reached 2.83:1 on the background,
+so the alpha is 40 percent (3.48, 3.52 and 3.49). Labels must reach 4.5:1 on the raised fill: lime
+14.64, danger 6.13 and cream on the pressed fill 13.31. `ContrastTest` enforces these pairs.
+
 ### Landscape rules
 
 - Touchpad, landscape: the pad takes the remaining width. A 112 dp column on the right holds Left,

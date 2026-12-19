@@ -29,6 +29,30 @@ class ContrastTest {
     }
 
     @Test
+    fun outlineReachesNonTextContrastOnBackgroundSurfaceAndRaised() {
+        val surfaces = mapOf(
+            "background" to DeckBackground,
+            "surface" to DeckSurface,
+            "raised" to DeckSurfaceRaised,
+        )
+        for ((name, surface) in surfaces) {
+            assertAtLeast(3.0, DeckOutlineOnSurface(surface), surface, "outline on $name")
+        }
+    }
+
+    @Test
+    fun lowEmphasisLabelsReadOnRaisedFill() {
+        assertAtLeast(4.5, DeckPrimary, DeckSurfaceRaised, "accent label on raised")
+        assertAtLeast(4.5, DeckDanger, DeckSurfaceRaised, "danger label on raised")
+        assertAtLeast(4.5, DeckText, DeckSurfaceRaised, "neutral label on raised")
+    }
+
+    @Test
+    fun neutralLabelReadsOnPressedFill() {
+        assertAtLeast(4.5, DeckText, DeckSurfaceHighest, "neutral label on pressed fill")
+    }
+
+    @Test
     fun semanticTonesReadOnSurface() {
         assertAtLeast(4.5, DeckSuccess, DeckSurface, "success on surface")
         assertAtLeast(4.5, DeckWarning, DeckSurface, "warning on surface")

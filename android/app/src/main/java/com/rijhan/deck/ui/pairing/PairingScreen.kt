@@ -31,6 +31,7 @@ import com.rijhan.deck.core.control.DeckController
 import com.rijhan.deck.core.control.DeckState
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.core.net.parsePairingUri
+import com.rijhan.deck.ui.components.DeckButtonTone
 import com.rijhan.deck.ui.components.DeckCard
 import com.rijhan.deck.ui.components.DeckInset
 import com.rijhan.deck.ui.components.DeckInfoBanner
@@ -161,7 +162,7 @@ fun PairingScreen(
                     pasteError = null
                 },
                 enabled = !busy,
-                contentColor = DeckPrimary,
+                tone = DeckButtonTone.Accent,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
