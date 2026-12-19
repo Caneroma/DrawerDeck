@@ -1,8 +1,12 @@
 //! System telemetry sampling, LibreHardwareMonitor sensor parsing, and watch stream.
 
 pub mod lhm;
+#[cfg(target_os = "linux")]
+pub mod linux;
 pub mod mock;
 
+#[cfg(target_os = "linux")]
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -110,6 +114,10 @@ pub struct NativeSystemSource {
     last_network: Option<(Instant, u64, u64)>,
     last_cpu_refresh: Instant,
     client: Option<reqwest::Client>,
+    #[cfg(target_os = "linux")]
+    hwmon_root: PathBuf,
+    #[cfg(target_os = "linux")]
+    enable_nvidia_smi: bool,
 }
 
 impl NativeSystemSource {
@@ -133,7 +141,25 @@ impl NativeSystemSource {
             last_network: None,
             last_cpu_refresh: Instant::now(),
             client,
+            #[cfg(target_os = "linux")]
+            hwmon_root: PathBuf::from("/sys/class/hwmon"),
+            #[cfg(target_os = "linux")]
+            enable_nvidia_smi: true,
         }
+    }
+
+    /// Override Linux sensor inputs (hwmon directory and `nvidia-smi` toggle).
+    /// Production uses `/sys/class/hwmon` and enables `nvidia-smi`; tests use
+    /// this to stay deterministic without reading real host sensors.
+    #[cfg(target_os = "linux")]
+    pub fn with_linux_sources(
+        mut self,
+        hwmon_root: impl Into<PathBuf>,
+        enable_nvidia_smi: bool,
+    ) -> Self {
+        self.hwmon_root = hwmon_root.into();
+        self.enable_nvidia_smi = enable_nvidia_smi;
+        self
     }
 }
 
@@ -186,9 +212,53 @@ impl SystemSource for NativeSystemSource {
             .collect();
 
         let mut sensors = Vec::new();
+        #[cfg(target_os = "linux")]
+        let (gpu_usage_percent, gpu_memory_used_bytes, gpu_memory_total_bytes) = {
+            let mut gpu_usage_percent = None;
+            let mut gpu_memory_used_bytes = None;
+            let mut gpu_memory_total_bytes = None;
+            if self.enable_nvidia_smi
+                && let Some(nvidia) = linux::read_nvidia_gpu().await
+            {
+                if let Some(sensor) = linux::nvidia_temp_sensor(&nvidia) {
+                    sensors.push(sensor);
+                }
+                gpu_usage_percent = nvidia.utilization_percent;
+                gpu_memory_used_bytes = nvidia.memory_used_bytes;
+                gpu_memory_total_bytes = nvidia.memory_total_bytes;
+            }
+            let remaining = linux::MAX_SENSORS.saturating_sub(sensors.len());
+            sensors.extend(
+                linux::read_hwmon_sensors_from(&self.hwmon_root)
+                    .into_iter()
+                    .take(remaining),
+            );
+            (
+                gpu_usage_percent,
+                gpu_memory_used_bytes,
+                gpu_memory_total_bytes,
+            )
+        };
+        #[cfg(not(target_os = "linux"))]
+        let (gpu_usage_percent, gpu_memory_used_bytes, gpu_memory_total_bytes): (
+            Option<f64>,
+            Option<u64>,
+            Option<u64>,
+        ) = (None, None, None);
+
         if let (Some(url), Some(client)) = (&self.lhm_url, &self.client) {
             match fetch_lhm(client, url).await {
-                Ok(value) => sensors = lhm::parse_lhm_data(&value),
+                Ok(value) => {
+                    #[cfg(target_os = "linux")]
+                    {
+                        let remaining = linux::MAX_SENSORS.saturating_sub(sensors.len());
+                        sensors.extend(lhm::parse_lhm_data(&value).into_iter().take(remaining));
+                    }
+                    #[cfg(not(target_os = "linux"))]
+                    {
+                        sensors = lhm::parse_lhm_data(&value);
+                    }
+                }
                 Err(error) => {
                     tracing::debug!(url = %url, error = %error, "LHM fetch failed; continuing without sensors");
                 }
@@ -211,9 +281,9 @@ impl SystemSource for NativeSystemSource {
             cpu_usage_percent,
             memory_used_bytes,
             memory_total_bytes,
-            gpu_usage_percent: None,
-            gpu_memory_used_bytes: None,
-            gpu_memory_total_bytes: None,
+            gpu_usage_percent,
+            gpu_memory_used_bytes,
+            gpu_memory_total_bytes,
             net_rx_bytes_per_sec,
             net_tx_bytes_per_sec,
             sensors,

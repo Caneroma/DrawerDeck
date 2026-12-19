@@ -73,15 +73,30 @@ from its output).
       previous windows stay visible marked `Stale`, not empty or fabricated.
 - [ ] Host restart reloads cached usage as `Stale` and then refreshes (`cache\usage.bin`).
 
-## 4. LibreHardwareMonitor sensors (optional; admin if needed)
+## 4. Hardware sensors (Linux native; Windows optional LibreHardwareMonitor)
 
-- [ ] Run LibreHardwareMonitor (admin if required for motherboard/CPU sensors) with Remote
-      Web Server enabled; `http://127.0.0.1:8085/data.json` loads in a PC browser.
+- [ ] `--dev` shows simulated CPU/GPU temp values; live mode reads real sensors and never
+      mixes in mock readings.
+- [ ] **Linux:** in live mode (`deck-host` without `--dev`), System shows real CPU temp from
+      `/sys/class/hwmon` (for example `CPU Tctl`), GPU temp (`GPU edge` from `amdgpu` or
+      `GPU Core` from `nvidia-smi`), storage temps (`NVMe Composite`/`NVMe Sensor 1`), and
+      fans (`CPU fan`/`GPU fan`, including a real 0 RPM reading) in the grouped hardware
+      list; no root is required.
+- [ ] **Linux:** with `nvidia-smi` installed, the GPU tile shows GPU utilization (and
+      memory when present) plus `GPU Core` temp; when `nvidia-smi` is missing or fails,
+      NVIDIA fields are simply omitted and the rest of the System page still updates.
+- [ ] **Linux:** on a machine with no readable sysfs sensors, live mode honestly shows the
+      no-sensor state ("No temperature or fan sensors reported." / "No sensor").
+- [ ] **Windows:** run LibreHardwareMonitor (admin if required for motherboard/CPU sensors)
+      with Remote Web Server enabled; `http://127.0.0.1:8085/data.json` loads in a PC
+      browser.
 - [ ] With `system.lhm_url = "http://127.0.0.1:8085/data.json"`, System shows temperature
       (°C), fan (RPM), and other supported sensors (W, %, V, MHz); no `N/A`/disabled entries
       appear as sensors.
 - [ ] Without LHM running (or with `lhm_url` unset), base CPU/memory/network/disk/uptime
-      still update and sensors are honestly empty ("No temperature or fan sensors reported.").
+      still update; on platforms without native sensors (for example macOS) sensors are
+      honestly empty ("No temperature or fan sensors reported."), and on Linux hwmon
+      sensors still appear.
 
 ## 5. Macros on Windows
 

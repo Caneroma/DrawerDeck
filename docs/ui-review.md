@@ -174,20 +174,22 @@ all fixed in the follow-up commit:
 
 ## Verification evidence
 
-- Final full `./scripts/check.sh` after the OpenCode Go credential auto-discovery change
-  and docs updates: **PASSED** (exit 0). Rust fmt/clippy pass; Rust workspace tests: 135
-  passed (8 new host unit/integration tests for read-only OpenCode store key resolution);
-  Windows GNU host target check (`cargo check -p deck-host --target x86_64-pc-windows-gnu`,
-  mingw 16.2.0, including bundled SQLite via `rusqlite`): passed; Android JVM tests
-  (`:app:testDebugUnitTest`): 130 passed (unchanged); Android debug APK
-  (`:app:assembleDebug`): built at `android/app/build/outputs/apk/debug/app-debug.apk`
-  (36,128,916 bytes, SHA-256
+- Final full `./scripts/check.sh` after native Linux hardware sensor collection and docs
+  updates: **PASSED** (exit 0). Rust fmt/clippy pass; Rust workspace tests: 142 passed
+  (7 new tests: 6 unit tests for fake-sysfs hwmon parsing/labeling/limits and NVIDIA
+  CSV/command failure/timeout, plus 1 Linux integration test for `NativeSystemSource`
+  attaching fake hwmon sensors; the prior 135 include the 8 OpenCode Go credential
+  auto-discovery tests); Windows GNU host target check
+  (`cargo check -p deck-host --target x86_64-pc-windows-gnu`, mingw 16.2.0, including
+  bundled SQLite via `rusqlite`): passed; Android JVM tests (`:app:testDebugUnitTest`): 130
+  passed (unchanged); Android debug APK (`:app:assembleDebug`): built at
+  `android/app/build/outputs/apk/debug/app-debug.apk` (36,128,916 bytes, SHA-256
   `2cb6c31890e05a82d474b637bfef3bc8da2c22df2037d08b86f2a9b441a17aef`, unchanged). The full
-  check log was captured and the script exited 0. No on-device, Windows-runtime, or hardware
-  behavior was verified by this wave; the caveats below still apply. The OpenCode
-  credential change was verified with fixture SQLite databases and a loopback mock HTTP
-  server only; real OpenCode Go payload validation still depends on the user's credentials
-  and network.
+  check log was captured and the script exited 0. No on-device, Windows-runtime, Windows
+  LHM/hardware, or live laptop sensor-display verification was part of that automated wave;
+  the caveats below still apply. Linux hwmon/nvidia-smi behavior is covered by fake sysfs
+  and fixture command tests only, and real OpenCode Go payload validation still depends on
+  the user's credentials and network.
 - CLI smoke: `cargo run -q -p deck-host -- --help`; dev loopback smoke (plain and with
   `--advertise`) confirms panel output, raw QR/link, and the loopback warning; exit 124 from
   `timeout` is expected. Unit tests cover wrapping, wide Unicode, long values, mode labels,

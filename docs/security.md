@@ -160,10 +160,19 @@ state messages.
   and `usage.opencode.usage_url` values are **not scheme-validated**: a custom `http://` URL
   would send the bearer token over plaintext HTTP. Only override them with `https://` URLs
   you trust.
+- **Linux native sensors are local and read-only:** on Linux the host reads world-readable
+  `/sys/class/hwmon` sysfs files without root and, when installed, runs the local
+  `nvidia-smi` CLI once per sample with a ~700 ms timeout. No secrets are read; `nvidia-smi`
+  stdout is parsed for the first GPU's temp/utilization/memory and raw output is never
+  logged. Missing binary, non-zero exit, timeout, invalid UTF-8, or malformed CSV silently
+  omits the NVIDIA fields. LHM and Linux sensors are supplementary; base metrics still work
+  without them.
 - **Dev mode:** `--dev` uses simulated usage/system/input. Real mode never mixes mock data
-  into real providers. Mock labels explicitly say simulated.
+  into real providers. Mock labels/readings explicitly say simulated; real-mode sensors on
+  Linux come only from `/sys/class/hwmon` and optional local `nvidia-smi`.
 - **System/input privacy:** system snapshots include hostname, OS, CPU/memory/network/disk
-  metrics, and optional hardware sensor readings from LHM. Input events (pointer, key
+  metrics, and optional hardware sensor readings from LHM and (on Linux) `/sys/class/hwmon`
+  plus first-GPU temp/utilization/memory from local `nvidia-smi`. Input events (pointer, key
   chords, typed text) are processed in memory, are not logged, and invalid events are
   dropped without echoing contents. Macro run state, IDs, exit codes, and stale/timed-out
   errors are logged; macro stdout/stderr is **not** logged (though up to the last 8 KiB is
@@ -271,7 +280,13 @@ QR; there is no re-pair flow without Forget.
   prototype follow-up.
 - **LibreHardwareMonitor is an optional user-run local web server.** The host fetches
   `lhm_url` (for example `http://127.0.0.1:8085/data.json`) without authentication; keep it
-  bound to localhost. If LHM is not running or fails, sensors are simply absent.
+  bound to localhost. If LHM is not running or fails, LHM sensors are simply absent.
+- **Linux sensor coverage depends on sysfs and `nvidia-smi`.** The host reads only what
+  `/sys/class/hwmon` and the local `nvidia-smi` expose; missing chips, unreadable files, or
+  an absent/failing `nvidia-smi` simply omit those sensors (no root needed). Only the first
+  NVIDIA GPU is queried. AMD/Intel GPU temps appear from hwmon when the driver exposes them;
+  NVIDIA utilization/memory come from `nvidia-smi`. Mock `--dev` values are simulated, and a
+  machine with no readable sensors honestly shows the no-sensor state.
 - **Antigravity quotas require a supported CLI login.** Antigravity API-key login does not
   expose quota usage through `agy usage --json`; the provider will show an error/unavailable
   state instead of data. CLI 1.5.22+ is required for the `usage --json` form.
@@ -291,5 +306,7 @@ QR; there is no re-pair flow without Forget.
   mingw (`x86_64-w64-mingw32-gcc`) and runs in `scripts/check.sh`, but native Windows
   MSVC compilation/runtime, Windows Firewall, `SendInput`, Windows hardware behavior, real
   Android device behavior (camera/ML Kit, Keystore, foreground service, DataStore), real
-  provider endpoints, and LHM have not been smoke-tested in this environment. See
+  provider endpoints, and Windows LHM have not been smoke-tested in this environment. Linux
+  native `/sys/class/hwmon` and `nvidia-smi` parsing are covered by fake-sysfs/fixture tests
+  only; live laptop sensor display is not verified by the automated suite. See
   [smoke-test.md](smoke-test.md).

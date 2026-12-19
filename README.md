@@ -6,7 +6,8 @@ macros, a touchpad, and a phone-keyboard bridge. Pairing uses a QR code, a pinne
 self-signed TLS certificate, and explicit approval on the PC. Phone↔PC control traffic stays
 on the LAN: there is no Deck relay, cloud account service, or remote access. The PC host
 itself makes outbound HTTPS requests to the configured Claude and OpenCode provider APIs, and
-optionally runs the local `agy` CLI and reads a local LibreHardwareMonitor web server.
+optionally runs the local `agy` CLI, and reads local hardware sensors: LibreHardwareMonitor on
+Windows, or on Linux read-only `/sys/class/hwmon` plus best-effort local `nvidia-smi`.
 
 > **Prototype status:** local-only repository, no git remote. The functional prototype and
 > its final Apple-design presentation pass are complete locally. An initial Android USB smoke
@@ -25,8 +26,11 @@ optionally runs the local `agy` CLI and reads a local LibreHardwareMonitor web s
   and Antigravity (`agy usage --json`), normalized into used-percent windows with reset
   times, stale/error states, and a host-side manual refresh cooldown. `--dev` serves clearly
   labeled simulated readings.
-- **System page:** CPU, memory, network rate, disks, uptime, CPU sparkline, and optional
-  LibreHardwareMonitor temperature/fan/power/load/voltage/clock sensors.
+- **System page:** CPU, memory, network rate, disks, uptime, CPU sparkline, and hardware
+  sensors. Windows uses optional LibreHardwareMonitor; Linux natively reads
+  `/sys/class/hwmon` temperatures/fans (plus power/voltage/clock when plausible) and
+  best-effort first-NVIDIA-GPU temp/utilization/memory from local `nvidia-smi`. `--dev`
+  sensor values are simulated (clearly labeled).
 - **Macros page:** host-defined `macros.toml` buttons with confirm dialogs, busy protection,
   timeout/process-tree kill, and the latest run's bounded output tail. Phones only receive
   macro metadata, never commands, arguments, working directories, or env values.
@@ -156,7 +160,8 @@ Not verified here:
 - Native Windows MSVC build/runtime (`cargo build -p deck-host --release` on Windows with
   MSVC Build Tools), firewall, `SendInput`, live Claude/OpenCode/Antigravity endpoints, and
   LibreHardwareMonitor on Windows hardware. The GNU target type-check is not a Windows
-  runtime test.
+  runtime test. Linux native sensor parsing is covered with fake sysfs and `nvidia-smi`
+  output fixtures; live sensor display was not re-tested by that automated suite.
 - Broader Android device testing. An initial USB smoke baseline passed on a OnePlus CPH2649
   (Android 16, SDK 36) with the debug APK and Linux `deck-host --dev` over `adb reverse`:
   install/cold launch, paste-link pairing with host approval, notification permission, live

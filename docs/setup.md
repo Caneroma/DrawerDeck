@@ -10,8 +10,9 @@ the security model and limitations see [security.md](security.md).
 > `scripts/check.sh`. The native Windows MSVC release build and runtime, real provider
 > endpoints, LibreHardwareMonitor, Windows Firewall/SendInput, and real Android device
 > behavior have **not** been verified on Windows/Android hardware there. The Linux dev host,
-> Rust tests, Android JVM tests, and debug APK build are verified. Treat the steps below as
-> the intended procedure and record results in [smoke-test.md](smoke-test.md).
+> Linux native hwmon/nvidia-smi collection (via fake sysfs/fixture tests), Rust tests,
+> Android JVM tests, and debug APK build are verified. Treat the steps below as the intended
+> procedure and record results in [smoke-test.md](smoke-test.md).
 >
 > Phone↔PC traffic stays on the LAN with no Deck relay or account service; the PC host makes
 > outbound HTTPS requests to the configured Claude/OpenCode provider APIs (plus optional
@@ -105,10 +106,11 @@ Behavior notes:
 - **Real mode (default):** binds `0.0.0.0:47653` unless configured otherwise; advertises
   `host.advertised_addrs`, `--advertise` values, and (for a non-loopback bind) discovered
   non-loopback IPv4 interface addresses on the bound port; uses real
-  Claude/OpenCode/Antigravity adapters, native system telemetry (+ optional LHM), and the
-  platform input sink (Windows `SendInput`; other platforms unsupported).
-- **`--dev` (or `host.dev = true` in config):** forces simulated usage, system telemetry, and
-  `MockInputSink`; if no `--bind` is given and the config bind is still the default
+  Claude/OpenCode/Antigravity adapters, native system telemetry (plus optional LHM on any
+  platform, native Linux `/sys/class/hwmon` + best-effort `nvidia-smi` sensors on Linux), and
+  the platform input sink (Windows `SendInput`; other platforms unsupported).
+- **`--dev` (or `host.dev = true` in config):** forces simulated usage, system telemetry
+  (including mock sensor values), and `MockInputSink`; if no `--bind` is given and the config bind is still the default
   `0.0.0.0:47653`, it binds `127.0.0.1:47653`. A loopback bind advertises only the loopback
   address (`127.0.0.1:<port>`, plus any explicit `host.advertised_addrs`/`--advertise`) and
   skips LAN address discovery; a non-loopback dev bind also advertises `127.0.0.1:<port>`
@@ -232,11 +234,29 @@ no credentials are sent to the phone.
    `config.toml`, or ensure it is on PATH before launching `deck-host`. Missing binary shows
    `Unavailable` with "Antigravity CLI (agy) not found. Install Antigravity CLI 1.5.22+."
 
-### Optional: LibreHardwareMonitor sensors
+### Live-mode hardware sensors
 
 Base CPU/memory/network/disk metrics come from `sysinfo` and need no extra software.
-Temperature, fan, power, load, voltage, and clock sensors come from a **user-run**
-LibreHardwareMonitor (LHM) web server:
+Hardware sensor collection depends on the platform; `--dev` values are simulated and do
+not read real sensors.
+
+**Linux (native, no extra setup):** the host reads `/sys/class/hwmon` directly, read-only
+and without root. Temperature (`temp*_input`, millidegrees Celsius), fan (`fan*_input`,
+RPM; 0 RPM is preserved), and plausible power (`power*_average`), voltage (`in*_input`),
+and clock (`freq*_input`) readings are included with readable labels/groups, for example
+`CPU Tctl` (group CPU), `GPU edge` (GPU), `NVMe Composite` (Storage), `CPU fan`/`GPU fan`
+(Fans), and Wi-Fi/motherboard/other readings. Unreadable, negative, non-finite, or
+implausible values are skipped, and output is capped at 64 sensors.
+
+When `nvidia-smi` is installed locally, the host also runs it once per sample with a short
+(~700 ms) timeout to read the first GPU's temperature, utilization, and memory
+(`GPU Core`, usage %, used/total bytes). Missing `nvidia-smi`, failures, timeouts, or
+`[N/A]` values silently omit the NVIDIA fields; no output is logged. AMD/Intel GPU hwmon
+chips (for example `amdgpu`) still contribute `GPU ...` sensors. On Linux without any
+readable sensors, the System page honestly shows "No temperature or fan sensors reported."
+
+**Windows (optional LibreHardwareMonitor):** temperature, fan, power, load, voltage, and
+clock sensors come from a **user-run** LibreHardwareMonitor (LHM) web server:
 
 1. Download and run LibreHardwareMonitor on Windows (run as administrator if you need
    motherboard/CPU sensor access; some sensors require admin/kernel driver access).
@@ -252,8 +272,10 @@ LibreHardwareMonitor (LHM) web server:
 
 5. Restart `deck-host`. The host fetches `lhm_url` each sample with a 2 s timeout and no
    redirects. If LHM is not running or returns invalid data, the System page still works and
-   simply shows no hardware sensors ("No temperature or fan sensors reported."). Keep the LHM
-   web server bound to localhost; it has no authentication.
+   simply shows no LHM sensors ("No temperature or fan sensors reported." if no native Linux
+   sensors exist either). Keep the LHM web server bound to localhost; it has no
+   authentication. On Linux, LHM is only fetched if configured and native hwmon sensors are
+   appended alongside it; macOS and systems with no sensors show the honest no-sensor state.
 
 ## 4. Windows Firewall (private network only)
 
@@ -413,10 +435,19 @@ loopback or adb reverse; for a physical phone use `--bind 0.0.0.0:47653` (and
   usage --json` succeeds from the same environment. Check the host terminal logs and the
   provider's message on the Usage page. Cached windows remain visible marked `Stale` when
   refresh fails; manual Refresh is rate-limited to once per 5 s per provider.
-- **LHM sensors missing:** confirm LibreHardwareMonitor is running with the Remote Web Server
+- **Live-mode sensors missing or show "No sensor":** `--dev` always shows simulated mock
+  values; live mode reads real sensors. On **Linux**, confirm `/sys/class/hwmon/hwmon*`
+  exists and is readable (no root is required; the host reads `name`, `temp*_input`/
+  `*_label`, `fan*_input`/`*_label`, and optional power/voltage/clock files). For NVIDIA GPU
+  temp/util/memory, confirm `nvidia-smi --query-gpu=temperature.gpu,utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits`
+  works in the same environment as the host; if it is missing/fails/times out, NVIDIA fields
+  are simply omitted while AMD/Intel hwmon sensors and the rest of the snapshot still work.
+  On **Windows**, confirm LibreHardwareMonitor is running with the Remote Web Server
   enabled, the URL matches `system.lhm_url` (default `http://127.0.0.1:8085/data.json`),
   `http://127.0.0.1:8085/data.json` loads in a PC browser, and run LHM as administrator if
-  temperatures/fans require it. Base CPU/memory/network/disk still work without LHM.
+  temperatures/fans require it. Base CPU/memory/network/disk still work without sensors, and
+  platforms with no sensors (such as macOS) honestly show "No temperature or fan sensors
+  reported."
 - **Input does nothing on Windows:** clicks/keys only work on ordinary desktop windows; UIPI
   blocks elevated windows, and the secure desktop (UAC/lock screen) is not reachable. Confirm
   the device was granted `input control` at pairing. Non-Windows real mode has no input

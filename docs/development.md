@@ -84,8 +84,10 @@ SKIPPED: Windows host target check (needs x86_64-w64-mingw32-gcc; not installed;
 
 The script never installs toolchains or modifies SDKs. Passing the GNU target **type-check**
 is not a native Windows build or runtime test: the MSVC release build/run, Windows Firewall,
-`SendInput` behavior, real provider endpoints, LHM, and Android hardware remain unverified
-here. On Windows with MSVC, build natively with `cargo build -p deck-host --release`.
+`SendInput` behavior, real provider endpoints, Windows LHM, and Android hardware remain
+unverified here. Linux native hwmon/nvidia-smi collection is covered by fake-sysfs and
+fixture tests, not by live laptop sensor display in the automated suite. On Windows with
+MSVC, build natively with `cargo build -p deck-host --release`.
 
 `scripts/check.sh`:
 
@@ -125,7 +127,10 @@ here. On Windows with MSVC, build natively with `cargo build -p deck-host --rele
   - `usage_service.rs`: scheduler collection/cache/STALE behavior, cooldown, non-overlap,
     backoff and Retry-After, monotonic fresh snapshots.
   - `system_service.rs`: mock service watch channel, retained snapshot on errors, saved LHM
-    fixture parsing, malformed LHM tolerance, native base metrics and LHM attach/unreachable.
+    fixture parsing, malformed LHM tolerance, native base metrics, LHM attach/unreachable,
+    and Linux native hwmon sensor attach from a fake sysfs root (unit tests in
+    `system/linux.rs` cover the full fake-laptop hwmon tree, plausibility/label/group rules,
+    64-sensor cap, `nvidia-smi` CSV parsing plus command success/failure/timeout).
   - `macros_service.rs`: registry validation/defaults/error messages (no env leak), metadata
     redaction, success/failure/spawn-error runs, confirm/busy/concurrency caps, timeout
     process-tree kill, output tail bounds/UTF-8, recent-run truncation, ordered watch
@@ -151,14 +156,23 @@ backspace/send, shortcuts), `UsageFormatTest`, `SystemFormatTest`, `MacrosFormat
 Android tests are pure JVM where possible (no emulator). Compose UI is compiled and
 type-checked by `assembleDebug` but not instrumented on-device here.
 
+- **Linux native sensors: read-only local sysfs + optional local `nvidia-smi`.** On Linux
+  the host reads `/sys/class/hwmon` (no root) and runs local `nvidia-smi` with a ~700 ms
+  timeout if present. Missing files/binary/failure just omits those fields; macOS and
+  sensor-less systems honestly show the no-sensor state; `--dev` values are simulated.
+
 **Dev mode and fakes:** `--dev` wires `MockUsageAdapter` (deterministic, clearly labeled
-simulated), `MockSystemSource`, and `MockInputSink`, so the full host works on Linux without
-Windows or real credentials. Host integration tests use real TLS on loopback with generated
-device keys and temp data directories.
+simulated), `MockSystemSource` (simulated sensors), and `MockInputSink`, so the full host
+works on Linux without Windows or real credentials. Without `--dev` on Linux, the host
+reads real `/sys/class/hwmon` sensors and best-effort local `nvidia-smi`; system tests
+inject a fake hwmon root / disable `nvidia-smi` so they never depend on host sensors. Host
+integration tests use real TLS on loopback with generated device keys and temp data
+directories.
 
 **Unverified on hardware:** real device/emulator UI, camera/ML Kit scanning, Android
 Keystore signing, DataStore, foreground service behavior, Windows MSVC build/run, firewall,
-`SendInput`, real provider endpoints, and LHM. See [smoke-test.md](smoke-test.md).
+`SendInput`, real provider endpoints, Windows LHM, and live Linux sensor display on real
+hardware (covered by fake sysfs/CSV fixtures only). See [smoke-test.md](smoke-test.md).
 
 ## Architecture summary and key decisions
 
@@ -188,7 +202,10 @@ Keystore signing, DataStore, foreground service behavior, Windows MSVC build/run
   bundled SQLite via `rusqlite`; it never modifies the database. HTTP clients have 15 s
   timeout and redirects disabled.
 - **System:** `sysinfo` native source + optional LibreHardwareMonitor recursive JSON parser
-  (`{Text, Value, Children}`), 1 Hz default, LHM failure never fails the base snapshot.
+  (`{Text, Value, Children}`) on all platforms + native Linux `/sys/class/hwmon` temps/fans
+  (and plausible power/voltage/clock) + best-effort first-NVIDIA-GPU temp/utilization/memory
+  from local `nvidia-smi` (700 ms timeout, missing/failure silently omitted). 1 Hz default;
+  sensor failures never fail the base snapshot. `--dev` uses simulated values.
 - **Macros:** host-owned TOML registry validated strictly; phone receives metadata only.
   `MacroService` runs direct argv processes without a shell, limits concurrency (4), rejects
   same-macro overlap, enforces confirm, truncates combined stdout/stderr to last 8 KiB, kills
@@ -233,9 +250,9 @@ implementer/controller/reviewer loop:
   hardware.
 - **Real hardware smoke test:** run the checklist in [smoke-test.md](smoke-test.md) on a
   Windows PC (native MSVC release build/run, firewall, real providers, LHM, `SendInput`,
-  macros) and an Android phone/emulator (camera/ML Kit, Keystore, foreground service,
-  DataStore, touchpad/keyboard). The GNU target type-check passes here but does not replace
-  this.
+  macros), a Linux live-sensor run (hwmon temps/fans plus optional `nvidia-smi`), and an
+  Android phone/emulator (camera/ML Kit, Keystore, foreground service, DataStore,
+  touchpad/keyboard). The GNU target type-check passes here but does not replace this.
 - **Drag-lock release limitation:** touchpad drag lock only delivers left-button-up when
   leaving/switching away from the page while still connected; on disconnect or app kill the
   release cannot be sent and the host has no release-on-disconnect state. Workaround: after
@@ -257,4 +274,6 @@ implementer/controller/reviewer loop:
   8 KiB output tail) live in `MacroSettings::default()` in
   `crates/host/src/macros/service.rs` (`main.rs` only instantiates the defaults); per-macro
   field defaults (30 s timeout, `#5EEAD4` color, false confirm, empty args/env) live in
-  `crates/host/src/macros/registry.rs`. LHM/GPU coverage depends on sysinfo/LHM capabilities.
+  `crates/host/src/macros/registry.rs`. Windows LHM/GPU coverage and live GPU telemetry
+  depend on sysinfo/LHM/hwmon/`nvidia-smi` capabilities; Linux NVIDIA query covers only the
+  first GPU.

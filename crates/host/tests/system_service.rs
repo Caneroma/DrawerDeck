@@ -310,9 +310,16 @@ async fn spawn_json_server(body: String) -> String {
     format!("http://{addr}/data.json")
 }
 
+fn test_native_source(lhm_url: Option<String>) -> NativeSystemSource {
+    let source = NativeSystemSource::new(lhm_url);
+    #[cfg(target_os = "linux")]
+    let source = source.with_linux_sources("/nonexistent/deck-test-hwmon", false);
+    source
+}
+
 #[tokio::test]
 async fn native_source_samples_base_metrics_without_lhm() {
-    let mut source = NativeSystemSource::new(None);
+    let mut source = test_native_source(None);
     let snapshot = tokio::time::timeout(Duration::from_secs(3), source.sample())
         .await
         .expect("native sample within timeout")
@@ -337,7 +344,7 @@ async fn native_source_samples_base_metrics_without_lhm() {
 #[tokio::test]
 async fn native_source_attaches_lhm_sensors_from_http_json() {
     let url = spawn_json_server(LHM_FIXTURE.to_string()).await;
-    let mut source = NativeSystemSource::new(Some(url));
+    let mut source = test_native_source(Some(url));
     let snapshot = tokio::time::timeout(Duration::from_secs(3), source.sample())
         .await
         .expect("native sample within timeout")
@@ -358,7 +365,7 @@ async fn native_source_returns_base_snapshot_when_lhm_unreachable() {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr = listener.local_addr().expect("address");
     drop(listener);
-    let mut source = NativeSystemSource::new(Some(format!("http://{addr}/data.json")));
+    let mut source = test_native_source(Some(format!("http://{addr}/data.json")));
 
     let snapshot = tokio::time::timeout(Duration::from_secs(3), source.sample())
         .await
@@ -367,4 +374,35 @@ async fn native_source_returns_base_snapshot_when_lhm_unreachable() {
 
     assert!(snapshot.memory_total_bytes > 0);
     assert!(snapshot.sensors.is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn native_source_attaches_linux_hwmon_sensors() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let k10 = dir.path().join("hwmon0");
+    std::fs::create_dir_all(&k10).expect("create hwmon dir");
+    std::fs::write(k10.join("name"), "k10temp\n").expect("write name");
+    std::fs::write(k10.join("temp1_input"), "49750\n").expect("write temp");
+    let gpu = dir.path().join("hwmon1");
+    std::fs::create_dir_all(&gpu).expect("create hwmon dir");
+    std::fs::write(gpu.join("name"), "amdgpu\n").expect("write name");
+    std::fs::write(gpu.join("temp1_input"), "47000\n").expect("write temp");
+    std::fs::write(gpu.join("temp1_label"), "edge\n").expect("write label");
+
+    let mut source = NativeSystemSource::new(None).with_linux_sources(dir.path(), false);
+    let snapshot = tokio::time::timeout(Duration::from_secs(3), source.sample())
+        .await
+        .expect("native sample within timeout")
+        .expect("native sample succeeds");
+
+    let cpu = find_sensor(&snapshot.sensors, SensorKind::TemperatureC, "CPU Tctl");
+    assert_eq!(cpu.group, "CPU");
+    assert!((cpu.value - 49.75).abs() < 1e-9);
+    let gpu = find_sensor(&snapshot.sensors, SensorKind::TemperatureC, "GPU edge");
+    assert_eq!(gpu.group, "GPU");
+    assert!((gpu.value - 47.0).abs() < 1e-9);
+    assert!(snapshot.gpu_usage_percent.is_none());
+    assert!(snapshot.gpu_memory_used_bytes.is_none());
+    assert!(snapshot.gpu_memory_total_bytes.is_none());
 }
