@@ -19,9 +19,10 @@ Windows, or on Linux read-only `/sys/class/hwmon` plus best-effort local `nvidia
 
 - **Secure pairing and auth:** Rust `deck-host` serves TLS 1.3 + WebSocket with a persisted
   ECDSA P-256 certificate. The phone scans or pastes a single-use `deck://pair` link, proves
-  possession of an Android Keystore P-256 key, and waits for `y`/`yes` approval in the host
-  terminal. Later connections authenticate with a signed nonce challenge. Each request checks
-  the device's granted scopes on the host.
+  possession of an Android Keystore P-256 key, and waits for explicit approval on the PC
+  (`y`/`yes` in the CLI terminal, or **Approve** in the one-click desktop window). Later
+  connections authenticate with a signed nonce challenge. Each request checks the device's
+  granted scopes on the host.
 - **Usage page:** Claude (Claude Code credentials file), OpenCode Go (OpenCode Go local store, or `OPENCODE_API_KEY` env override),
   and Antigravity (`agy usage --json`), normalized into used-percent windows with reset
   times, stale/error states, and a host-side manual refresh cooldown. `--dev` serves clearly
@@ -59,6 +60,7 @@ Windows, or on Linux read-only `/sys/class/hwmon` plus best-effort local `nvidia
 protocol/deck/v1/deck.proto     Shared protobuf wire contract (source of truth)
 crates/protocol/                Rust deck-protocol crate (prost-generated types)
 crates/host/                    Rust deck-host binary, library modules, integration tests
+crates/desktop/                 Rust deck-desktop GUI host (eframe/egui 0.38.1) wrapping deck-host
 android/                        Native Kotlin + Jetpack Compose app (Gradle 9.3.1, AGP 8.12.0)
 android/app/src/main/java/com/rijhan/deck/
   core/net/                     Pairing URI parser, TLS pinning, signing, WebSocket lifecycle
@@ -68,8 +70,71 @@ android/app/src/main/java/com/rijhan/deck/
   ui/                           Pairing, home tabs, usage/system/macros/touchpad/keyboard pages
 docs/                           Protocol, setup, security, development, smoke-test checklist
 examples/                       Example host config and macros TOML files
+packaging/linux/deck-host.svg   Desktop app icon source
 scripts/check.sh                Full local verification (Rust + Android + APK hash)
+scripts/build-desktop.sh        Release builds + one-click Linux/Windows artifacts (dist/)
 ```
+
+## Desktop app (one click)
+
+Deck Host also ships as a native desktop window so nobody has to run the CLI in a terminal.
+`./scripts/build-desktop.sh` builds the release binaries and writes one-click artifacts to
+`dist/` (gitignored, so they live on disk but are not committed):
+
+| Platform | Artifact | Notes |
+|---|---|---|
+| Linux | `dist/linux/Deck Host.desktop` | Launcher with absolute `Exec`/`Icon` paths and `Terminal=false`; double-click it (KDE may ask once to trust/allow launching) or run `dist/linux/deck-host`. |
+| Linux | `dist/linux/deck-host` | Release GUI binary (`deck-desktop`), 26.5 MB; icon at `dist/linux/deck-host.svg`. |
+| Windows | `dist/windows/Deck Host.exe` | Release PE32+ GUI-subsystem executable (no console window); `dist/windows/deck-host.exe` is an identical copy. Copy it to the Windows PC and double-click. |
+
+No flags are needed. Launching opens a dark **Deck Host** window and immediately starts the
+host in the background:
+
+- **Live mode by default:** real Claude/OpenCode/Antigravity usage adapters (including the
+  read-only OpenCode Go store lookup), native PC sensors (Linux hwmon/`nvidia-smi`; optional
+  LibreHardwareMonitor on Windows), real platform input, and your real `macros.toml`.
+- **Standard data directory:** `~/.local/share/deck` on Linux and `%LOCALAPPDATA%\deck` on
+  Windows (never `.deck-dev`). First run creates `config.toml` (default bind `0.0.0.0:47653`),
+  the comment-only `macros.toml` template, and the host identity with the same permissions as
+  the CLI; a small `deck-desktop.log` in that directory records diagnostics.
+- **Pairing in the window:** the header shows the host name, a green **Running** status with
+  the primary listening address, and the mode chip (`Live — real providers and PC sensors` or
+  `Development — simulated usage, sensors, and input`). A crisp black-on-white QR code is the
+  centerpiece, followed by three short steps, a selectable monospace `deck://pair?...` well
+  with **Copy link**, and the refresh cadence ("A fresh code appears automatically every 240
+  seconds… each code is single-use"). The QR and link rotate on the same
+  `max(pairing_ttl_secs - 60, 30)` schedule as the CLI.
+- **Explicit approval:** when a phone scans or pastes the link, a prominent **Pairing request**
+  card appears at the top of the window with the sanitized device name, remote address,
+  human-readable access list (Usage limits, PC metrics, Macros (view), Macros (run), Mouse &
+  keyboard; Unspecified access), and the trust cue "Only approve if you just scanned or pasted
+  a pairing code from this PC." Choose **Approve** (teal) or **Deny**; nothing is auto-approved.
+  Closing the window while a request is pending denies it.
+- **Paired devices:** a read-only card lists paired phone names and pairing dates from
+  `devices.json`, refreshed about once a second and right after an approval (no keys or secrets
+  are shown).
+- **Loopback notice:** if the host is bound to loopback only (for example the `--dev` default),
+  an amber banner explains that real phones cannot reach the PC and to set
+  `bind = "0.0.0.0:47653"` in `config.toml` (or launch with `--bind 0.0.0.0:47653`), then
+  restart.
+- **Closing the window stops the host** and releases the port. If startup fails (for example
+  `Address already in use`, invalid config, or bad macros file), the window shows "Couldn't
+  start Deck Host" with the exact error plus **Retry** and **Quit** buttons so you can fix the
+  problem and retry without relaunching; a fatal server error lands in the same state.
+
+Optional advanced/testing flags for the binary: `--data-dir <PATH>`, `--bind <ADDR>`, and
+`--dev` (development only: simulated usage, sensors, and input, with the CLI's loopback dev
+default bind). Rebuild both platforms with `./scripts/build-desktop.sh` (needs
+`x86_64-w64-mingw32-gcc` for Windows; add `--linux-only` on machines without mingw). The
+`deck-host` CLI remains available and unchanged for terminal workflows.
+
+**Compatibility status:** the Linux release binary was built and smoke-tested here (window
+opens, host listens on the configured port, live-loopback and dev modes start cleanly; window
+closed/killed via timeout with exit 124). The Windows executable was cross-built with mingw
+(PE32+ GUI subsystem, imports only standard Windows DLLs), but it has **not** been executed on
+Windows in this environment — its runtime behavior, rendering, and pairing are unverified.
+Pairing a real phone through the desktop window's Approve button is also left to the
+controller's device test.
 
 ## Quick start (development host on Linux)
 
@@ -152,7 +217,18 @@ Verified locally on Linux in this environment:
   WebSocket pairing/auth/watch/macro/input flows on loopback).
 - `cargo check -p deck-host --target x86_64-pc-windows-gnu` passes with the installed mingw
   cross-compiler (`x86_64-w64-mingw32-gcc` 16.2.0) and is executed by `scripts/check.sh`
-  when that compiler is available (the script skips it with a clear message otherwise).
+  when that compiler is available (the script skips it with a clear message otherwise). The
+  new `deck-desktop` crate is type-checked for the same Windows GNU target, and
+  `./scripts/build-desktop.sh` cross-builds `dist/windows/Deck Host.exe` as a PE32+ GUI
+  subsystem executable.
+- The desktop crate (`crates/desktop`, package `deck-desktop`) adds 25 pure unit tests
+  (scope labels, approval prompt sanitization, QR matrix/finder pattern/layout, refresh
+  interval, advertised-address selection, CLI arg parsing, GUI approver channel, host
+  runtime bind-failure/retry/port-release, macros template). `cargo test --workspace` now
+  passes 177 tests. The Linux release binary `dist/linux/deck-host` was launched on this KDE
+  Wayland session (temporary data dirs, loopback ports only): the window rendered the Deck
+  Host running state, QR, and pairing link, and the host listened on the configured port in
+  both `--dev` and live mode. The `.desktop` launcher passes `desktop-file-validate`.
 - Android JVM unit tests pass (`:app:testDebugUnitTest`) and the debug APK builds
   (`:app:assembleDebug`).
 - The Task 16 Apple-design presentation pass on the Android UI and Rust PC terminal UI is
@@ -165,7 +241,12 @@ Not verified here:
 - Native Windows MSVC build/runtime (`cargo build -p deck-host --release` on Windows with
   MSVC Build Tools), firewall, `SendInput`, live Claude/OpenCode/Antigravity endpoints, and
   LibreHardwareMonitor on Windows hardware. The GNU target type-check is not a Windows
-  runtime test. Linux native sensor parsing is covered with fake sysfs and `nvidia-smi`
+  runtime test. The Windows desktop executable (`dist/windows/Deck Host.exe`) is cross-built
+  only and has not been run on Windows; the GUI window's Approve/Deny buttons, copy-link
+  button, Retry button, and real-phone pairing through the window were not clicked/scanned
+  end-to-end here (approval channel, QR/pairing state, and restart behavior are unit-tested;
+  the running, approval-card, and error-state visuals were checked locally with debug
+  harnesses, not a real phone). Linux native sensor parsing is covered with fake sysfs and `nvidia-smi`
   output fixtures; live sensor display was not re-tested by that automated suite. Linux
   `/dev/uinput` input is covered by pure mapping/ASCII-encoder unit tests only; live
   virtual-device injection still needs manual smoke verification.
@@ -182,8 +263,8 @@ Use [docs/smoke-test.md](docs/smoke-test.md) for the pending real-hardware check
 
 ## Documentation
 
-- [docs/setup.md](docs/setup.md) — Windows host setup, provider credentials, firewall,
-  running the host, Android install, pairing, troubleshooting.
+- [docs/setup.md](docs/setup.md) — one-click desktop app, Windows host setup, provider
+  credentials, firewall, running the CLI host, Android install, pairing, troubleshooting.
 - [docs/security.md](docs/security.md) — threat model, pairing/auth, scopes, credential
   handling, file permissions, limitations, lost-phone steps.
 - [docs/protocol.md](docs/protocol.md) — wire envelope, handshake, transcripts, messages,

@@ -67,8 +67,10 @@ A phone is paired only if **all** of these succeed:
 3. It supplies a valid SPKI public key, valid non-empty requested scopes (no
    `SCOPE_UNSPECIFIED`), a valid trimmed device name (1..=64 chars), and a valid signature
    over the pairing transcript for this connection's server nonce.
-4. A human at the PC explicitly answers `y` or `yes` to the terminal approval prompt
-   (anything else, or EOF, denies).
+4. A human at the PC explicitly approves the request: in the CLI, `y` or `yes` at the
+   terminal prompt (anything else, or EOF, denies); in the desktop app, an explicit click on
+   **Approve** in the Pairing request card (clicking **Deny**, closing the window, or quitting
+   denies). Nothing is auto-approved.
 
 Implementation details and prototype limits:
 
@@ -97,8 +99,24 @@ Implementation details and prototype limits:
 - During pairing, the phone also requires `ServerHello.host_id` to match the QR payload
   `host` binding before sending `PairRequest`; paired authentication keeps its existing
   stored-pin/device-auth checks.
-- The host terminal displays the requesting device name, requested scopes, and remote
-  address. Anyone with access to the host terminal can approve; protect the PC session.
+- The host terminal or desktop window displays the requesting device name, requested
+  scopes in plain names, and remote address. Anyone with access to the host terminal/window
+  can approve; protect the PC session.
+- **Desktop window approval:** `crates/desktop` wraps the same server and pairing gates; it
+  does not weaken or bypass them. `GuiApprover` implements the existing `PairingApprover`
+  trait: it sends only sanitized display copies (device name ≤64 chars, address ≤96 chars
+  with control/bidi characters removed; the full scope list) over a `std::sync::mpsc` channel
+  to the GUI and blocks on a one-shot reply channel inside the server's `spawn_blocking`
+  task, so the Tokio runtime and pairing gate are never blocked on a GUI thread. The window
+  shows the card at the top of the content with amber emphasis, the trust cue "Only approve
+  if you just scanned or pasted a pairing code from this PC.", and separate **Approve** /
+  **Deny** buttons. Only an explicit click replies `true`; the server's pairing gate already
+  serializes requests (additional queued approvals are shown one at a time, defensively
+  behind a `VecDeque`). A dropped reply channel (for example closing the window while a card
+  is pending) makes `recv()` fail and returns `false`, denying the phone, and the GUI sends
+  `false` to any pending card during shutdown before joining the host thread. Closing the
+  window stops the in-process host and releases its listening port; the same core server,
+  identity, certificate, `devices.json`, scopes, and data directory are used as the CLI.
 
 ## Scopes
 
@@ -198,7 +216,13 @@ identity/host.json   host id, name, self-signed cert PEM, private key PEM (0600;
 devices.json         paired device records: device_id, name, public_key_der (base64),
                      scope_numbers, paired_at_ms (0600 on Unix; atomic temp+rename)
 cache/usage.bin      protobuf usage snapshot cache (normalized data, no secrets)
+deck-desktop.log     desktop-app diagnostics only (append-only; no tokens, keys, or text)
 ```
+
+The desktop app uses the same data directory layout and permissions as the CLI (it creates
+`config.toml`/`macros.toml` with mode 0600 and `identity/` with mode 0700 on Unix). Its log
+file records startup/connection diagnostics and never contains pairing tokens, pairing URIs,
+credentials, or typed text.
 
 - On Unix, the identity directory is `0700`, and identity/config/macros/devices files are
   created/rewritten with owner-only `0600` permissions (atomic writes via temp + rename for
@@ -259,14 +283,18 @@ QR; there is no re-pair flow without Forget.
   `devices.json`, and restarting (above). Phone Forget leaves the host record intact.
 - **No per-device scope editing UI** after pairing; scopes are granted at pairing time and
   stored in `devices.json`.
-- **No separate approval timeout.** The pairing gate is held while the terminal waits for
-  `y`/`yes` on stdin, so a stalled operator blocks other pairing attempts until answered or
-  the host exits. The host closes connections whose first envelope does not arrive within
-  10 s, and the Android client bounds each connect/handshake attempt to about 10 s
-  (including TLS/WebSocket setup, `ServerHello`, pair response, and auth result), but it
-  waits without an artificial timeout after `PairPending` while the PC user decides.
+- **No separate approval timeout.** The pairing gate is held while the CLI waits for `y`/`yes`
+  on stdin or the desktop window waits for Approve/Deny, so a stalled operator blocks other
+  pairing attempts until answered, the window is closed, or the host exits. The host closes
+  connections whose first envelope does not arrive within 10 s, and the Android client bounds
+  each connect/handshake attempt to about 10 s (including TLS/WebSocket setup, `ServerHello`,
+  pair response, and auth result), but it waits without an artificial timeout after
+  `PairPending` while the PC user decides. The desktop window queues concurrent requests and
+  shows one card at a time; closing it denies the pending card.
 - **Windows protection relies on user-profile ACLs.** DPAPI/CNG protection for the host key
-  and Authenticode code signing are future hardening, not present.
+  and Authenticode code signing are future hardening, not present; the desktop prototype
+  executable (`dist/windows/Deck Host.exe`, cross-built) is unsigned and has not been run on
+  Windows in this environment.
 - **Input backend limits.** On Windows, `SendInput` cannot inject into the secure desktop
   (UAC/lock screen), elevated windows (UIPI), or some games/protected apps. On Linux real
   mode creates `/dev/uinput` virtual mouse and keyboard devices; this requires write access

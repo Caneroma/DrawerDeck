@@ -16,11 +16,15 @@ Repository layout:
 - `crates/host` — `deck-host` binary + library (`identity`, `qr`, `devices`, `pairing`,
   `usage`, `system`, `macros`, `input`, `server`, `router`, `config`, `main`) and tests under
   `crates/host/tests/`.
+- `crates/desktop` — `deck-desktop` binary (`main.rs`, `host.rs`, `app.rs`, `helpers.rs`):
+  eframe/egui 0.38.1 GUI host that runs the `deck-host` library in-process. Pure unit tests
+  live in the same files (no window needed).
 - `android/` — Gradle project, module `:app`, package/applicationId `com.rijhan.deck`,
   minSdk 26, compileSdk/targetSdk 36, Java 17. Main code under
   `android/app/src/main/java/com/rijhan/deck/`, JVM tests under
   `android/app/src/test/java/com/rijhan/deck/`.
-- `docs/`, `examples/`, `scripts/check.sh`.
+- `docs/`, `examples/`, `scripts/check.sh`, `scripts/build-desktop.sh`,
+  `packaging/linux/deck-host.svg`.
 - `.superpowers/` holds task briefs/reports/ledger and is not part of the shipped app.
 
 ### Frozen toolchains
@@ -46,7 +50,7 @@ stop and ask the user (status BLOCKED).
 | ML Kit barcode-scanning | 17.3.0 |
 | kotlinx-serialization-json | 1.8.1 |
 | kotlinx-coroutines (android/test) | 1.10.2 |
-| Rust crates | resolved in `Cargo.lock` (`tokio`, `tokio-rustls`, `tokio-tungstenite`, `prost` 0.14.6, `p256`, `rcgen`, `sysinfo` 0.33, `reqwest` 0.12, `clap` 4, `toml` 0.8, `windows` 0.57 for `cfg(windows)`, etc.) |
+| Rust crates | resolved in `Cargo.lock` (`tokio`, `tokio-rustls`, `tokio-tungstenite`, `prost` 0.14.6, `p256`, `rcgen`, `sysinfo` 0.33, `reqwest` 0.12, `clap` 4, `toml` 0.8, `windows` 0.57 for `cfg(windows)`, plus the desktop GUI stack `eframe`/`egui` 0.38.1 with `glow`, `default_fonts`, `x11`, `wayland`, `clipboard`, etc.) |
 
 `android/local.properties` is machine-local and ignored. Do not commit build outputs,
 `target/`, `.deck-dev/`, `android/.gradle/`, `android/**/build/`, or `.kotlin/`.
@@ -67,14 +71,22 @@ export PATH="$HOME/.cargo/bin:$PATH"
 | Example files | `cargo test -p deck-host --test config_examples` | Validates `examples/*.toml` parse/validate |
 | Dev host smoke | `cargo run -p deck-host -- --dev --data-dir .deck-dev --bind 127.0.0.1:47653` | Prints QR/link, waits for pairing; Ctrl+C exits |
 | Android tests + APK | `cd android && ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon` | Use `ANDROID_HOME` or untracked `local.properties` |
-| Windows target check | `cargo check -p deck-host --target x86_64-pc-windows-gnu` | Runs in `scripts/check.sh` when `x86_64-w64-mingw32-gcc` is installed (mingw 16.2.0 is present here and it passes) |
-| Full local verification | `./scripts/check.sh` | Runs all of the above; prints APK path/size/SHA-256; skips Windows check with a clear message only if the cross-compiler is absent |
+| Desktop dev run | `cargo run -p deck-desktop -- --dev --data-dir /tmp/deck-desktop-dev --bind 127.0.0.1:47654` | Opens the GUI window with simulated providers; use a temp data dir and avoid `.deck-dev` |
+| Desktop release artifacts | `./scripts/build-desktop.sh` (or `--linux-only`) | Builds Linux release + Windows GNU cross release into `dist/` (gitignored), writes the `.desktop` launcher/icon, validates it, checks the PE subsystem |
+| Windows target checks | `cargo check -p deck-host --target x86_64-pc-windows-gnu` and `cargo check -p deck-desktop --target x86_64-pc-windows-gnu` | Both run in `scripts/check.sh` when `x86_64-w64-mingw32-gcc` is installed (mingw 16.2.0 is present here and both pass) |
+| Full local verification | `./scripts/check.sh` | Runs all of the above checks; prints APK path/size/SHA-256; skips Windows checks with a clear message only if the cross-compiler is absent |
 
 ### Windows target check
 
 This environment now has mingw (`x86_64-w64-mingw32-gcc` 16.2.0), so
-`cargo check -p deck-host --target x86_64-pc-windows-gnu` compiles the Windows host target
-(including the `SendInput` backend and `ring` build) as part of `scripts/check.sh`.
+`cargo check -p deck-host --target x86_64-pc-windows-gnu` and
+`cargo check -p deck-desktop --target x86_64-pc-windows-gnu` compile the Windows host and
+desktop GUI targets (including the `SendInput` backend, `ring`, and eframe/glow/winit) as part
+of `scripts/check.sh`. The release cross-build in `scripts/build-desktop.sh` also links
+`target/x86_64-pc-windows-gnu/release/deck-desktop.exe` with mingw and verifies with
+`x86_64-w64-mingw32-objdump -p` that the PE subsystem is `Windows GUI` (release builds use
+`#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]` so no console appears).
+The resulting PE imports only standard Windows system DLLs.
 `scripts/check.sh` still guards the step with `command -v x86_64-w64-mingw32-gcc` and prints
 the skip line below only when the compiler is absent:
 
@@ -96,9 +108,10 @@ injection needs manual smoke verification. On Windows with MSVC, build natively 
 
 - uses `set -euo pipefail` and resolves the repo root from the script location;
 - adds `$HOME/.cargo/bin` to `PATH`;
-- runs fmt, clippy, and workspace tests;
-- runs `cargo check -p deck-host --target x86_64-pc-windows-gnu` when
-  `x86_64-w64-mingw32-gcc` exists (it passes here with mingw 16.2.0), otherwise prints the
+- runs fmt, clippy, and workspace tests (including `deck-desktop` unit tests);
+- runs `cargo check -p deck-host --target x86_64-pc-windows-gnu` and
+  `cargo check -p deck-desktop --target x86_64-pc-windows-gnu` when
+  `x86_64-w64-mingw32-gcc` exists (both pass here with mingw 16.2.0), otherwise prints the
   skip line and continues;
 - defaults `ANDROID_HOME` to `$HOME/Android/Sdk` when unset and that directory exists;
 - runs `./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon` in `android/`;
@@ -148,6 +161,22 @@ injection needs manual smoke verification. On Windows with MSVC, build natively 
     `examples/macros.example.toml` through `MacroRegistry`, asserting example values and
     defaults.
 
+**Desktop crate (`crates/desktop`, 25 unit tests, no window):** `helpers.rs` covers scope
+label mapping, access lists, approval display sanitization/truncation and fallbacks, mode
+labels, refresh interval `max(ttl - 60, 30)`, QR matrix encoding for a long (~312-char) URI,
+three intact finder patterns, run-length row reconstruction, integer-cell QR layout with a
+4-module quiet zone fitting narrow widths, advertised-address selection with injected LAN
+discovery (loopback skips discovery, explicit addresses kept, non-loopback includes
+discovered plus dev loopback, fallback/dedupe/actual-port), paired-device loading/errors,
+UTC paired-date formatting, and the default data dir name. `host.rs` covers `GuiApprover`
+(forwarding sanitized data, Approve/Deny replies, dropped reply denies, closed channel
+denies), the macro template creation/permissions/never-overwrite rule, and a full
+`HostRuntime` test that occupies a port, expects a bind-failure `Fatal` event, frees the port,
+respawns, receives `Ready` with the right addresses/URI/mode/files, connects via TCP, stops
+the runtime, and rebinds the same port. `main.rs` covers argument parsing (`--data-dir`,
+`--dev`, `--bind`, `--help`, errors). GUI painting code is compiled and clippy-checked, not
+unit-tested.
+
 **Android JVM tests** (`android/app/src/test`): `ProtocolSmokeTest`, `SigningTest`,
 `PairingPayloadTest` (URI parsing/validation), `PinnedTlsTest` (pinned trust manager),
 `BackoffTest`, `DeckConnectionTest` (candidate URL, ordered state events, early/pin/protocol
@@ -192,6 +221,40 @@ pure unit tests only). See [smoke-test.md](smoke-test.md).
   `server.rs` handles TLS/WebSocket, `ServerHello`, pairing/auth, and per-connection writer;
   `router.rs` handles authenticated `Request`/`InputEvent`, scope checks, watched stream
   forwarders, and error mapping.
+- **Desktop host (`crates/desktop`, `deck-desktop`):** a thin eframe/egui 0.38.1 window
+  (glow renderer, x11 + wayland, clipboard, default fonts, no font/image assets) around the
+  unchanged `deck-host` library. `DeckApp` (GUI thread) owns the screen state
+  (`Starting`/`Running`/`Error`), pending approvals, cached QR matrix, and paired-device list.
+  `HostRuntime` spawns one named OS thread per attempt; that thread builds a multi-thread Tokio
+  runtime and mirrors the CLI live/dev initialization (`HostConfig::load_or_create`,
+  comment-only `macros.toml` at mode 0600, `HostIdentity`, `DeviceStore`,
+  `NativeSystemSource` or `MockSystemSource`, `config.usage.build_adapters()` or
+  `UsageConfig::dev_adapters()`, `platform_sink()` or `MockInputSink`, `PairingManager`,
+  `ServerDeps`, `Server::new`). It binds `TcpListener` before reporting ready, computes
+  advertised addresses with the CLI's loopback-aware logic (`select_advertised_addresses`,
+  injected for tests; `if-addrs` for discovery), rotates the initial token, sends
+  `HostEvent::Ready(HostInfo { host_name, host_id, fingerprint, addresses, data_dir,
+  mode_label, ttl_secs, refresh_secs, initial_uri, bind_is_loopback, port, dev })`, spawns a
+  `tokio::time::interval` QR refresh task that rotates the token and sends
+  `HostEvent::PairingCode { uri }`, then runs `server.serve(listener)` inside a
+  `tokio::select!` with a oneshot shutdown. Bind/init errors and unexpected `serve` errors
+  become `HostEvent::Fatal(String)` (shown in the error card with Retry/Quit); Retry stops and
+  joins the old runtime, frees the port, and spawns a fresh attempt. `GuiApprover` implements
+  `PairingApprover`: it sanitizes the device name (≤64 chars) and address (≤96 chars), sends
+  `UiApproval { device_name, address, scopes, reply: SyncSender<bool> }` to the GUI, and
+  blocks on `recv()` inside the server's `spawn_blocking` task; only a click on Approve/Deny
+  replies, and dropped/closed channels deny. Channels are `std::sync::mpsc`; the GUI polls on
+  every frame and calls `ctx.request_repaint_after(150 ms)`, so no busy loop is needed.
+  Rendering is Deck-styled: `#0A0F14` background, `#121A22` cards, `#1B2630` raised controls,
+  `#5EEAD4` teal accent, semantic green/amber/red, 18px card radii, scoped button visuals so
+  egui hover/press feedback remains. The QR is drawn with row-run `Painter::rect_filled` calls
+  from `qrcode` modules: white rounded tile, ≥4-module quiet zone, pure black modules on
+  integer-pixel cell sizes (`plan_qr_layout`, target ≤340 px). The window is 560x840 (min
+  460x660, resizable) inside a vertical scroll area; fingerprint/host id are available as a
+  hover tooltip on the "DECK HOST" label. Diagnostics go to `deck-desktop.log` in the data
+  dir; stdout/stderr stay quiet. `--data-dir`, `--bind`, and `--dev` are optional;
+  `--dev` follows CLI semantics (mock usage/sensors/input and the `127.0.0.1:47653` dev
+  default bind when config keeps the stock bind).
 - **Latest-value streams via `tokio::sync::watch`:** usage/system/macros services publish
   snapshots; per-connection forwarders send the current value then changes; no stale overwrite;
   watch/unwatch lifecycle per connection. The Android controller tracks desired streams for
@@ -275,7 +338,16 @@ implementer/controller/reviewer loop:
   release handling (or another safe fix) is a follow-up outside docs tasks.
 - **Host device-revoke UI/CLI and per-device scope editing** (currently manual edit of
   `devices.json` with host stopped; see security.md). Phone Forget currently leaves the host
-  record and Keystore key alias in place.
+  record and Keystore key alias in place. The desktop window's Paired devices card is
+  read-only by design.
+- **Desktop app hardware verification:** the Windows `Deck Host.exe` release cross-build is
+  verified as a GUI-subsystem PE only; run the smoke checklist (`docs/smoke-test.md` section
+  17) on a real Windows PC (window opens without a console, live providers, firewall, GUI
+  Approve/Deny, close frees the port, error/Retry). Real-phone pairing through the desktop
+  window's Approve/Deny buttons and the Copy link button were not exercised end-to-end in
+  this environment. Future polish: an embedded Windows exe icon resource (the window icon is
+  currently set at runtime from code), an in-app device-removal action, and a settings UI for
+  `config.toml`.
 - **Host key protection / packaging:** DPAPI or CNG for the host private key on Windows,
   explicit ACL hardening, and Authenticode code signing.
 - **Remote access via VPN** (WireGuard/Tailscale) as an explicit later option; no relay/cloud

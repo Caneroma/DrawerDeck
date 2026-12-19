@@ -1,0 +1,607 @@
+//! Background host runtime for the desktop app.
+//!
+//! The GUI thread never touches Tokio. A dedicated OS thread owns a
+//! multi-thread Tokio runtime, runs host initialization, binds the listener,
+//! serves TLS/WebSocket connections, rotates pairing tokens, and reports to the
+//! GUI through `std::sync::mpsc` channels.
+
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::mpsc::{Sender, SyncSender, sync_channel};
+use std::thread::JoinHandle;
+use std::time::{Duration, SystemTime};
+
+use deck_host::config::{DEFAULT_BIND, HostConfig};
+use deck_host::devices::DeviceStore;
+use deck_host::identity::HostIdentity;
+use deck_host::input::{InputController, InputSink, MockInputSink, platform_sink};
+use deck_host::macros::{MacroRegistry, MacroService, MacroSettings};
+use deck_host::pairing::{ApprovalRequest, PairingApprover, PairingManager};
+use deck_host::qr::encode_pairing_uri;
+use deck_host::server::{Server, ServerDeps, ensure_crypto_provider};
+use deck_host::system::{MockSystemSource, NativeSystemSource, SystemService, SystemSource};
+use deck_host::usage::{UsageConfig, UsageService, UsageSettings};
+use deck_protocol::Scope;
+use tokio::net::TcpListener;
+use tokio::sync::oneshot;
+
+use crate::helpers::{
+    advertised_addresses, display_address, display_device_name, mode_label, refresh_interval,
+};
+
+/// Loopback default bind used by `--dev` when the config keeps the stock bind.
+pub const DEV_BIND: &str = "127.0.0.1:47653";
+
+const MACROS_TEMPLATE: &str = r##"# Deck host macros.
+#
+# Define host-owned commands as [[macros]] tables. Macros run only on this PC;
+# phones receive each macro's label, description, group, and appearance, never
+# its command, arguments, working directory, or environment.
+#
+# Windows example (adjust command and args for your OS):
+#   [[macros]]
+#   id = "echo_hello"          # lowercase letters, digits, - or _
+#   label = "Echo Hello"       # shown on the phone (1-48 characters)
+#   description = "Print a greeting"
+#   group = "Utilities"        # optional grouping on the phone
+#   icon = ">_"                # optional short glyph
+#   color = "#5EEAD4"          # optional #RRGGBB accent
+#   confirm = false            # require confirmation on the phone
+#   command = "cmd"            # executable name or full path
+#   args = ["/C", "echo hello"] # argv array; never run through an implicit shell
+#   timeout_secs = 30          # 1-3600 seconds
+#   # cwd = "C:\\path\\to\\folder"
+#   # env = { KEY = "value" }
+#
+# See examples/macros.example.toml for a complete file.
+"##;
+
+/// Launch settings parsed from optional command-line arguments.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LaunchConfig {
+    pub data_dir: std::path::PathBuf,
+    pub dev: bool,
+    pub bind: Option<String>,
+}
+
+/// Snapshot sent to the GUI once the listener is bound and the first pairing
+/// code is ready.
+#[derive(Debug, Clone)]
+pub struct HostInfo {
+    pub host_name: String,
+    pub host_id: String,
+    pub fingerprint: String,
+    pub addresses: Vec<String>,
+    pub data_dir: String,
+    pub mode_label: String,
+    pub ttl_secs: u64,
+    pub refresh_secs: u64,
+    pub initial_uri: String,
+    pub bind_is_loopback: bool,
+    pub port: u16,
+    pub dev: bool,
+}
+
+/// Events from the host thread to the GUI.
+#[derive(Debug)]
+pub enum HostEvent {
+    Ready(HostInfo),
+    PairingCode { uri: String },
+    Fatal(String),
+}
+
+/// A pairing request awaiting an explicit Approve/Deny in the window.
+pub struct UiApproval {
+    pub device_name: String,
+    pub address: String,
+    pub scopes: Vec<Scope>,
+    pub reply: SyncSender<bool>,
+}
+
+/// `PairingApprover` that forwards the request to the GUI and blocks the
+/// server's `spawn_blocking` task until the window answers. Dropping the reply
+/// (for example when the window closes) denies the request.
+pub struct GuiApprover {
+    tx: Sender<UiApproval>,
+}
+
+impl GuiApprover {
+    pub fn new(tx: Sender<UiApproval>) -> Self {
+        Self { tx }
+    }
+}
+
+impl PairingApprover for GuiApprover {
+    fn approve(&self, request: &ApprovalRequest) -> bool {
+        let (reply, reply_rx) = sync_channel(1);
+        let approval = UiApproval {
+            device_name: display_device_name(&request.device_name),
+            address: display_address(request.remote_addr.as_deref()),
+            scopes: request.scopes.clone(),
+            reply,
+        };
+        if self.tx.send(approval).is_err() {
+            return false;
+        }
+        reply_rx.recv().unwrap_or(false)
+    }
+}
+
+/// Handle to the host OS thread. Dropping or stopping it signals shutdown and
+/// joins the thread so the listener port is released before a retry.
+pub struct HostRuntime {
+    shutdown: Option<oneshot::Sender<()>>,
+    join: Option<JoinHandle<()>>,
+}
+
+impl HostRuntime {
+    /// Spawn the dedicated host thread. Startup failures are reported through
+    /// `events_tx` as `HostEvent::Fatal`; only thread spawn failure returns
+    /// `Err` immediately.
+    pub fn spawn(
+        launch: LaunchConfig,
+        events_tx: Sender<HostEvent>,
+        approvals_tx: Sender<UiApproval>,
+    ) -> Result<Self, String> {
+        let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
+        let join = std::thread::Builder::new()
+            .name("deck-host-runtime".to_string())
+            .spawn(move || {
+                let runtime = match tokio::runtime::Builder::new_multi_thread()
+                    .enable_all()
+                    .thread_name("deck-host-tokio")
+                    .build()
+                {
+                    Ok(runtime) => runtime,
+                    Err(error) => {
+                        let _ = events_tx.send(HostEvent::Fatal(format!(
+                            "Couldn't start the host runtime: {error}"
+                        )));
+                        return;
+                    }
+                };
+                let result = runtime.block_on(run_host(
+                    launch,
+                    events_tx.clone(),
+                    approvals_tx,
+                    shutdown_rx,
+                ));
+                if let Err(message) = result {
+                    let _ = events_tx.send(HostEvent::Fatal(message));
+                }
+                // Do not wait for in-flight provider requests when closing.
+                runtime.shutdown_background();
+            })
+            .map_err(|error| format!("Couldn't start the host thread: {error}"))?;
+        Ok(Self {
+            shutdown: Some(shutdown_tx),
+            join: Some(join),
+        })
+    }
+
+    /// Ask the host to stop and wait for the thread to finish. Any pending
+    /// approval must already have been dropped or answered by the caller.
+    pub fn stop(mut self) {
+        self.stop_inner();
+    }
+
+    fn stop_inner(&mut self) {
+        if let Some(shutdown) = self.shutdown.take() {
+            let _ = shutdown.send(());
+        }
+        if let Some(join) = self.join.take() {
+            let _ = join.join();
+        }
+    }
+}
+
+impl Drop for HostRuntime {
+    fn drop(&mut self) {
+        self.stop_inner();
+    }
+}
+
+async fn run_host(
+    launch: LaunchConfig,
+    events_tx: Sender<HostEvent>,
+    approvals_tx: Sender<UiApproval>,
+    mut shutdown_rx: oneshot::Receiver<()>,
+) -> Result<(), String> {
+    ensure_crypto_provider();
+
+    let data_dir = launch.data_dir.clone();
+    let data_dir_display = data_dir.display();
+    std::fs::create_dir_all(&data_dir)
+        .map_err(|error| format!("Couldn't create data directory {data_dir_display}: {error}"))?;
+
+    let config_path = data_dir.join("config.toml");
+    let mut config = HostConfig::load_or_create(&config_path)
+        .map_err(|error| format!("Couldn't load {}: {error}", config_path.display()))?;
+
+    let dev = launch.dev || config.host.dev;
+    config.host.dev = dev;
+    let bind = match launch.bind.as_deref().map(str::trim) {
+        Some(bind) if !bind.is_empty() => bind.to_string(),
+        _ if dev && config.host.bind == DEFAULT_BIND => DEV_BIND.to_string(),
+        _ => config.host.bind.clone(),
+    };
+
+    let macros_path = data_dir.join("macros.toml");
+    ensure_macros_file(&macros_path)
+        .map_err(|error| format!("Couldn't prepare {}: {error}", macros_path.display()))?;
+    let registry = MacroRegistry::load(&macros_path)
+        .map_err(|error| format!("Couldn't load {}: {error}", macros_path.display()))?;
+    let macros = MacroService::new(registry, MacroSettings::default());
+
+    let identity = HostIdentity::load_or_create(&data_dir, config.host.name.as_deref())
+        .map_err(|error| format!("Couldn't load or create the host identity: {error}"))?;
+    let fingerprint = identity
+        .fingerprint()
+        .map_err(|error| format!("Couldn't read the host fingerprint: {error}"))?;
+    let devices = DeviceStore::load(&data_dir)
+        .map_err(|error| format!("Couldn't load paired devices: {error}"))?;
+
+    let system_source: Box<dyn SystemSource> = if dev {
+        Box::new(MockSystemSource::new())
+    } else {
+        Box::new(NativeSystemSource::new(config.system.lhm_url.clone()))
+    };
+    let system = SystemService::start(
+        system_source,
+        Duration::from_millis(config.system.sample_interval_ms),
+    );
+
+    let adapters = if dev {
+        UsageConfig::dev_adapters()
+    } else {
+        config.usage.build_adapters()
+    };
+    let usage = UsageService::start(
+        adapters,
+        Some(data_dir.join("cache").join("usage.bin")),
+        UsageSettings::default(),
+    )
+    .await;
+
+    let input = if dev {
+        let sink: Arc<dyn InputSink> = Arc::new(MockInputSink::new());
+        InputController::new(sink)
+    } else {
+        InputController::new(platform_sink())
+    };
+
+    let ttl_secs = config.host.pairing_ttl_secs;
+    let pairing = PairingManager::new(Duration::from_secs(ttl_secs), SystemTime::now());
+    let approver: Arc<dyn PairingApprover> = Arc::new(GuiApprover::new(approvals_tx));
+    let deps = ServerDeps {
+        identity: identity.clone(),
+        devices,
+        pairing,
+        approver,
+        usage,
+        system,
+        macros,
+        input,
+    };
+    let server = Server::new(deps);
+    let pairing = server.pairing();
+
+    let listener = TcpListener::bind(&bind)
+        .await
+        .map_err(|error| format!("Couldn't listen on {bind}: {error}"))?;
+    let local_addr = listener
+        .local_addr()
+        .map_err(|error| format!("Couldn't read the listening address: {error}"))?;
+    let port = local_addr.port();
+    let bind_is_loopback = local_addr.ip().is_loopback();
+    let discovered = if bind_is_loopback {
+        Vec::new()
+    } else {
+        discover_lan_ipv4(port)
+    };
+    let addresses = advertised_addresses(&config.host, local_addr, dev, &discovered);
+
+    let initial_token = pairing.rotate_token(SystemTime::now());
+    let initial_uri = encode_pairing_uri(
+        &identity.host_id,
+        &identity.host_name,
+        &addresses,
+        &fingerprint,
+        &initial_token.token,
+    );
+    let interval = refresh_interval(ttl_secs);
+    let info = HostInfo {
+        host_name: identity.host_name.clone(),
+        host_id: identity.host_id.clone(),
+        fingerprint: fingerprint.clone(),
+        addresses: addresses.clone(),
+        data_dir: data_dir.display().to_string(),
+        mode_label: mode_label(dev).to_string(),
+        ttl_secs,
+        refresh_secs: interval.as_secs(),
+        initial_uri,
+        bind_is_loopback,
+        port,
+        dev,
+    };
+
+    tracing::info!(
+        bind = %local_addr,
+        dev,
+        data_dir = %data_dir.display(),
+        advertised = ?addresses,
+        "deck desktop host starting"
+    );
+
+    if events_tx.send(HostEvent::Ready(info)).is_err() {
+        return Ok(());
+    }
+
+    let refresh = spawn_qr_refresh(QrRefresh {
+        pairing: Arc::clone(&pairing),
+        events_tx: events_tx.clone(),
+        host_id: identity.host_id.clone(),
+        host_name: identity.host_name.clone(),
+        fingerprint,
+        addresses,
+        interval,
+    });
+
+    let result = tokio::select! {
+        _ = &mut shutdown_rx => Ok(()),
+        result = server.serve(listener) => result
+            .map_err(|error| format!("The Deck Host server stopped unexpectedly: {error}")),
+    };
+    refresh.abort();
+    result
+}
+
+struct QrRefresh {
+    pairing: Arc<PairingManager>,
+    events_tx: Sender<HostEvent>,
+    host_id: String,
+    host_name: String,
+    fingerprint: String,
+    addresses: Vec<String>,
+    interval: Duration,
+}
+
+fn spawn_qr_refresh(config: QrRefresh) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(config.interval);
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        ticker.tick().await;
+        loop {
+            ticker.tick().await;
+            let token = config.pairing.rotate_token(SystemTime::now());
+            let uri = encode_pairing_uri(
+                &config.host_id,
+                &config.host_name,
+                &config.addresses,
+                &config.fingerprint,
+                &token.token,
+            );
+            if config
+                .events_tx
+                .send(HostEvent::PairingCode { uri })
+                .is_err()
+            {
+                break;
+            }
+        }
+    })
+}
+
+fn discover_lan_ipv4(port: u16) -> Vec<String> {
+    let interfaces = match if_addrs::get_if_addrs() {
+        Ok(interfaces) => interfaces,
+        Err(error) => {
+            tracing::debug!(error = %error, "could not enumerate network interfaces");
+            return Vec::new();
+        }
+    };
+    let mut found = Vec::new();
+    for interface in interfaces {
+        let if_addrs::IfAddr::V4(v4) = interface.addr else {
+            continue;
+        };
+        if v4.ip.is_loopback() || v4.ip.is_unspecified() {
+            continue;
+        }
+        let address = format!("{}:{port}", v4.ip);
+        if !found.contains(&address) {
+            found.push(address);
+        }
+    }
+    found
+}
+
+/// Create the comment-only macros template on first run with owner-only
+/// permissions on Unix. An existing macros file is never overwritten.
+fn ensure_macros_file(path: &Path) -> Result<(), std::io::Error> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    match options.open(path) {
+        Ok(mut file) => {
+            file.write_all(MACROS_TEMPLATE.as_bytes())?;
+            file.sync_all()?;
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error),
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_request(name: &str, addr: Option<&str>) -> ApprovalRequest {
+        ApprovalRequest {
+            device_name: name.to_string(),
+            scopes: vec![
+                Scope::UsageRead,
+                Scope::SystemRead,
+                Scope::MacrosRead,
+                Scope::MacrosRun,
+                Scope::InputControl,
+            ],
+            remote_addr: addr.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn gui_approver_forwards_sanitized_request_and_returns_decision() {
+        let (tx, rx) = std::sync::mpsc::channel::<UiApproval>();
+        let approver = GuiApprover::new(tx);
+        let worker = std::thread::spawn(move || {
+            approver.approve(&sample_request(
+                "Pixel\n9 Pro",
+                Some(" 192.168.1.50:51234\n"),
+            ))
+        });
+        let approval = rx.recv().expect("approval arrives in GUI");
+        assert_eq!(approval.device_name, "Pixel 9 Pro");
+        assert_eq!(approval.address, "192.168.1.50:51234");
+        assert_eq!(approval.scopes.len(), 5);
+        approval.reply.send(true).expect("reply sends");
+        assert!(worker.join().expect("approver thread"));
+    }
+
+    #[test]
+    fn gui_approver_denies_when_reply_false_or_dropped() {
+        let (tx, rx) = std::sync::mpsc::channel::<UiApproval>();
+        let approver = Arc::new(GuiApprover::new(tx));
+        let first = Arc::clone(&approver);
+        let worker = std::thread::spawn(move || first.approve(&sample_request("Phone", None)));
+        let approval = rx.recv().expect("approval arrives");
+        assert_eq!(approval.address, "unknown address");
+        approval.reply.send(false).expect("reply sends");
+        assert!(!worker.join().expect("approver thread"));
+
+        // Dropping the pending request without replying denies.
+        let second = Arc::clone(&approver);
+        let worker = std::thread::spawn(move || second.approve(&sample_request("Phone", None)));
+        let approval = rx.recv().expect("approval arrives");
+        drop(approval);
+        assert!(!worker.join().expect("approver thread"));
+    }
+
+    #[test]
+    fn gui_approver_denies_when_gui_channel_is_closed() {
+        let (tx, rx) = std::sync::mpsc::channel::<UiApproval>();
+        drop(rx);
+        let approver = GuiApprover::new(tx);
+        assert!(!approver.approve(&sample_request("Phone", Some("10.0.0.5:1234"))));
+    }
+
+    #[test]
+    fn host_runtime_reports_bind_failure_then_starts_and_releases_port_on_retry() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let occupied = std::net::TcpListener::bind("127.0.0.1:0").expect("bind occupied port");
+        let addr = occupied.local_addr().expect("occupied addr");
+        let launch = LaunchConfig {
+            data_dir: dir.path().to_path_buf(),
+            dev: true,
+            bind: Some(addr.to_string()),
+        };
+
+        let (events_tx, events_rx) = std::sync::mpsc::channel();
+        let (approvals_tx, _approvals_rx) = std::sync::mpsc::channel();
+        let runtime = HostRuntime::spawn(launch.clone(), events_tx, approvals_tx).expect("spawn");
+        match events_rx
+            .recv_timeout(Duration::from_secs(30))
+            .expect("fatal event within timeout")
+        {
+            HostEvent::Fatal(message) => {
+                assert!(
+                    message.contains("Couldn't listen on"),
+                    "message was: {message}"
+                );
+            }
+            other => panic!("expected Fatal, got {other:?}"),
+        }
+        runtime.stop();
+
+        // Free the port, then retry exactly as the window's Retry button does.
+        drop(occupied);
+        let (events_tx, events_rx) = std::sync::mpsc::channel();
+        let (approvals_tx, _approvals_rx) = std::sync::mpsc::channel();
+        let runtime = HostRuntime::spawn(launch, events_tx, approvals_tx).expect("respawn");
+        let info = match events_rx
+            .recv_timeout(Duration::from_secs(30))
+            .expect("ready event within timeout")
+        {
+            HostEvent::Ready(info) => info,
+            other => panic!("expected Ready, got {other:?}"),
+        };
+        assert_eq!(info.addresses, vec![addr.to_string()]);
+        assert_eq!(info.port, addr.port());
+        assert!(info.bind_is_loopback);
+        assert!(info.dev);
+        assert!(info.initial_uri.starts_with("deck://pair?v=1"));
+        assert!(info.initial_uri.contains("addr=127.0.0.1%3A"));
+        assert_eq!(info.mode_label, mode_label(true));
+        assert_eq!(info.ttl_secs, 300);
+        assert_eq!(info.refresh_secs, 240);
+        assert_eq!(info.fingerprint.len(), 64);
+        assert_eq!(info.host_id.len(), 36);
+        assert_eq!(info.data_dir, dir.path().display().to_string());
+        assert!(dir.path().join("config.toml").exists());
+        assert!(dir.path().join("macros.toml").exists());
+        assert!(dir.path().join("identity").join("host.json").exists());
+
+        // The listener is live on the bound port.
+        std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(2))
+            .expect("host accepts TCP connections");
+
+        // Shutdown joins the host thread and releases the port for another try.
+        runtime.stop();
+        let rebind = std::net::TcpListener::bind(addr).expect("port released after stop");
+        drop(rebind);
+    }
+
+    #[test]
+    fn macros_template_is_created_once_with_comment_only_contents() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("nested").join("macros.toml");
+        ensure_macros_file(&path).expect("template created");
+        let contents = std::fs::read_to_string(&path).expect("read template");
+        assert_eq!(contents, MACROS_TEMPLATE);
+        assert!(contents.contains("See examples/macros.example.toml"));
+        assert!(contents.contains("timeout_secs"));
+        for line in contents.lines() {
+            let trimmed = line.trim();
+            assert!(
+                trimmed.is_empty() || trimmed.starts_with('#'),
+                "template must not define active macros: {line}"
+            );
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path)
+                .expect("metadata")
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        std::fs::write(&path, "# custom\n").expect("overwrite");
+        ensure_macros_file(&path).expect("existing file kept");
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "# custom\n");
+    }
+}

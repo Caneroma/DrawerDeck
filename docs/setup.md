@@ -21,6 +21,97 @@ the security model and limitations see [security.md](security.md).
 > local `agy` CLI and optional local LibreHardwareMonitor HTTP server), so the PC needs
 > outbound network access for those providers.
 
+## 0. Desktop app (one click)
+
+The desktop app is the primary way to run the host on Linux and Windows: it opens a native
+**Deck Host** window, starts the host in the background, shows the pairing QR code, and asks
+for **Approve**/**Deny** in the window. No terminal, flags, or separate `deck-host` process is
+needed.
+
+Build the release artifacts from the repository root on Linux (needs Rust and, for the
+Windows executable, `x86_64-w64-mingw32-gcc`; use `--linux-only` to skip Windows):
+
+```bash
+./scripts/build-desktop.sh
+```
+
+Artifacts (written to `dist/`, which is gitignored and not committed):
+
+| Platform | Path | How to launch |
+|---|---|---|
+| Linux | `dist/linux/Deck Host.desktop` | Double-click the launcher (KDE may ask once to trust/allow launching). It runs `dist/linux/deck-host` with `Terminal=false` and uses `dist/linux/deck-host.svg`. |
+| Linux | `dist/linux/deck-host` | Run the GUI binary directly (file manager or app launcher); no terminal window is needed. |
+| Windows | `dist/windows/Deck Host.exe` (same bytes as `dist/windows/deck-host.exe`) | Copy it to the Windows PC and double-click. It is a GUI-subsystem executable, so no console window opens. |
+
+On Windows with Rust installed you can also build it natively (PowerShell):
+
+```powershell
+cargo build -p deck-desktop --release
+# target\release\deck-desktop.exe
+```
+
+**First launch (no arguments):**
+
+- Opens the dark "Deck Host" window (`560x840`, resizable, minimum `460x660`) and starts the
+  host immediately in **live mode**: real usage adapters (Claude Code credentials, OpenCode Go
+  env or read-only local store, Antigravity `agy`), native PC sensors (Linux hwmon plus
+  best-effort `nvidia-smi`; optional LibreHardwareMonitor via `system.lhm_url`), real input
+  backend, and your `macros.toml`. Like the CLI live mode, it creates a `macros.toml` with a
+  comment-only template pointing to `examples/macros.example.toml`.
+- Uses the standard per-user data directory: `~/.local/share/deck` on Linux (or
+  `$XDG_DATA_HOME/deck`) and `%LOCALAPPDATA%\deck` on Windows. Files are the same as the CLI
+  (`config.toml`, `macros.toml`, `identity/host.json`, `devices.json`, `cache/usage.bin`),
+  plus a small diagnostic log `deck-desktop.log`. It never uses `.deck-dev`.
+- Binds `0.0.0.0:47653` by default (from `config.toml` on first run) and advertises the
+  discovered LAN IPv4 address(es), exactly like the CLI live mode. Allow TCP `47653` on the
+  Windows Firewall **Private** profile (section 4) the first time.
+
+**Pairing from the window:** open Deck on the phone, tap **Scan QR on PC**, and scan the QR
+shown in the window (or use **Copy link** / **Paste pairing link** with the `deck://pair?...`
+text in the darker well). When the phone's request reaches the PC, a **Pairing request** card
+appears at the top of the window listing the device name, remote address, and the requested
+access in plain names (Usage limits, PC metrics, Macros (view), Macros (run), Mouse &
+keyboard; Unspecified access), with the reminder "Only approve if you just scanned or pasted a
+pairing code from this PC." Click **Approve** to admit the phone or **Deny** to reject it —
+nothing is approved automatically. After approval the card disappears, a brief "Paired
+<name>" note appears, and the **Paired devices** card lists the phone from `devices.json`.
+The QR and link rotate automatically every `max(pairing_ttl_secs - 60, 30)` seconds (240 s
+default); each code is single-use. Closing the window stops the host, releases TCP 47653, and
+denies any pending request.
+
+**Loopback-only notice:** if the host is bound to loopback (for example when started with
+`--dev`, whose default bind is `127.0.0.1:47653`), an amber banner in the window says real
+phones cannot reach this PC and tells you to set `bind = "0.0.0.0:47653"` in `config.toml` (or
+launch with `--bind 0.0.0.0:47653`) and restart. The GUI has no `--advertise` flag; add
+`advertised_addrs` in `config.toml` if LAN discovery picks the wrong interface.
+
+**If startup fails** (for example another process already uses TCP 47653, `config.toml` or
+`macros.toml` is invalid, or the data directory is not writable), the window shows "Couldn't
+start Deck Host" with the exact error text and **Retry** / **Quit** buttons. Fix the problem
+and click Retry to try again without relaunching; Quit (or closing the window) exits. A fatal
+error after startup is shown in the same error card.
+
+**Advanced/testing flags** (optional; end users do not need them):
+
+```text
+--data-dir <PATH>   Use another data directory (config, macros, identity, devices, cache)
+--bind <ADDR>       Listen address override, e.g. 0.0.0.0:47653 or 127.0.0.1:47654
+--dev               Development only: simulated usage, sensors, and input; loopback default bind
+-h, --help          Show help
+```
+
+`--dev` is for development and testing only: it serves clearly labeled simulated usage,
+sensors, and input, and (like the CLI) switches the stock bind to `127.0.0.1:47653` when no
+`--bind` is given. The CLI (`deck-host`, section 5) remains available unchanged for terminal
+workflows and keeps writing the same data files.
+
+**Compatibility status:** Linux release was built and run on KDE Wayland here (window opened,
+host listening in dev and live-loopback modes); the `.desktop` file passes
+`desktop-file-validate`. The Windows `.exe` was cross-built with mingw and verified as a
+PE32+ GUI-subsystem binary, but its runtime, rendering, and pairing behavior have **not** been
+verified on Windows in this environment. Treat the Windows desktop flow as needing the
+hardware checks in [smoke-test.md](smoke-test.md) section 17.
+
 ## 1. Windows host prerequisites
 
 - **Rust toolchain** installed via [rustup](https://rustup.rs/) (the project baseline is
@@ -300,7 +391,11 @@ Port → TCP → 47653 → Allow the connection → Private only**. Do **not** e
 Public networks, and do not port-forward `47653` on your router. If you change `host.bind`
 to another port, allow that port instead and make sure advertised addresses include it.
 
-## 5. Run the host and pair
+## 5. Run the host and pair (CLI alternative)
+
+The desktop app in section 0 is the primary way to run the host. The CLI below remains fully
+supported, uses the same data files/credentials, and prints the same pairing QR and link in a
+terminal instead of a window.
 
 From the repository root (or wherever `deck-host.exe`/your checkout is):
 
@@ -406,6 +501,21 @@ loopback or adb reverse; for a physical phone use `--bind 0.0.0.0:47653` (and
 
 ## 7. Troubleshooting
 
+- **Desktop window says "Couldn't start Deck Host":** the card shows the exact error. For
+  `Couldn't listen on 0.0.0.0:47653: Address already in use`, another host/process owns TCP
+  47653 — close it (or set another `bind` in `config.toml`) and click **Retry**. For config or
+  macros errors, fix the named file and click **Retry**; no relaunch is needed. Diagnostics
+  are appended to `deck-desktop.log` in the data directory.
+- **Desktop window shows the amber "Loopback only" banner:** the host is bound to
+  `127.0.0.1`, so phones cannot connect. Edit `bind = "0.0.0.0:47653"` in `config.toml` (or
+  launch with `--bind 0.0.0.0:47653`), then close and reopen the window (or use **Retry** only
+  when the host is in the error state). `--dev` intentionally defaults to loopback.
+- **Desktop pairing request never appears / phone waits:** keep the Deck Host window open
+  and check its **Pairing request** card; the approval gate serializes requests, so answer
+  Approve or Deny on the current card first. Closing the window denies a pending request.
+- **Windows SmartScreen warns about `Deck Host.exe`:** the prototype executable is not code
+  signed or reputation-aged; choose "More info → Run anyway" if you trust the build source,
+  or build it yourself. Windows runtime behavior is not verified by this repository's checks.
 - **Pairing link/QR expired or rejected:** the token rotates every
   `max(pairing_ttl_secs - 60, 30)` seconds (240 s default) and expires after
   `pairing_ttl_secs`. Wait for the next QR/reprint in the host terminal (or restart the host)
@@ -420,9 +530,10 @@ loopback or adb reverse; for a physical phone use `--bind 0.0.0.0:47653` (and
   set `host.advertised_addrs` and re-pair/scan a fresh QR. Allow inbound TCP 47653 on the
   Windows Firewall **Private** profile and confirm the network profile is Private.
 - **"Denied on host":** the operator answered anything other than `y`/`yes` (or stdin
-  closed). Start pairing again with a fresh QR and approve with `y`/`yes`.
+  closed) in the CLI, or clicked **Deny** in the desktop window (closing the window while a
+  request is pending also denies). Start pairing again with a fresh QR and approve.
 - **Approval prompt seems stuck / another pairing waits:** the operator hasn't answered; the
-  pairing gate serializes approvals. Answer the prompt or restart the host.
+  pairing gate serializes approvals. Answer the prompt/card or restart the host.
 - **"Authentication failed" / stale pairing after host changes:** if the device was removed
   from `devices.json` or the stored key no longer matches, the host returns authentication
   failure. If the host identity/certificate was deleted/regenerated, the phone fails the TLS

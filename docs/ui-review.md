@@ -174,8 +174,33 @@ all fixed in the follow-up commit:
 
 ## Verification evidence
 
-- Final full `./scripts/check.sh` after adding the Linux `/dev/uinput` input backend and
-  docs updates: **PASSED** (exit 0). Rust fmt/clippy pass; Rust workspace tests: 152 passed
+- **Desktop app wave (Task 20, 2026-12-19):** full `./scripts/check.sh` after adding
+  `crates/desktop` (`deck-desktop` GUI host), packaging/scripts, and docs updates: **PASSED**
+  (exit 0). Rust fmt/clippy pass; Rust workspace tests: **177 passed** (prior 152 + 25 new
+  pure unit tests in `crates/desktop`: scope label mapping, approval sanitization, QR
+  matrix/finder patterns/runs/layout for a ~312-char URI, refresh interval, advertised-address
+  selection with loopback vs LAN discovery, CLI arg parsing, `GuiApprover` decisions/dropped
+  replies, macros template permissions, and a full `HostRuntime` bind-failure → retry → Ready
+  → stop → port-rebind test); Windows target checks:
+  `cargo check -p deck-host --target x86_64-pc-windows-gnu` and
+  `cargo check -p deck-desktop --target x86_64-pc-windows-gnu` both passed with mingw
+  16.2.0; Android JVM tests (`:app:testDebugUnitTest`): 130 passed (unchanged); Android debug
+  APK (`:app:assembleDebug`): built at `android/app/build/outputs/apk/debug/app-debug.apk`
+  (36,128,916 bytes, SHA-256
+  `2cb6c31890e05a82d474b637bfef3bc8da2c22df2037d08b86f2a9b441a17aef`, unchanged).
+  `./scripts/build-desktop.sh` built Linux release (`dist/linux/deck-host`, 26,489,192 bytes,
+  SHA-256 `d88f03dd660ce7594566e59c9009f42bb6a6a3e8fbdfcf3101c584bf84941c36`), generated the
+  `.desktop` launcher (absolute `Exec`/`Icon`, `Terminal=false`) and icon SVG, passed
+  `desktop-file-validate`, and cross-built the Windows GNU release
+  `dist/windows/Deck Host.exe` (39,217,295 bytes, SHA-256
+  `014e5d5aace10e64af12e03e06b41c69e8e6bbb5a314bfeb310c62e2874f1f8f`, PE32+ `Subsystem
+  00000002 (Windows GUI)`, imports only standard Windows system DLLs). Linux release GUI
+  smoke (temporary data dirs, loopback ports only; see addendum): window opened and rendered
+  the running state in both `--dev` (127.0.0.1:47654) and live mode (127.0.0.1:47655, config
+  + macros templates created 0600), host listened on the configured port, no stdout, exit 124
+  from `timeout`; a port-busy launch rendered the error card. Windows runtime and real-phone
+  pairing through the window were **not** run here.
+- Final full `./scripts/check.sh` (earlier, after the Linux `/dev/uinput` input backend): **PASSED** (exit 0). Rust fmt/clippy pass; Rust workspace tests: 152 passed
   (10 net new: 12 pure unit tests in `input/linux.rs` for key/modifier/button mapping,
   scroll direction, chord ordering, and US-layout ASCII text encoding/rejection, while the
   two non-Windows platform-sink tests are now gated to non-Windows/non-Linux platforms so
@@ -229,8 +254,81 @@ writable and still needs live smoke verification), reconnect after host
 loss/restart, rotation/large-font/landscape visual checks, real provider/LHM/Keystore-verified
 credentials, and any Windows runtime/terminal behavior. Those remain hardware checks below.
 
+## Desktop app (Task 20 addendum, 2026-12-19)
+
+`crates/desktop` adds a one-click native window around the existing `deck-host` server (no
+Android, protocol, core server, or CLI behavior changes). Look and feel follows the same
+"quiet precision instrument" system as the Android app and CLI:
+
+- **Window:** "Deck Host", 560x840 logical (min 460x660, resizable, scrollable), near-black
+  `#0A0F14` backdrop, `#121A22` cards with `#1C2833` hairlines and 18px radii, `#1B2630` raised
+  controls, `#5EEAD4` teal accent, `#E6EDF3` text, `#8B9AA8` muted text, semantic
+  green/amber/red. No font or image assets are bundled; the brand mark and app icon are drawn
+  in code.
+- **Header:** teal 3-bar brand tile, tracked `DECK HOST` micro label, "Connect your phone to
+  this PC", status pill (green `Running` / amber `Starting` / red `Stopped`), large host name,
+  status row with green dot + `Running` + primary address in monospace (`+N more` when
+  multiple addresses), and a mode chip (`Live — real providers and PC sensors` with teal dot,
+  or `Development — simulated usage, sensors, and input` with amber dot). Hovering `DECK
+  HOST` reveals host id and SHA-256 fingerprint.
+- **Starting:** calm card with a small teal spinner, "Starting Deck Host…", and the data dir.
+- **Pairing card:** "Pair a phone" heading with `Code refreshes every Ns`, amber loopback
+  warning when bound to loopback (tells the user to set `bind = "0.0.0.0:47653"` in
+  `config.toml` or launch with `--bind 0.0.0.0:47653` and restart), or the LAN/firewall hint
+  in live non-loopback mode; a centered crisp QR code (white rounded tile, ≥4-module quiet
+  zone, black modules on integer cell sizes, ~292-324 px at default width), three numbered
+  teal-circle steps, a darker selectable monospace URI well, a **Copy link** button with
+  brief `Copied` feedback, and the rotation/single-use note. A long URI (~300+ chars) wraps
+  in the well and still keeps 4 px modules at the minimum window width.
+- **Pairing request card:** appears at the top of the content (above the pairing card) with
+  an amber 1.5px border, tracked amber `PAIRING REQUEST` label, "Waiting for your decision",
+  title "Pairing request", Device / Address / Access rows (access listed with teal dots in
+  human-readable names), an amber-tinted trust-cue inset ("Only approve if you just scanned
+  or pasted a pairing code from this PC."), and large equal-width **Approve** (teal fill,
+  dark ink) and **Deny** (dark red fill, red text) buttons; extra queued requests show "N more
+  requests are waiting." Buttons use scoped state visuals so hover/press feedback stays
+  intact. When a card arrives the GUI requests an immediate repaint and scrolls the card
+  into view even if the user had scrolled down.
+- **Paired devices card:** "Paired devices" heading with a count badge, a transient green
+  "Paired <name>" line after an approval, empty state "No phones paired yet.", subtle red
+  error line if `devices.json` cannot be read, and rows with a green dot, sanitized device
+  name, and right-aligned monospace `Paired YYYY-MM-DD` (UTC). Read-only; no keys shown.
+- **Error card:** red `Stopped` pill, "Not running", red-tinted card "Couldn't start Deck
+  Host", subtitle "Deck Host is not running. Fix the problem below, then choose Retry.",
+  selectable exact error text in a dark well, and **Retry** (teal) / **Quit** buttons.
+- **Footer:** "Closing this window stops the host." Always visible beneath the cards.
+
+Local visual verification (KDE Wayland, 125%/1.2 scale, temporary data dirs and loopback
+ports only; screenshots kept out of the repo):
+
+- Release build, `--dev` with config bind `127.0.0.1:47654`: rendered the Running state,
+  Development mode chip, amber loopback banner, crisp QR, three steps, URI well, Copy link,
+  refresh note, paired devices card (with a synthetic `devices.json` in the temp dir), and
+  footer; host listened on 47654.
+- Release build, live mode with `--bind 127.0.0.1:47655`: rendered `Live — real providers and
+  PC sensors`; config/macros templates and identity created with owner-only permissions.
+- Port-busy launch (debug build, TCP 47654 occupied): rendered the error card with
+  "Couldn't listen on 127.0.0.1:47654: Address already in use (os error 98)" and Retry/Quit.
+- Pairing request card: rendered with a temporary debug-only injected pending approval (and a
+  synthetic `devices.json`) to verify layout, colors, access list, and trust cue; the
+  injection was removed before commit and is not part of the shipped app. The real
+  `GuiApprover` channel and decision behavior are covered by unit tests, and the real server
+  invokes it through the unchanged pairing gate; a phone-driven click-through was not done
+  here.
+
+Not verified here: Windows runtime/window rendering of `dist/windows/Deck Host.exe` (only the
+GNU cross-build and PE subsystem check ran), real mouse clicks on Approve/Deny/Copy link/Retry
+or the window close button, OS clipboard integration beyond the egui clipboard command, a real
+phone scanning the window QR and pairing through the card, and pairwise behavior on multi-monitor
+or fractional-scaling setups other than the one KDE session used for the smoke run.
+
 ## Not verified here (needs real hardware)
 
+- **Desktop app on Windows and real-phone pairing through the window:** the Linux release
+  binary was smoke-launched to a running window on KDE Wayland; the Windows PE was
+  cross-built only. Real-phone QR scan from the window, clicking Approve/Deny/Copy link/Retry,
+  closing via the window button, and Windows rendering/firewall/provider behavior remain
+  hardware checks (`docs/smoke-test.md` section 17).
 - **Broader Android visual/device QA:** the initial 1440x3168 Android 16 USB smoke baseline
   above passed, but large-font wrapping, landscape/rotation, 320-360dp small-screen layouts,
   edge-to-edge in all orientations, contrast over live camera frames, camera QR scanning, IME
