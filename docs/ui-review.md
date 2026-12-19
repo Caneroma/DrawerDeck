@@ -129,8 +129,25 @@ Macros are a grid of square keys, sized by `macroGridSpec`:
 - Key grids on the keyboard use 3 columns below 480 dp of width, 4 columns from 480 to 719 dp and 6
   columns from 720 dp. The width is the width of the grid's own pane.
 - Usage cards are in columns at least 300 dp wide, so landscape phones show two columns.
-- System tiles are two across on phones (150 dp minimum tile width). Sensor groups and storage are in
-  columns at least 320 dp wide.
+- System cards are in columns at least 340 dp wide. Portrait phones show one column.
+
+### System page
+
+- Essentials come first: CPU (load with the sparkline, and the package or Tctl temperature), GPU
+  (only when the host reports GPU data), Memory, Storage (one meter per volume, and the hottest drive
+  temperature) and Network (down and up rates). The footer shows host name, OS and uptime.
+- Each sensor is assigned to a hardware section by `classifySensor`, which reads the lower-cased
+  group and label text. Fans go to CPU or GPU when their label says so, and to Cooling otherwise.
+- Every other sensor sits in one collapsed "Other sensors" card with its count. Expanded, it lists the
+  sensors in sub-groups named CPU, GPU, Memory, Storage, Network, Cooling and Board and power. Every
+  sensor and disk appears in exactly one place.
+- Temperature colours: below 70 C is cream, 70 C up to 85 C is amber (`DeckWarning`), and 85 C or more
+  is red (`DeckDanger`). NaN, infinite and negative readings count as normal. Lime is never used for a
+  temperature.
+- Wide screens: cards flow into two or three columns. The CPU card spans the full width in landscape
+  when there are fewer than three cards. The Other card and the footer always span the full width.
+- The grouping and the colour bands are covered by JVM tests. The layout has not been checked on a
+  phone or an emulator.
 
 ### Desktop window
 
