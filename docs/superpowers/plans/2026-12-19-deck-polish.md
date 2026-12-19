@@ -380,6 +380,26 @@
 
 ---
 
+### Task 19: Desktop fonts that really render as Funnel and Martian Mono (user report)
+
+**Why:** The user says the desktop window shows default fonts. The fonts are already embedded with `include_bytes!` (no download is needed, and egui never reads system fonts), but they are VARIABLE fonts whose default instance is weight 300 for Funnel (egui's `ab_glyph` cannot select variation axes), so text renders thin and generic, headings cannot be medium or semibold, and some symbols fall back to egui's built-in fonts.
+
+**Files:** new `scripts/gen-static-fonts.py`, new `packaging/fonts/static/*.ttf` (generated, committed), `crates/desktop/src/theme.rs` plus call sites in `app.rs`, `checks.rs`, `devices_card.rs`, `settings_card.rs` and any new column files from Task 18, tests, short note in `docs/ui-review.md`.
+
+**Requirements:**
+1. `scripts/gen-static-fonts.py` (Python with fontTools, which is installed, using `fontTools.varLib.instancer.instantiateVariableFont` with `inplace=False`): from `packaging/fonts/funnel-sans-v3-latin.ttf` produce static instances at wght 400, 500 and 600; from `funnel-display-v3-latin.ttf` at 500 and 600; from `martian-mono-v6-latin.ttf` at 400 and 500 (keep its wdth axis at default). Set sensible name records (family `Funnel Sans`, style `Regular` / `Medium` / `SemiBold`; unique full names) and drop the variation tables. Write to `packaging/fonts/static/<name>-<weight>.ttf`, deterministic, re-runnable. The variable originals stay (Android uses them). Keep the OFL licence files beside them and mention the static files in `packaging/fonts/` licence notes if there is a README (do not invent one if there is none).
+2. `theme.rs`: embed the seven static files and register each as its own `FontData`. Families: `Proportional` = Funnel Sans 400; named families `sans-medium` (500) and `sans-semibold` (600); `display` = Funnel Display 600 for the host name and large headings and `display-medium` (500) for card titles; `Monospace` = Martian Mono 400 and `mono-medium` (500). Each family lists egui's default fonts after ours as fallback. Public helpers next to the existing `display(size)`: `sans_medium(size)`, `sans_semibold(size)`, `display_medium(size)`, `mono_medium(size)`. Use the proper weights at the call sites: card titles medium, button labels medium, status text and micro labels as designed, body regular. Do not change colours or sizes except where a weight change forces a different size to keep the same visual width (mono labels are wide).
+3. Symbols the fonts lack (`→ ← ✓ ✕ ▸ ✔`): find every use in the desktop crate's UI strings; replace with plain text or with shapes painted via egui `Painter` (a small check mark and cross drawn with line segments, a chevron) so nothing depends on fallback fonts. Keep `·` (present) and `°`.
+4. Tests: `theme.rs` unit tests that (a) the first entry of Proportional, Monospace, every named family is one of our font keys, (b) the font data registered are the static files (compare lengths with `include_bytes!` constants), (c) a coverage check over all printable ASCII plus `· ° … ×` for the three base fonts using whatever glyph query egui 0.38 offers on a headless `egui::Context` after `install`, or, if that is not feasible headlessly, a small table-driven check with `ttf-parser` only if it is already in `Cargo.lock` as a dependency of egui (do not add crates; otherwise rely on fontTools in the generator script to assert coverage and print the result).
+5. Visual proof: build and run the window in a container under Xvfb as in Tasks 10 and 18 (packaging/verify harness) and capture a screenshot, plus a 2x zoomed crop of a region with headings, body text and the mono address so the glyph shapes are visible (ImageMagick `convert -crop ... -scale 200%`). Look at them yourself and state in the report which font each text role renders in (identify Funnel by its shapes, for example the single-storey `a` is NOT Funnel's, compare against the phone screenshots listed in the report of Task 10 and the TTF specimens you can render with fontTools or PIL if available). Also render the same crop with the OLD variable fonts (git stash or a flag) for a before and after comparison and describe the difference.
+6. After code and tests pass, rebuild the Linux and Windows desktop artifacts with `./scripts/build-desktop.sh --no-smoke` so `dist/` contains the final window (this also picks up Task 18's layout), and put the sha256 sums in the report. Do not install anything on the host.
+
+**Verify:** Rust gate with both Windows checks.
+
+**Commit:** `desktop: static font weights so Funnel and Martian Mono render as designed`
+
+---
+
 ### Task 16: Documentation and honesty pass
 
 **Files:** `README.md`, `docs/{setup,development,security,smoke-test,ui-review}.md`, `docs/compatibility.md` (from Task 7), `AGENTS.md` (layout and commands only), `examples/*`.
