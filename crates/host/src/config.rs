@@ -1,0 +1,215 @@
+//! Host configuration file structure, defaults, and load/create behavior.
+
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::HostError;
+use crate::system::SystemConfig;
+use crate::usage::UsageConfig;
+
+/// Default TCP address the host binds to outside of `--dev`.
+pub const DEFAULT_BIND: &str = "0.0.0.0:47653";
+/// Default pairing token lifetime in seconds.
+pub const DEFAULT_PAIRING_TTL_SECS: u64 = 300;
+
+/// Default contents written when the host config file does not exist yet.
+pub const DEFAULT_CONFIG_TOML: &str = r#"# Deck host configuration.
+# Command-line flags override matching values in this file.
+
+[host]
+# name = "Deck Host"
+bind = "0.0.0.0:47653"
+advertised_addrs = []
+pairing_ttl_secs = 300
+dev = false
+
+[usage.claude]
+enabled = true
+poll_secs = 60
+
+[usage.opencode]
+enabled = true
+poll_secs = 30
+api_key_env = "OPENCODE_API_KEY"
+
+[usage.antigravity]
+enabled = true
+poll_secs = 60
+command = "agy"
+
+[system]
+sample_interval_ms = 1000
+# lhm_url = "http://127.0.0.1:8085/data.json"
+"#;
+
+/// Top-level host configuration file.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct HostConfig {
+    pub host: HostSection,
+    pub usage: UsageConfig,
+    pub system: SystemConfig,
+}
+
+/// Host identity, listen, and pairing settings.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HostSection {
+    pub name: Option<String>,
+    pub bind: String,
+    pub advertised_addrs: Vec<String>,
+    pub pairing_ttl_secs: u64,
+    pub dev: bool,
+}
+
+impl Default for HostSection {
+    fn default() -> Self {
+        Self {
+            name: None,
+            bind: DEFAULT_BIND.to_string(),
+            advertised_addrs: Vec::new(),
+            pairing_ttl_secs: DEFAULT_PAIRING_TTL_SECS,
+            dev: false,
+        }
+    }
+}
+
+impl HostConfig {
+    /// Load the config at `path`. If the file is missing, create it with the
+    /// default TOML template and return the parsed defaults.
+    pub fn load_or_create(path: &Path) -> Result<Self, HostError> {
+        let text = match fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                write_new_file(path, DEFAULT_CONFIG_TOML.as_bytes())?;
+                DEFAULT_CONFIG_TOML.to_string()
+            }
+            Err(error) => return Err(HostError::Io(error)),
+        };
+        Self::from_toml(&text)
+            .map_err(|error| HostError::Config(format!("invalid config file: {error}")))
+    }
+
+    /// Parse a config from TOML text.
+    pub fn from_toml(text: &str) -> Result<Self, HostError> {
+        toml::from_str(text).map_err(|error| HostError::Config(format!("invalid config: {error}")))
+    }
+}
+
+/// Create a new file (and parent directory) with owner-only permissions on
+/// Unix, failing if the file already exists.
+pub(crate) fn write_new_file(path: &Path, bytes: &[u8]) -> Result<(), HostError> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)?;
+    }
+
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_match_contract() {
+        let config = HostConfig::default();
+        assert_eq!(config.host.name, None);
+        assert_eq!(config.host.bind, "0.0.0.0:47653");
+        assert!(config.host.advertised_addrs.is_empty());
+        assert_eq!(config.host.pairing_ttl_secs, 300);
+        assert!(!config.host.dev);
+        assert_eq!(config.usage.claude.poll_secs, 60);
+        assert_eq!(config.usage.opencode.poll_secs, 30);
+        assert_eq!(config.usage.antigravity.poll_secs, 60);
+        assert_eq!(config.system.sample_interval_ms, 1000);
+        assert_eq!(config.system.lhm_url, None);
+
+        let parsed = HostConfig::from_toml(DEFAULT_CONFIG_TOML).expect("default kernel parses");
+        assert_eq!(parsed.host.bind, config.host.bind);
+        assert_eq!(parsed.host.pairing_ttl_secs, 300);
+        assert!(!parsed.host.dev);
+        assert_eq!(parsed.system.sample_interval_ms, 1000);
+        assert_eq!(parsed.usage.opencode.api_key_env, "OPENCODE_API_KEY");
+    }
+
+    #[test]
+    fn missing_file_is_created_and_reloaded() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("nested").join("config.toml");
+        let loaded = HostConfig::load_or_create(&path).expect("created config loads");
+        assert_eq!(loaded.host.bind, "0.0.0.0:47653");
+        assert!(path.exists());
+        let contents = fs::read_to_string(&path).expect("read config");
+        assert_eq!(contents, DEFAULT_CONFIG_TOML);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&path).expect("metadata").permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        let reloaded = HostConfig::load_or_create(&path).expect("reloads");
+        assert_eq!(reloaded.host.bind, "0.0.0.0:47653");
+    }
+
+    #[test]
+    fn custom_values_and_missing_sections_use_defaults() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("config.toml");
+        fs::write(
+            &path,
+            r#"
+[host]
+name = "Workstation"
+bind = "127.0.0.1:9999"
+advertised_addrs = ["192.168.1.4:9999"]
+pairing_ttl_secs = 120
+dev = true
+
+[system]
+lhm_url = "http://127.0.0.1:8085/data.json"
+"#,
+        )
+        .expect("write config");
+        let config = HostConfig::load_or_create(&path).expect("parses custom config");
+        assert_eq!(config.host.name.as_deref(), Some("Workstation"));
+        assert_eq!(config.host.bind, "127.0.0.1:9999");
+        assert_eq!(
+            config.host.advertised_addrs,
+            vec!["192.168.1.4:9999".to_string()]
+        );
+        assert_eq!(config.host.pairing_ttl_secs, 120);
+        assert!(config.host.dev);
+        assert_eq!(config.system.sample_interval_ms, 1000);
+        assert_eq!(
+            config.system.lhm_url.as_deref(),
+            Some("http://127.0.0.1:8085/data.json")
+        );
+        assert_eq!(config.usage.claude.poll_secs, 60);
+    }
+
+    #[test]
+    fn invalid_toml_is_a_config_error() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "this is not toml = [").expect("write config");
+        let error = HostConfig::load_or_create(&path).expect_err("rejects invalid config");
+        assert!(matches!(error, HostError::Config(_)));
+    }
+}

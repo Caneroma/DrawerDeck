@@ -7,8 +7,12 @@ publish = false
 [dependencies]
 async-trait = "0.1"
 base64 = "0.22"
+clap = { version = "4", features = ["derive"] }
 deck-protocol = { path = "../protocol" }
+dirs = "7"
+futures-util = "0.3"
 hex = "0.4"
+if-addrs = "0.16"
 p256 = { version = "0.13", features = ["ecdsa", "pkcs8", "pem"] }
 prost = "0.14.6"
 qrcode = { version = "0.14", default-features = false }
@@ -24,8 +28,11 @@ sysinfo = "0.33"
 thiserror = "2"
 time = { version = "0.3", features = ["parsing"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "process", "fs", "io-util", "net"] }
+tokio-rustls = "0.26"
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 toml = "0.8"
 tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
