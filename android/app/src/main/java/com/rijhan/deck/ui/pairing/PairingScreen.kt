@@ -88,7 +88,7 @@ fun PairingScreen(
                     color = DeckText,
                 )
                 Text(
-                    text = "Your PC's usage, system, and macros — controlled from your phone.",
+                    text = "Your PC's usage, system, and macros, controlled from your phone.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = DeckMuted,
                     modifier = Modifier.padding(top = DeckSpacing.xs),
