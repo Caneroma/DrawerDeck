@@ -357,6 +357,29 @@
 
 ---
 
+### Task 18: Desktop window, landscape two-column layout (user request)
+
+**Why:** The Deck Host window is a single 560 by 840 portrait column, so on a PC it looks like a phone app in a window. Use a landscape layout that uses the space.
+
+**Files:** `crates/desktop/src/{app,main,theme,checks,devices_card,settings_card}.rs` plus a new `crates/desktop/src/layout.rs` for pure layout logic and its tests; `docs/ui-review.md` (short subsection), `README.md` screenshot caption only if it describes the window size.
+
+**Requirements:**
+1. Default window 1120 by 700 logical pixels, minimum 880 by 560 (was 560 by 840 and minimum 460 by 660). Keep it resizable and keep the icon, title, app id and close behaviour.
+2. Pure layout function in `layout.rs`: `fn layout_mode(width: f32) -> LayoutMode` with `Wide` (width at least 860), and `Narrow` (below 860, the existing single centred column with a maximum content width of 560, scrolling vertically, behaves exactly as today). Add `fn column_widths(total: f32, gap: f32) -> (f32, f32)` for the wide layout: left column about 40 percent (clamped between 340 and 460), right column the rest. Unit tests for the thresholds (859 narrow, 860 wide), the clamps at 880, 1120 and 1920 widths, and that left + gap + right never exceeds total.
+3. Wide layout, two independently scrolling columns with 20 px outer padding and a 20 px gap:
+   - Left column (control and status): brand tile, `DECK HOST` micro label and the sub line; host name; status row (dot, `Running`, address, `+N more`); mode chip; the Checks card (collapses to `Ready to pair` when all is well); Settings card; Paired devices card.
+   - Right column (pairing): the pairing request card on top when one is pending (amber border, same content and buttons, scrolls into view when it appears as today), then the `Pair a phone` card with the QR code as the dominant element. Size the QR to the space: the largest integer-module square that fits `min(right column inner width, available height minus the heading and the steps area)` while never going below the existing minimum module size and always keeping the white tile with a 4-module quiet zone; steps and the link well sit beside or below the QR depending on room (if the right column inner width is at least 560 px, place the three numbered steps and the copy-link well to the right of the QR with the QR on the left; otherwise stack as today). `Copy link` stays under the link well.
+   - A slim footer across the full width under both columns: `Closing this window stops the host.` or the background-run note, plus the `Quit Deck Host` button on the right (move the Quit button here in wide mode; keep today's placement in narrow mode).
+4. Status pill `Running` stays top right of the left column header. The error card (`Couldn't start Deck Host`, Retry, Quit) and the starting card (spinner) are shown full width centred with a maximum width of 640 px in wide mode, in place of the two columns.
+5. Keep every behaviour, string, colour token and existing test. Move code, do not rewrite behaviour. If `app.rs` becomes unwieldy, extract the two column bodies into functions in new files (`left_column.rs`, `right_column.rs`) rather than growing `app.rs`.
+6. Screenshots are required, taken the way Task 10 did (release or debug binary in a container under Xvfb, the earlier harness in `packaging/verify/`, `--dev` mode with a loopback bind so the amber warning also shows): at 1120 by 700 (default), 880 by 560 (minimum), 1600 by 900 and 560 by 840 (narrow fallback). Look at them yourself, fix anything off (clipped text, QR too small, uneven columns), and list the paths in the report. A simulated pending pairing request is not required; say whether you verified that layout.
+
+**Verify:** Rust gate with both Windows checks.
+
+**Commit:** `desktop: landscape two-column window layout`
+
+---
+
 ### Task 16: Documentation and honesty pass
 
 **Files:** `README.md`, `docs/{setup,development,security,smoke-test,ui-review}.md`, `docs/compatibility.md` (from Task 7), `AGENTS.md` (layout and commands only), `examples/*`.
