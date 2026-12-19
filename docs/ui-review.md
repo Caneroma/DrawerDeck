@@ -72,20 +72,36 @@ Portrait (width at most height):
   connection is ready, and a Pages button with a 48 dp touch target.
 - Content, filling the remaining height.
 - Bottom tab bar on a 1 dp hairline edge. The default tabs are Usage, Macros, System, Touchpad and
-  Keyboard. When the widest label fits one equal slot, every tab takes the same width. Otherwise the
-  bar scrolls horizontally and centres the selected tab. The tab bar is hidden while the keyboard
-  (IME) is open.
+  Keyboard. Every tab shows an icon (see Icon tabs). When the count times 56 dp fits the width, every
+  tab takes the same width. Otherwise the bar scrolls horizontally with 64 dp tabs and centres the
+  selected tab. The tab bar is hidden while the keyboard (IME) is open.
 
 Landscape (width greater than height):
 
-- Left rail, 112 dp wide, with the tabs in 48 dp rows and a 2 dp indicator on the left edge. The Pages
+- Left rail, 88 dp wide, with the tabs in 48 dp rows and a 2 dp indicator on the left edge. The Pages
   button sits at the bottom of the rail.
 - A status strip above the content, 36 dp high, or 28 dp when the height is below 480 dp. It holds the
   host name, the connection pill and the round-trip time.
 
 Layout decisions are in pure functions with unit tests: `DeckLayout` (`isLandscape`,
-`isCompactHeight`), `tabsFitSideBySide`, `tabScrollTarget`, `columnsFor` and
+`isCompactHeight`), `tabsFitEqualWeight`, `tabScrollTarget`, `columnsFor` and
 `touchpadArrangement`.
+
+### Icon tabs
+
+Tabs and rail items use a 24 dp outline icon per page type instead of an uppercase label. The icons
+are vector drawables in `res/drawable/ic_tab_*.xml`, tinted lime when selected and muted otherwise.
+
+- Selected: the icon in lime, the page title under it in Martian Mono 10 sp, lime, on one line. The
+  title slot is 12 dp high on every tab, so the icon does not move when the selection changes.
+- Unselected: the icon only.
+- Macro group pages use the grid icon with a plus sign, and show their title when selected.
+- Each tab has the page title as its content description, the `Tab` role and `selected` state. The
+  selected tab also shows its title and the lime indicator, so colour is not the only cue.
+- The fit rule: every tab takes an equal share when the count times 56 dp fits the bar. Otherwise the
+  bar scrolls with 64 dp tabs. The rail is 88 dp wide with 12 dp inner padding, and a title longer
+  than the rail is ellipsised to one line.
+- Nothing here animates beyond the existing colour fade on press and selection.
 
 ### Macro key grid
 

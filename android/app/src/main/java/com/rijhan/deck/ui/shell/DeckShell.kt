@@ -37,11 +37,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -52,7 +54,8 @@ import com.rijhan.deck.ui.components.ConnectionPill
 import com.rijhan.deck.ui.components.pressScale
 import com.rijhan.deck.ui.layout.rememberDeckLayout
 import com.rijhan.deck.ui.layout.tabScrollTarget
-import com.rijhan.deck.ui.layout.tabsFitSideBySide
+import com.rijhan.deck.ui.layout.TAB_SCROLL_WIDTH_DP
+import com.rijhan.deck.ui.layout.tabsFitEqualWeight
 import com.rijhan.deck.ui.theme.DeckHairline
 import com.rijhan.deck.ui.theme.DeckMono
 import com.rijhan.deck.ui.theme.DeckMonoSmall
@@ -67,17 +70,17 @@ private val HeaderHeight = 56.dp
 private val StatusStripHeight = 36.dp
 private val StatusStripCompactHeight = 28.dp
 private val TabBarHeight = 56.dp
-private val RailWidth = 112.dp
+private val RailWidth = 88.dp
 private val RailTabHeight = 48.dp
 private val IndicatorThickness = 2.dp
-private val TabHorizontalPadding = DeckSpacing.md
-private val RailInnerPadding = DeckSpacing.lg
+private val TabLabelSlotHeight = 12.dp
+private val RailInnerPadding = DeckSpacing.md
 
 private val TabLabelStyle = TextStyle(
     fontFamily = DeckMono,
     fontWeight = FontWeight.Medium,
     fontSize = 10.sp,
-    lineHeight = 14.sp,
+    lineHeight = 12.sp,
     letterSpacing = 0.3.sp,
 )
 
@@ -234,13 +237,6 @@ private fun DeckTabBar(
     onSelect: (PageConfig) -> Unit,
 ) {
     val density = LocalDensity.current
-    val textMeasurer = rememberTextMeasurer()
-    val tabPaddingPx = with(density) { TabHorizontalPadding.roundToPx() }
-    val labelPx = remember(tabs, density, textMeasurer) {
-        tabs.map { page ->
-            textMeasurer.measure(page.title.uppercase(Locale.US), TabLabelStyle).size.width
-        }
-    }
     val scrollState = rememberScrollState()
     Column(modifier = Modifier.fillMaxWidth()) {
         Box(
@@ -254,21 +250,19 @@ private fun DeckTabBar(
                 .fillMaxWidth()
                 .background(DeckSurface),
         ) {
+            val availableDp = maxWidth.value.toInt()
+            val fits = tabsFitEqualWeight(tabs.size, availableDp)
             val availablePx = with(density) { maxWidth.roundToPx() }
-            val widestLabelPx = labelPx.maxOrNull() ?: 0
-            val fits = tabsFitSideBySide(List(labelPx.size) { widestLabelPx }, availablePx)
-            val tabWidthsPx = labelPx.map { labelWidth ->
-                if (fits) labelWidth else labelWidth + 2 * tabPaddingPx
-            }
+            val scrollTabPx = with(density) { TAB_SCROLL_WIDTH_DP.dp.roundToPx() }
             val selectedIndex = tabs.indexOfFirst { it.id == selectedId }
-            LaunchedEffect(selectedIndex, fits, availablePx, tabWidthsPx) {
+            LaunchedEffect(selectedIndex, fits, availablePx) {
                 if (!fits && selectedIndex >= 0) {
                     scrollState.scrollTo(
                         tabScrollTarget(
-                            tabStartPx = tabWidthsPx.take(selectedIndex).sum(),
-                            tabWidthPx = tabWidthsPx[selectedIndex],
+                            tabStartPx = selectedIndex * scrollTabPx,
+                            tabWidthPx = scrollTabPx,
                             viewportPx = availablePx,
-                            contentPx = tabWidthsPx.sum(),
+                            contentPx = tabs.size * scrollTabPx,
                         ),
                     )
                 }
@@ -284,8 +278,11 @@ private fun DeckTabBar(
                         page = page,
                         selected = page.id == selectedId,
                         onSelect = onSelect,
-                        horizontalPadding = if (fits) 0.dp else TabHorizontalPadding,
-                        modifier = if (fits) Modifier.weight(1f) else Modifier,
+                        modifier = if (fits) {
+                            Modifier.weight(1f)
+                        } else {
+                            Modifier.width(TAB_SCROLL_WIDTH_DP.dp)
+                        },
                     )
                 }
             }
@@ -298,14 +295,13 @@ private fun DeckTab(
     page: PageConfig,
     selected: Boolean,
     onSelect: (PageConfig) -> Unit,
-    horizontalPadding: Dp,
     modifier: Modifier,
 ) {
     val interaction = remember(page.id) { MutableInteractionSource() }
-    val textColor by animateColorAsState(
+    val tint by animateColorAsState(
         targetValue = if (selected) DeckPrimary else DeckMuted,
         animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
-        label = "tabText",
+        label = "tabIcon",
     )
     Box(
         modifier = modifier
@@ -316,23 +312,51 @@ private fun DeckTab(
                 }
             }
             .pressScale(interaction)
+            .semantics(mergeDescendants = true) { contentDescription = page.title }
             .selectable(
                 selected = selected,
                 interactionSource = interaction,
                 indication = LocalIndication.current,
                 role = Role.Tab,
                 onClick = { onSelect(page) },
-            )
-            .padding(horizontal = horizontalPadding),
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = page.title.uppercase(Locale.US),
-            style = TabLabelStyle,
-            color = textColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        PageIconStack(page = page, selected = selected, tint = tint)
+    }
+}
+
+/**
+ * Icon with the page title under it. The title slot has a fixed height so the
+ * icon stays put when the selection moves. Only the selected page draws a title.
+ */
+@Composable
+private fun PageIconStack(
+    page: PageConfig,
+    selected: Boolean,
+    tint: Color,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        PageIcon(type = page.type, tint = tint)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(TabLabelSlotHeight),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) {
+                Text(
+                    text = page.title.uppercase(Locale.US),
+                    style = TabLabelStyle,
+                    color = DeckPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 
@@ -391,10 +415,10 @@ private fun RailTab(
     onSelect: (PageConfig) -> Unit,
 ) {
     val interaction = remember(page.id) { MutableInteractionSource() }
-    val textColor by animateColorAsState(
+    val tint by animateColorAsState(
         targetValue = if (selected) DeckPrimary else DeckMuted,
         animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
-        label = "railTabText",
+        label = "railTabIcon",
     )
     Box(
         modifier = Modifier
@@ -406,6 +430,7 @@ private fun RailTab(
                 }
             }
             .pressScale(interaction)
+            .semantics(mergeDescendants = true) { contentDescription = page.title }
             .selectable(
                 selected = selected,
                 interactionSource = interaction,
@@ -414,15 +439,9 @@ private fun RailTab(
                 onClick = { onSelect(page) },
             )
             .padding(horizontal = RailInnerPadding),
-        contentAlignment = Alignment.CenterStart,
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = page.title.uppercase(Locale.US),
-            style = TabLabelStyle,
-            color = textColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        PageIconStack(page = page, selected = selected, tint = tint)
     }
 }
 
