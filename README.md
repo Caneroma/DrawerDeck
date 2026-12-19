@@ -3,8 +3,10 @@
 Deck turns an Android phone into a command center for a Windows PC over the local network.
 It shows live Claude, OpenCode, and Antigravity usage limits, live PC health, host-owned
 macros, a touchpad, and a phone-keyboard bridge. Pairing uses a QR code, a pinned
-self-signed TLS certificate, and explicit approval on the PC. Everything stays on the LAN:
-there is no cloud service, relay, account system, or remote access.
+self-signed TLS certificate, and explicit approval on the PC. Phone↔PC control traffic stays
+on the LAN: there is no Deck relay, cloud account service, or remote access. The PC host
+itself makes outbound HTTPS requests to the configured Claude and OpenCode provider APIs, and
+optionally runs the local `agy` CLI and reads a local LibreHardwareMonitor web server.
 
 > **Prototype status:** local-only repository, no git remote. The current work is the
 > functional prototype; a final UI polish pass is planned separately and has not happened
@@ -27,8 +29,11 @@ there is no cloud service, relay, account system, or remote access.
   timeout/process-tree kill, and the latest run's bounded output tail. Phones only receive
   macro metadata, never commands, arguments, working directories, or env values.
 - **Touchpad page:** one-finger drag to move, one-finger tap for left click, two-finger tap
-  for right click, two-finger drag for scroll, Left/Right buttons, and drag lock that releases
-  on page leave or disconnect.
+  for right click, two-finger drag for scroll, Left/Right buttons, and drag lock. Leaving the
+  page or switching tabs while still connected sends a left-button-up, but if the connection
+  drops or the app is killed mid-drag that release cannot be delivered (known prototype
+  limitation: the host has no release-on-disconnect state). After reconnecting, tap **Left**
+  once to send a left down+up and clear a stuck held button.
 - **Keyboard page:** local text buffer with Send/Backspace, special-key grid, and common
   shortcuts. On Windows the host injects input with `SendInput`; Linux builds use an
   unsupported sink outside `--dev`.
@@ -69,7 +74,8 @@ cargo run -p deck-host -- --dev --data-dir .deck-dev --bind 127.0.0.1:47653
 ```
 
 On first run this creates `.deck-dev/config.toml`, `.deck-dev/macros.toml` (with two sample
-dev macros), the host identity, and an empty device store. It prints a terminal QR code and
+dev macros), and the host identity; the device store starts as an in-memory empty device list
+and is written to `devices.json` only after the first successful pairing. It prints a terminal QR code and
 the raw `deck://pair?...` link, then waits. When the phone submits a pairing request, the
 terminal prompts `Approve "<name>" requesting ... from <addr>? [y/N]`; type `y` or `yes` plus
 Enter to approve, anything else (or EOF) denies. Stop the host with Ctrl+C.
@@ -105,9 +111,11 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 ### Pairing a phone
 
 1. Start `deck-host` (dev or real mode) so it prints the QR and pairing link.
-2. Open Deck on the phone and tap **Scan QR on PC**. Grant camera permission when asked,
-   or use **Paste pairing link** with the raw `deck://pair?...` URI. The scanner accepts only
-   valid Deck pairing links; malformed links are rejected with an error.
+2. Open Deck on the phone and tap **Scan QR on PC**. That opens the in-app **Allow camera**
+   screen; tapping **Allow camera** triggers the system permission prompt, and granting it
+   shows the camera preview. Alternatively use **Paste pairing link** with the raw
+   `deck://pair?...` URI. The scanner accepts only valid Deck pairing links; malformed links
+   are rejected with an error.
 3. On the PC, approve the request in the host terminal (`y` or `yes`). After acceptance the
    phone saves the host, closes the pairing connection, reconnects with its device key, and
    opens the home screen. Android 13+ asks for notification permission so the ongoing
@@ -126,18 +134,18 @@ Verified locally on Linux in this environment:
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
   and `cargo test --workspace` pass (Rust host unit and integration tests, including real TLS
   WebSocket pairing/auth/watch/macro/input flows on loopback).
+- `cargo check -p deck-host --target x86_64-pc-windows-gnu` passes with the installed mingw
+  cross-compiler (`x86_64-w64-mingw32-gcc` 16.2.0) and is executed by `scripts/check.sh`
+  when that compiler is available (the script skips it with a clear message otherwise).
 - Android JVM unit tests pass (`:app:testDebugUnitTest`) and the debug APK builds
   (`:app:assembleDebug`).
 
 Not verified here:
 
-- Full Windows host target compilation/linking: this environment has no x86_64 Windows C
-  cross-compiler/headers required by the pre-existing `ring` dependency, so
-  `scripts/check.sh` prints a skip message unless `x86_64-w64-mingw32-gcc` is available. The
-  `windows.rs` input backend was separately type-checked against `windows` 0.57 in an
-  isolated harness, but the full host Windows target has not been compiled or linked here.
-- Real Windows host runtime: firewall, `SendInput`, live Claude/OpenCode/Antigravity
-  endpoints, and LibreHardwareMonitor.
+- Native Windows MSVC build/runtime (`cargo build -p deck-host --release` on Windows with
+  MSVC Build Tools), firewall, `SendInput`, live Claude/OpenCode/Antigravity endpoints, and
+  LibreHardwareMonitor on Windows hardware. The GNU target type-check is not a Windows
+  runtime test.
 - Real Android device/emulator smoke testing: camera/ML Kit QR scanning, Android Keystore
   signing, foreground service, DataStore persistence, and on-device UI behavior.
 

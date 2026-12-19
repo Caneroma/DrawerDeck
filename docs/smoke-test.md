@@ -2,10 +2,12 @@
 
 **Status: PENDING.** Every box below is unchecked because the development environment used
 for this prototype had no Windows hardware, no real Android device/emulator, no real provider
-credentials/endpoints, and no LibreHardwareMonitor installation. Host/Android JVM tests and
-the debug APK build are verified; the items here require real hardware and must be run before
-claiming the prototype works end-to-end on Windows + phone. Record date, OS/phone versions,
-build hash, and any failures beside the checklist when you run it.
+credentials/endpoints, and no LibreHardwareMonitor installation. Host/Android JVM tests, the
+debug APK build, and the host Windows GNU target type-check with mingw
+(`x86_64-w64-mingw32-gcc` 16.2.0, run by `scripts/check.sh`) are verified; native Windows
+MSVC build/run and the items here require real hardware and must be run before claiming the
+prototype works end-to-end on Windows + phone. Record date, OS/phone versions, build hash,
+and any failures beside the checklist when you run it.
 
 Use a build from the current commit (`scripts/check.sh` passes; note APK path/size/SHA-256
 from its output).
@@ -88,8 +90,9 @@ from its output).
 ## 6. Phone pairing: QR, paste, approval/denial
 
 - [ ] Fresh install opens the pairing screen with **Scan QR on PC** and **Paste pairing link**.
-- [ ] Camera permission prompt appears on first scan attempt; denying shows the manual-entry
-      flow and "Allow camera" retry; granting opens the preview.
+- [ ] Tapping **Scan QR on PC** opens the in-app **Allow camera** screen; tapping **Allow
+      camera** triggers the system permission prompt. Denying shows the denied/permission
+      flow with manual-entry and "Allow camera" retry; granting opens the camera preview.
 - [ ] Scanning the terminal QR pairs successfully; an unrelated QR shows an invalid-code
       error and does not send a request.
 - [ ] Pasting the raw `deck://pair?...` link works; malformed/unknown-version/missing-field/
@@ -126,8 +129,11 @@ from its output).
       re-authenticates automatically; active page reloads current snapshot(s).
 - [ ] Change to an unreachable host address (e.g. PC off Wi-Fi): phone shows reconnecting/
       failed state with backoff, not a crash.
-- [ ] Host identity regeneration (or removed device while host restarted) makes phone show
-      authentication failure and requires Forget + re-pair.
+- [ ] Removed device while host restarted: phone cannot authenticate and shows the generic
+      authentication failure; **Pages → Forget this PC** + fresh QR pairing is required.
+- [ ] Host identity/certificate regeneration: the phone fails the TLS pin before opening a
+      socket and keeps failing/reconnecting (not a handshake authentication-failure screen);
+      it recovers only after **Pages → Forget this PC** and pairing with a fresh QR.
 
 ## 9. Watch streams / traffic behavior
 
@@ -150,8 +156,12 @@ from its output).
       that partially scrolls then transitions to a one-finger drag (or vice versa) does not
       jump or leak fractional deltas (pointer and scroll accumulators stay isolated).
 - [ ] **Drag** lock presses and holds left mouse button; moving pointer drags items; tapping
-      **Drag on** releases. Switching pages while drag lock is active releases the left
-      button. Hiding the Touchpad page or disconnecting releases the left button.
+      **Drag on** releases. Switching pages (or hiding the Touchpad page) while still
+      connected releases the left button. Known prototype limitation: if the connection drops
+      or the app is killed mid-drag, the release cannot be delivered (inputs are dropped once
+      not Ready and the host has no release-on-disconnect state), so a held button can remain
+      stuck; after reconnecting, tap **Left** once (left down+up) to clear it. Verify this
+      recovery behavior and do not expect disconnect/hide-while-disconnected release.
 - [ ] Touchpad/Keyboard show a clear disabled message when not connected; inputs do nothing
       while disconnected.
 
@@ -197,7 +207,9 @@ from its output).
 - [ ] Stop host, remove the phone's entry from `devices.json`, restart: phone shows
       authentication failure and cannot connect; Forget + new QR pairing succeeds and creates
       a new `device_id`.
-- [ ] Re-pair same phone without Forget (e.g. after host identity reset) works with fresh QR.
+- [ ] After **Forget this PC**, re-pairing the same phone with a fresh QR works. (There is no
+      re-pair flow without Forget; on host identity/certificate change the phone keeps failing
+      the TLS pin/reconnecting until Forget is used.)
 
 ## 14. Security negatives
 
@@ -208,12 +220,18 @@ from its output).
       (host integration tests cover protocol level; verify docs/behavior match).
 - [ ] Removed device cannot authenticate (`Authentication failed`).
 - [ ] Device with limited scopes (edit `devices.json` scope_numbers with host stopped, e.g.
-      only `1` = usage) can watch usage but gets `PERMISSION_DENIED` for system/macros/input
-      (verify via custom client or UI disabled state; host tests cover enforcement).
+      only `1` = usage) can watch usage but gets `PERMISSION_DENIED` RPC errors for
+      system/macro/refresh requests and no system/macro stream events. Input events are
+      different: there is no `PERMISSION_DENIED` RPC response for input — the host logs a
+      permission denial and drops the input (verify via custom client or UI disabled state;
+      host tests cover enforcement).
 - [ ] Input events without `INPUT_CONTROL` produce no host input and only a permission-denied
-      log; invalid input events are silently dropped and never logged with contents.
-- [ ] Logs/terminal/errors never show tokens, private keys, provider tokens/keys, typed text,
-      or macro output.
+      log (no error response); invalid input events are silently dropped and never logged
+      with contents.
+- [ ] Logs/terminal/errors never show provider credentials/keys, host/device private keys,
+      handshake nonces, typed text, or macro output. Note the pairing QR and printed terminal
+      pairing link contain the single-use pairing token by design; verify the token does not
+      appear elsewhere in logs/errors.
 
 ## 15. Orientation and small-screen checks
 

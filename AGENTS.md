@@ -35,11 +35,13 @@ Always put Cargo on PATH first: `export PATH="$HOME/.cargo/bin:$PATH"`.
 | Dev host | `cargo run -p deck-host -- --dev --data-dir .deck-dev --bind 127.0.0.1:47653` |
 | Android tests + APK | `cd android && ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon` |
 | Full local check | `./scripts/check.sh` |
-| Windows target check | `cargo check -p deck-host --target x86_64-pc-windows-gnu` (only if `x86_64-w64-mingw32-gcc` is present) |
+| Windows target check | `cargo check -p deck-host --target x86_64-pc-windows-gnu` (runs in `scripts/check.sh` when `x86_64-w64-mingw32-gcc` is present) |
 
-`scripts/check.sh` skips the Windows target check with a clear message when
-`x86_64-w64-mingw32-gcc` is absent. It must never install or change toolchains. The full
-Windows target has not been compiled/linked in this environment; do not claim it has.
+`scripts/check.sh` runs the Windows GNU target check when `x86_64-w64-mingw32-gcc` is
+available (it passes here with mingw 16.2.0 and is part of the full check) and skips it with
+a clear message when absent; it must never install or change toolchains. The host Windows GNU
+target type-check passing is not a native Windows MSVC build or a Windows runtime/hardware
+test — do not claim Windows runtime or hardware was verified.
 
 ## Frozen toolchains and dependencies
 
@@ -97,8 +99,15 @@ Do not install, upgrade, downgrade, or modify these without explicit user approv
   `cargo test --workspace`, and for full gates `./scripts/check.sh` (Android JVM tests +
   debug APK). Do not claim success without running the commands and recording results.
 - Host tests use fakes/fixtures and loopback TLS WebSocket integration tests; Android
-  helper/state logic is covered by JVM unit tests with fakes. Windows-only code cannot be
-  smoke-tested here; the smoke checklist is `docs/smoke-test.md` (pending on hardware).
+  helper/state logic is covered by JVM unit tests with fakes. The Windows GNU target
+  type-check passes with mingw here, but Windows runtime/hardware behavior and Windows-only
+  `SendInput` cannot be smoke-tested here; the smoke checklist is `docs/smoke-test.md`
+  (pending on hardware).
+- Known prototype limitation: touchpad drag-lock's left-button-up is only delivered when
+  leaving/switching away from the page while still connected. If the connection drops or the
+  app is killed mid-drag, the release cannot be sent (no host release-on-disconnect state);
+  after reconnecting, tap Left once to clear a stuck held button. Documented as a follow-up,
+  not a working claim.
 - Work is split into tasks in `docs/superpowers/plans/2026-12-19-deck-prototype.md`.
   Implementers touch only their task's files; fresh reviewers check spec compliance and
   quality before the next task. Commit locally per task with a focused message.

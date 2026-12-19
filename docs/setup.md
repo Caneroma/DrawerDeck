@@ -4,12 +4,19 @@ This guide covers installing and running the prototype on a Windows PC host, con
 optional providers, building/installing the Android app, pairing, and troubleshooting. For
 the security model and limitations see [security.md](security.md).
 
-> **Verification note:** The Windows host build and runtime, real provider endpoints,
-> LibreHardwareMonitor, Windows Firewall/SendInput, and real Android device behavior have
-> **not** been verified on Windows/Android hardware in the development environment used to
-> write this prototype. The Linux dev host, Rust tests, Android JVM tests, and debug APK
-> build are verified there. Treat the steps below as the intended procedure and record
-> results in [smoke-test.md](smoke-test.md).
+> **Verification note:** The host's Windows GNU target type-check
+> (`cargo check -p deck-host --target x86_64-pc-windows-gnu`) passes in the development
+> environment with mingw (`x86_64-w64-mingw32-gcc` 16.2.0) and runs as part of
+> `scripts/check.sh`. The native Windows MSVC release build and runtime, real provider
+> endpoints, LibreHardwareMonitor, Windows Firewall/SendInput, and real Android device
+> behavior have **not** been verified on Windows/Android hardware there. The Linux dev host,
+> Rust tests, Android JVM tests, and debug APK build are verified. Treat the steps below as
+> the intended procedure and record results in [smoke-test.md](smoke-test.md).
+>
+> Phone↔PC traffic stays on the LAN with no Deck relay or account service; the PC host makes
+> outbound HTTPS requests to the configured Claude/OpenCode provider APIs (plus optional
+> local `agy` CLI and optional local LibreHardwareMonitor HTTP server), so the PC needs
+> outbound network access for those providers.
 
 ## 1. Windows host prerequisites
 
@@ -57,8 +64,8 @@ cache/usage.bin      normalized usage snapshot cache
 
 You can pass a different config file with `--config <path>` and macros file with
 `--macros <path>`. The complete runnable examples are
-[examples/config.example.toml](examples/config.example.toml) and
-[examples/macros.example.toml](examples/macros.example.toml).
+[examples/config.example.toml](../examples/config.example.toml) and
+[examples/macros.example.toml](../examples/macros.example.toml).
 
 ### CLI flags
 
@@ -340,10 +347,13 @@ loopback or adb reverse; for a physical phone use `--bind 0.0.0.0:47653` (and
   closed). Start pairing again with a fresh QR and approve with `y`/`yes`.
 - **Approval prompt seems stuck / another pairing waits:** the operator hasn't answered; the
   pairing gate serializes approvals. Answer the prompt or restart the host.
-- **"Authentication failed" / stale pairing after host changes:** the device was removed
-  from `devices.json`, the host identity/certificate changed, or the stored key no longer
-  matches. On the phone use **Pages → Forget this PC**, then pair again with a fresh QR. On
-  the host, verify `devices.json` and `identity/host.json` were not deleted/regenerated.
+- **"Authentication failed" / stale pairing after host changes:** if the device was removed
+  from `devices.json` or the stored key no longer matches, the host returns authentication
+  failure. If the host identity/certificate was deleted/regenerated, the phone fails the TLS
+  pin before opening the socket and keeps reconnecting; there is no separate re-pair flow
+  without Forget. In either case on the phone use **Pages → Forget this PC**, then pair again
+  with a fresh QR. On the host, verify `devices.json` and `identity/host.json` were not
+  unintentionally deleted/regenerated.
 - **Provider shows "Sign in needed" / stale:** for Claude, sign in/refresh in Claude Code and
   confirm the credentials path (or set `credentials_path` / `CLAUDE_CONFIG_DIR`); for
   OpenCode, confirm `OPENCODE_API_KEY` is set in the environment of the terminal/window that
@@ -367,10 +377,12 @@ loopback or adb reverse; for a physical phone use `--bind 0.0.0.0:47653` (and
   process alive.
 - **A pinned version/toolchain fails to resolve or build:** stop and ask the user before
   changing versions; the project versions (Gradle 9.3.1, AGP 8.12.0, Kotlin 2.1.20, JDK 17,
-  SDK 36/build-tools 36.0.0, library pins) are frozen. `scripts/check.sh` prints a clear
-  `SKIPPED` line instead of running the Windows target check if
-  `x86_64-w64-mingw32-gcc` is not installed; never install toolchains automatically.
+  SDK 36/build-tools 36.0.0, library pins) are frozen. `scripts/check.sh` runs the Windows
+  GNU target check when `x86_64-w64-mingw32-gcc` is present (it passes here with mingw
+  16.2.0) and prints a clear `SKIPPED` line otherwise; never install toolchains
+  automatically.
 - **Windows build fails during `ring` with a missing C compiler/headers:** ensure the MSVC
-  Build Tools are installed for the default `x86_64-pc-windows-msvc` toolchain. On Linux,
-  the full Windows GNU target check requires an `x86_64-w64-mingw32-gcc` cross-compiler and
-  Windows headers; it is skipped when unavailable.
+  Build Tools are installed for the default `x86_64-pc-windows-msvc` toolchain when building
+  natively on Windows. On Linux, the Windows GNU target check requires
+  `x86_64-w64-mingw32-gcc` (and the Windows headers it needs for `ring`); it is skipped when
+  unavailable. Passing that type-check does not verify Windows runtime or hardware behavior.

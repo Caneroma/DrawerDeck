@@ -174,8 +174,10 @@ the watched stream. Events are only sent to connections that currently watch tha
   `antigravity`/`Antigravity`. Providers stay in the snapshot when unhealthy; cached windows
   remain visible with state `STALE`.
 - Scheduler defaults: Claude poll 60 s, OpenCode 30 s, Antigravity 60 s. Manual refresh
-  cooldown is 5 s per provider (server returns remaining whole seconds rounded up, at least
-  1). Failures keep previous windows as `STALE` (or `AUTH_REQUIRED`/`UNAVAILABLE`/`ERROR` if
+  cooldown is 5 s per provider; requests during cooldown get a `RATE_LIMITED` error
+  (`retryable = true`) with the static message `Refresh rate limited; try again shortly`
+  (no remaining-seconds value is sent on the wire). Failures keep previous windows as
+  `STALE` (or `AUTH_REQUIRED`/`UNAVAILABLE`/`ERROR` if
   there are none) and back off: doubling from the poll interval, at least
   `max(poll_interval, Retry-After)` for rate limits, capped at 300 s. Normalized snapshots
   (no secrets) are cached as protobuf at `<data-dir>/cache/usage.bin` and reloaded as

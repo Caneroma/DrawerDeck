@@ -32,7 +32,8 @@ fn config_example_parses_with_expected_values_and_defaults() {
     assert_eq!(config.system.sample_interval_ms, 1000);
     assert_eq!(config.system.lhm_url, None);
 
-    // The example matches the built-in defaults for every included field.
+    // The example matches the built-in defaults for these host/usage/system settings
+    // (host.name is intentionally set in the example, unlike the default None).
     let defaults = HostConfig::default();
     assert_eq!(config.host.bind, defaults.host.bind);
     assert_eq!(config.host.pairing_ttl_secs, defaults.host.pairing_ttl_secs);

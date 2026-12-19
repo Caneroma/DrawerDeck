@@ -135,8 +135,10 @@ state messages.
 - **HTTP clients:** provider requests and the optional LocalHardwareMonitor fetch use
   `reqwest` with redirects disabled (so a bearer token cannot follow a redirect to another
   host) and timeouts (15 s provider requests, 2 s LHM fetch). Tokens are sent only to the
-  configured HTTPS provider URL; if you override `api_url`/`usage_url`, you are responsible
-  for that host.
+  configured provider URL. The default URLs are HTTPS, but overridden `usage.claude.api_url`
+  and `usage.opencode.usage_url` values are **not scheme-validated**: a custom `http://` URL
+  would send the bearer token over plaintext HTTP. Only override them with `https://` URLs
+  you trust.
 - **Dev mode:** `--dev` uses simulated usage/system/input. Real mode never mixes mock data
   into real providers. Mock labels explicitly say simulated.
 - **System/input privacy:** system snapshots include hostname, OS, CPU/memory/network/disk
@@ -210,14 +212,19 @@ What **Forget this PC** on the phone does (actual current behavior):
 
 If you suspect the host identity file leaked, stop the host, delete
 `<data-dir>/identity/host.json`, restart (new host_id/certificate/fingerprint), and re-pair
-every phone. Old QR links and old pins stop working.
+every phone. Old QR links and old pins stop working. On a phone that was already paired, a
+changed host certificate fails the TLS pin before the socket opens, so the phone keeps
+reconnecting/failing until the user taps **Pages → Forget this PC** and pairs with a fresh
+QR; there is no re-pair flow without Forget.
 
 ## Known limitations
 
-- **No remote access or VPN built in.** The host is LAN-only; do not port-forward TCP 47653
-  to the internet. Use a VPN such as WireGuard or Tailscale later if remote access is needed.
-  Bind `0.0.0.0:47653` only on networks you trust (Windows Firewall should allow only the
-  Private profile).
+- **No remote access or VPN built in.** Phone↔PC control traffic is LAN-only with no Deck
+  relay or account service; do not port-forward TCP 47653 to the internet. The PC host still
+  makes outbound requests to the configured Claude/OpenCode APIs (and optional local `agy`
+  CLI / optional local LibreHardwareMonitor server); see the credential section above. Use a
+  VPN such as WireGuard or Tailscale later if remote access is needed. Bind `0.0.0.0:47653`
+  only on networks you trust (Windows Firewall should allow only the Private profile).
 - **No host device-revoke CLI/UI.** Removal requires stopping the host, editing
   `devices.json`, and restarting (above). Phone Forget leaves the host record intact.
 - **No per-device scope editing UI** after pairing; scopes are granted at pairing time and
@@ -231,6 +238,13 @@ every phone. Old QR links and old pins stop working.
   screen), elevated windows (UIPI), or some games/protected apps. There are no anti-cheat or
   game input guarantees. Only Windows has a real input backend; non-Windows real mode uses
   an unsupported sink (dev mode records mock input).
+- **Touchpad drag-lock release is not guaranteed on disconnect.** Leaving the Touchpad page
+  or switching tabs while still connected sends a left-button-up, but if the connection drops
+  or the app is killed mid-drag, inputs are no longer accepted by the controller/transport and
+  that release cannot be delivered; the host has no release-on-disconnect state. A held left
+  button can remain stuck on the PC. After reconnecting, tap **Left** once (sends left
+  down+up) to clear it. Fixing this (host-side release on disconnect or similar) is a known
+  prototype follow-up.
 - **LibreHardwareMonitor is an optional user-run local web server.** The host fetches
   `lhm_url` (for example `http://127.0.0.1:8085/data.json`) without authentication; keep it
   bound to localhost. If LHM is not running or fails, sensors are simply absent.
@@ -246,7 +260,9 @@ every phone. Old QR links and old pins stop working.
   therefore coarse.
 - **UI polish is pending.** Task 16's visual/UX polish pass is separate and not yet done; the
   current UI is functional prototype Compose code.
-- **Hardware verification pending.** Real Windows compilation/runtime (MSVC, eventually full
-  GNU cross-link), `SendInput`, real Android device behavior (camera/ML Kit, Keystore,
-  foreground service, DataStore), real provider endpoints, and LHM have not been smoke-tested
-  in this environment. See [smoke-test.md](smoke-test.md).
+- **Hardware verification pending.** The host's Windows GNU target type-check passes with
+  mingw (`x86_64-w64-mingw32-gcc`) and runs in `scripts/check.sh`, but native Windows
+  MSVC compilation/runtime, Windows Firewall, `SendInput`, Windows hardware behavior, real
+  Android device behavior (camera/ML Kit, Keystore, foreground service, DataStore), real
+  provider endpoints, and LHM have not been smoke-tested in this environment. See
+  [smoke-test.md](smoke-test.md).

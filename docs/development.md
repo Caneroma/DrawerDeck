@@ -67,32 +67,33 @@ export PATH="$HOME/.cargo/bin:$PATH"
 | Example files | `cargo test -p deck-host --test config_examples` | Validates `examples/*.toml` parse/validate |
 | Dev host smoke | `cargo run -p deck-host -- --dev --data-dir .deck-dev --bind 127.0.0.1:47653` | Prints QR/link, waits for pairing; Ctrl+C exits |
 | Android tests + APK | `cd android && ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon` | Use `ANDROID_HOME` or untracked `local.properties` |
-| Windows target check | `cargo check -p deck-host --target x86_64-pc-windows-gnu` | Only when an x86_64 Windows C cross-compiler (`x86_64-w64-mingw32-gcc`) is installed |
-| Full local verification | `./scripts/check.sh` | Runs all of the above; skips Windows check with a clear message if cross-compiler absent; prints APK path/size/SHA-256 |
+| Windows target check | `cargo check -p deck-host --target x86_64-pc-windows-gnu` | Runs in `scripts/check.sh` when `x86_64-w64-mingw32-gcc` is installed (mingw 16.2.0 is present here and it passes) |
+| Full local verification | `./scripts/check.sh` | Runs all of the above; prints APK path/size/SHA-256; skips Windows check with a clear message only if the cross-compiler is absent |
 
-### Windows target check limitation
+### Windows target check
 
-In this development environment `x86_64-w64-mingw32-gcc` (and Windows headers needed by the
-pre-existing `ring` dependency) is not installed, so `cargo check -p deck-host --target
-x86_64-pc-windows-gnu` cannot build/link here. `scripts/check.sh` checks
-`command -v x86_64-w64-mingw32-gcc` and prints:
+This environment now has mingw (`x86_64-w64-mingw32-gcc` 16.2.0), so
+`cargo check -p deck-host --target x86_64-pc-windows-gnu` compiles the Windows host target
+(including the `SendInput` backend and `ring` build) as part of `scripts/check.sh`.
+`scripts/check.sh` still guards the step with `command -v x86_64-w64-mingw32-gcc` and prints
+the skip line below only when the compiler is absent:
 
 ```text
 SKIPPED: Windows host target check (needs x86_64-w64-mingw32-gcc; not installed; no toolchains changed)
 ```
 
-The `crates/host/src/input/windows.rs` `SendInput` backend was separately type-checked against
-the `windows` 0.57 crate via an isolated temporary harness, but **the full host Windows target
-has not been compiled or linked here**, and Windows runtime behavior is unverified. `scripts/check.sh`
-never installs toolchains or modifies SDKs. On Windows with MSVC, build natively with
-`cargo build -p deck-host --release` instead.
+The script never installs toolchains or modifies SDKs. Passing the GNU target **type-check**
+is not a native Windows build or runtime test: the MSVC release build/run, Windows Firewall,
+`SendInput` behavior, real provider endpoints, LHM, and Android hardware remain unverified
+here. On Windows with MSVC, build natively with `cargo build -p deck-host --release`.
 
 `scripts/check.sh`:
 
 - uses `set -euo pipefail` and resolves the repo root from the script location;
 - adds `$HOME/.cargo/bin` to `PATH`;
 - runs fmt, clippy, and workspace tests;
-- runs the Windows target check only if the C cross-compiler exists, otherwise prints the
+- runs `cargo check -p deck-host --target x86_64-pc-windows-gnu` when
+  `x86_64-w64-mingw32-gcc` exists (it passes here with mingw 16.2.0), otherwise prints the
   skip line and continues;
 - defaults `ANDROID_HOME` to `$HOME/Android/Sdk` when unset and that directory exists;
 - runs `./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon` in `android/`;
@@ -217,10 +218,15 @@ implementer/controller/reviewer loop:
 - **Task 16 — final UI polish pass** (Android Compose + Rust CLI presentation only; creates
   `docs/ui-review.md`). The current UI is functional prototype, not claimed polished.
 - **Real hardware smoke test:** run the checklist in [smoke-test.md](smoke-test.md) on a
-  Windows PC (MSVC build, firewall, real providers, LHM, `SendInput`, macros) and an Android
-  phone/emulator (camera/ML Kit, Keystore, foreground service, DataStore, touchpad/keyboard).
-- **Full Windows target cross-check** in a CI/dev environment with the required C
-  cross-compiler/headers (or native MSVC build), replacing the current skip.
+  Windows PC (native MSVC release build/run, firewall, real providers, LHM, `SendInput`,
+  macros) and an Android phone/emulator (camera/ML Kit, Keystore, foreground service,
+  DataStore, touchpad/keyboard). The GNU target type-check passes here but does not replace
+  this.
+- **Drag-lock release limitation:** touchpad drag lock only delivers left-button-up when
+  leaving/switching away from the page while still connected; on disconnect or app kill the
+  release cannot be sent and the host has no release-on-disconnect state. Workaround: after
+  reconnecting tap Left once to send left down+up and clear a stuck held button. Host-side
+  release handling (or another safe fix) is a follow-up outside docs tasks.
 - **Host device-revoke UI/CLI and per-device scope editing** (currently manual edit of
   `devices.json` with host stopped; see security.md). Phone Forget currently leaves the host
   record and Keystore key alias in place.
@@ -233,6 +239,8 @@ implementer/controller/reviewer loop:
 - **Provider adapter maintenance** if undocumented endpoints (`api.anthropic.com/api/oauth/usage`,
   `opencode.ai/inference/go/v1/usage`, `agy usage --json`) change; adapters must continue to
   fail visibly and never fabricate data or leak secrets.
-- **Optional improvements deferred:** configurable macro concurrency/timeout defaults are
-  currently service-level defaults (4 concurrent, 20 recent, 8 KiB tail) in `main.rs`;
-  LHM/GPU coverage depends on sysinfo/LHM capabilities.
+- **Optional improvements deferred:** macro service defaults (4 concurrent, 20 recent runs,
+  8 KiB output tail) live in `MacroSettings::default()` in
+  `crates/host/src/macros/service.rs` (`main.rs` only instantiates the defaults); per-macro
+  field defaults (30 s timeout, `#5EEAD4` color, false confirm, empty args/env) live in
+  `crates/host/src/macros/registry.rs`. LHM/GPU coverage depends on sysinfo/LHM capabilities.
