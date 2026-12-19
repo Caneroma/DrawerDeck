@@ -1,9 +1,11 @@
 package com.rijhan.deck.ui.pages.input
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.unit.dp
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.proto.InputEvent
 import com.rijhan.deck.proto.KeyChord
@@ -41,6 +42,7 @@ import com.rijhan.deck.ui.theme.DeckShapes
 import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckText
 import com.rijhan.deck.ui.theme.DeckWarning
+import kotlin.math.roundToInt
 
 private val specialKeys: List<Pair<String, String>> = listOf(
     "Esc" to "escape",
@@ -108,18 +110,7 @@ fun KeyboardPage(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(
-                start = DeckSpacing.screenGutter,
-                end = DeckSpacing.screenGutter,
-                top = DeckSpacing.md,
-                bottom = DeckSpacing.xxl,
-            ),
-        verticalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),
-    ) {
+    val entry: @Composable () -> Unit = {
         Text(
             text = "Keyboard",
             style = MaterialTheme.typography.titleLarge,
@@ -164,59 +155,127 @@ fun KeyboardPage(
                 modifier = Modifier.weight(1f),
             )
         }
+    }
 
-        SectionHeader("Special keys")
-        Column(verticalArrangement = Arrangement.spacedBy(DeckSpacing.sm)) {
-            specialKeys.chunked(3).forEach { rowKeys ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
+    val keys: @Composable () -> Unit = {
+        KeyGroups(
+            ready = ready,
+            onInput = { event -> latestOnInput(event) },
+        )
+    }
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        if (maxWidth > maxHeight) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        start = DeckSpacing.screenGutter,
+                        end = DeckSpacing.screenGutter,
+                        top = DeckSpacing.md,
+                        bottom = DeckSpacing.xxl,
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),
                 ) {
-                    rowKeys.forEach { (label, key) ->
-                        DeckKey(
-                            label = label,
-                            enabled = ready,
-                            onClick = {
-                                if (ready) latestOnInput(keyChordEvent(emptyList(), key))
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    repeat(3 - rowKeys.size) {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
+                    entry()
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),
+                ) {
+                    keys()
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(
+                        start = DeckSpacing.screenGutter,
+                        end = DeckSpacing.screenGutter,
+                        top = DeckSpacing.md,
+                        bottom = DeckSpacing.xxl,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),
+            ) {
+                entry()
+                keys()
+                Spacer(modifier = Modifier.height(DeckSpacing.sm))
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeyGroups(
+    ready: Boolean,
+    onInput: (InputEvent) -> Unit,
+) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val columns = keyGridColumns(maxWidth.value.roundToInt())
+        Column(verticalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap)) {
+            SectionHeader("Special keys")
+            KeyGrid(
+                items = specialKeys,
+                columns = columns,
+                enabled = ready,
+                label = { (label, _) -> label },
+                onPress = { (_, key) ->
+                    if (ready) onInput(keyChordEvent(emptyList(), key))
+                },
+            )
+
+            SectionHeader("Shortcuts")
+            KeyGrid(
+                items = commonShortcuts,
+                columns = columns,
+                enabled = ready,
+                label = { shortcut -> shortcut.label },
+                onPress = { shortcut ->
+                    if (ready) onInput(keyChordEvent(shortcut.modifiers, shortcut.key))
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun <T> KeyGrid(
+    items: List<T>,
+    columns: Int,
+    enabled: Boolean,
+    label: (T) -> String,
+    onPress: (T) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(DeckSpacing.sm)) {
+        items.chunked(columns).forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
+            ) {
+                rowItems.forEach { item ->
+                    DeckKey(
+                        label = label(item),
+                        enabled = enabled,
+                        onClick = { onPress(item) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                repeat(columns - rowItems.size) {
+                    Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }
-
-        SectionHeader("Shortcuts")
-        Column(verticalArrangement = Arrangement.spacedBy(DeckSpacing.sm)) {
-            commonShortcuts.chunked(3).forEach { rowShortcuts ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
-                ) {
-                    rowShortcuts.forEach { shortcut ->
-                        DeckKey(
-                            label = shortcut.label,
-                            enabled = ready,
-                            onClick = {
-                                if (ready) {
-                                    latestOnInput(
-                                        keyChordEvent(shortcut.modifiers, shortcut.key),
-                                    )
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    repeat(3 - rowShortcuts.size) {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(DeckSpacing.sm))
     }
 }

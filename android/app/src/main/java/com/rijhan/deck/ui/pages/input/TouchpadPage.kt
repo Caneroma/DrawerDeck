@@ -2,6 +2,7 @@ package com.rijhan.deck.ui.pages.input
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -13,8 +14,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,13 +38,17 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rijhan.deck.core.net.ConnectionState
@@ -65,10 +72,14 @@ import com.rijhan.deck.ui.theme.DeckSurfaceRaised
 import com.rijhan.deck.ui.theme.DeckSurfaceWell
 import com.rijhan.deck.ui.theme.DeckText
 import com.rijhan.deck.ui.theme.DeckWarning
+import kotlin.math.roundToInt
 
 private const val TAP_TIMEOUT_MS = 350L
 private const val DRAG_LOCK_LABEL = "Drag on"
+private const val PAD_HINT = "Drag to move · Tap to click · Two-finger scroll"
+private const val PAD_HINT_FADE_MS = 160
 private val TouchSurfaceTop = Color(0xFF17212B)
+private val SideButtonsWidth = 112.dp
 
 private fun pointerMoveEvent(dx: Int, dy: Int): InputEvent =
     InputEvent.newBuilder()
@@ -101,6 +112,7 @@ fun TouchpadPage(
     val accumulator = remember { PointerAccumulator() }
     var dragLock by remember { mutableStateOf(false) }
     val latestDragLock by rememberUpdatedState(dragLock)
+    var padTouched by remember { mutableStateOf(false) }
 
     LaunchedEffect(ready) {
         if (!ready) {
@@ -139,52 +151,26 @@ fun TouchpadPage(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(
-                start = DeckSpacing.screenGutter,
-                end = DeckSpacing.screenGutter,
-                top = DeckSpacing.md,
-                bottom = DeckSpacing.lg,
-            ),
-        verticalArrangement = Arrangement.spacedBy(DeckSpacing.md),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(DeckSpacing.xxs)) {
-            Text(
-                text = "Drag to move · Tap to click",
-                style = MaterialTheme.typography.bodySmall,
-                color = DeckMuted,
-            )
-            Text(
-                text = "Two fingers to scroll · Two-finger tap for right click",
-                style = MaterialTheme.typography.bodySmall,
-                color = DeckMuted,
-            )
-        }
+    val surfaceShape = DeckShapes.trackpad
+    val washColor by animateColorAsState(
+        targetValue = if (dragLock) DeckPrimary.copy(alpha = 0.07f) else Color.Transparent,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        label = "dragLockWash",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (dragLock) DeckPrimary else DeckHairline,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        label = "dragLockBorder",
+    )
+    val hintAlpha by animateFloatAsState(
+        targetValue = if (padTouched) 0f else 1f,
+        animationSpec = tween(durationMillis = PAD_HINT_FADE_MS, easing = FastOutSlowInEasing),
+        label = "padHintAlpha",
+    )
 
-        if (!ready) {
-            DeckInfoBanner(
-                text = "Connect to use the touchpad",
-                color = DeckWarning,
-            )
-        }
-
-        val surfaceShape = DeckShapes.trackpad
-        val washColor by animateColorAsState(
-            targetValue = if (dragLock) DeckPrimary.copy(alpha = 0.07f) else Color.Transparent,
-            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
-            label = "dragLockWash",
-        )
-        val borderColor by animateColorAsState(
-            targetValue = if (dragLock) DeckPrimary else DeckHairline,
-            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
-            label = "dragLockBorder",
-        )
+    val pad: @Composable (Modifier) -> Unit = { padModifier ->
         Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+            modifier = padModifier
                 .clip(surfaceShape)
                 .background(Brush.verticalGradient(listOf(TouchSurfaceTop, DeckSurface)))
                 .background(washColor)
@@ -193,6 +179,14 @@ fun TouchpadPage(
                     color = borderColor,
                     shape = surfaceShape,
                 )
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.type == PointerEventType.Press) padTouched = true
+                        }
+                    }
+                }
                 .pointerInput(ready, dragLock) {
                     if (!ready) return@pointerInput
                     val notchPx = 40.dp.toPx()
@@ -312,41 +306,129 @@ fun TouchpadPage(
                     }
                 }
             }
+            Text(
+                text = PAD_HINT,
+                style = MaterialTheme.typography.labelSmall,
+                color = DeckMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = DeckSpacing.sm)
+                    .alpha(hintAlpha),
+            )
         }
+    }
 
-        val trayShape = DeckShapes.tray
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(trayShape)
-                .background(DeckSurfaceWell)
-                .border(1.dp, DeckHairline, trayShape)
-                .padding(DeckSpacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TouchpadSegment(
-                label = "Left",
-                active = false,
-                enabled = ready,
-                onClick = { click(MouseButton.MOUSE_BUTTON_LEFT) },
-                modifier = Modifier.weight(1f),
+    val offlineBanner: @Composable () -> Unit = {
+        if (!ready) {
+            DeckInfoBanner(
+                text = "Connect to use the touchpad",
+                color = DeckWarning,
             )
-            SegmentSeparator()
-            TouchpadSegment(
-                label = "Right",
-                active = false,
-                enabled = ready,
-                onClick = { click(MouseButton.MOUSE_BUTTON_RIGHT) },
-                modifier = Modifier.weight(1f),
-            )
-            SegmentSeparator()
-            TouchpadSegment(
-                label = if (dragLock) DRAG_LOCK_LABEL else "Drag",
-                active = dragLock,
-                enabled = ready,
-                onClick = toggleDrag,
-                modifier = Modifier.weight(1f),
-            )
+        }
+    }
+
+    val trayShape = DeckShapes.tray
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(
+                start = DeckSpacing.screenGutter,
+                end = DeckSpacing.screenGutter,
+                top = DeckSpacing.md,
+                bottom = DeckSpacing.lg,
+            ),
+    ) {
+        when (touchpadArrangement(maxWidth.value.roundToInt(), maxHeight.value.roundToInt())) {
+            TouchpadArrangement.PadAndSideButtons -> Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(DeckSpacing.md),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(DeckSpacing.md),
+                ) {
+                    offlineBanner()
+                    pad(Modifier.weight(1f).fillMaxWidth())
+                }
+                Column(
+                    modifier = Modifier
+                        .width(SideButtonsWidth)
+                        .fillMaxHeight()
+                        .clip(trayShape)
+                        .background(DeckSurfaceWell)
+                        .border(1.dp, DeckHairline, trayShape)
+                        .padding(DeckSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(DeckSpacing.xs),
+                ) {
+                    TouchpadSegment(
+                        label = "Left",
+                        active = false,
+                        enabled = ready,
+                        onClick = { click(MouseButton.MOUSE_BUTTON_LEFT) },
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    )
+                    TouchpadSegment(
+                        label = "Right",
+                        active = false,
+                        enabled = ready,
+                        onClick = { click(MouseButton.MOUSE_BUTTON_RIGHT) },
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    )
+                    TouchpadSegment(
+                        label = if (dragLock) DRAG_LOCK_LABEL else "Drag",
+                        active = dragLock,
+                        enabled = ready,
+                        onClick = toggleDrag,
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    )
+                }
+            }
+
+            TouchpadArrangement.PadAboveButtons -> Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(DeckSpacing.md),
+            ) {
+                offlineBanner()
+                pad(Modifier.weight(1f).fillMaxWidth())
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(trayShape)
+                        .background(DeckSurfaceWell)
+                        .border(1.dp, DeckHairline, trayShape)
+                        .padding(DeckSpacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TouchpadSegment(
+                        label = "Left",
+                        active = false,
+                        enabled = ready,
+                        onClick = { click(MouseButton.MOUSE_BUTTON_LEFT) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    SegmentSeparator()
+                    TouchpadSegment(
+                        label = "Right",
+                        active = false,
+                        enabled = ready,
+                        onClick = { click(MouseButton.MOUSE_BUTTON_RIGHT) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    SegmentSeparator()
+                    TouchpadSegment(
+                        label = if (dragLock) DRAG_LOCK_LABEL else "Drag",
+                        active = dragLock,
+                        enabled = ready,
+                        onClick = toggleDrag,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
         }
     }
 }

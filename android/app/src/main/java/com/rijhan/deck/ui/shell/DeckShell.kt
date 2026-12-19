@@ -13,12 +13,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -38,6 +41,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.core.pages.PageConfig
@@ -57,6 +61,7 @@ import java.util.Locale
 
 private val HeaderHeight = 56.dp
 private val StatusStripHeight = 36.dp
+private val StatusStripCompactHeight = 28.dp
 private val TabBarHeight = 56.dp
 private val RailWidth = 88.dp
 private val RailTabHeight = 48.dp
@@ -72,6 +77,7 @@ private val TabLabelStyle = DeckMicroLabel.copy(fontWeight = FontWeight.Medium)
  * strip and the content. The content receives a plain Box that fills the
  * space left after the chrome.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeckShell(
     hostName: String,
@@ -85,6 +91,7 @@ fun DeckShell(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val layout = rememberDeckLayout()
+    val imeVisible = WindowInsets.isImeVisible
     if (layout.isLandscape) {
         Row(modifier = modifier.fillMaxSize()) {
             DeckRail(
@@ -95,7 +102,16 @@ fun DeckShell(
                 modifier = Modifier.fillMaxHeight(),
             )
             Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                DeckStatusStrip(hostName = hostName, connection = connection, rttMs = rttMs)
+                DeckStatusStrip(
+                    hostName = hostName,
+                    connection = connection,
+                    rttMs = rttMs,
+                    height = if (layout.isCompactHeight) {
+                        StatusStripCompactHeight
+                    } else {
+                        StatusStripHeight
+                    },
+                )
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), content = content)
             }
         }
@@ -108,11 +124,13 @@ fun DeckShell(
                 onOpenPages = onOpenPages,
             )
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), content = content)
-            DeckTabBar(
-                tabs = tabs,
-                selectedId = selectedId,
-                onSelect = onSelect,
-            )
+            if (!imeVisible) {
+                DeckTabBar(
+                    tabs = tabs,
+                    selectedId = selectedId,
+                    onSelect = onSelect,
+                )
+            }
         }
     }
 }
@@ -150,11 +168,12 @@ private fun DeckStatusStrip(
     hostName: String,
     connection: ConnectionState,
     rttMs: Long?,
+    height: Dp,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(StatusStripHeight)
+            .height(height)
             .padding(horizontal = DeckSpacing.screenGutter),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
