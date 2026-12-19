@@ -1,0 +1,305 @@
+# Deck Polish Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development. Tasks run strictly in order, one implementer at a time. Never dispatch two implementers in parallel (shared Gradle and Cargo state).
+
+**Goal:** Turn the working Deck prototype into a product: distinctive adaptive UI, one-click installs on most Linux distros and Windows, and the features a deck needs.
+
+**Spec:** `docs/superpowers/specs/2026-12-19-deck-polish-design.md` (builds on `2026-12-19-deck-prototype.md`).
+
+**Branch:** `feat/product-polish`. Commit locally per task. Never push, never add remotes.
+
+## Global Constraints
+
+- Read `AGENTS.md` first. Frozen toolchains (Rust 1.100.1 edition 2024, JDK 17 at `/home/cane/.jdks/temurin-17`, Android SDK 36, Gradle 9.3.1, AGP 8.12.0, Kotlin 2.1.20, Compose BOM 2025.06.01). Never run `sdkmanager`, never edit Gradle version files or `gradle/wrapper`, never touch global caches.
+- Dependencies are frozen. The only additions allowed in this whole plan: `mdns-sd` (host crate, Task 15) and `embed-resource` (desktop build-dependency, Task 8). Do not edit `Cargo.lock` by hand and do not add any other crate or Gradle dependency. If you believe you need one, stop with status BLOCKED.
+- Rust commands: first `export PATH="$HOME/.cargo/bin:$PATH"`. Gate for every Rust task: `cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace`. When Windows-specific or shared code changed also run `cargo check -p deck-host --target x86_64-pc-windows-gnu && cargo check -p deck-desktop --target x86_64-pc-windows-gnu`.
+- Android gate for every Android task: `export ANDROID_HOME="$HOME/Android/Sdk" JAVA_HOME=/home/cane/.jdks/temurin-17 && cd android && ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon`. All existing tests must keep passing; never weaken or delete a test to make it pass.
+- Wire protocol v1 is frozen: no change to `protocol/deck/v1/deck.proto`. New accepted `KeyChord.key` names are allowed only in Task 12 and must be documented in `docs/protocol.md`.
+- Security invariants in `AGENTS.md` stay true: no secrets in logs, macros never use an implicit shell, scopes enforced, TLS pin unchanged.
+- Visual identity (Android and desktop): background ink `#0B0C0A`, surface `#151613`, raised `#1C1D19`, highest `#262721`, well `#0D0E0B`, text cream `#F3F1E8`, soft text `#D5D3C8`, muted `#A3A599`, faint `#8A8C80`, accent lime `#DAFA9C` (on-accent `#0B0C0A`) used only for "act here" and "live", hairline cream at 10 to 14 percent alpha. Semantic colours (success `#4ADE80`, warning `#FBBF24`, danger `#F87171`, info `#60A5FA`) stay. Radii family 12, 16, 22, 28. Press feedback on pointer down (scale 0.97, about 90 ms, no bounce). Respect reduced motion.
+- UI copy: plain, specific sentences. No exclamation marks, no em dashes, no words like seamless, supercharge, elevate. Do not add comments that narrate the task.
+- Docs and UI never mention store publishing.
+- No visual verification is possible here (no emulator, no phone attached). Put layout decisions in pure Kotlin or Rust functions with unit tests, and never claim on-device verification in docs or reports.
+- Keep each file focused. If a file you must edit is already huge, add a new file for new logic instead of growing it.
+- Commit message format: `<area>: <summary>` and end the message with the line `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`.
+
+---
+
+### Task 1: Android brand foundation (icon, palette, fonts)
+
+**Why:** The app installs with the default Android icon and uses a generic teal-on-navy skin. Everything later builds on these tokens.
+
+**Files:** `android/app/src/main/AndroidManifest.xml`, `android/app/src/main/res/{mipmap-anydpi-v26,drawable,values,font}/*`, `android/app/src/main/java/com/rijhan/deck/ui/theme/{Color,Type,Theme}.kt`, `android/app/src/main/java/com/rijhan/deck/ui/components/DeckComponents.kt` (only `DeckMark`), `scripts/gen-icons.py` (new), `packaging/icons/*` (generated), `packaging/fonts/*` (new, with OFL licence files), new test `android/app/src/test/java/com/rijhan/deck/ui/theme/ContrastTest.kt`.
+
+**The mark:** a 2 by 2 grid of rounded keys. In a 108 by 108 viewport: key size 28, gap 6, radius 8, top-left corner of keys at (23,23), (57,23), (23,57), (57,57). Three keys cream `#F3F1E8`, the top-right key lime `#DAFA9C`. Background ink `#0B0C0A`.
+
+**Requirements:**
+1. Adaptive launcher icon: `mipmap-anydpi-v26/ic_launcher.xml` and `ic_launcher_round.xml` (background colour resource `deck_icon_bg` = `#0B0C0A`, foreground vector `drawable/ic_launcher_foreground.xml` with the mark, `monochrome` layer using a single-colour copy of the mark). Set `android:icon` and `android:roundIcon` in the manifest. The foreground must stay inside the central 66 by 66 safe zone (the geometry above does).
+2. Retune `Color.kt` values only (keep every existing token name so no call site changes): `DeckBackground #0B0C0A`, `DeckSurface #151613`, `DeckSurfaceRaised #1C1D19`, `DeckSurfaceHighest #262721`, `DeckSurfaceWell #0D0E0B`, `DeckHairline` cream `#F3F1E8` at 10 percent alpha, `DeckHairlineStrong` cream at 20 percent, `DeckText #F3F1E8`, `DeckMuted #A3A599`, `DeckFaintMuted #8A8C80`, `DeckPrimary #DAFA9C`, `DeckPrimaryDim #B8D67E`, `DeckOnPrimary #0B0C0A`. Keep success/warning/danger/info. Update `DeckScrim` and `DeckSheetScrim` to ink-based. Update `Theme.kt` colour roles and `res/values/themes.xml` window background to `#0B0C0A` (and set the theme parent to a modern NoActionBar dark theme only if it needs no new dependency, otherwise leave the parent).
+3. Fonts: convert the variable woff2 files from `/home/cane/Projects/pecularity/site/assets/fonts/` (`funnel-sans-v3-latin.woff2`, `funnel-display-v3-latin.woff2`, `martian-mono-v6-latin.woff2`) to TTF with fontTools (`python3 -c "from fontTools.ttLib import woff2; woff2.decompress('in.woff2','out.ttf')"`; fontTools and brotli are installed). Put TTFs in `packaging/fonts/` with the matching OFL licence text files, and copy to `android/app/src/main/res/font/funnel_sans.ttf`, `funnel_display.ttf`, `martian_mono.ttf`. In `Type.kt` define `DeckSans` (Funnel Sans), `DeckDisplay` (Funnel Display) and `DeckMono` (Martian Mono) families using `Font(R.font.x, weight, variationSettings = FontVariation.Settings(FontVariation.weight(n)))` for weights 400, 500, 600. Use Display for display and headline slots, Sans for title, body and label slots, Mono for `DeckMicroLabel` (uppercase, 11sp, positive tracking) and the numeric styles (`DeckMonoNumeric`, `DeckMonoSmall` and hero value styles). Keep the existing size-specific tracking scheme. If a converted font fails to render a weight, fall back to the platform family for that slot and say so in the report.
+4. `DeckMark` composable in `DeckComponents.kt` draws the same 2 by 2 key mark (lime top-right key), replacing the old mark. Keep its signature.
+5. `scripts/gen-icons.py` (Python standard library only, no Pillow): rasterizes the mark with 4x supersampling and writes `packaging/icons/deck-{16,32,48,64,128,256,512}.png` and a multi-size `packaging/icons/deck-host.ico` (PNG-compressed entries at 16, 32, 48, 64, 128, 256). Ink rounded-square tile (radius 22 percent of size) behind the mark. Run it and commit the outputs.
+6. `ContrastTest.kt`: WCAG contrast ratio helper and assertions that DeckText, DeckMuted and DeckFaintMuted are at least 4.5 on DeckBackground, DeckSurface and DeckSurfaceRaised; DeckPrimary at least 4.5 on DeckBackground and DeckSurface; DeckOnPrimary at least 4.5 on DeckPrimary; success, warning, danger and info at least 4.5 on DeckSurface. If a pair fails, adjust only the failing token minimally and note it in the report.
+
+**Verify:** Android gate. Also confirm `aapt2 dump badging` (build-tools 36.0.0) on the built APK lists an application icon, and list the new resource files.
+
+**Commit:** `android: Pecularity palette, fonts and adaptive launcher icon`
+
+---
+
+### Task 2: Android adaptive shell (bottom tabs, landscape rail, slim header)
+
+**Why:** The ~170dp header plus top tab strip dominates portrait and almost fills a landscape screen.
+
+**Files:** new `android/app/src/main/java/com/rijhan/deck/ui/layout/DeckLayout.kt`, new `ui/shell/DeckShell.kt` (header, tab bar, rail), `ui/DeckHome.kt` (use the shell; keep all watch, pages-store, sheet and forget logic unchanged), `AndroidManifest.xml`, new test `src/test/java/com/rijhan/deck/ui/layout/DeckLayoutTest.kt`.
+
+**Requirements:**
+1. `DeckLayout.kt`: pure `data class DeckLayout(val widthDp: Int, val heightDp: Int)` with derived `isLandscape` (width greater than height), `isCompactHeight` (height under 480), and `fun deckLayoutFor(widthDp: Int, heightDp: Int): DeckLayout`; plus `@Composable fun rememberDeckLayout(): DeckLayout` reading `LocalConfiguration`. Unit-test the derivations including 360x800, 800x360, 411x891, 915x412 and a square 600x600 (not landscape).
+2. Portrait: slim top header (one row, about 56dp): host name (title style, ellipsized), connection dot and label, RTT in Mono, and a quiet `Pages` text button on the right. The `DECK` micro label above the name is removed. Page navigation moves to a bottom tab bar on a surface with a hairline top edge: uppercase Mono labels (11sp), the selected tab in lime with a 2dp lime indicator, unselected muted, scrollable horizontally only when the labels do not fit, each target at least 48dp high, `Role.Tab` and `selectable` semantics preserved. Press feedback via the existing `pressScale`.
+3. Landscape: a left rail (88dp wide) with the page labels stacked vertically (scrollable), `Pages` at the bottom; a 36dp status strip at the top of the content area with host name, status and RTT on one line. Content fills the remaining area. Respect display cutouts and system bars via `safeDrawingPadding` (keep).
+4. Manifest: add `android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|uiMode"` and `android:windowSoftInputMode="adjustResize"` to `MainActivity` so rotation does not recreate the activity (drag lock, typed text and the camera scanner survive). Do not set `screenOrientation`.
+5. Do not change page composables yet. Existing tests must pass unchanged.
+
+**Verify:** Android gate.
+
+**Commit:** `android: adaptive shell with bottom tabs and landscape rail`
+
+---
+
+### Task 3: Macros as a Stream Deck key grid
+
+**Why:** Macros are the headline feature but render as two text tiles.
+
+**Files:** `ui/pages/macros/MacrosPage.kt`, `ui/pages/macros/MacrosFormat.kt`, new `ui/pages/macros/MacroGridSpec.kt`, tests `src/test/.../ui/pages/macros/MacroGridSpecTest.kt` and the existing `MacrosFormatTest.kt` (extend, never weaken).
+
+**Requirements:**
+1. Pure `fun macroGridSpec(widthDp: Int, heightDp: Int, count: Int, gutterDp: Int = 16, gapDp: Int = 10): MacroGridSpec(columns, keySizeDp, gapDp)`. Keys are square. Aim for keys between 84 and 120dp: columns = clamp(floor((width minus 2 times gutter plus gap) divided by (84 plus gap)), 3, 8), then key size = (width minus 2 times gutter minus gap times (columns minus 1)) divided by columns, capped at 120. Test 360x800 gives 3 columns, 800x360 content width about 700 gives 6 or 7, one macro still yields a normal-size key, and 8-column cap.
+2. Rebuild the grid with `LazyVerticalGrid(GridCells.Fixed(spec.columns))`. Each key: square, 22dp radius, `DeckSurfaceRaised` fill, hairline border, the host-provided `icon` string rendered large and centred (if empty use the first letter of the label; short symbols like `>_` use the Mono style), the macro `color` used to tint the icon, the label below in 12sp (2 lines max, ellipsis). Macros with `confirm = true` show a small lime dot in the corner. Running macro: dimmed key with the existing `DeckSpinner`. Not connected: keys dimmed and non-clickable. Press feedback via `pressScale`; keep the duplicate-tap guard and confirm dialog behaviour exactly.
+3. Group headers: when macros have several groups, show each group name as a full-width micro-label row (`GridItemSpan(maxLineSpan)`) above its keys. A single group shows no header. A page with a `groupFilter` shows only that group.
+4. Latest run: replace the large card with a 56dp strip pinned under the grid (label, state dot and word, duration). Tapping the strip opens a `ModalBottomSheet` (same style as the Pages sheet) with state, exit code, error and the output tail in a scrollable Mono well. Reuse the existing formatting helpers. No stale output while running.
+5. Improve the empty states copy but keep them honest: loading, no macros on this PC, no macros in this group.
+
+**Verify:** Android gate.
+
+**Commit:** `android: macros as a key grid with run strip`
+
+---
+
+### Task 4: Touchpad and Keyboard layouts for landscape and compact screens
+
+**Files:** `ui/pages/input/TouchpadPage.kt`, `ui/pages/input/KeyboardPage.kt`, new `ui/pages/input/InputLayout.kt`, tests `InputLayoutTest.kt` plus the existing `InputHelpersTest.kt` (unchanged).
+
+**Requirements:**
+1. Pure functions with tests: `touchpadArrangement(widthDp, heightDp)` returning `PadAndSideButtons` when landscape (width greater than height) and `PadAboveButtons` otherwise; `keyGridColumns(availableWidthDp)` returning 3 below 480, 4 from 480 to 719, 6 from 720.
+2. Touchpad landscape: the pad fills the area (weight 1), with a right column about 112dp wide holding Left, Right and Drag as stacked 56dp or taller segments; the hint text collapses into a single quiet line inside the pad that fades once the first touch happens (state resets when the page is left). Portrait keeps the pad above the tray but gives the pad the full remaining height. Gesture, drag-lock and release-on-dispose logic stays byte-for-byte equivalent in behaviour; do not touch `PointerAccumulator`.
+3. Keyboard: the page scrolls vertically and works with the IME open (use `imePadding` once at the page root, not twice). Landscape uses two panes: left pane holds the text field with Send and Backspace; right pane holds special keys and shortcuts in `keyGridColumns` columns. Portrait stacks as today. Keep every key, label and event mapping the same. Keycap targets stay at least 48dp.
+4. Both pages keep their offline banner behaviour.
+
+**Verify:** Android gate.
+
+**Commit:** `android: landscape and compact layouts for touchpad and keyboard`
+
+---
+
+### Task 5: Usage and System layouts for landscape
+
+**Files:** `ui/pages/usage/UsagePage.kt`, `ui/pages/system/SystemPage.kt`, new `ui/layout/Columns.kt`, test `ui/layout/ColumnsTest.kt`.
+
+**Requirements:**
+1. Pure `fun columnsFor(contentWidthDp: Int, minCardDp: Int): Int` (at least 1, at most 3) with tests.
+2. Usage: provider cards in a grid (1 column portrait, 2 in landscape) using `columnsFor(width, 320)`. Cards keep content and behaviour. Page headers must not hide under the shell (previous screenshots showed the first card cut off under the tab row after scroll).
+3. System: CPU hero spans the full width; Memory, GPU, CPU temp, Network tiles flow into `columnsFor(width, 220)` columns; sensors and storage sections use the two-column layout in landscape. Keep the sparkline and all formatting logic, and keep existing `SystemFormatTest` and `UsageFormatTest` untouched and green.
+4. Large-font safety: no fixed heights that clip text; tiles use `heightIn(min = ...)`.
+
+**Verify:** Android gate.
+
+**Commit:** `android: multi-column usage and system pages`
+
+---
+
+### Task 6: Linux packaging (AppImage hardening, .deb, installer tarball)
+
+**Files:** `scripts/build-linux-portable.sh`, `scripts/build-desktop.sh`, `packaging/linux/*` (new `deck-host.desktop` template, `70-deck-uinput.rules`, `deck-uinput.conf`, `install.sh`, `uninstall.sh`, `AppRun`), `packaging/linux/deck-host.svg` (new mark), generated outputs only under `dist/`.
+
+**Requirements:**
+1. Replace `packaging/linux/deck-host.svg` with the Task 1 mark (same geometry on an ink rounded tile). Keep its filename.
+2. Standardise artifact names without spaces: `dist/linux/DeckHost-x86_64.AppImage` (+ `.sha256`), `dist/linux/deck-host_<version>_amd64.deb`, `dist/linux/deck-host-<version>-linux-x86_64.tar.gz`, `dist/linux/deck-host` (portable binary). Version comes from the workspace (`0.1.0`). Remove generation of the old spaced `Deck Host-x86_64.AppImage` name and the dev-only `Deck Host.desktop` launcher that points at absolute paths; update the build scripts' header comments.
+3. `AppRun` wrapper (POSIX sh, shipped inside the AppImage): resolve its own directory, check with `ldconfig -p` (fall back to scanning `/usr/lib*`, `/lib*`) that `libxkbcommon.so.0`, one of `libGL.so.1` or `libEGL.so.1`, and one of `libwayland-client.so.0` or `libX11.so.6` are present. If something is missing, print a short plain message naming the packages by family (Debian/Ubuntu: `libxkbcommon0 libgl1 libegl1 libwayland-client0 libx11-6`; Fedora: `libxkbcommon mesa-libGL mesa-libEGL libwayland-client libX11`; Arch: `libxkbcommon mesa libglvnd wayland libx11`; openSUSE: `libxkbcommon0 Mesa-libGL1 Mesa-libEGL1 libwayland-client0 libX11-6`) and, when `zenity` or `kdialog` exists and a display is set, show the same text in a dialog; exit 1. Otherwise `exec` the binary. Must be shellcheck-clean if shellcheck exists.
+4. `.deb` built inside the Debian 11 container with `dpkg-deb --build` from a staged tree: `/usr/bin/deck-host`, `/usr/share/applications/deck-host.desktop` (Terminal=false, StartupWMClass=deck-host, Categories=Utility;Network;), hicolor icons from `packaging/icons/` plus the scalable SVG, `/usr/lib/udev/rules.d/70-deck-uinput.rules` and `/usr/lib/modules-load.d/deck-uinput.conf` (contents: `uinput`), `Depends: libc6 (>= 2.31), libxkbcommon0, libgl1 | libegl1, libwayland-client0 | libx11-6`, `postinst` that runs `udevadm control --reload-rules` and `udevadm trigger --subsystem-match=misc --sysname-match=uinput` and `modprobe uinput`, each guarded with `|| true`, and `postrm` that refreshes icon and desktop caches if the tools exist. The udev rule is exactly: `KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"`. Validate with `dpkg-deb --info/--contents` and `desktop-file-validate`.
+5. Tarball: contains the binary, icons, desktop template, rules, `install.sh` and `uninstall.sh`. `install.sh` installs per user without root (binary to `~/.local/bin/deck-host`, desktop entry with absolute `Exec` to `~/.local/share/applications/deck-host.desktop`, icons under `~/.local/share/icons/hicolor`), runs `update-desktop-database` and `gtk-update-icon-cache` if present, prints that mouse and keyboard control needs one extra step done from the Deck Host window (the app offers a button), and never uses sudo. `uninstall.sh` reverses it. Both support `--prefix DIR` for testing. Test both scripts into a temp prefix in your report.
+6. Update the portable build's launch smoke so it still passes. Document nothing in README yet (Task 16 does docs).
+
+**Verify:** `./scripts/build-linux-portable.sh` completes (Docker is available), outputs listed, `sha256sum -c`, `dpkg-deb --info` of the deb, install and uninstall into a temp prefix, and `desktop-file-validate` on every desktop file. Rust gate not needed unless Rust files changed.
+
+**Commit:** `packaging: AppRun checks, deb package and tarball installer`
+
+---
+
+### Task 7: Linux distro matrix and Wine smoke harness
+
+**Why:** Compatibility is currently inferred. Docker is available, so run the real artifacts on many distros.
+
+**Files:** new `scripts/verify-linux-matrix.sh`, new `scripts/verify-windows-wine.sh`, new `packaging/verify/` (Dockerfiles or inline package lists per distro), output reports under `.superpowers/matrix/` (untracked) and a short tracked summary `docs/compatibility.md`.
+
+**Requirements:**
+1. `verify-linux-matrix.sh [--distro NAME]... [--artifact portable|appimage|deb|tarball]`. Default distros: `ubuntu:20.04`, `ubuntu:22.04`, `ubuntu:24.04`, `debian:11`, `debian:12`, `fedora:latest`, `opensuse/leap:15.6`, `archlinux:latest`. For each: start a container with the repo `dist/linux` mounted read-only, install only the runtime packages a typical desktop already has plus a virtual display stack (xvfb, a software GL driver such as mesa dri, x11-utils or xdotool, ImageMagick for `import`), run the portable binary as a non-root user under `xvfb-run` with `LIBGL_ALWAYS_SOFTWARE=1` and `--dev --data-dir <tmp> --bind 127.0.0.1:<port>`, and assert: process alive after 6 s, TCP port listening, a window titled `Deck Host` exists (`xwininfo -root -tree` or `xdotool search --name`), and take a screenshot to `.superpowers/matrix/<distro>-<artifact>.png`. Also run the AppImage with `--appimage-extract-and-run` semantics (`APPIMAGE_EXTRACT_AND_RUN=1`), and on Debian-family images install the `.deb` with `apt-get install ./file.deb` and run the installed binary; on every image run the tarball `install.sh` into a temp prefix.
+2. Each run prints one PASS or FAIL line per (distro, artifact) with the reason, and the script ends with a matrix summary and a non-zero exit if anything failed. It must clean up its containers. Image pulls may take time; use a persistent apt/dnf cache volume where practical.
+3. Wayland attempt (best effort, never fatal): on `ubuntu:24.04` and `fedora:latest` try a headless Wayland compositor (weston headless or sway headless, whichever installs) and report PASS, FAIL or SKIPPED with the reason.
+4. `verify-windows-wine.sh`: in a Debian 12 container with wine and xvfb installed, run `dist/windows/DeckHost.exe` (see Task 8 naming; until then use `dist/windows/Deck Host.exe`) with `--dev --data-dir <tmp> --bind 127.0.0.1:<port>` using a throwaway `WINEPREFIX` and `WINEDLLOVERRIDES="mscoree,mshtml="`, assert the port listens within 40 s and the process stays alive, and take a screenshot. State plainly in the output that Wine is not Windows.
+5. Run the whole matrix once. Every FAIL gets investigated: fix real defects that live in packaging scripts or AppRun, and report any that live in the Rust GUI code as findings (do not edit Rust in this task). Write results to `docs/compatibility.md`: a plain list of what ran, what passed, what failed and why, the exact date, and what was not tested (real hardware, real Windows, KDE or GNOME specifics, FUSE-mounted AppImage on a real desktop).
+
+**Verify:** the scripts run to completion; attach the summary lines to your report.
+
+**Commit:** `scripts: Linux distro matrix and Wine smoke harness`
+
+---
+
+### Task 8: Windows build hardening (profile, resources, installer)
+
+**Files:** `Cargo.toml` (workspace profile), `crates/desktop/Cargo.toml`, new `crates/desktop/build.rs`, new `packaging/windows/{deck-host.rc,deck-host.manifest,installer.nsi}`, `scripts/build-desktop.sh`, generated outputs only under `dist/windows/`.
+
+**Requirements:**
+1. Workspace `[profile.release]`: `strip = true`, `lto = "thin"`, `codegen-units = 4`, `panic = "unwind"` (leave unwinding). Confirm both the Linux Docker build and the Windows GNU build still succeed and report the size change.
+2. `embed-resource` as a build-dependency of `deck-desktop` only for Windows targets (`[target.'cfg(windows)'.build-dependencies]` does not fire when cross-compiling from Linux, so gate on the `CARGO_CFG_TARGET_OS` env var inside `build.rs` and put the dependency under plain `[build-dependencies]`). `build.rs` compiles `packaging/windows/deck-host.rc` only when the target OS is windows and does nothing otherwise. The `.rc` embeds `packaging/icons/deck-host.ico` as the application icon, a `VERSIONINFO` block (FileDescription `Deck Host`, ProductName `Deck`, FileVersion and ProductVersion `0.1.0.0`, OriginalFilename `Deck Host.exe`, InternalName `deck-host`; no company or copyright line), and the manifest as `RT_MANIFEST`. Manifest: `asInvoker`, `PerMonitorV2` DPI awareness, UTF-8 active code page, long-path aware, Windows 10 and 11 supported-OS GUID. Confirm cross-compilation with mingw works (`x86_64-w64-mingw32-windres` exists).
+3. Per-user NSIS installer `packaging/windows/installer.nsi`: installs to `$LOCALAPPDATA\Programs\Deck Host`, no admin rights (`RequestExecutionLevel user`), Start Menu shortcut, uninstaller with an entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall`, an optional "Start Deck Host when I sign in" checkbox that writes the `HKCU\...\Run` value with `--minimized`, and a "Run Deck Host" finish option. Output `dist/windows/DeckHost-Setup.exe`. Built in a Debian 12 container with the `nsis` package from `scripts/build-desktop.sh` (skip with a clear message if Docker is unavailable).
+4. `build-desktop.sh` produces `dist/windows/DeckHost.exe` (no spaces, plus keep `Deck Host.exe` only if needed for back-compat; prefer a single no-space name and update the Task 7 Wine script reference) and `DeckHost-Setup.exe`, with sha256 sidecars. Verify with `file`, `x86_64-w64-mingw32-objdump -x` (subsystem 2 GUI, icon resource present via `wrestool` if available or `objdump -s -j .rsrc` size check) and by running the installer under Wine silently (`/S`) in the Task 7 container, then checking the installed exe exists and the uninstaller removes it. Wine is not Windows: say so in the report.
+
+**Verify:** Rust gate including both Windows checks; `./scripts/build-desktop.sh` completes.
+
+**Commit:** `build: stripped Windows exe with icon and version info, per-user installer`
+
+---
+
+### Task 9: Host health checks and Linux input-access helper (library only)
+
+**Why:** On Linux the touchpad silently does nothing without `/dev/uinput` access, and firewalls block the port. The window must detect and fix this.
+
+**Files:** new `crates/host/src/health.rs` (export from `lib.rs`), tests in the same file or `crates/host/tests/health.rs`.
+
+**Requirements:**
+1. Types: `HealthStatus { Ok, Warn, Action }`, `HealthCheck { id: &'static str, status, title: String, detail: String, fix: Option<HealthFix> }`, `HealthFix { EnableLinuxInput, CopyCommand(String) }`. A `HealthProbe` trait (real impl reads the system; tests use a fake) with methods for: uinput node exists, uinput writable by the current user, bound address is loopback, LAN addresses found, firewall state (Linux: detect `ufw` active via `ufw status` output is root-only, so read `/etc/ufw/ufw.conf` ENABLED and treat unreadable as unknown; detect `firewalld` via the running state of `firewall-cmd --state` with a 2 s timeout), current OS. `pub fn run_health_checks(probe: &dyn HealthProbe, port: u16, dev_mode: bool) -> Vec<HealthCheck>`.
+2. Checks: `network` (Ok with a LAN address; Warn when only loopback, with the existing guidance), `input` (Linux: Ok when writable; Action with `EnableLinuxInput` when node missing or not writable; Windows: Ok plus a detail line that elevated windows and the lock screen cannot be controlled; dev mode: Ok with detail "Simulated input in development mode"), `firewall` (Linux with ufw enabled or firewalld running: Warn with `CopyCommand("sudo ufw allow 47653/tcp")` or `CopyCommand("sudo firewall-cmd --add-port=47653/tcp --permanent && sudo firewall-cmd --reload")`, port interpolated; otherwise Ok; Windows: Ok with the detail that Windows asks once and Private networks must be allowed).
+3. Linux fix script as a constant string plus a function `pub fn enable_linux_input_command() -> (String, Vec<String>)` returning `("pkexec", ["/bin/sh", "-c", FIXED_SCRIPT])`. FIXED_SCRIPT is a compile-time constant containing no interpolated values: it writes `/etc/udev/rules.d/70-deck-uinput.rules` with exactly `KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"`, writes `/etc/modules-load.d/deck-uinput.conf` containing `uinput`, runs `modprobe uinput`, `udevadm control --reload-rules` and `udevadm trigger --subsystem-match=misc --sysname-match=uinput`, and `set -e` at the top. `pub async fn apply_linux_input_fix() -> Result<(), String>` spawns it with a 90 s timeout, returns a short user-facing error (never raw stderr) on failure, and treats a cancelled polkit dialog (exit 126 or 127) as a calm "Cancelled" result.
+4. Tests: every check branch via the fake probe; the fix command is the exact constant and contains no `{`-style interpolation; the rule text is exact; the function is compiled on Windows too (cfg-gate the spawn, return an Unsupported error there).
+
+**Verify:** Rust gate with Windows checks.
+
+**Commit:** `host: health checks and Linux input access helper`
+
+---
+
+### Task 10: Desktop window re-skin and health UI
+
+**Files:** `crates/desktop/src/app.rs`, `crates/desktop/src/main.rs` (icon), `crates/desktop/src/helpers.rs` only if needed, new `crates/desktop/src/theme.rs`, fonts from `packaging/fonts/`.
+
+**Requirements:**
+1. Move the colour constants into `theme.rs` and retune to the Global Constraints palette (ink, cream, lime accent; amber, red, green semantic). Embed Funnel Sans as the proportional font and Martian Mono as monospace with `include_bytes!` and egui `FontDefinitions`; keep egui defaults as fallbacks so missing glyphs still render. Window and taskbar icon drawn in code use the new 2 by 2 key mark (replace `make_icon`).
+2. Replace the old teal accents with lime for "act here" (primary buttons, Copy link) and live state; keep semantic colours for status. Keep every existing behaviour, text, size limit and test.
+3. New "Checks" card between the header and the pairing card showing `run_health_checks` results (run on a background thread at start and after each Retry and fix; re-run every 30 s). Row: status dot, title, one-line detail, and the action: `Fix` runs `apply_linux_input_fix` and then restarts the host runtime exactly as Retry does, showing "Restarting Deck Host" and a calm result line; `Copy command` copies to the clipboard with brief "Copied" feedback. All-Ok collapses the card to a single quiet "Ready to pair" line.
+4. Keep the QR the largest element. Update the loopback banner and footer copy only if needed for tone.
+5. Unit tests for any new pure helpers (check-row formatting, state transitions). Provide a screenshot only if you can run it under Xvfb in Docker with the Task 7 approach; otherwise say not captured.
+
+**Verify:** Rust gate with Windows checks; run the release binary with `--dev` under the Docker Xvfb recipe from Task 7 if feasible and attach the screenshot path.
+
+**Commit:** `desktop: Pecularity skin and health checks card`
+
+---
+
+### Task 11: Background run, start at login, remove phones
+
+**Files:** new `crates/desktop/src/settings.rs`, new `crates/desktop/src/autostart.rs`, `crates/desktop/src/{app,main,host}.rs`, `crates/host/src/devices.rs` plus whatever the server needs to drop live connections, tests.
+
+**Requirements:**
+1. `settings.rs`: `DesktopSettings { keep_running_on_close: bool (default true), start_at_login: bool (default false) }`, stored as `desktop.json` in the data dir, loaded tolerantly (missing or invalid file gives defaults) and saved atomically with owner-only permissions on Unix.
+2. Close behaviour: when `keep_running_on_close` is true, a window close request is cancelled and the window is minimised (`ViewportCommand::CancelClose` then `Minimized(true)`); a one-time line under the footer reads "Deck Host keeps running in the background. Quit from here to stop it." A visible `Quit Deck Host` button always really exits and stops the host. With the setting off, close exits as before. Add `--minimized` to the CLI parser (starts the window minimised) with parser tests.
+3. `autostart.rs`: pure builders plus thin appliers. Linux writes `~/.config/autostart/deck-host.desktop` (`Exec` quoted, using `$APPIMAGE` when set else `current_exe()`, with `--minimized`, `X-GNOME-Autostart-enabled=true`, `Terminal=false`); Windows runs `reg.exe add/delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v "Deck Host"` through `std::process::Command` with an argv array and `CREATE_NO_WINDOW`. Unit-test the generated desktop file text, the quoting of paths with spaces, and the reg argv.
+4. Settings card in the window with two switches (Keep running when closed, Start when I sign in) wired to the above, plus errors shown inline.
+5. Remove phones: `DeviceStore::remove(device_id) -> Result<bool, HostError>` persisting to `devices.json`; the server must reject authentication for a removed device and close any live connection of that device promptly. Investigate how `server.rs` and `router.rs` hold the store and implement the smallest correct mechanism (for example a shared handle plus a per-connection revocation check or channel). Add an integration test proving a connected device is disconnected and cannot re-authenticate after removal. In the Paired devices card add a `Remove` button per row with an inline two-step confirm ("Remove Pixel? Remove / Cancel"), no modal.
+6. Android: when authentication fails for a previously paired host, the failure message must say the PC does not recognise this phone and offer the existing Forget flow. Find where the Failed state is displayed and keep the change minimal, with a test if the logic is pure.
+
+**Verify:** Rust gate with Windows checks and the Android gate.
+
+**Commit:** `desktop: keep running in background, start at login, remove paired phones`
+
+---
+
+### Task 12: Media keys end to end
+
+**Files:** `crates/host/src/input/{mod,linux,windows}.rs` and their tests, `docs/protocol.md` (key list), Android `ui/pages/input/{KeyboardPage,InputHelpers}.kt` plus tests.
+
+**Requirements:**
+1. New accepted key names (no proto change): `volume_up`, `volume_down`, `mute`, `play_pause`, `next_track`, `prev_track`, `stop_media`. Update `validate_key` and its tests (exact accepted set, boundary rejects).
+2. Linux: add `KEY_VOLUMEUP`, `KEY_VOLUMEDOWN`, `KEY_MUTE`, `KEY_PLAYPAUSE`, `KEY_NEXTSONG`, `KEY_PREVIOUSSONG`, `KEY_STOPCD` to the virtual keyboard capabilities and the logical-key mapping, with mapping tests. Windows: `VK_VOLUME_MUTE 0xAD`, `VK_VOLUME_DOWN 0xAE`, `VK_VOLUME_UP 0xAF`, `VK_MEDIA_NEXT_TRACK 0xB0`, `VK_MEDIA_PREV_TRACK 0xB1`, `VK_MEDIA_STOP 0xB2`, `VK_MEDIA_PLAY_PAUSE 0xB3` in the key table (these are extended keys: set the extended-key flag only if the existing code does so for similar keys; add a unit test on the table if the table is testable on Linux).
+3. Android Keyboard page: a `MEDIA` group above shortcuts with keys Previous, Play/Pause, Next, Volume down, Volume up, Mute using the same `DeckKey` styling and the key names above, and a pure test that the media key table maps labels to the exact key strings.
+4. `docs/protocol.md`: add the names to the documented key list, and state that unknown names are still rejected by older hosts (a phone should hide nothing, hosts reject politely).
+
+**Verify:** Rust gate with Windows checks, Android gate.
+
+**Commit:** `input: media keys across host and phone`
+
+---
+
+### Task 13: Hotkey and URL macros, starter pack
+
+**Files:** `crates/host/src/macros/{registry,service,mod}.rs`, `crates/host/src/main.rs` (macros template), `crates/desktop/src/host.rs` if the template lives there, `examples/macros.example.toml`, `crates/host/tests/macros_service.rs` and `tests/config_examples.rs`, `docs/setup.md` (macros section only).
+
+**Requirements:**
+1. `MacroDefinition` gains `kind`: `command` (default, existing behaviour), `hotkey`, `url`. Registry validation: `hotkey` requires `keys` (1 to 5 strings: zero or more of `ctrl`, `alt`, `shift`, `meta` followed by exactly one key that passes `validate_key`), rejects `command` mixed in; `url` requires `url` starting with `http://` or `https://` (parsed, no spaces, max 2048 bytes); `command` keeps all current rules and the other kinds forbid `command`, `args`, `cwd` and `env`. Existing files without `kind` must parse unchanged. Phone-facing `Macro` metadata stays identical (no new fields leak).
+2. Service: `hotkey` macros press the chord through the existing `InputController` (inject a small trait or closure so tests use a fake), producing run state SUCCEEDED with output tail `Pressed ctrl+alt+t`; `url` macros open the URL with an argv array and no shell (Linux `xdg-open <url>`, Windows `rundll32 url.dll,FileProtocolHandler <url>`), SUCCEEDED when the opener exits 0, FAILED with a short message otherwise. Confirm flag, busy guard, concurrency limit, timeout and process-tree kill behaviour stay for `command` macros; hotkey and url macros still count against busy and confirm rules.
+3. Starter pack: when the live-mode `macros.toml` is first created, write real macros (not comments): group `Media`: Play/Pause, Next, Previous, Volume Up, Volume Down, Mute as `hotkey` macros with icons (`>`, `>>`, `<<`, `+`, `-`, `x` or similar plain glyphs) and lime or neutral colours; keep a commented section showing `command` and `url` examples. Existing files are never overwritten. Dev mode mock macros unchanged.
+4. Update `examples/macros.example.toml` (validated by `config_examples.rs`) and the macros section of `docs/setup.md`.
+
+**Verify:** Rust gate with Windows checks.
+
+**Commit:** `macros: hotkey and url kinds with a media starter pack`
+
+---
+
+### Task 14: Android settings and feel (sensitivity, natural scroll, haptics, keep awake)
+
+**Files:** new `core/settings/InputSettings.kt` and `InputSettingsStore.kt` (DataStore Preferences, same pattern as `PageConfigStore`), `ui/settings/PagesSheet.kt` (becomes "Pages and settings"), `ui/pages/input/{InputHelpers,TouchpadPage}.kt`, `ui/pages/macros/MacrosPage.kt`, `ui/DeckHome.kt`, `DeckApplication.kt`, tests.
+
+**Requirements:**
+1. `InputSettings(pointerSpeed: Float = 1.0, naturalScroll: Boolean = false, haptics: Boolean = true, keepScreenOn: Boolean = false)` with clamping (speed 0.5 to 2.5) and a store exposing a `Flow`. Unit tests for clamping and defaults.
+2. Pointer speed multiplies dx and dy before the existing accumulator rounding, natural scroll flips scroll direction. Implement as pure functions applied before `PointerAccumulator` calls so the accumulator stays unchanged; test with fixed inputs (speed 2.0 doubles, 0.5 halves, natural scroll flips sign, defaults are identity).
+3. Haptics: a light tick on macro key press, keyboard key press and Drag toggle, using `LocalHapticFeedback` (`HapticFeedbackType.TextHandleMove` or `LongPress` as appropriate), only when enabled.
+4. Keep screen on: when enabled, set `keepScreenOn` on the host view while the home screen is composed (clear on dispose).
+5. Settings UI inside the Pages sheet, a `Settings` section below the page list: a slider for pointer speed (with the value shown in Mono), and three switches with plain labels. Same sheet styling.
+
+**Verify:** Android gate.
+
+**Commit:** `android: pointer speed, natural scroll, haptics and keep-awake settings`
+
+---
+
+### Task 15: Automatic discovery (mDNS)
+
+**Files:** `crates/host/Cargo.toml` (add `mdns-sd`), new `crates/host/src/discovery.rs`, wiring in `crates/host/src/main.rs` and `crates/desktop/src/host.rs`, Android new `core/net/HostLocator.kt`, `core/control/DeckController.kt`, `core/storage/PairedHostStore.kt`, `AndroidManifest.xml` if a permission is required, tests.
+
+**Requirements:**
+1. Host: advertise `_deck._tcp.local.` with instance name = host name, the bound port, and TXT records `v=1`, `id=<host_id>`. Start only when the bind address is not loopback and not in dev loopback mode; stop with the runtime. Failures to start mDNS are logged at warn without secrets and never stop the host. Addresses advertised are the discovered LAN IPv4 addresses already used for the pairing QR. Confirm the new crate builds for the Debian 11 Docker target and `x86_64-pc-windows-gnu`.
+2. Android: `HostLocator` interface (`fun candidates(hostId: String): Flow<List<String>>`) with an `NsdManager` implementation (discover, serialise `resolveService` calls, match TXT `id` to the paired host id, emit `ip:port` strings) and a fake for tests. `DeckController` starts discovery only while the connection is not `Ready` for more than 5 seconds, stops it when Ready or on forget, merges resolved addresses to the front of the stored address list (deduplicated, capped at 8) and persists them, then lets the existing reconnect logic try them. Certificate pinning is unchanged: a discovered address is only a candidate and still must present the stored fingerprint. Test the merge logic and the start-stop policy with the fake and virtual time.
+3. No UI change except one quiet line in the reconnecting state ("Looking for this PC on your network").
+4. Document in the report that discovery is best effort (multicast can be blocked by routers, client isolation and firewalls).
+
+**Verify:** Rust gate with Windows checks, `./scripts/build-linux-portable.sh --no-smoke` still builds, Android gate.
+
+**Commit:** `discovery: mDNS advertise on the host and self-healing addresses on the phone`
+
+---
+
+### Task 16: Documentation and honesty pass
+
+**Files:** `README.md`, `docs/{setup,development,security,smoke-test,ui-review}.md`, `docs/compatibility.md` (from Task 7), `AGENTS.md` (layout and commands only), `examples/*`.
+
+**Requirements:**
+1. README: update install section to the new artifacts (`DeckHost-x86_64.AppImage`, `.deb`, tarball installer, `DeckHost-Setup.exe`, `DeckHost.exe`), the one-click Linux input fix, background and start-at-login behaviour, media keys and macro kinds, landscape support, discovery. Keep the "private prototype" status and the honest compatibility table: only claim what `docs/compatibility.md` shows ran, and keep real-Windows, real-phone-landscape and other-desktop items listed as unverified unless a task report proves otherwise. Remove screenshots that no longer match the UI and say new captures are pending a device run, or leave them clearly marked as the earlier design.
+2. `docs/ui-review.md`: add a section for this pass (palette, type, shell, key grid, landscape rules, tokens) and move superseded teal-era statements into a short "previous pass" note instead of deleting history.
+3. `docs/setup.md` and `docs/development.md`: new build outputs, scripts, health checks, desktop settings file, discovery and its limits, new dependencies (`mdns-sd`, `embed-resource`) and why. `docs/security.md`: the pkexec helper (exact script, why, what it grants: uaccess ACL on `/dev/uinput` for the active local user), device removal, mDNS exposes only host name, port and host id.
+4. `docs/smoke-test.md`: add the manual checks that remain: phone landscape on every page, rotation with drag lock held, keyboard with IME in landscape, media keys on Linux and Windows, health Fix button on a real distro, Windows installer on real Windows.
+5. No store-publishing language anywhere. No em dashes in new product copy. Do not edit the prototype spec or plan.
+6. Run `./scripts/check.sh` at the end and report the real numbers.
+
+**Verify:** `./scripts/check.sh` exits 0.
+
+**Commit:** `docs: refresh README and guides for the polish pass`
