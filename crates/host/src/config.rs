@@ -17,31 +17,48 @@ pub const DEFAULT_PAIRING_TTL_SECS: u64 = 300;
 
 /// Default contents written when the host config file does not exist yet.
 pub const DEFAULT_CONFIG_TOML: &str = r#"# Deck host configuration.
-# Command-line flags override matching values in this file.
+# Values below are defaults; omitted fields keep these defaults.
+# Command-line flags (--bind, --dev, --advertise, --config, --macros)
+# override matching values in this file.
+# See examples/config.example.toml for a full annotated example.
 
 [host]
+# Display name for this PC; used only when the identity is first created.
 # name = "Deck Host"
+# Address the host listens on. Use 0.0.0.0:47653 to accept LAN phones.
 bind = "0.0.0.0:47653"
+# Extra address:port entries advertised to phones (also --advertise).
 advertised_addrs = []
+# Pairing code lifetime in seconds; reprints every max(ttl - 60, 30)s.
 pairing_ttl_secs = 300
+# Simulated usage, sensors, and input for local testing (same as --dev).
 dev = false
 
 [usage.claude]
+# Read Claude Code usage limits from its local credentials file.
 enabled = true
 poll_secs = 60
+# Optional overrides:
+# credentials_path = "C:\\Users\\you\\.claude\\.credentials.json"
+# api_url = "https://api.anthropic.com/api/oauth/usage"
 
 [usage.opencode]
+# Read OpenCode Go usage using an API key from the named env variable.
 enabled = true
 poll_secs = 30
 api_key_env = "OPENCODE_API_KEY"
+# usage_url = "https://opencode.ai/inference/go/v1/usage"
 
 [usage.antigravity]
+# Read Antigravity usage by running its CLI (1.5.22 or newer).
 enabled = true
 poll_secs = 60
 command = "agy"
 
 [system]
+# How often PC metrics are sampled, in milliseconds.
 sample_interval_ms = 1000
+# Optional LibreHardwareMonitor web server for extra hardware sensors:
 # lhm_url = "http://127.0.0.1:8085/data.json"
 "#;
 

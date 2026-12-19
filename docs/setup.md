@@ -70,19 +70,35 @@ You can pass a different config file with `--config <path>` and macros file with
 ### CLI flags
 
 ```text
-deck-host [OPTIONS]
+Connect the Deck Android app to this PC over your local network.
 
-  --data-dir <PATH>     Directory for identity, devices, config, macros, and cache files.
-                        Default: %LOCALAPPDATA%\deck (Windows) / ~/.local/share/deck (Linux)
-  --config <PATH>       Host TOML config file. Default: <data-dir>/config.toml
-  --macros <PATH>       Macros TOML file. Default: <data-dir>/macros.toml
-  --bind <ADDR>         Address to bind, such as 0.0.0.0:47653.
-  --dev                 Use simulated usage, system telemetry, and input for local testing.
-  --advertise <ADDR>    Extra host:port address to advertise in the pairing payload;
-                        may be repeated.
-  -h, --help            Print help.
-  -V, --version         Print version.
+Usage: deck-host [OPTIONS]
+
+Options:
+      --data-dir <DATA_DIR>    Directory for all Deck data files and cache
+      --config <CONFIG>        Host settings file (TOML); defaults in data dir
+      --macros <MACROS>        Macros file (TOML); defaults in data dir
+      --bind <BIND>            Address to listen on, e.g. 0.0.0.0:47653
+      --dev                    Simulate usage, sensors, and input for testing
+      --advertise <ADVERTISE>  Extra address:port for phones (may be repeated)
+  -h, --help                   Print help
+  -V, --version                Print version
+
+Examples:
+  # Local simulated host for development (loopback only):
+  deck-host --dev --data-dir .deck-dev --bind 127.0.0.1:47653
+
+  # Live host on the LAN, advertising this PC's address:
+  deck-host --advertise 192.168.1.20:47653
+
+  # Custom config, macros, and data directory:
+  deck-host --data-dir ./deck-data --config deck.toml --macros macros.toml
+
+Run `deck-host --dev` to try pairing without provider credentials or PC input.
 ```
+
+On Windows the default data directory is `%LOCALAPPDATA%\deck`; on Linux it is
+`~/.local/share/deck`.
 
 Behavior notes:
 
@@ -98,7 +114,8 @@ Behavior notes:
   a real phone on the LAN. Dev mode creates two harmless sample macros (`echo_hello`,
   `list_data_directory`) on first run.
 - Command-line `--bind` overrides config. `--dev` cannot be disabled by config once passed.
-- Logging uses `tracing`; set `RUST_LOG=debug` (or `info`, the default) for verbosity.
+- Logging uses `tracing` and writes to stderr (ANSI colors only when stderr is a
+  terminal); set `RUST_LOG=debug` (or `info`, the default) for verbosity.
 - `--config` / `host.name`: `host.name` is only used when the identity file is first
   created (`COMPUTERNAME`/`HOSTNAME` fallback, then `Deck Host`). Changing it later does not
   rename an existing identity; edit `identity/host.json` only if you accept re-pairing
@@ -251,13 +268,15 @@ cargo run -p deck-host -- --dev --data-dir .deck-dev --bind 127.0.0.1:47653
 .\target\release\deck-host.exe --advertise 192.168.1.20:47653
 ```
 
-On startup the host logs a summary and prints:
+On startup the host prints a pairing panel with:
 
-- host name and `host_id`, mode (`dev (simulated)` or `live`), certificate SHA-256
-  fingerprint, advertised addresses;
-- how soon the pairing code refreshes;
+- host name and `host_id`, `Mode` (`Development — simulated usage, sensors, and input`
+  or `Live — real providers and PC sensors`), advertised addresses, data dir, config and
+  macros paths, and the certificate `SHA-256 fingerprint`;
+- a `PAIR A PHONE` block with three steps;
 - a terminal QR code and the raw `Pairing link: deck://pair?...` URI;
-- the instruction to scan/paste the link and approve here.
+- the reprint cadence, a reminder that each code is single-use, and a note to approve only
+  a phone you just tried to pair.
 
 The QR/token is freshly generated at startup and rotated/reprinted every
 `max(pairing_ttl_secs - 60, 30)` seconds (240 s at the default 300 s TTL). The previous
@@ -269,7 +288,18 @@ When a phone submits a valid pairing request, it receives `PairPending` and the 
 prints:
 
 ```text
-Approve "<device name>" requesting usage read, system read, macros read, macros run, input control from <ip:port>? [y/N]
+PAIRING REQUEST
+
+Device            <device name>
+Address           <ip:port>
+Requested access  Usage limits
+                  PC metrics
+                  Macros (view)
+                  Macros (run)
+                  Mouse & keyboard
+
+Only approve if you just scanned a pairing code on this PC.
+Approve this phone? [y/N]
 ```
 
 Type `y` or `yes` and press Enter to approve; anything else (or closing stdin) denies. The
@@ -339,7 +369,7 @@ loopback or adb reverse; for a physical phone use `--bind 0.0.0.0:47653` (and
 - **Phone cannot reach the host / "Could not reach the host at any listed address.":**
   confirm phone and PC are on the same LAN and that client isolation is off. Ensure the host
   binds an address the phone can reach (`0.0.0.0:47653`, not `127.0.0.1:47653`; loopback is
-  only for local/emulator testing). Check the `Addresses:` line in the QR panel; if the
+  only for local/emulator testing). Check the `Addresses` lines in the pairing panel; if the
   discovered LAN IP is wrong (VPN/virtual adapters), pass `--advertise <pc-lan-ip>:47653` or
   set `host.advertised_addrs` and re-pair/scan a fresh QR. Allow inbound TCP 47653 on the
   Windows Firewall **Private** profile and confirm the network profile is Private.

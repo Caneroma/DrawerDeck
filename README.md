@@ -75,10 +75,12 @@ cargo run -p deck-host -- --dev --data-dir .deck-dev --bind 127.0.0.1:47653
 
 On first run this creates `.deck-dev/config.toml`, `.deck-dev/macros.toml` (with two sample
 dev macros), and the host identity; the device store starts as an in-memory empty device list
-and is written to `devices.json` only after the first successful pairing. It prints a terminal QR code and
-the raw `deck://pair?...` link, then waits. When the phone submits a pairing request, the
-terminal prompts `Approve "<name>" requesting ... from <addr>? [y/N]`; type `y` or `yes` plus
-Enter to approve, anything else (or EOF) denies. Stop the host with Ctrl+C.
+and is written to `devices.json` only after the first successful pairing. It prints a pairing
+panel with the host details, a terminal QR code, and the raw `deck://pair?...` link, then
+waits. When the phone submits a pairing request, the terminal shows a `PAIRING REQUEST` block
+(device, address, and requested access in plain names) and asks `Approve this phone? [y/N]`;
+type `y` or `yes` plus Enter to approve, anything else (or EOF) denies. Stop the host with
+Ctrl+C.
 
 The pairing code rotates and the QR is reprinted periodically. With the default
 `pairing_ttl_secs = 300`, the host reprints every 240 seconds and invalidates the previous

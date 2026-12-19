@@ -19,20 +19,26 @@ from its output).
 - [ ] `.\target\release\deck-host.exe --help` shows the documented flags
       (`--data-dir`, `--config`, `--macros`, `--bind`, `--dev`, `--advertise`).
 - [ ] First real-mode run creates `%LOCALAPPDATA%\deck\config.toml`, `macros.toml`,
-      `identity\host.json`, and prints host id/name, `Mode: live`, fingerprint, addresses,
-      reprint timing, terminal QR, and `Pairing link: deck://pair?...`.
+      `identity\host.json`, and prints the pairing panel: host id/name, `Mode` =
+      `Live — real providers and PC sensors`, `SHA-256 fingerprint`, addresses, data
+      dir/config/macros paths, `PAIR A PHONE` steps, reprint timing, terminal QR, and
+      `Pairing link: deck://pair?...`.
 - [ ] Second run reuses the same `host_id`/fingerprint and does not overwrite config/macros.
-- [ ] `--dev --data-dir .deck-dev --bind 127.0.0.1:47653` runs with `Mode: dev (simulated)`,
-      creates the two dev sample macros, and shows clearly labeled simulated usage/system.
+- [ ] `--dev --data-dir .deck-dev --bind 127.0.0.1:47653` runs with `Mode` =
+      `Development — simulated usage, sensors, and input`, creates the two dev sample
+      macros, and shows clearly labeled simulated usage/system. When only loopback is
+      advertised, the panel notes that a real phone needs a LAN address (`--bind
+      0.0.0.0:47653` or `--advertise`).
 - [ ] Ctrl+C stops the host cleanly.
-- [ ] `RUST_LOG=info` logs contain no tokens, credentials, typed text, or macro output.
+- [ ] `RUST_LOG=info` stderr logs contain no tokens, credentials, typed text, or macro
+      output.
 
 ## 2. Firewall and LAN reachability
 
 - [ ] Windows Firewall has an inbound TCP 47653 rule for the **Private** profile only (no
       Public rule, no router port-forwarding).
 - [ ] Phone and PC are on the same LAN/Wi-Fi; client isolation is off.
-- [ ] QR `Addresses:` line lists an address the phone can reach (or use
+- [ ] Pairing panel `Addresses` lines list an address the phone can reach (or use
       `--advertise <pc-lan-ip>:47653` / `host.advertised_addrs`).
 - [ ] Loopback binding `127.0.0.1:47653` is reachable from an emulator/local test only, not
       from a physical phone (expected failure).
@@ -98,8 +104,9 @@ from its output).
 - [ ] Pasting the raw `deck://pair?...` link works; malformed/unknown-version/missing-field/
       bad-address/bad-pin links are rejected.
 - [ ] After scanning/pasting, phone shows "Waiting for approval on your PC..." (host sent
-      `PairPending`), and host terminal shows the device name, requested scopes, and remote
-      address.
+      `PairPending`), and host terminal shows a `PAIRING REQUEST` block with device name,
+      remote address, requested access in plain names, the trust reminder, and
+      `Approve this phone? [y/N]`.
 - [ ] Answering `n`/Enter denies: phone shows "Denied on host", nothing is saved on phone,
       and `devices.json` is unchanged.
 - [ ] Letting a QR expire/rotate, then using the old link: host rejects with the generic
