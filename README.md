@@ -87,8 +87,10 @@ The pairing code rotates and the QR is reprinted periodically. With the default
 token. Invalid or expired tokens, denied approvals, and wrong signatures are rejected.
 
 `127.0.0.1` is loopback only (emulator or local testing); a loopback bind skips LAN
-address discovery, lists only loopback, and the panel notes this. For a real phone, bind and
-advertise a LAN-reachable address, for example:
+address discovery, lists only loopback plus any explicitly configured advertised addresses,
+and the panel warns that a real phone requires `--bind 0.0.0.0:47653` (`--advertise` only
+adds another advertised address). For a real phone, bind and advertise a LAN-reachable
+address, for example:
 
 ```bash
 cargo run -p deck-host -- --dev --data-dir .deck-dev --bind 0.0.0.0:47653 --advertise 192.168.1.20:47653

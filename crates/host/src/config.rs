@@ -18,9 +18,9 @@ pub const DEFAULT_PAIRING_TTL_SECS: u64 = 300;
 /// Default contents written when the host config file does not exist yet.
 pub const DEFAULT_CONFIG_TOML: &str = r#"# Deck host configuration.
 # Values below are defaults; omitted fields keep these defaults.
-# Command-line flags (--bind, --dev, --advertise, --config, --macros)
-# override matching values in this file.
-# See examples/config.example.toml for a full annotated example.
+# Flags: --config/--macros select file paths, --bind overrides host.bind,
+# --dev forces dev mode, and --advertise adds another advertised address.
+# See examples/config.example.toml for an example configuration.
 
 [host]
 # Display name for this PC; used only when the identity is first created.

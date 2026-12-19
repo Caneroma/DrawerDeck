@@ -23,6 +23,8 @@ use tracing_subscriber::EnvFilter;
 const DEV_BIND: &str = "127.0.0.1:47653";
 const PANEL_LABEL_WIDTH: usize = 12;
 const APPROVAL_LABEL_WIDTH: usize = 16;
+const APPROVAL_DEVICE_MAX_CHARS: usize = 64;
+const APPROVAL_ADDRESS_MAX_CHARS: usize = 96;
 const LINE_WIDTH: usize = 80;
 const MACROS_TEMPLATE: &str = r##"# Deck host macros.
 #
@@ -30,7 +32,7 @@ const MACROS_TEMPLATE: &str = r##"# Deck host macros.
 # phones receive each macro's label, description, group, and appearance, never
 # its command, arguments, working directory, or environment.
 #
-# Example:
+# Windows example (adjust command and args for your OS):
 #   [[macros]]
 #   id = "echo_hello"          # lowercase letters, digits, - or _
 #   label = "Echo Hello"       # shown on the phone (1-48 characters)
@@ -39,8 +41,8 @@ const MACROS_TEMPLATE: &str = r##"# Deck host macros.
 #   icon = ">_"                # optional short glyph
 #   color = "#5EEAD4"          # optional #RRGGBB accent
 #   confirm = false            # require confirmation on the phone
-#   command = "echo"
-#   args = ["hello"]           # passed as an argv array, never through a shell
+#   command = "cmd"            # executable name or full path
+#   args = ["/C", "echo hello"] # argv array; never run through an implicit shell
 #   timeout_secs = 30          # 1-3600 seconds
 #   # cwd = "C:\\path\\to\\folder"
 #   # env = { KEY = "value" }
@@ -216,6 +218,7 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         port,
         reprint_interval: Some(reprint_interval),
         dev,
+        bind_is_loopback: local_addr.ip().is_loopback(),
     };
     print_pairing_panel(&panel_data, &initial_token.token, false)?;
 
@@ -328,6 +331,7 @@ struct PairingPanelData {
     port: u16,
     reprint_interval: Option<Duration>,
     dev: bool,
+    bind_is_loopback: bool,
 }
 
 fn print_pairing_panel(
@@ -353,60 +357,152 @@ fn print_pairing_panel(
     Ok(())
 }
 
-fn push_labeled(out: &mut String, label: &str, value: &str, label_width: usize) {
-    if !label.is_empty() && label_width + 2 + value.chars().count() <= LINE_WIDTH {
-        out.push_str(&format!(
-            "{label:<label_width$}  {value}\n",
-            label_width = label_width
-        ));
-    } else if !label.is_empty() {
-        out.push_str(label);
-        out.push('\n');
-        out.push_str("  ");
-        out.push_str(value);
-        out.push('\n');
-    } else {
-        out.push_str(&" ".repeat(label_width + 2));
-        out.push_str(value);
+fn char_display_width(ch: char) -> usize {
+    let code = ch as u32;
+    if ch.is_control()
+        || matches!(
+            code,
+            0x0300..=0x036F
+                | 0x1AB0..=0x1AFF
+                | 0x1DC0..=0x1DFF
+                | 0x200B..=0x200F
+                | 0x202A..=0x202E
+                | 0x2060..=0x2064
+                | 0x20D0..=0x20FF
+                | 0xFE00..=0xFE0F
+                | 0xFE20..=0xFE2F
+                | 0xE0100..=0xE01EF
+        )
+    {
+        return 0;
+    }
+    if matches!(
+        code,
+        0x1100..=0x115F
+            | 0x2E80..=0x303E
+            | 0x3041..=0x33FF
+            | 0x3400..=0x4DBF
+            | 0x4E00..=0x9FFF
+            | 0xA000..=0xA4CF
+            | 0xAC00..=0xD7A3
+            | 0xF900..=0xFAFF
+            | 0xFE30..=0xFE4F
+            | 0xFF00..=0xFF60
+            | 0xFFE0..=0xFFE6
+            | 0x1F000..=0x1FAFF
+            | 0x20000..=0x3FFFD
+    ) {
+        return 2;
+    }
+    1
+}
+
+fn display_width(text: &str) -> usize {
+    text.chars().map(char_display_width).sum()
+}
+
+fn wrap_display(value: &str, max_width: usize) -> Vec<String> {
+    let max_width = max_width.max(1);
+    let chars: Vec<char> = value.chars().collect();
+    let mut lines = Vec::new();
+    let mut start = 0;
+    while start < chars.len() {
+        let mut end = start;
+        let mut width = 0usize;
+        let mut last_break: Option<usize> = None;
+        while end < chars.len() {
+            let ch = chars[end];
+            let ch_width = char_display_width(ch);
+            if width + ch_width > max_width && end > start {
+                break;
+            }
+            width += ch_width;
+            end += 1;
+            if ch.is_whitespace() || matches!(ch, '/' | '\\' | ',' | ';') {
+                last_break = Some(end);
+            }
+        }
+        if end < chars.len()
+            && let Some(break_at) = last_break
+            && break_at > start
+            && break_at < end
+        {
+            end = break_at;
+        }
+        lines.push(chars[start..end].iter().collect());
+        start = end;
+    }
+    if lines.is_empty() {
+        lines.push(String::new());
+    }
+    lines
+}
+
+fn push_wrapped_prefixed(out: &mut String, prefix: &str, value: &str) {
+    let prefix_width = display_width(prefix);
+    let max_width = LINE_WIDTH.saturating_sub(prefix_width).max(1);
+    let continuation = " ".repeat(prefix_width);
+    for (index, chunk) in wrap_display(value, max_width).into_iter().enumerate() {
+        if index == 0 {
+            out.push_str(prefix);
+        } else {
+            out.push_str(&continuation);
+        }
+        out.push_str(&chunk);
         out.push('\n');
     }
+}
+
+fn sanitize_panel_value(value: &str) -> String {
+    value
+        .chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect()
+}
+
+fn push_labeled(out: &mut String, label: &str, value: &str, label_width: usize) {
+    let value = sanitize_panel_value(value);
+    if !label.is_empty() && display_width(label) > label_width {
+        out.push_str(&sanitize_panel_value(label));
+        out.push('\n');
+        push_wrapped_prefixed(out, "  ", &value);
+        return;
+    }
+    let prefix = if label.is_empty() {
+        " ".repeat(label_width + 2)
+    } else {
+        format!("{label:<label_width$}  ")
+    };
+    push_wrapped_prefixed(out, &prefix, &value);
 }
 
 fn push_addresses(out: &mut String, addresses: &[String]) {
-    if addresses.is_empty() {
+    let sanitized: Vec<String> = addresses
+        .iter()
+        .map(|address| sanitize_panel_value(address.trim()))
+        .collect();
+    if sanitized.is_empty() {
         push_labeled(out, "Addresses", "(none)", PANEL_LABEL_WIDTH);
         return;
     }
-    let joined = addresses.join(", ");
-    if PANEL_LABEL_WIDTH + 2 + joined.chars().count() <= LINE_WIDTH {
+    let joined = sanitized.join(", ");
+    if PANEL_LABEL_WIDTH + 2 + display_width(&joined) <= LINE_WIDTH {
         push_labeled(out, "Addresses", &joined, PANEL_LABEL_WIDTH);
         return;
     }
-    out.push_str("Addresses\n");
-    for address in addresses {
-        if 2 + address.chars().count() <= LINE_WIDTH {
-            out.push_str("  ");
-            out.push_str(address);
-            out.push('\n');
-        } else {
-            push_labeled(out, "", address, PANEL_LABEL_WIDTH);
-        }
+    for (index, address) in sanitized.iter().enumerate() {
+        let label = if index == 0 { "Addresses" } else { "" };
+        push_labeled(out, label, address, PANEL_LABEL_WIDTH);
     }
 }
 
-fn is_loopback_only(addresses: &[String]) -> bool {
-    !addresses.is_empty() && addresses.iter().all(|address| is_loopback_address(address))
-}
-
-fn is_loopback_address(address: &str) -> bool {
-    if let Ok(socket) = address.parse::<std::net::SocketAddr>() {
-        return socket.ip().is_loopback();
-    }
-    let host = address
-        .rsplit_once(':')
-        .map_or(address, |(host, _port)| host)
-        .trim_matches(['[', ']']);
-    host.eq_ignore_ascii_case("localhost")
+// Panel and approval text wrap to LINE_WIDTH display columns. The raw terminal
+// QR and the single-line "Pairing link: <uri>" are the only intentional
+// exceptions: QR encoding and the copy-pasteable URI must stay intact.
+fn push_loopback_note(out: &mut String) {
+    out.push_str("This host is listening on loopback only (this PC or an emulator).\n");
+    out.push_str("For a real phone, restart with --bind 0.0.0.0:47653.\n");
+    out.push_str("Use --advertise only to add another reachable address.\n");
 }
 
 fn format_pairing_panel(data: &PairingPanelData, uri: &str, qr: &str) -> String {
@@ -426,14 +522,12 @@ fn format_pairing_panel(data: &PairingPanelData, uri: &str, qr: &str) -> String 
     push_labeled(&mut out, "Data dir", &data.data_dir, PANEL_LABEL_WIDTH);
     push_labeled(&mut out, "Config", &data.config_path, PANEL_LABEL_WIDTH);
     push_labeled(&mut out, "Macros", &data.macros_path, PANEL_LABEL_WIDTH);
-    out.push_str("SHA-256 fingerprint\n  ");
-    out.push_str(&data.fingerprint);
-    out.push('\n');
+    out.push_str("SHA-256 fingerprint\n");
+    push_wrapped_prefixed(&mut out, "  ", &sanitize_panel_value(&data.fingerprint));
 
-    if data.dev && is_loopback_only(&data.addresses) {
+    if data.bind_is_loopback {
         out.push('\n');
-        out.push_str("Note: 127.0.0.1 works only on this PC or an emulator.\n");
-        out.push_str("For a real phone, use --bind 0.0.0.0:47653 or --advertise.\n");
+        push_loopback_note(&mut out);
     } else if !data.dev {
         out.push('\n');
         out.push_str(&format!(
@@ -476,7 +570,12 @@ fn format_pairing_refresh(data: &PairingPanelData, uri: &str, qr: &str) -> Strin
             interval.as_secs()
         ));
     }
-    out.push_str("The previous code no longer works.\n\n");
+    out.push_str("The previous code no longer works.\n");
+    if data.bind_is_loopback {
+        out.push('\n');
+        push_loopback_note(&mut out);
+    }
+    out.push('\n');
 
     out.push_str(qr);
     if !qr.ends_with('\n') {
@@ -640,16 +739,33 @@ impl PairingApprover for TerminalApprover {
     }
 }
 
+fn sanitize_prompt_field(value: &str, max_chars: usize) -> String {
+    let cleaned = sanitize_panel_value(value)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if cleaned.chars().count() <= max_chars {
+        return cleaned;
+    }
+    let keep = max_chars.saturating_sub(3);
+    let mut bounded: String = cleaned.chars().take(keep).collect();
+    bounded.push_str("...");
+    bounded
+}
+
 fn format_approval_request(request: &ApprovalRequest) -> String {
     let mut out = String::from("\nPAIRING REQUEST\n\n");
-    push_labeled(
-        &mut out,
-        "Device",
-        &request.device_name,
-        APPROVAL_LABEL_WIDTH,
-    );
-    let address = request.remote_addr.as_deref().unwrap_or("unknown address");
-    push_labeled(&mut out, "Address", address, APPROVAL_LABEL_WIDTH);
+    let mut device = sanitize_prompt_field(&request.device_name, APPROVAL_DEVICE_MAX_CHARS);
+    if device.is_empty() {
+        device = "(unnamed device)".to_string();
+    }
+    push_labeled(&mut out, "Device", &device, APPROVAL_LABEL_WIDTH);
+    let raw_address = request.remote_addr.as_deref().unwrap_or("unknown address");
+    let mut address = sanitize_prompt_field(raw_address, APPROVAL_ADDRESS_MAX_CHARS);
+    if address.is_empty() {
+        address = "unknown address".to_string();
+    }
+    push_labeled(&mut out, "Address", &address, APPROVAL_LABEL_WIDTH);
     if request.scopes.is_empty() {
         push_labeled(&mut out, "Requested access", "None", APPROVAL_LABEL_WIDTH);
     } else {
@@ -659,7 +775,7 @@ fn format_approval_request(request: &ApprovalRequest) -> String {
         }
     }
     out.push('\n');
-    out.push_str("Only approve if you just scanned a pairing code on this PC.\n");
+    out.push_str("Only approve if you just scanned or pasted a pairing code from this PC.\n");
     out.push_str("Approve this phone? [y/N] ");
     out
 }
@@ -696,6 +812,7 @@ mod tests {
             port: 47653,
             reprint_interval: Some(Duration::from_secs(240)),
             dev,
+            bind_is_loopback: false,
         }
     }
 
@@ -709,16 +826,31 @@ mod tests {
     fn assert_lines_within_width(text: &str) {
         for line in text.lines() {
             assert!(
-                line.chars().count() <= LINE_WIDTH,
+                display_width(line) <= LINE_WIDTH,
                 "line exceeds {LINE_WIDTH} columns ({}): {line}",
-                line.chars().count()
+                display_width(line)
             );
+        }
+    }
+
+    fn assert_metadata_lines_within_width(text: &str) {
+        for line in text.lines() {
+            let exception = line.starts_with("Pairing link: ")
+                || line.chars().any(|ch| matches!(ch, '█' | '▀' | '▄'));
+            if !exception {
+                assert!(
+                    display_width(line) <= LINE_WIDTH,
+                    "line exceeds {LINE_WIDTH} columns ({}): {line}",
+                    display_width(line)
+                );
+            }
         }
     }
 
     #[test]
     fn dev_panel_has_hierarchy_metadata_qr_and_link() {
-        let data = sample_panel(true, &["127.0.0.1:47653"]);
+        let mut data = sample_panel(true, &["127.0.0.1:47653"]);
+        data.bind_is_loopback = true;
         let uri = sample_uri("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
         let qr = render_terminal_qr(&uri).expect("qr renders");
         let panel = format_pairing_panel(&data, &uri, &qr);
@@ -737,7 +869,8 @@ mod tests {
         assert!(panel.contains("Macros"));
         assert!(panel.contains("SHA-256 fingerprint"));
         assert!(panel.contains(&data.fingerprint));
-        assert!(panel.contains("--bind 0.0.0.0:47653"));
+        assert!(panel.contains("This host is listening on loopback only"));
+        assert!(panel.contains("For a real phone, restart with --bind 0.0.0.0:47653."));
         assert!(panel.contains("--advertise"));
         assert!(panel.contains("PAIR A PHONE"));
         assert!(panel.contains("Scan QR on PC"));
@@ -748,6 +881,7 @@ mod tests {
         assert!(panel.contains("Only approve a phone you just tried to pair."));
         assert!(panel.contains(&qr));
         assert!(panel.contains(&format!("Pairing link: {uri}\n")));
+        assert_metadata_lines_within_width(&panel);
 
         let token = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         for line in panel.lines() {
@@ -761,30 +895,66 @@ mod tests {
     }
 
     #[test]
+    fn display_width_handles_wide_combining_and_zero_width_characters() {
+        assert_eq!(display_width("abc"), 3);
+        assert_eq!(display_width("日本"), 4);
+        assert_eq!(display_width("🚀"), 2);
+        assert_eq!(display_width("e\u{0301}"), 1);
+        assert_eq!(display_width("a\u{200d}b"), 2);
+
+        let text = format!("设计🚀{}", "很长".repeat(30));
+        let wrapped = wrap_display(&text, 20);
+        assert_eq!(wrapped.concat(), text);
+        assert!(wrapped.iter().all(|line| display_width(line) <= 20));
+    }
+
+    #[test]
     fn panel_text_fits_eighty_columns_and_wraps_long_values() {
+        let long_path = format!(
+            "/home/user/{}/config.toml",
+            "very-long-directory-segment/".repeat(5)
+        );
         let mut data = sample_panel(
             true,
             &[
                 "192.168.100.200:47653",
                 "192.168.100.201:47653",
+                "a-very-long-explicit-address-label-that-exceeds-eighty-columns-by-itself.example:47653",
                 "127.0.0.1:47653",
             ],
         );
-        data.data_dir =
-            "/home/user/very/long/path/that/needs/its/own/line/data-directory".to_string();
-        data.config_path =
-            "/home/user/very/long/path/that/needs/its/own/line/config.toml".to_string();
-        data.macros_path =
-            "/home/user/very/long/path/that/needs/its/own/line/macros.toml".to_string();
+        data.host_name = format!("Studio 客厅 🚀 {}", "设计的很长主机名".repeat(6));
+        data.data_dir = format!("{long_path}/data");
+        data.config_path = format!("{long_path}/config.toml");
+        data.macros_path = format!("{long_path}/macros.toml");
+        data.bind_is_loopback = true;
         let uri = "deck://pair?v=1&short=1";
         let panel = format_pairing_panel(&data, uri, "QR");
+        assert!(display_width(&data.host_name) > LINE_WIDTH);
+        assert!(display_width(&data.data_dir) > LINE_WIDTH);
+        assert!(!panel.contains(&data.host_name));
+        assert!(!panel.contains(&data.data_dir));
         assert_lines_within_width(&panel);
+        assert!(panel.contains("Studio"));
+        assert!(panel.contains("客厅"));
+        assert!(panel.contains("🚀"));
+        assert!(panel.contains("192.168.100.200:47653"));
+        assert!(panel.contains(&data.fingerprint));
+        assert!(panel.contains("This host is listening on loopback only"));
+
+        let wrapped_name = wrap_display(&data.host_name, LINE_WIDTH - PANEL_LABEL_WIDTH - 2);
+        assert_eq!(wrapped_name.concat(), data.host_name);
+        assert!(
+            wrapped_name
+                .iter()
+                .all(|line| display_width(line) <= LINE_WIDTH - PANEL_LABEL_WIDTH - 2)
+        );
 
         let refresh = format_pairing_refresh(&data, uri, "QR");
         assert_lines_within_width(&refresh);
 
         let approval = format_approval_request(&ApprovalRequest {
-            device_name: "Pixel 9 Pro XL with a long but plausible device name".to_string(),
+            device_name: format!("Pixel 9 Pro XL 客厅 🚀 {}", "device-name-".repeat(10)),
             scopes: vec![
                 Scope::UsageRead,
                 Scope::SystemRead,
@@ -795,6 +965,8 @@ mod tests {
             remote_addr: Some("192.168.100.200:51234".to_string()),
         });
         assert_lines_within_width(&approval);
+        assert!(approval.contains("客厅"));
+        assert!(approval.contains("🚀"));
     }
 
     #[test]
@@ -816,20 +988,8 @@ mod tests {
     fn dev_panel_with_lan_address_skips_loopback_note() {
         let data = sample_panel(true, &["192.168.1.20:47653", "127.0.0.1:47653"]);
         let panel = format_pairing_panel(&data, "deck://pair?v=1", "QR");
-        assert!(!panel.contains("Note: 127.0.0.1 works only on this PC"));
+        assert!(!panel.contains("This host is listening on loopback only"));
         assert!(!panel.contains("Allow TCP 47653"));
-    }
-
-    #[test]
-    fn loopback_address_detection() {
-        assert!(is_loopback_only(&["127.0.0.1:47653".to_string()]));
-        assert!(is_loopback_only(&["[::1]:47653".to_string()]));
-        assert!(is_loopback_only(&["localhost:47653".to_string()]));
-        assert!(!is_loopback_only(&[]));
-        assert!(!is_loopback_only(&[
-            "192.168.1.20:47653".to_string(),
-            "127.0.0.1:47653".to_string()
-        ]));
     }
 
     #[test]
@@ -851,11 +1011,19 @@ mod tests {
 
         let mut data = sample_panel(true, &[]);
         data.addresses = addresses;
+        data.bind_is_loopback = true;
         let panel = format_pairing_panel(&data, "deck://pair?v=1", "QR");
-        assert!(panel.contains("Note: 127.0.0.1 works only on this PC or an emulator."));
+        assert!(
+            panel.contains("This host is listening on loopback only (this PC or an emulator).")
+        );
+        assert!(panel.contains("For a real phone, restart with --bind 0.0.0.0:47653."));
+        assert!(panel.contains("Use --advertise only to add another reachable address."));
         assert!(panel.contains("127.0.0.1:47653"));
         assert!(!panel.contains("192.168.0.123"));
         assert!(!panel.contains("172.18.0.1"));
+        let refresh = format_pairing_refresh(&data, "deck://pair?v=1", "QR");
+        assert!(refresh.contains("This host is listening on loopback only"));
+        assert_lines_within_width(&refresh);
     }
 
     #[test]
@@ -887,6 +1055,15 @@ mod tests {
                 .any(|address| address == "192.168.0.123:47653")
         );
 
+        let mut data = sample_panel(true, &[]);
+        data.addresses = addresses;
+        data.bind_is_loopback = true;
+        let panel = format_pairing_panel(&data, "deck://pair?v=1", "QR");
+        assert!(panel.contains("This host is listening on loopback only"));
+        assert!(panel.contains("For a real phone, restart with --bind 0.0.0.0:47653."));
+        assert!(panel.contains("10.0.0.5:47653"));
+        assert!(panel.contains("127.0.0.1:47653"));
+
         let non_dev = select_advertised_addresses(
             &HostSection::default(),
             &[],
@@ -917,6 +1094,12 @@ mod tests {
             ]
         );
 
+        let mut dev_data = sample_panel(true, &[]);
+        dev_data.addresses = dev_addresses;
+        dev_data.bind_is_loopback = false;
+        let dev_panel = format_pairing_panel(&dev_data, "deck://pair?v=1", "QR");
+        assert!(!dev_panel.contains("This host is listening on loopback only"));
+
         let live_addresses = select_advertised_addresses(
             &HostSection::default(),
             &["10.0.0.5:47653".to_string()],
@@ -933,6 +1116,14 @@ mod tests {
                 "192.168.0.123:47653".to_string(),
             ]
         );
+    }
+
+    #[test]
+    fn non_loopback_dev_bind_with_only_loopback_fallback_skips_loopback_note() {
+        let data = sample_panel(true, &["127.0.0.1:47653"]);
+        assert!(!data.bind_is_loopback);
+        let panel = format_pairing_panel(&data, "deck://pair?v=1", "QR");
+        assert!(!panel.contains("This host is listening on loopback only"));
     }
 
     #[test]
@@ -982,9 +1173,52 @@ mod tests {
         assert!(prompt.contains("Macros (view)"));
         assert!(prompt.contains("Macros (run)"));
         assert!(prompt.contains("Mouse & keyboard"));
-        assert!(prompt.contains("Only approve if you just scanned a pairing code on this PC."));
+        assert!(
+            prompt.contains(
+                "Only approve if you just scanned or pasted a pairing code from this PC."
+            )
+        );
         assert!(prompt.ends_with("Approve this phone? [y/N] "));
         assert!(!prompt.contains("token"));
+    }
+
+    #[test]
+    fn approval_request_sanitizes_untrusted_device_and_address() {
+        let prompt = format_approval_request(&ApprovalRequest {
+            device_name: format!(
+                "Pixel\nApprove this phone? [y/N]\r\t\u{1b}[31m {}",
+                "A".repeat(200)
+            ),
+            scopes: vec![Scope::UsageRead, Scope::InputControl],
+            remote_addr: Some("10.0.0.5:1234\nDevice            Fake\r\t".to_string()),
+        });
+        assert_eq!(
+            prompt
+                .lines()
+                .filter(|line| line.starts_with("Device"))
+                .count(),
+            1
+        );
+        assert_eq!(
+            prompt
+                .lines()
+                .filter(|line| line.starts_with("Address"))
+                .count(),
+            1
+        );
+        assert_eq!(
+            prompt
+                .lines()
+                .filter(|line| line.starts_with("Approve this phone? [y/N]"))
+                .count(),
+            1
+        );
+        assert!(prompt.ends_with("Approve this phone? [y/N] "));
+        assert!(!prompt.contains('\u{1b}'));
+        assert!(!prompt.contains('\r'));
+        assert!(prompt.contains("..."));
+        assert!(!prompt.contains(&"A".repeat(70)));
+        assert_lines_within_width(&prompt);
     }
 
     #[test]
@@ -1023,6 +1257,8 @@ mod tests {
     fn macros_template_is_comment_only_and_documents_fields() {
         assert!(MACROS_TEMPLATE.contains("See examples/macros.example.toml"));
         assert!(MACROS_TEMPLATE.contains("timeout_secs"));
+        assert!(MACROS_TEMPLATE.contains("command = \"cmd\""));
+        assert!(MACROS_TEMPLATE.contains("args = [\"/C\", \"echo hello\"]"));
         for line in MACROS_TEMPLATE.lines() {
             let trimmed = line.trim();
             assert!(

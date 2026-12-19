@@ -112,9 +112,11 @@ Behavior notes:
   `0.0.0.0:47653`, it binds `127.0.0.1:47653`. A loopback bind advertises only the loopback
   address (`127.0.0.1:<port>`, plus any explicit `host.advertised_addrs`/`--advertise`) and
   skips LAN address discovery; a non-loopback dev bind also advertises `127.0.0.1:<port>`
-  and discovered LAN addresses. Use `--bind 0.0.0.0:47653` (and optionally `--advertise`) to
-  reach a real phone on the LAN. Dev mode creates two harmless sample macros (`echo_hello`,
-  `list_data_directory`) on first run.
+  and discovered LAN addresses. With a loopback bind the panel warns that a real phone
+  requires `--bind 0.0.0.0:47653`; `--advertise` only adds another advertised address and
+  cannot make a loopback listener reachable. Use `--bind 0.0.0.0:47653` (and optionally
+  `--advertise`) to reach a real phone on the LAN. Dev mode creates two harmless sample
+  macros (`echo_hello`, `list_data_directory`) on first run.
 - Command-line `--bind` overrides config. `--dev` cannot be disabled by config once passed.
 - Logging uses `tracing` and writes to stderr (ANSI colors only when stderr is a
   terminal); set `RUST_LOG=debug` (or `info`, the default) for verbosity.
@@ -300,7 +302,7 @@ Requested access  Usage limits
                   Macros (run)
                   Mouse & keyboard
 
-Only approve if you just scanned a pairing code on this PC.
+Only approve if you just scanned or pasted a pairing code from this PC.
 Approve this phone? [y/N]
 ```
 

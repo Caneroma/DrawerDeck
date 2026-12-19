@@ -27,8 +27,11 @@ from its output).
 - [ ] `--dev --data-dir .deck-dev --bind 127.0.0.1:47653` runs with `Mode` =
       `Development — simulated usage, sensors, and input`, creates the two dev sample
       macros, and shows clearly labeled simulated usage/system. The panel lists only
-      `127.0.0.1:47653` (no discovered LAN/Docker addresses) and notes that a real phone
-      needs a LAN address (`--bind 0.0.0.0:47653` or `--advertise`).
+      `127.0.0.1:47653` (no discovered LAN/Docker addresses) and warns that a real phone
+      requires `--bind 0.0.0.0:47653` (`--advertise` only adds another address).
+- [ ] Adding `--advertise 192.0.2.10:47653` to that loopback `--dev` run lists both
+      `192.0.2.10:47653` and `127.0.0.1:47653` and still shows the loopback warning
+      (advertising does not change what the listener can accept).
 - [ ] Ctrl+C stops the host cleanly.
 - [ ] `RUST_LOG=info` stderr logs contain no tokens, credentials, typed text, or macro
       output.
@@ -105,7 +108,8 @@ from its output).
       bad-address/bad-pin links are rejected.
 - [ ] After scanning/pasting, phone shows "Waiting for approval on your PC..." (host sent
       `PairPending`), and host terminal shows a `PAIRING REQUEST` block with device name,
-      remote address, requested access in plain names, the trust reminder, and
+      remote address, requested access in plain names, the trust reminder ("Only approve
+      if you just scanned or pasted a pairing code from this PC."), and
       `Approve this phone? [y/N]`.
 - [ ] Answering `n`/Enter denies: phone shows "Denied on host", nothing is saved on phone,
       and `devices.json` is unchanged.
