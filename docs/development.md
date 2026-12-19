@@ -24,7 +24,8 @@ Repository layout:
   `android/app/src/main/java/com/rijhan/deck/`, JVM tests under
   `android/app/src/test/java/com/rijhan/deck/`.
 - `docs/`, `examples/`, `scripts/check.sh`, `scripts/build-desktop.sh`,
-  `packaging/linux/deck-host.svg`.
+  `scripts/build-linux-portable.sh`, `packaging/linux/deck-host.svg`,
+  `packaging/linux/Dockerfile.build` (Debian 11 portable build image).
 - `.superpowers/` holds task briefs/reports/ledger and is not part of the shipped app.
 
 ### Frozen toolchains
@@ -72,7 +73,8 @@ export PATH="$HOME/.cargo/bin:$PATH"
 | Dev host smoke | `cargo run -p deck-host -- --dev --data-dir .deck-dev --bind 127.0.0.1:47653` | Prints QR/link, waits for pairing; Ctrl+C exits |
 | Android tests + APK | `cd android && ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon` | Use `ANDROID_HOME` or untracked `local.properties` |
 | Desktop dev run | `cargo run -p deck-desktop -- --dev --data-dir /tmp/deck-desktop-dev --bind 127.0.0.1:47654` | Opens the GUI window with simulated providers; use a temp data dir and avoid `.deck-dev` |
-| Desktop release artifacts | `./scripts/build-desktop.sh` (or `--linux-only`) | Builds Linux release + Windows GNU cross release into `dist/` (gitignored), writes the `.desktop` launcher/icon, validates it, checks the PE subsystem |
+| Desktop release artifacts | `./scripts/build-desktop.sh` (or `--linux-only`) | Portable Linux build in Docker (Debian 11 / glibc ≤ 2.31) + AppImage, `dist/linux/Deck Host.desktop` launcher/icon validation, and Windows GNU cross release; host Linux fallback with `--host-linux-build` (non-portable) |
+| Portable Linux binary + AppImage | `./scripts/build-linux-portable.sh` (`--no-appimage`, `--appimage-only`, `--rebuild-image`, `--no-smoke`) | Builds/verifies `dist/linux/deck-host` (GLIBC ceiling 2.31), packages `dist/linux/Deck Host-x86_64.AppImage` (+ `.sha256`), smoke-launches when a display is present |
 | Windows target checks | `cargo check -p deck-host --target x86_64-pc-windows-gnu` and `cargo check -p deck-desktop --target x86_64-pc-windows-gnu` | Both run in `scripts/check.sh` when `x86_64-w64-mingw32-gcc` is installed (mingw 16.2.0 is present here and both pass) |
 | Full local verification | `./scripts/check.sh` | Runs all of the above checks; prints APK path/size/SHA-256; skips Windows checks with a clear message only if the cross-compiler is absent |
 
@@ -103,6 +105,54 @@ dependency is target-Linux only, so it is cfg-excluded from that Windows check; 
 `/dev/uinput` input mapping/encoder is covered by pure unit tests, while live virtual-device
 injection needs manual smoke verification. On Windows with MSVC, build natively with
 `cargo build -p deck-host --release`.
+
+### Portable Linux build
+
+`scripts/build-desktop.sh` builds Linux through `scripts/build-linux-portable.sh` whenever
+Docker is available; if Docker is unavailable it prints a warning and falls back to
+`cargo build --release -p deck-desktop` on the host (also forced by `--host-linux-build`).
+That host fallback links this machine's newer glibc (the earlier CachyOS build needed
+`GLIBC_2.43`) and is not portable to older distros; it produces no AppImage. The portable
+script also accepts `--no-appimage` (binary only), `--appimage-only` (repackages an existing
+binary), `--rebuild-image` (Docker build without cache), and `--no-smoke`.
+
+- `packaging/linux/Dockerfile.build`: `debian:bullseye-slim` (glibc 2.31; apt points at
+  `archive.debian.org` because bullseye has moved to the Debian archive) with
+  `build-essential`, `cmake`, `pkg-config`, `ca-certificates`, `curl`, and X11/Wayland/GL
+  dev packages (`libx11-dev`, `libxcb1-dev`, `libxkbcommon-dev`, `libwayland-dev`,
+  `libgl1-mesa-dev`, `libegl1-mesa-dev`), plus the pinned Rust 1.100.1 toolchain installed
+  with rustup `--profile minimal` (no host toolchain changes). It runs
+  `cargo build --release --locked -p deck-desktop` against the repo bind-mounted at `/work`,
+  runs `strip --strip-unneeded`, and atomically replaces `/out/linux/deck-host` with a file
+  `chown`ed to the host uid/gid. Image: `deck-linux-portable-builder`. Docker named volumes
+  `deck-portable-target` (`/target`) and `deck-portable-registry` (`/usr/local/cargo/registry`)
+  keep Cargo caches across rebuilds; the container does not write into the repo's `target/`.
+- GLIBC check: `objdump -T dist/linux/deck-host` symbol versions must max out at
+  `GLIBC_2.31` or lower; the script fails if anything newer appears.
+- AppImage: `appimagetool-x86_64.AppImage` and the type-2 `runtime-x86_64` are downloaded
+  once to `${XDG_CACHE_HOME:-$HOME/.cache}/deck-build/`; the tool is unpacked with
+  `--appimage-extract` and its extracted `AppRun` is invoked with `ARCH=x86_64` and
+  `--runtime-file`, so neither a system `appimagetool` nor FUSE is needed to build and
+  rebuilds reuse the cached runtime. The AppDir lives at `target/appimage/DeckHost.AppDir` (ignored):
+  `AppRun` resolves its own directory with `readlink -f` and execs `usr/bin/deck-host`;
+  `deck-host.desktop` has `Exec=deck-host`, `Icon=deck-host`, `Terminal=false`,
+  `Categories=Network;`; the icon is at the root, `.DirIcon`, and
+  `usr/share/icons/hicolor/scalable/apps/deck-host.svg`. Output:
+  `dist/linux/Deck Host-x86_64.AppImage` plus `.sha256`. Validation extracts the AppImage
+  with `--appimage-extract`, checks the payload/files match, and runs the extracted
+  `AppRun --help` from a directory whose path contains spaces.
+- Launch smoke (when `DISPLAY` or `WAYLAND_DISPLAY` is set and not `--no-smoke`): runs both
+  `dist/linux/deck-host` and the AppImage (`APPIMAGE_EXTRACT_AND_RUN=1`) with `--dev
+  --data-dir <temporary dir> --bind 127.0.0.1:<free port>`, waits for the port to accept
+  connections, confirms the process stays alive, then stops it. It never touches
+  `~/.local/share/deck` or port 47653.
+
+Compatibility: x86_64 only; intended for Ubuntu 20.04+, Debian 11+, Mint 21+,
+RHEL/Rocky/Alma 9+, Fedora, Arch/Manjaro, and openSUSE Leap 15.5+ with X11 or Wayland and
+OpenGL/EGL. Not covered: glibc older than 2.31, non-x86_64, headless/no-OpenGL systems, and
+musl-only distros. The AppImage does not bundle X11/Wayland/GL system libraries and needs
+FUSE unless run with `APPIMAGE_EXTRACT_AND_RUN=1`. The artifacts were smoke-tested only on
+this KDE Wayland desktop, not on every listed distribution.
 
 `scripts/check.sh`:
 

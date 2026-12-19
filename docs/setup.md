@@ -28,20 +28,49 @@ The desktop app is the primary way to run the host on Linux and Windows: it open
 for **Approve**/**Deny** in the window. No terminal, flags, or separate `deck-host` process is
 needed.
 
-Build the release artifacts from the repository root on Linux (needs Rust and, for the
-Windows executable, `x86_64-w64-mingw32-gcc`; use `--linux-only` to skip Windows):
+Build the release artifacts from the repository root on Linux (needs Docker for the portable
+Linux build; for the Windows executable, `x86_64-w64-mingw32-gcc`; use `--linux-only` to skip
+Windows):
 
 ```bash
 ./scripts/build-desktop.sh
+# Portable Linux binary + AppImage only:
+./scripts/build-linux-portable.sh
 ```
 
-Artifacts (written to `dist/`, which is gitignored and not committed):
+Artifacts (written to `dist/`, which is gitignored and not committed; the build script
+maintains them locally):
 
 | Platform | Path | How to launch |
 |---|---|---|
+| Linux | `dist/linux/Deck Host-x86_64.AppImage` | One-file AppImage wrapping the portable binary (+ `.sha256` checksum). Run it directly; on systems without FUSE use `APPIMAGE_EXTRACT_AND_RUN=1 "./dist/linux/Deck Host-x86_64.AppImage"`. |
 | Linux | `dist/linux/Deck Host.desktop` | Double-click the launcher (KDE may ask once to trust/allow launching). It runs `dist/linux/deck-host` with `Terminal=false` and uses `dist/linux/deck-host.svg`. |
-| Linux | `dist/linux/deck-host` | Run the GUI binary directly (file manager or app launcher); no terminal window is needed. |
+| Linux | `dist/linux/deck-host` | Portable stripped GUI binary built in Debian 11 (glibc 2.31). Run it directly (file manager or app launcher); no terminal window is needed. |
 | Windows | `dist/windows/Deck Host.exe` (same bytes as `dist/windows/deck-host.exe`) | Copy it to the Windows PC and double-click. It is a GUI-subsystem executable, so no console window opens. |
+
+**Portable Linux build:** the Linux binary is compiled inside Docker from
+`packaging/linux/Dockerfile.build` (Debian 11 bullseye, glibc 2.31, Rust 1.100.1) so it links
+only `GLIBC_` symbols up to `GLIBC_2.31`; the build script fails if a newer symbol appears.
+The Docker image (`deck-linux-portable-builder`), Cargo target/registry volumes
+(`deck-portable-target`, `deck-portable-registry`), and the `appimagetool` download/extract
+and AppImage runtime cache (`${XDG_CACHE_HOME:-$HOME/.cache}/deck-build/`) are reused across
+rebuilds. If Docker
+is unavailable, or when `--host-linux-build` is passed, `build-desktop.sh` falls back to a
+host cargo build with a warning: that binary links this machine's glibc, is not portable to
+older distros, and no AppImage is produced. `--no-appimage` skips the AppImage;
+`--rebuild-image` rebuilds the Docker image without cache. `build-linux-portable.sh` also
+runs a short launch smoke test (`--dev`, temp data dir, free loopback port) when a graphical
+display is present (`--no-smoke` disables it).
+
+**Linux compatibility (x86_64, X11/Wayland + OpenGL):**
+
+- Intended targets: Ubuntu 20.04+, Debian 11+, Linux Mint 21+, RHEL/Rocky/Alma 9+, Fedora,
+  Arch/Manjaro, openSUSE Leap 15.5+, with a working X11 or Wayland session and OpenGL/EGL.
+- Not covered: glibc older than 2.31 (Debian 10, Ubuntu 18.04, RHEL 8), non-x86_64, headless
+  or no-OpenGL systems, and musl-only distros such as Alpine. The AppImage does not bundle
+  X11/Wayland/OpenGL system libraries.
+- Verified only by build + smoke launch on the KDE Wayland development desktop here; the
+  binary was not executed on every listed distribution.
 
 On Windows with Rust installed you can also build it natively (PowerShell):
 
@@ -105,9 +134,12 @@ sensors, and input, and (like the CLI) switches the stock bind to `127.0.0.1:476
 `--bind` is given. The CLI (`deck-host`, section 5) remains available unchanged for terminal
 workflows and keeps writing the same data files.
 
-**Compatibility status:** Linux release was built and run on KDE Wayland here (window opened,
-host listening in dev and live-loopback modes); the `.desktop` file passes
-`desktop-file-validate`. The Windows `.exe` was cross-built with mingw and verified as a
+**Compatibility status:** the portable Linux binary is built in Debian 11 (glibc ≤ 2.31)
+and was launched and run on this KDE Wayland desktop (window opened, host listening in dev
+and live-loopback modes); the `.desktop` file passes `desktop-file-validate`. Its AppImage
+was extracted, inspected, and smoke-launched with `APPIMAGE_EXTRACT_AND_RUN=1` here; it was
+not tried on every distro in the matrix above, and a FUSE-mounted launch was not exercised.
+The Windows `.exe` was cross-built with mingw and verified as a
 PE32+ GUI-subsystem binary, but its runtime, rendering, and pairing behavior have **not** been
 verified on Windows in this environment. Treat the Windows desktop flow as needing the
 hardware checks in [smoke-test.md](smoke-test.md) section 17.

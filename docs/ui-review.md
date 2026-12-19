@@ -174,6 +174,35 @@ all fixed in the follow-up commit:
 
 ## Verification evidence
 
+- **Portable Linux packaging wave (Task 21, 2026-12-19):** packaging/scripts/docs only — no
+  Rust/Android/UI/protocol changes, so the Task 20 visual verification above still applies.
+  `./scripts/build-desktop.sh` exited 0 and built the Linux desktop binary inside Debian 11
+  via Docker (`packaging/linux/Dockerfile.build`, glibc 2.31, Rust 1.100.1) plus the Windows
+  GNU cross release: `dist/linux/deck-host` 19,136,056 bytes, SHA-256
+  `69d880ac116bed12cf14f1de6f9ab029d5b38bc02df4b097cc2ec351472887aa` (stripped x86-64 PIE,
+  highest needed symbol `GLIBC_2.30`, within the `GLIBC_2.31` limit; the previous host build
+  needed `GLIBC_2.43`), `ldd`/NEEDED only `libdl`, `libgcc_s`, `libpthread`, `libm`, `libc`
+  (X11, Wayland, GL/EGL load from the target system via dlopen at runtime);
+  `dist/linux/Deck Host-x86_64.AppImage` 8,473,080 bytes, SHA-256
+  `79712e210f026ed466c72fda0615de7e5a6b5f0be5cbe0eedb786f4a33146226`, `.sha256` sidecar
+  verified with `sha256sum -c`; AppImage validation extracted it with `--appimage-extract`
+  (AppRun, `usr/bin/deck-host`, `deck-host.desktop`, `deck-host.svg`, `.DirIcon`, hicolor icon
+  present; payload identical to `dist/linux/deck-host`) and ran the extracted `AppRun --help`
+  from a path containing spaces. Launch smoke on this KDE Wayland desktop (temporary data
+  dirs, loopback ports 47656–47658; `~/.local/share/deck` untouched): both the portable
+  binary and the AppImage (`APPIMAGE_EXTRACT_AND_RUN=1`) listened on their port and stayed
+  alive (manual `timeout 6s` runs exited 124; script smoke stopped them cleanly), with only
+  the known non-fatal `xkbcommon` en_IN Compose warnings on stderr. Docker image build took
+  90s, the first container build 107s (cargo 1m45s), and the final incremental full build 6s.
+  `dist/linux/Deck Host.desktop` content is unchanged and passes `desktop-file-validate`
+  (Exec/Icon point at `dist/linux/deck-host` / `deck-host.svg`); `dist/windows/Deck Host.exe`
+  and `deck-host.exe` are unchanged (39,217,295 bytes, SHA-256
+  `014e5d5aace10e64af12e03e06b41c69e8e6bbb5a314bfeb310c62e2874f1f8f`, PE32+ Subsystem
+  `00000002 (Windows GUI)`). Not verified: launching on each distro in the compatibility
+  matrix (Ubuntu 20.04/22.04/24.04, Debian 11/12/13, Mint 21+, RHEL/Rocky/Alma 9+, Fedora,
+  Arch/Manjaro, openSUSE Leap 15.5+), a FUSE-mounted AppImage launch, non-x86_64, headless or
+  no-OpenGL hosts, and musl-only distros; that range is inferred from the `GLIBC_2.30`
+  symbol ceiling and linked sonames, not executed there.
 - **Desktop app wave (Task 20, 2026-12-19):** full `./scripts/check.sh` after adding
   `crates/desktop` (`deck-desktop` GUI host), packaging/scripts, and docs updates: **PASSED**
   (exit 0). Rust fmt/clippy pass; Rust workspace tests: **177 passed** (prior 152 + 25 new
@@ -320,7 +349,10 @@ Not verified here: Windows runtime/window rendering of `dist/windows/Deck Host.e
 GNU cross-build and PE subsystem check ran), real mouse clicks on Approve/Deny/Copy link/Retry
 or the window close button, OS clipboard integration beyond the egui clipboard command, a real
 phone scanning the window QR and pairing through the card, and pairwise behavior on multi-monitor
-or fractional-scaling setups other than the one KDE session used for the smoke run.
+or fractional-scaling setups other than the one KDE session used for the smoke run. The
+portable Debian 11 build (Task 21) uses the same GUI code and was only smoke-launched on this
+KDE Wayland desktop, not on the other distributions in its compatibility matrix; a
+FUSE-mounted AppImage launch was not exercised (`APPIMAGE_EXTRACT_AND_RUN=1` was used).
 
 ## Not verified here (needs real hardware)
 

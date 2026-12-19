@@ -1,0 +1,68 @@
+# Portable Linux desktop build image for Deck Host (deck-desktop).
+#
+# Debian 11 "bullseye" provides glibc 2.31, so the release binary links only
+# GLIBC_2.2.5..GLIBC_2.31 symbols and runs on mainstream x86_64 distros that are
+# at least that new (Ubuntu 20.04+, Debian 11+, RHEL/Rocky/Alma 9+, etc.).
+#
+# Build context is this directory (packaging/linux); the repository is mounted
+# read-write at /work at run time and the cargo target dir / registry are Docker
+# named volumes. Build and run from ./scripts/build-linux-portable.sh.
+FROM debian:bullseye-slim
+
+ARG RUST_VERSION=1.100.1
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    CARGO_TARGET_DIR=/target \
+    PATH=/usr/local/cargo/bin:$PATH
+
+# Build tooling for Rust crates with native code (ring/aws-lc-sys, bundled
+# SQLite via cc/cmake) and X11/Wayland/OpenGL dev packages needed to link
+# eframe/winit (glow + x11 + wayland + clipboard).
+# Debian 11 is past regular support and has moved to archive.debian.org; keep
+# apt working by pointing apt at the archive (still glibc 2.31).
+RUN printf '%s\n' \
+        'deb http://archive.debian.org/debian bullseye main' \
+        'deb http://archive.debian.org/debian-security bullseye-security main' \
+        > /etc/apt/sources.list \
+    && apt-get -o Acquire::Check-Valid-Until=false update \
+    && apt-get install -y --no-install-recommends \
+        build-essential \
+        ca-certificates \
+        cmake \
+        curl \
+        pkg-config \
+        libegl1-mesa-dev \
+        libgl1-mesa-dev \
+        libwayland-dev \
+        libx11-dev \
+        libxcb1-dev \
+        libxkbcommon-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install the pinned Rust toolchain via rustup (minimal profile: rustc, cargo,
+# rust-std). Toolchain binaries require only glibc 2.17 and run on bullseye.
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+    | sh -s -- -y --profile minimal --default-toolchain "${RUST_VERSION}" --no-modify-path \
+    && rustc --version \
+    && cargo --version
+
+WORKDIR /work
+
+# Default command: release build of the desktop crate against the mounted repo
+# at /work, strip, and atomically publish /out/linux/deck-host. HOST_UID /
+# HOST_GID let the host build script hand ownership back to the invoking user.
+CMD ["bash", "-euo", "pipefail", "-c", "\
+    set -euo pipefail; \
+    mkdir -p /target /out/linux; \
+    cargo build --release --locked -p deck-desktop; \
+    tmp=/out/linux/.deck-host.tmp.$$; \
+    trap 'rm -f \"$tmp\"' EXIT; \
+    install -m 0755 /target/release/deck-desktop \"$tmp\"; \
+    strip --strip-unneeded \"$tmp\"; \
+    chmod 0755 \"$tmp\"; \
+    chown \"${HOST_UID:-0}:${HOST_GID:-0}\" \"$tmp\"; \
+    mv -f \"$tmp\" /out/linux/deck-host; \
+    trap - EXIT; \
+    echo \"==> built /out/linux/deck-host ($(stat -c '%s' /out/linux/deck-host) bytes)\""]
