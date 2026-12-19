@@ -69,7 +69,8 @@ fun SystemPage(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val contentWidthDp = (maxWidth - DeckSpacing.screenGutter * 2).value.toInt()
-        val cardSpan = SpanUnits / columnsFor(contentWidthDp, SectionMinWidthDp)
+        val columns = columnsFor(contentWidthDp, SectionMinWidthDp)
+        val cardSpan = SpanUnits / columns
 
         LazyVerticalGrid(
             columns = GridCells.Fixed(SpanUnits),
@@ -132,18 +133,14 @@ fun SystemPage(
                 }
             } else {
                 val view = buildSections(system)
-                val cpuFullWidth = cpuSpansFullWidth(layout.isLandscape, view.primary.size)
+                val spanBySection = view.primary.map { it.section }
+                    .zip(primarySpans(view.primary.map { it.section }, columns))
+                    .toMap()
 
                 items(
                     items = view.primary,
                     key = { "system-section-${it.section.name}" },
-                    span = { model ->
-                        if (model.section == HardwareSection.CPU && cpuFullWidth) {
-                            GridItemSpan(maxLineSpan)
-                        } else {
-                            GridItemSpan(cardSpan)
-                        }
-                    },
+                    span = { model -> GridItemSpan((spanBySection[model.section] ?: 1) * cardSpan) },
                 ) { model ->
                     if (model.section == HardwareSection.CPU) {
                         CpuCard(
@@ -151,6 +148,11 @@ fun SystemPage(
                             history = history.toList(),
                             hasTemperatureSensors = view.hasTemperatureSensors,
                             isLandscape = layout.isLandscape,
+                        )
+                    } else if (model.diskSpace != null) {
+                        DiskSpaceCard(
+                            diskSpace = model.diskSpace,
+                            temperature = model.temperature,
                         )
                     } else {
                         SectionCard(

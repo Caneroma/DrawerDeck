@@ -50,17 +50,40 @@ data class SectionModel(
     val headline: SectionHeadline?,
     val temperature: SectionTemperature?,
     val rows: List<SectionRow>,
+    val diskSpace: DiskSpace? = null,
 ) {
     val hasContent: Boolean
-        get() = headline != null || temperature != null || rows.isNotEmpty()
+        get() = headline != null || temperature != null || rows.isNotEmpty() || diskSpace != null
 }
+
+/** The Disk space card: the summary, then the volume rows behind its Volumes drop-down. */
+data class DiskSpace(
+    val summary: DiskSummary,
+    val primaryRows: List<SectionRow>,
+    val alsoMounted: List<SectionRow>,
+)
+
+/**
+ * Totals over the primary volumes. [volumeCount] is the number of primary volumes. [mountCount]
+ * is every mount reported: the primary volumes plus the hidden list, which already holds the
+ * mounts merged into a primary volume.
+ */
+data class DiskSummary(
+    val usedBytes: Long,
+    val totalBytes: Long,
+    val percent: Int,
+    val volumeCount: Int,
+    val mountCount: Int,
+)
 
 /** Secondary sensors of one hardware group, shown inside the collapsed Other card. */
 data class OtherGroup(
     val section: HardwareSection,
     val rows: List<SectionRow>,
-    val title: String = section.title(),
-)
+) {
+    val title: String
+        get() = section.title()
+}
 
 /**
  * Storage volumes after tidying. [primary] are the volumes shown in the main view, largest first.
@@ -214,9 +237,37 @@ private fun isPseudoMount(mount: String): Boolean =
     mount.contains(TransientMountMarker) ||
         PseudoMountPaths.any { path -> mount == path || mount.startsWith("$path/") }
 
-/** The CPU card spans the full width in landscape only when there are fewer than three sections. */
-fun cpuSpansFullWidth(isLandscape: Boolean, primaryCount: Int): Boolean =
-    isLandscape && primaryCount < CpuFullWidthBelowSections
+/**
+ * Width of each primary section in columns, aligned with [sections] (display order). With one
+ * column every section takes it. With two or more, a CPU without a GPU spans the full row while
+ * fewer than three sections are shown, and every other section takes one column. CPU and GPU are
+ * first in display order, so they sit side by side whenever a GPU is present.
+ */
+fun primarySpans(sections: List<HardwareSection>, columns: Int): List<Int> {
+    if (columns <= 1) return sections.map { 1 }
+    val hasGpu = HardwareSection.GPU in sections
+    val cpuSpansRow = !hasGpu && sections.size < CpuFullWidthBelowSections
+    return sections.map { section ->
+        if (section == HardwareSection.CPU && cpuSpansRow) columns else 1
+    }
+}
+
+/**
+ * Summary of the primary volumes only. Merged and hidden mounts add nothing to the totals, since
+ * they are the same filesystem or not real disks.
+ */
+fun diskSummary(volumes: VolumeView): DiskSummary {
+    val primary = volumes.primary
+    val used = primary.sumOf { it.volume.value.usedBytes }
+    val total = primary.sumOf { it.volume.value.totalBytes }
+    return DiskSummary(
+        usedBytes = used,
+        totalBytes = total,
+        percent = SystemFormat.memoryPercent(used, total),
+        volumeCount = primary.size,
+        mountCount = primary.size + volumes.hidden.size,
+    )
+}
 
 fun buildFooter(hostname: String, osName: String, uptimeSecs: Long): HostFooter {
     val parts = listOfNotNull(
@@ -234,7 +285,14 @@ fun buildFooter(hostname: String, osName: String, uptimeSecs: Long): HostFooter 
 fun buildSections(snapshot: SystemSnapshot): SystemView {
     val sensors = snapshot.sensorsList
     val sectionOf = sensors.map(::classifySensor)
-    val headerIndex: Map<HardwareSection, Int?> = HeaderTemperatureSections.associateWith { section ->
+    // Without any disk there is no Disk space card to show a drive temperature in, so the
+    // storage sensors stay in Other sensors.
+    val headerSections = if (snapshot.disksList.isEmpty()) {
+        HeaderTemperatureSections - HardwareSection.STORAGE
+    } else {
+        HeaderTemperatureSections
+    }
+    val headerIndex: Map<HardwareSection, Int?> = headerSections.associateWith { section ->
         primaryTemperatureIndex(section, sensors, sectionOf)
     }
     val consumed = headerIndex.values.filterNotNull().toSet()
@@ -250,23 +308,12 @@ fun buildSections(snapshot: SystemSnapshot): SystemView {
         networkSection(snapshot),
     ).filter { it.hasContent }
 
-    val other = HardwareSection.entries.flatMap { section ->
+    val other = HardwareSection.entries.mapNotNull { section ->
         val rows = sensors.indices
             .filter { it !in consumed && sectionOf[it] == section }
             .sortedBy { kindRank(sensors[it].kind) }
             .map { sensorRow(sensors[it]) }
-        buildList {
-            if (rows.isNotEmpty()) add(OtherGroup(section, rows))
-            if (section == HardwareSection.STORAGE && volumes.hidden.isNotEmpty()) {
-                add(
-                    OtherGroup(
-                        section = section,
-                        rows = volumes.hidden.map(::hiddenVolumeRow),
-                        title = "Other volumes",
-                    ),
-                )
-            }
-        }
+        rows.takeIf { it.isNotEmpty() }?.let { OtherGroup(section, it) }
     }
 
     return SystemView(
@@ -331,19 +378,30 @@ private fun memorySection(snapshot: SystemSnapshot): SectionModel {
 }
 
 private fun storageSection(volumes: VolumeView, temperature: SectionTemperature?): SectionModel {
-    val rows = volumes.primary.map { row ->
-        val disk = row.volume.value
-        val percent = SystemFormat.memoryPercent(disk.usedBytes, disk.totalBytes).toDouble()
-        SectionRow(
-            label = disk.mount.ifBlank { "Disk" },
-            value = usedOfTotal(disk.usedBytes, disk.totalBytes),
-            source = RowSource.Disk(row.volume.index),
-            usedPercent = percent,
-            meterLevel = volumeMeterLevel(percent),
-            note = mergedNote(row.mergedCount),
+    val hasDisks = volumes.primary.isNotEmpty() || volumes.hidden.isNotEmpty()
+    val diskSpace = if (hasDisks) {
+        DiskSpace(
+            summary = diskSummary(volumes),
+            primaryRows = volumes.primary.map(::primaryVolumeRow),
+            alsoMounted = volumes.hidden.map(::hiddenVolumeRow),
         )
+    } else {
+        null
     }
-    return SectionModel(HardwareSection.STORAGE, null, temperature, rows)
+    return SectionModel(HardwareSection.STORAGE, null, temperature, emptyList(), diskSpace)
+}
+
+private fun primaryVolumeRow(row: VolumeRow): SectionRow {
+    val disk = row.volume.value
+    val percent = SystemFormat.memoryPercent(disk.usedBytes, disk.totalBytes).toDouble()
+    return SectionRow(
+        label = disk.mount.ifBlank { "Disk" },
+        value = usedOfTotal(disk.usedBytes, disk.totalBytes),
+        source = RowSource.Disk(row.volume.index),
+        usedPercent = percent,
+        meterLevel = volumeMeterLevel(percent),
+        note = mergedNote(row.mergedCount),
+    )
 }
 
 private fun hiddenVolumeRow(volume: IndexedValue<DiskUsage>): SectionRow =

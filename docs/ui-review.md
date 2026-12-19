@@ -134,23 +134,34 @@ Macros are a grid of square keys, sized by `macroGridSpec`:
 ### System page
 
 - Essentials come first: CPU (load with the sparkline, and the package or Tctl temperature), GPU
-  (only when the host reports GPU data), Memory, Storage (one meter per volume, and the hottest drive
-  temperature) and Network (down and up rates). The footer shows host name, OS and uptime.
-- Storage tidies the mounts: pseudo and transient mounts (`/tmp`, `/run`, `/snap`, `/dev`, `/sys`,
+  (only when the host reports GPU data), Memory, Disk space (the summary of the disks, and the hottest
+  drive temperature) and Network (down and up rates). The footer shows host name, OS and uptime.
+- Disk space is one card. Its header shows the hottest drive temperature. The body shows the used
+  share of the primary volumes as a large percent, the line `used of total` in muted text, and one
+  meter (lime, amber from 85 percent, red from 95 percent). The totals add the primary volumes only.
+- Mounts are tidied first: pseudo and transient mounts (`/tmp`, `/run`, `/snap`, `/dev`, `/sys`,
   `/proc`, docker and container stores, AppImage `/.mount_` paths) and volumes under 1 GiB are hidden.
   Volumes with the same total and used bytes are one filesystem and show once, under the shortest
-  mount path, with a `+N more mounts` note. Hidden and merged mounts are listed under Other volumes.
-  Storage meters are lime, amber from 85 percent and red from 95 percent.
+  mount path, with a `+N more mounts` note.
+- The Volumes drop-down under the summary is collapsed by default and shows the mount count. Expanded,
+  it lists each primary volume with its meter, then an `Also mounted` list with the hidden and merged
+  mounts, which have no meters. The drop-down is hidden when one volume is the only mount. With no
+  primary volume but some hidden mounts, the card says `No disks reported` and still shows the drop-down.
+  With no disks at all the card is not shown and drive sensors stay in Other sensors.
+- The Volumes header and the Other sensors header share one expandable header. Each has its own saved
+  expanded state.
 - Each sensor is assigned to a hardware section by `classifySensor`, which reads the lower-cased
   group and label text. Fans go to CPU or GPU when their label says so, and to Cooling otherwise.
 - Every other sensor sits in one collapsed "Other sensors" card with its count. Expanded, it lists the
   sensors in sub-groups named CPU, GPU, Memory, Storage, Network, Cooling and Board and power. Every
-  sensor and disk appears in exactly one place.
+  sensor and disk appears in exactly one place: a disk in the Disk space card, a sensor in a section
+  card or in Other sensors.
 - Temperature colours: below 70 C is cream, 70 C up to 85 C is amber (`DeckWarning`), and 85 C or more
   is red (`DeckDanger`). NaN, infinite and negative readings count as normal. Lime is never used for a
   temperature.
-- Wide screens: cards flow into two or three columns. The CPU card spans the full width in landscape
-  when there are fewer than three cards. The Other card and the footer always span the full width.
+- Wide screens: cards flow into two or three columns. CPU and GPU sit side by side in the first row,
+  each taking a column. Without a GPU, the CPU card spans the full row while fewer than three cards are
+  shown. The Other card and the footer always span the full width.
 - The grouping and the colour bands are covered by JVM tests. The layout has not been checked on a
   phone or an emulator.
 

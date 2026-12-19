@@ -294,15 +294,15 @@ class SystemSectionsTest {
         assertEquals(sensors.map { it.id }.sorted(), sensorIds.sorted())
         assertEquals(sensorIds.size, sensorIds.toSet().size)
 
-        val diskRows = (view.primary.flatMap { it.rows } + view.other.flatMap { it.rows })
-            .count { it.source is RowSource.Disk }
+        val diskRows = view.primary.mapNotNull { it.diskSpace }.sumOf { it.primaryRows.size + it.alsoMounted.size }
         assertEquals(m, diskRows)
 
         val derivedRows = view.primary.flatMap { it.rows }.count { it.source == RowSource.Derived }
         assertEquals(3, derivedRows)
 
         val totalRows = view.primary.sumOf { section ->
-            section.rows.size + (if (section.temperature != null) 1 else 0)
+            section.rows.size + (if (section.temperature != null) 1 else 0) +
+                (section.diskSpace?.let { it.primaryRows.size + it.alsoMounted.size } ?: 0)
         } + view.other.sumOf { it.rows.size }
         assertEquals(n + m + derivedRows, totalRows)
     }
@@ -373,11 +373,48 @@ class SystemSectionsTest {
         assertFalse(view.primary.any { it.section == HardwareSection.MEMORY })
     }
 
+    private val withGpu = listOf(
+        HardwareSection.CPU,
+        HardwareSection.GPU,
+        HardwareSection.MEMORY,
+        HardwareSection.STORAGE,
+        HardwareSection.NETWORK,
+    )
+    private val withoutGpu = listOf(HardwareSection.CPU, HardwareSection.MEMORY, HardwareSection.STORAGE)
+
     @Test
-    fun cpuCardSpansFullWidthOnlyInLandscapeWithFewerThanThreeSections() {
-        assertTrue(cpuSpansFullWidth(isLandscape = true, primaryCount = 2))
-        assertFalse(cpuSpansFullWidth(isLandscape = true, primaryCount = 3))
-        assertFalse(cpuSpansFullWidth(isLandscape = false, primaryCount = 2))
+    fun primarySpansOneColumnGivesEverySectionOneCell() {
+        assertEquals(listOf(1, 1, 1, 1, 1), primarySpans(withGpu, columns = 1))
+        assertEquals(listOf(1, 1, 1), primarySpans(withoutGpu, columns = 1))
+        assertEquals(listOf(1, 1), primarySpans(listOf(HardwareSection.CPU, HardwareSection.MEMORY), columns = 1))
+    }
+
+    @Test
+    fun primarySpansTwoColumnsPutCpuBesideGpu() {
+        assertEquals(listOf(1, 1, 1, 1, 1), primarySpans(withGpu, columns = 2))
+    }
+
+    @Test
+    fun primarySpansTwoColumnsWithoutGpuSpanCpuOnlyWhenFewerThanThreeSections() {
+        assertEquals(listOf(2, 1), primarySpans(listOf(HardwareSection.CPU, HardwareSection.MEMORY), columns = 2))
+        assertEquals(listOf(1, 1, 1), primarySpans(withoutGpu, columns = 2))
+    }
+
+    @Test
+    fun primarySpansThreeColumnsPutCpuBesideGpuAtOneCellEach() {
+        assertEquals(listOf(1, 1, 1, 1, 1), primarySpans(withGpu, columns = 3))
+    }
+
+    @Test
+    fun primarySpansThreeColumnsWithoutGpuSpanCpuOnlyWhenFewerThanThreeSections() {
+        assertEquals(listOf(3, 1), primarySpans(listOf(HardwareSection.CPU, HardwareSection.MEMORY), columns = 3))
+        assertEquals(listOf(1, 1, 1), primarySpans(withoutGpu, columns = 3))
+    }
+
+    @Test
+    fun primarySpansReturnsOneEntryPerSectionForAnEmptyOrPartialList() {
+        assertEquals(emptyList<Int>(), primarySpans(emptyList(), columns = 2))
+        assertEquals(listOf(1), primarySpans(listOf(HardwareSection.GPU), columns = 2))
     }
 
     @Test
@@ -438,33 +475,127 @@ class SystemSectionsTest {
     }
 
     @Test
-    fun realHostSnapshotShowsOneStorageRowWithNoteAndOtherVolumesGroup() {
+    fun realHostSnapshotShowsOneDiskSpaceCardWithTheVolumesBehindTheDropDown() {
         val view = buildSections(snapshot(disks = realHostDisks()))
 
         val storage = view.primary.single { it.section == HardwareSection.STORAGE }
-        val row = storage.rows.single()
+        assertTrue(storage.rows.isEmpty())
+        val diskSpace = requireNotNull(storage.diskSpace)
+        assertEquals(
+            DiskSummary(
+                usedBytes = gibBytes(218.6),
+                totalBytes = gibBytes(476.4),
+                percent = 46,
+                volumeCount = 1,
+                mountCount = 10,
+            ),
+            diskSpace.summary,
+        )
+
+        val row = diskSpace.primaryRows.single()
         assertEquals("/", row.label)
         assertEquals("+6 more mounts", row.note)
         assertEquals("218.6 GiB of 476.4 GiB", row.value)
         assertEquals(MeterLevel.NORMAL, row.meterLevel)
         assertEquals(46.0, row.usedPercent ?: -1.0, 0.0)
 
-        val group = view.other.single { it.title == "Other volumes" }
-        assertEquals(HardwareSection.STORAGE, group.section)
-        assertEquals(9, group.rows.size)
-        assertTrue(group.rows.all { it.usedPercent == null && it.meterLevel == null })
-        assertEquals("/boot/efi", group.rows[6].label)
-        assertEquals("0.0 GiB of 0.5 GiB", group.rows[6].value)
+        assertEquals(9, diskSpace.alsoMounted.size)
+        assertTrue(diskSpace.alsoMounted.all { it.usedPercent == null && it.meterLevel == null })
+        assertEquals("/boot/efi", diskSpace.alsoMounted[6].label)
+        assertEquals("0.0 GiB of 0.5 GiB", diskSpace.alsoMounted[6].value)
+        assertTrue(view.other.none { it.title == "Other volumes" })
     }
 
     @Test
-    fun everyDiskAppearsExactlyOnceAcrossPrimaryAndOtherVolumes() {
+    fun everyDiskAppearsExactlyOnceAcrossTheDiskSpaceCardAndOtherSensors() {
         val disks = realHostDisks()
         val view = buildSections(snapshot(disks = disks))
 
-        val indexes = (view.primary.flatMap { it.rows } + view.other.flatMap { it.rows })
+        val diskSpace = requireNotNull(view.primary.single { it.section == HardwareSection.STORAGE }.diskSpace)
+        val indexes = (diskSpace.primaryRows + diskSpace.alsoMounted)
             .mapNotNull { (it.source as? RowSource.Disk)?.index }
         assertEquals(disks.indices.toList(), indexes.sorted())
+
+        val otherDiskRows = view.other.flatMap { it.rows }.count { it.source is RowSource.Disk }
+        assertEquals(0, otherDiskRows)
+    }
+
+    @Test
+    fun diskSummaryOfOneVolumeWithNoMergedOrHiddenMountsHasOneMount() {
+        val summary = diskSummary(classifyVolumes(listOf(mountOf("/", gibBytes(50.0), gibBytes(200.0)))))
+        assertEquals(
+            DiskSummary(gibBytes(50.0), gibBytes(200.0), percent = 25, volumeCount = 1, mountCount = 1),
+            summary,
+        )
+    }
+
+    @Test
+    fun diskSummarySumsSeveralDistinctPrimaryVolumes() {
+        val summary = diskSummary(
+            classifyVolumes(
+                listOf(
+                    mountOf("/", gibBytes(100.0), gibBytes(200.0)),
+                    mountOf("/data", gibBytes(300.0), gibBytes(800.0)),
+                ),
+            ),
+        )
+        assertEquals(gibBytes(400.0), summary.usedBytes)
+        assertEquals(gibBytes(1000.0), summary.totalBytes)
+        assertEquals(40, summary.percent)
+        assertEquals(2, summary.volumeCount)
+        assertEquals(2, summary.mountCount)
+    }
+
+    @Test
+    fun diskSummaryCountsMergedMountsOnceInTheTotalsButAllMountsInTheCount() {
+        val summary = diskSummary(classifyVolumes(realHostDisks()))
+        assertEquals(gibBytes(218.6), summary.usedBytes)
+        assertEquals(gibBytes(476.4), summary.totalBytes)
+        assertEquals(1, summary.volumeCount)
+        assertEquals(10, summary.mountCount)
+    }
+
+    @Test
+    fun diskSummaryOfNoMountsIsEmpty() {
+        val summary = diskSummary(classifyVolumes(emptyList()))
+        assertEquals(DiskSummary(0L, 0L, percent = 0, volumeCount = 0, mountCount = 0), summary)
+    }
+
+    @Test
+    fun diskSummaryWithOnlyHiddenMountsReportsNoPrimaryVolume() {
+        val summary = diskSummary(classifyVolumes(listOf(mountOf("/boot/efi", 0L, gibBytes(0.5)))))
+        assertEquals(DiskSummary(0L, 0L, percent = 0, volumeCount = 0, mountCount = 1), summary)
+    }
+
+    @Test
+    fun noDisksHidesTheDiskSpaceCardAndLeavesTheStorageTemperatureInOther() {
+        val sensors = withUniqueIds(
+            listOf(sensor("NVMe Composite", "Storage", value = 41.0)),
+        )
+        val view = buildSections(snapshot(sensors = sensors))
+
+        assertFalse(view.primary.any { it.section == HardwareSection.STORAGE })
+        assertEquals(listOf("NVMe Composite"), view.other.single { it.section == HardwareSection.STORAGE }.rows.map { it.label })
+    }
+
+    @Test
+    fun onlyHiddenMountsShowTheCardWithNoPrimaryVolumeAndTheMountsBehindTheDropDown() {
+        val view = buildSections(snapshot(disks = listOf(mountOf("/boot/efi", 0L, gibBytes(0.5)))))
+
+        val diskSpace = requireNotNull(view.primary.single { it.section == HardwareSection.STORAGE }.diskSpace)
+        assertEquals(0, diskSpace.summary.volumeCount)
+        assertEquals(1, diskSpace.summary.mountCount)
+        assertTrue(diskSpace.primaryRows.isEmpty())
+        assertEquals(listOf("/boot/efi"), diskSpace.alsoMounted.map { it.label })
+    }
+
+    @Test
+    fun singleVolumeWithNothingElseMountedHasNoVolumesDropDownContent() {
+        val view = buildSections(snapshot(disks = listOf(mountOf("/", gibBytes(10.0), gibBytes(100.0)))))
+
+        val diskSpace = requireNotNull(view.primary.single { it.section == HardwareSection.STORAGE }.diskSpace)
+        assertEquals(1, diskSpace.summary.mountCount)
+        assertTrue(diskSpace.alsoMounted.isEmpty())
     }
 
     @Test
@@ -533,7 +664,7 @@ class SystemSectionsTest {
                     mountOf("/abc", gibBytes(100.0), gibBytes(200.0)),
                 ),
             ),
-        ).primary.single { it.section == HardwareSection.STORAGE }.rows.single()
+        ).primary.single { it.section == HardwareSection.STORAGE }.diskSpace!!.primaryRows.single()
         assertEquals("+1 more mount", single.note)
     }
 
@@ -568,9 +699,9 @@ class SystemSectionsTest {
                 ),
             ),
         )
-        val row = view.primary.single { it.section == HardwareSection.STORAGE }.rows.single()
-        assertEquals(MeterLevel.HOT, row.meterLevel)
-        val hidden = view.other.single { it.title == "Other volumes" }.rows.single()
+        val diskSpace = requireNotNull(view.primary.single { it.section == HardwareSection.STORAGE }.diskSpace)
+        assertEquals(MeterLevel.HOT, diskSpace.primaryRows.single().meterLevel)
+        val hidden = diskSpace.alsoMounted.single()
         assertNull(hidden.usedPercent)
         assertNull(hidden.meterLevel)
     }

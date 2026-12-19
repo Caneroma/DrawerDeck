@@ -202,40 +202,18 @@ internal fun OtherSensorsCard(
     groups: List<OtherGroup>,
     modifier: Modifier = Modifier,
 ) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
+    var expanded by rememberSaveable(key = "system-other-sensors-expanded") { mutableStateOf(false) }
     val count = groups.sumOf { it.rows.size }
     DeckCard(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = DeckSpacing.lg, vertical = DeckSpacing.xs),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
-                .clickable(role = Role.Button) { expanded = !expanded },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
-        ) {
-            Text(
-                text = "Other sensors",
-                style = MaterialTheme.typography.titleSmall,
-                color = DeckText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = count.toString(),
-                style = DeckMonoSmall,
-                color = DeckMuted,
-                maxLines = 1,
-            )
-            ChevronIcon(
-                expanded = expanded,
-                modifier = Modifier.size(18.dp),
-            )
-        }
+        ExpandableHeader(
+            title = "Other sensors",
+            count = count.toString(),
+            expanded = expanded,
+            onToggle = { expanded = !expanded },
+        )
         if (expanded) {
             groups.forEach { group ->
                 DeckMicroLabel(
@@ -245,6 +223,132 @@ internal fun OtherSensorsCard(
                 SectionRowList(rows = group.rows)
             }
         }
+    }
+}
+
+/**
+ * Disk space card: the summary of the primary volumes, then a Volumes drop-down with the volume
+ * rows and the mounts that are also mounted. Collapsed by default.
+ */
+@Composable
+internal fun DiskSpaceCard(
+    diskSpace: DiskSpace,
+    temperature: SectionTemperature?,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by rememberSaveable(key = "system-volumes-expanded") { mutableStateOf(false) }
+    val summary = diskSpace.summary
+    SectionCard(
+        title = "Disk space",
+        temperature = temperature,
+        modifier = modifier,
+    ) {
+        if (summary.volumeCount > 0) {
+            DiskSummaryBlock(summary)
+        } else {
+            Text(
+                text = "No disks reported",
+                style = MaterialTheme.typography.bodyMedium,
+                color = DeckMuted,
+            )
+        }
+        if (summary.mountCount > 1) {
+            ExpandableHeader(
+                title = "Volumes",
+                count = summary.mountCount.toString(),
+                expanded = expanded,
+                onToggle = { expanded = !expanded },
+                modifier = Modifier.padding(top = DeckSpacing.sm),
+            )
+            if (expanded) {
+                SectionRowList(rows = diskSpace.primaryRows)
+                if (diskSpace.alsoMounted.isNotEmpty()) {
+                    Text(
+                        text = "Also mounted",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DeckMuted,
+                        modifier = Modifier.padding(top = DeckSpacing.sm),
+                    )
+                    SectionRowList(rows = diskSpace.alsoMounted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiskSummaryBlock(
+    summary: DiskSummary,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(DeckSpacing.xxs),
+    ) {
+        Text(
+            text = "${summary.percent}%",
+            style = DeckMonoNumeric,
+            color = DeckText,
+            maxLines = 1,
+            softWrap = false,
+        )
+        Text(
+            text = "${SystemFormat.bytesGiB(summary.usedBytes)} of " +
+                "${SystemFormat.bytesGiB(summary.totalBytes)} used",
+            style = MaterialTheme.typography.bodyMedium,
+            color = DeckMuted,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Meter(
+            usedPercent = summary.percent.toDouble(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = DeckSpacing.xs),
+            colorOverride = meterLevelColor(volumeMeterLevel(summary.percent.toDouble())),
+        )
+    }
+}
+
+/**
+ * Header row of a collapsible card: a title, a count and a chevron. It is a 48dp button that
+ * announces its expanded state.
+ */
+@Composable
+internal fun ExpandableHeader(
+    title: String,
+    count: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+            .clickable(role = Role.Button, onClick = onToggle),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = DeckText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = count,
+            style = DeckMonoSmall,
+            color = DeckMuted,
+            maxLines = 1,
+        )
+        ChevronIcon(
+            expanded = expanded,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 
