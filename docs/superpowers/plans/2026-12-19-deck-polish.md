@@ -118,6 +118,26 @@
 
 ---
 
+### Task 5b: Fixes from the first on-device review (OnePlus CPH2649, 1440x3168, density 640)
+
+**Why:** The controller installed the Task 1 to 5 build on the real phone and found these defects. Fix exactly these.
+
+**Files:** `ui/shell/DeckShell.kt`, `ui/pages/system/SystemPage.kt`, `ui/pages/input/TouchpadPage.kt`, `ui/pages/usage/UsagePage.kt` (only the column rule), `ui/theme/*` only if a stale colour constant lives there, tests for any new pure helper.
+
+**Requirements:**
+1. Portrait tab bar: with the five default pages the last label (`KEYBOARD`) is cut off and the bar scrolls. Make five default tabs fit a 360dp wide screen without scrolling: use the Mono family at 10sp with 0.3sp tracking (instead of 11sp with wide tracking) and equal-weight tabs when they fit (`tabsFitSideBySide` already exists). When there are more tabs than fit, keep horizontal scrolling and scroll the selected tab fully into view whenever the selection changes (use `ScrollState.animateScrollTo` with the tab's measured offset; no animation is required, an instant `scrollTo` is fine). Add a pure helper and a unit test for the scroll-target offset (selected tab centred when possible, clamped to the scroll range).
+2. Landscape rail: `TOUCHPAD` and `KEYBOARD` labels touch the rail's right edge. Widen the rail to 112dp (and keep 16dp inner horizontal padding on each side), or shrink the rail label to 10sp so there are at least 12dp of padding on both sides at 88dp; choose widening. Update any constant or test that referenced 88.
+3. System page, `CPU temp` tile: its label is garbled (clipped, shows stray marks) and the value sits cramped. Network tile: `Down`/`Up` values ellipsise (`236...`, `55....`). Make both the CPU temp tile and the Network tile span the full row width (like the CPU hero) in every layout, keep Memory and GPU two-up, and make the Network tile show Down and Up side by side as two columns with the value style reduced one step (use `DeckMonoSmall` or a 18sp Mono style) and `maxLines = 1` with no ellipsis at 320dp width (reason it through; if a value is still too long, `softWrap = false` plus `TextOverflow.Clip` is better than an ellipsis for numbers). The CPU temp tile gets a normal label row (`CPU TEMP` micro label, then the value) with no clipping.
+4. System page landscape: the CPU hero card is taller than the whole visible area. When `DeckLayout.isLandscape` cap the hero height at 200dp (sparkline shrinks with it); keep portrait unchanged.
+5. Touchpad: the pad surface still uses a stale blue-navy gradient (`TouchSurfaceTop`, `0xFF17212B`). Replace it with the ink palette: a vertical gradient from `DeckSurfaceRaised` to `DeckSurface`, no blue anywhere. Search the whole `ui/` tree for any other hard-coded blue or teal `Color(0x...)` literal left over from the old palette and replace each with a token; list what you found in the report.
+6. Usage page in landscape shows one very wide card where two would fit; use `columnsFor(width, 300)` instead of 320 for provider cards and add a test row for it.
+
+**Verify:** Android gate.
+
+**Commit:** `android: fixes from first on-device review`
+
+---
+
 ### Task 6: Linux packaging (AppImage hardening, .deb, installer tarball)
 
 **Files:** `scripts/build-linux-portable.sh`, `scripts/build-desktop.sh`, `packaging/linux/*` (new `deck-host.desktop` template, `70-deck-uinput.rules`, `deck-uinput.conf`, `install.sh`, `uninstall.sh`, `AppRun`), `packaging/linux/deck-host.svg` (new mark), generated outputs only under `dist/`.
