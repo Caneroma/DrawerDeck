@@ -217,6 +217,53 @@ fn registry_rejects_missing_or_empty_command_without_leaking_env() {
 }
 
 #[test]
+fn registry_type_errors_name_macro_without_echoing_scalar_values() {
+    let numeric = "[[macros]]\nid = \"demo\"\nlabel = \"Demo\"\ncommand = \"echo\"\nenv = { TOKEN = 12345 }\n";
+    let message = invalid_message(numeric);
+    assert!(message.contains("[0]"), "message: {message}");
+    assert!(message.contains("demo"), "message: {message}");
+    assert!(message.contains("env"), "message: {message}");
+    assert!(!message.contains("12345"), "message leaked env: {message}");
+
+    let sentinel = "SENTINEL-9f3a7c";
+    let cases = [
+        (format!("timeout_secs = \"{sentinel}\""), "timeout_secs"),
+        (format!("confirm = \"{sentinel}\""), "confirm"),
+        (format!("args = [[\"{sentinel}\"]]"), "args"),
+        ("cwd = 987654321".to_string(), "cwd"),
+        (format!("env = \"{sentinel}\""), "env"),
+        (format!("env = {{ TOKEN = [\"{sentinel}\"] }}"), "env"),
+        (format!("description = [\"{sentinel}\"]"), "description"),
+    ];
+    for (field, field_name) in cases {
+        let toml =
+            format!("[[macros]]\nid = \"demo\"\nlabel = \"Demo\"\ncommand = \"echo\"\n{field}\n");
+        let message = invalid_message(&toml);
+        assert!(message.contains("[0]"), "message: {message}");
+        assert!(message.contains("demo"), "message: {message}");
+        assert!(message.contains(field_name), "message: {message}");
+        assert!(
+            !message.contains(sentinel),
+            "message leaked value: {message}"
+        );
+        assert!(
+            !message.contains("987654321"),
+            "message leaked value: {message}"
+        );
+    }
+
+    let malformed = format!(
+        "[[macros]]\nid = \"demo\"\nlabel = \"Demo\"\ncommand = \"echo\"\nenv = {{ TOKEN = {sentinel} }}\n"
+    );
+    let message = invalid_message(&malformed);
+    assert!(
+        !message.contains(sentinel),
+        "message leaked value: {message}"
+    );
+    assert!(!message.is_empty());
+}
+
+#[test]
 fn registry_rejects_invalid_toml_and_invalid_loaded_file() {
     let message = invalid_message("[[macros]]\nid = ");
     assert!(!message.is_empty());
