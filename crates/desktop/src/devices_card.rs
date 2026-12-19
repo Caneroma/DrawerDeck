@@ -7,7 +7,7 @@ use std::time::Instant;
 use eframe::egui::{self, Align, Key, Layout, RichText, vec2};
 
 use crate::helpers::{PairedDevice, format_paired_date};
-use crate::theme::{AMBER, CREAM, DANGER, MUTED, SUCCESS};
+use crate::theme::{self, danger, muted, success, warning};
 use crate::widgets::{
     Tone, card, count_badge, muted_wrapped, pill_button, section_title, status_dot,
 };
@@ -196,7 +196,7 @@ pub fn show(
             ui.label(
                 RichText::new(format!("Paired {name}"))
                     .size(13.0)
-                    .color(SUCCESS),
+                    .color(success()),
             );
         }
         if matches!(confirmation, Confirmation::All) && count >= REMOVE_ALL_MIN_DEVICES {
@@ -206,20 +206,20 @@ pub fn show(
             }
         }
         if let Some((line, _)) = &removal.notice {
-            ui.label(RichText::new(line).size(13.0).color(SUCCESS));
+            ui.label(RichText::new(line).size(13.0).color(success()));
         }
         if let Some(error) = &removal.all_error {
-            ui.add(egui::Label::new(RichText::new(error).size(12.5).color(AMBER)).wrap());
+            ui.add(egui::Label::new(RichText::new(error).size(12.5).color(warning())).wrap());
         }
         if let Some(error) = &removal.error {
-            ui.add(egui::Label::new(RichText::new(error).size(12.5).color(DANGER)).wrap());
+            ui.add(egui::Label::new(RichText::new(error).size(12.5).color(danger())).wrap());
         }
         if let Some(error) = &devices.error {
             ui.add(
                 egui::Label::new(
                     RichText::new(format!("Couldn't read paired devices: {error}"))
                         .size(12.5)
-                        .color(DANGER),
+                        .color(danger()),
                 )
                 .wrap(),
             );
@@ -256,7 +256,7 @@ fn remove_all_confirm(ui: &mut egui::Ui, count: usize) -> DeviceAction {
             egui::Label::new(
                 RichText::new(removal_all_prompt(count))
                     .size(14.0)
-                    .color(CREAM),
+                    .color(theme::text()),
             )
             .truncate(),
         );
@@ -276,13 +276,13 @@ fn device_row(ui: &mut egui::Ui, device: &PairedDevice, confirming: bool) -> Dev
     let mut action = DeviceAction::None;
     let (width, height) = ROW_BUTTON_SIZE;
     ui.horizontal(|ui| {
-        status_dot(ui, SUCCESS, 3.5);
+        status_dot(ui, success(), 3.5);
         if confirming {
             ui.add(
                 egui::Label::new(
                     RichText::new(removal_prompt(&device.name))
                         .size(14.0)
-                        .color(CREAM),
+                        .color(theme::text()),
                 )
                 .truncate(),
             );
@@ -296,7 +296,8 @@ fn device_row(ui: &mut egui::Ui, device: &PairedDevice, confirming: bool) -> Dev
             });
         } else {
             ui.add(
-                egui::Label::new(RichText::new(&device.name).size(14.0).color(CREAM)).truncate(),
+                egui::Label::new(RichText::new(&device.name).size(14.0).color(theme::text()))
+                    .truncate(),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if pill_button(ui, "Remove", Tone::Quiet, vec2(width, height)).clicked() {
@@ -307,7 +308,7 @@ fn device_row(ui: &mut egui::Ui, device: &PairedDevice, confirming: bool) -> Dev
                         RichText::new(format!("Paired {date}"))
                             .monospace()
                             .size(11.0)
-                            .color(MUTED),
+                            .color(muted()),
                     );
                 }
             });

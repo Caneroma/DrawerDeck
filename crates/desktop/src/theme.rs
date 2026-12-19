@@ -1,42 +1,35 @@
 //! Palette, fonts, egui style and the key-mark geometry for the desktop window.
 //!
-//! The ground is warm ink and the text is cream. The lime accent marks "act
-//! here" and "live" only. Green, amber and red are reserved for status.
+//! Colours come from the selected palette in `palettes.rs`, read through the
+//! accessor functions below. The brand key mark keeps its fixed colours, so
+//! the logo and the window icon look the same in every theme.
 
 use std::iter;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use eframe::egui::{
     self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke, TextStyle,
-    vec2,
+    Visuals, vec2,
 };
 
-pub const INK: Color32 = Color32::from_rgb(0x0B, 0x0C, 0x0A);
-pub const WELL: Color32 = Color32::from_rgb(0x0D, 0x0E, 0x0B);
-pub const SURFACE: Color32 = Color32::from_rgb(0x15, 0x16, 0x13);
-pub const RAISED: Color32 = Color32::from_rgb(0x1C, 0x1D, 0x19);
-pub const HIGHEST: Color32 = Color32::from_rgb(0x26, 0x27, 0x21);
-pub const CREAM: Color32 = Color32::from_rgb(0xF3, 0xF1, 0xE8);
-pub const BODY: Color32 = Color32::from_rgb(0xD5, 0xD3, 0xC8);
-pub const MUTED: Color32 = Color32::from_rgb(0xA3, 0xA5, 0x99);
-pub const LINE: Color32 = Color32::from_rgba_unmultiplied_const(0xF3, 0xF1, 0xE8, 26);
-pub const LINE_STRONG: Color32 = Color32::from_rgba_unmultiplied_const(0xF3, 0xF1, 0xE8, 46);
-
-pub const LIME: Color32 = Color32::from_rgb(0xDA, 0xFA, 0x9C);
-pub const LIME_HOVER: Color32 = Color32::from_rgb(0xE8, 0xFF, 0xBE);
-pub const LIME_PRESSED: Color32 = Color32::from_rgb(0xC4, 0xE6, 0x85);
-
-pub const SUCCESS: Color32 = Color32::from_rgb(0x4A, 0xDE, 0x80);
-pub const AMBER: Color32 = Color32::from_rgb(0xFB, 0xBF, 0x24);
-pub const DANGER: Color32 = Color32::from_rgb(0xF8, 0x71, 0x71);
-pub const AMBER_WASH: Color32 = Color32::from_rgba_unmultiplied_const(0xFB, 0xBF, 0x24, 22);
-pub const AMBER_EDGE: Color32 = Color32::from_rgba_unmultiplied_const(0xFB, 0xBF, 0x24, 96);
-pub const DANGER_WASH: Color32 = Color32::from_rgba_unmultiplied_const(0xF8, 0x71, 0x71, 22);
-pub const DANGER_WASH_HOVER: Color32 = Color32::from_rgba_unmultiplied_const(0xF8, 0x71, 0x71, 40);
-pub const DANGER_EDGE: Color32 = Color32::from_rgba_unmultiplied_const(0xF8, 0x71, 0x71, 110);
+use crate::palettes::{self, Palette};
 
 pub const CARD_RADIUS: u8 = 18;
 pub const WELL_RADIUS: u8 = 12;
+
+const BRAND_INK: Color32 = Color32::from_rgb(0x0B, 0x0C, 0x0A);
+const BRAND_CREAM: Color32 = Color32::from_rgb(0xF3, 0xF1, 0xE8);
+const BRAND_LIME: Color32 = Color32::from_rgb(0xDA, 0xFA, 0x9C);
+
+const ACCENT_SELECTION_ALPHA: u8 = 60;
+
+const AMBER_WASH_ALPHA: u8 = 22;
+const AMBER_EDGE_ALPHA: u8 = 96;
+const DANGER_WASH_ALPHA: u8 = 22;
+const DANGER_WASH_HOVER_ALPHA: u8 = 40;
+const DANGER_EDGE_ALPHA: u8 = 110;
+
+static CURRENT: RwLock<&'static Palette> = RwLock::new(&palettes::ALL[0]);
 
 const FUNNEL_SANS: &[u8] = include_bytes!("../../../packaging/fonts/funnel-sans-v3-latin.ttf");
 const FUNNEL_DISPLAY: &[u8] =
@@ -56,11 +49,125 @@ pub const MARK_KEY_SIZE: f32 = 28.0;
 pub const MARK_KEY_RADIUS: f32 = 8.0;
 pub const MARK_TILE_RADIUS: f32 = 0.22 * MARK_UNITS;
 pub const MARK_KEYS: [(f32, f32, Color32); 4] = [
-    (23.0, 23.0, CREAM),
-    (57.0, 23.0, LIME),
-    (23.0, 57.0, CREAM),
-    (57.0, 57.0, CREAM),
+    (23.0, 23.0, BRAND_CREAM),
+    (57.0, 23.0, BRAND_LIME),
+    (23.0, 57.0, BRAND_CREAM),
+    (57.0, 57.0, BRAND_CREAM),
 ];
+
+/// The palette the window is drawn with.
+pub fn current() -> &'static Palette {
+    *CURRENT.read().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Window ground.
+pub fn bg() -> Color32 {
+    current().background
+}
+
+pub fn surface() -> Color32 {
+    current().surface
+}
+
+pub fn raised() -> Color32 {
+    current().raised
+}
+
+pub fn highest() -> Color32 {
+    current().highest
+}
+
+pub fn well() -> Color32 {
+    current().well
+}
+
+/// Primary text.
+pub fn text() -> Color32 {
+    current().text
+}
+
+/// Body text.
+pub fn body() -> Color32 {
+    current().secondary
+}
+
+pub fn muted() -> Color32 {
+    current().muted
+}
+
+/// Accent fill for "act here" and "live".
+pub fn accent() -> Color32 {
+    current().primary
+}
+
+pub fn accent_hover() -> Color32 {
+    current().accent_hover()
+}
+
+pub fn accent_pressed() -> Color32 {
+    current().primary_dim
+}
+
+/// Text and icon colour on the accent fill.
+pub fn on_accent() -> Color32 {
+    current().on_primary
+}
+
+pub fn success() -> Color32 {
+    current().success
+}
+
+pub fn warning() -> Color32 {
+    current().warning
+}
+
+pub fn danger() -> Color32 {
+    current().danger
+}
+
+/// Hairline separators.
+pub fn line() -> Color32 {
+    current().hairline()
+}
+
+pub fn line_strong() -> Color32 {
+    current().hairline_strong()
+}
+
+/// Outline of low emphasis actions.
+pub fn outline() -> Color32 {
+    current().outline()
+}
+
+/// Quiet button fill while pressed: the highest fill, one step lighter.
+pub fn pressed_fill() -> Color32 {
+    current().pressed_fill()
+}
+
+pub fn amber_wash() -> Color32 {
+    wash(warning(), AMBER_WASH_ALPHA)
+}
+
+pub fn amber_edge() -> Color32 {
+    wash(warning(), AMBER_EDGE_ALPHA)
+}
+
+pub fn danger_wash() -> Color32 {
+    wash(danger(), DANGER_WASH_ALPHA)
+}
+
+pub fn danger_wash_hover() -> Color32 {
+    wash(danger(), DANGER_WASH_HOVER_ALPHA)
+}
+
+pub fn danger_edge() -> Color32 {
+    wash(danger(), DANGER_EDGE_ALPHA)
+}
+
+fn wash(color: Color32, alpha: u8) -> Color32 {
+    let [r, g, b, _] = color.to_srgba_unmultiplied();
+    Color32::from_rgba_unmultiplied(r, g, b, alpha)
+}
 
 /// Font family for headings and large labels.
 pub fn display_family() -> FontFamily {
@@ -82,7 +189,7 @@ pub fn mark_color_at(ux: f32, uy: f32) -> Option<Color32> {
             return Some(color);
         }
     }
-    Some(INK)
+    Some(BRAND_INK)
 }
 
 fn rounded_rect_contains(
@@ -105,10 +212,20 @@ fn rounded_rect_contains(
     dx * dx + dy * dy <= radius * radius
 }
 
-/// Install the Deck fonts and dark style on the context.
-pub fn install(ctx: &egui::Context) {
+/// Install the fonts, the text styles and the palette `palette_id`. Fonts are
+/// installed here only; a theme change goes through `apply_palette`.
+pub fn install(ctx: &egui::Context, palette_id: &str) {
     install_fonts(ctx);
     install_style(ctx);
+    apply_palette(ctx, palette_id);
+}
+
+/// Make `palette_id` the current theme and re-apply the egui visuals. Unknown
+/// ids use the Deck palette.
+pub fn apply_palette(ctx: &egui::Context, palette_id: &str) {
+    let palette = palettes::by_id(palette_id);
+    *CURRENT.write().unwrap_or_else(PoisonError::into_inner) = palette;
+    ctx.set_visuals(visuals(palette));
 }
 
 fn install_fonts(ctx: &egui::Context) {
@@ -180,59 +297,66 @@ fn install_style(ctx: &egui::Context) {
         style.spacing.interact_size = vec2(48.0, 36.0);
         style.spacing.scroll = egui::style::ScrollStyle::thin();
         style.animation_time = 0.12;
-
-        let visuals = &mut style.visuals;
-        visuals.dark_mode = true;
-        visuals.override_text_color = Some(CREAM);
-        visuals.weak_text_color = Some(MUTED);
-        visuals.panel_fill = INK;
-        visuals.window_fill = SURFACE;
-        visuals.window_stroke = Stroke::new(1.0, LINE);
-        visuals.window_corner_radius = CornerRadius::same(CARD_RADIUS);
-        visuals.extreme_bg_color = WELL;
-        visuals.text_edit_bg_color = Some(WELL);
-        visuals.faint_bg_color = SURFACE;
-        visuals.hyperlink_color = LIME;
-        visuals.warn_fg_color = AMBER;
-        visuals.error_fg_color = DANGER;
-        visuals.selection.bg_fill = Color32::from_rgba_unmultiplied_const(0xDA, 0xFA, 0x9C, 60);
-        visuals.selection.stroke = Stroke::new(1.0, LIME);
-
-        let widgets = &mut visuals.widgets;
-        widgets.noninteractive.bg_fill = SURFACE;
-        widgets.noninteractive.weak_bg_fill = SURFACE;
-        widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
-        widgets.noninteractive.fg_stroke = Stroke::new(1.0, CREAM);
-        widgets.noninteractive.corner_radius = CornerRadius::same(WELL_RADIUS);
-
-        widgets.inactive.bg_fill = RAISED;
-        widgets.inactive.weak_bg_fill = RAISED;
-        widgets.inactive.bg_stroke = Stroke::new(1.0, LINE);
-        widgets.inactive.fg_stroke = Stroke::new(1.0, CREAM);
-        widgets.inactive.corner_radius = CornerRadius::same(WELL_RADIUS);
-        widgets.inactive.expansion = 0.0;
-
-        widgets.hovered.bg_fill = HIGHEST;
-        widgets.hovered.weak_bg_fill = HIGHEST;
-        widgets.hovered.bg_stroke = Stroke::new(1.0, LINE_STRONG);
-        widgets.hovered.fg_stroke = Stroke::new(1.0, CREAM);
-        widgets.hovered.corner_radius = CornerRadius::same(WELL_RADIUS);
-        widgets.hovered.expansion = 0.0;
-
-        widgets.active.bg_fill = WELL;
-        widgets.active.weak_bg_fill = WELL;
-        widgets.active.bg_stroke = Stroke::new(1.0, LINE);
-        widgets.active.fg_stroke = Stroke::new(1.0, CREAM);
-        widgets.active.corner_radius = CornerRadius::same(WELL_RADIUS);
-        widgets.active.expansion = 0.0;
-
-        widgets.open.bg_fill = RAISED;
-        widgets.open.weak_bg_fill = RAISED;
-        widgets.open.bg_stroke = Stroke::new(1.0, LINE);
-        widgets.open.fg_stroke = Stroke::new(1.0, CREAM);
-        widgets.open.corner_radius = CornerRadius::same(WELL_RADIUS);
-        widgets.open.expansion = 0.0;
     });
+}
+
+/// The egui visuals for one palette: ground, text, stroke and widget states.
+fn visuals(palette: &Palette) -> Visuals {
+    let mut visuals = Visuals::dark();
+    visuals.dark_mode = true;
+    visuals.override_text_color = Some(palette.text);
+    visuals.weak_text_color = Some(palette.muted);
+    visuals.panel_fill = palette.background;
+    visuals.window_fill = palette.surface;
+    visuals.window_stroke = Stroke::new(1.0, palette.hairline());
+    visuals.window_corner_radius = CornerRadius::same(CARD_RADIUS);
+    visuals.extreme_bg_color = palette.well;
+    visuals.text_edit_bg_color = Some(palette.well);
+    visuals.faint_bg_color = palette.surface;
+    visuals.hyperlink_color = palette.accent_label();
+    visuals.warn_fg_color = palette.warning;
+    visuals.error_fg_color = palette.danger;
+    let [r, g, b, _] = palette.primary.to_srgba_unmultiplied();
+    visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(r, g, b, ACCENT_SELECTION_ALPHA);
+    visuals.selection.stroke = Stroke::new(1.0, palette.primary);
+
+    let hairline = palette.hairline();
+    let hairline_strong = palette.hairline_strong();
+    let widgets = &mut visuals.widgets;
+    widgets.noninteractive.bg_fill = palette.surface;
+    widgets.noninteractive.weak_bg_fill = palette.surface;
+    widgets.noninteractive.bg_stroke = Stroke::new(1.0, hairline);
+    widgets.noninteractive.fg_stroke = Stroke::new(1.0, palette.text);
+    widgets.noninteractive.corner_radius = CornerRadius::same(WELL_RADIUS);
+
+    widgets.inactive.bg_fill = palette.raised;
+    widgets.inactive.weak_bg_fill = palette.raised;
+    widgets.inactive.bg_stroke = Stroke::new(1.0, hairline);
+    widgets.inactive.fg_stroke = Stroke::new(1.0, palette.text);
+    widgets.inactive.corner_radius = CornerRadius::same(WELL_RADIUS);
+    widgets.inactive.expansion = 0.0;
+
+    widgets.hovered.bg_fill = palette.highest;
+    widgets.hovered.weak_bg_fill = palette.highest;
+    widgets.hovered.bg_stroke = Stroke::new(1.0, hairline_strong);
+    widgets.hovered.fg_stroke = Stroke::new(1.0, palette.text);
+    widgets.hovered.corner_radius = CornerRadius::same(WELL_RADIUS);
+    widgets.hovered.expansion = 0.0;
+
+    widgets.active.bg_fill = palette.well;
+    widgets.active.weak_bg_fill = palette.well;
+    widgets.active.bg_stroke = Stroke::new(1.0, hairline);
+    widgets.active.fg_stroke = Stroke::new(1.0, palette.text);
+    widgets.active.corner_radius = CornerRadius::same(WELL_RADIUS);
+    widgets.active.expansion = 0.0;
+
+    widgets.open.bg_fill = palette.raised;
+    widgets.open.weak_bg_fill = palette.raised;
+    widgets.open.bg_stroke = Stroke::new(1.0, hairline);
+    widgets.open.fg_stroke = Stroke::new(1.0, palette.text);
+    widgets.open.corner_radius = CornerRadius::same(WELL_RADIUS);
+    widgets.open.expansion = 0.0;
+    visuals
 }
 
 #[cfg(test)]
@@ -241,11 +365,11 @@ mod tests {
 
     #[test]
     fn mark_has_cream_keys_one_lime_key_and_ink_gaps() {
-        assert_eq!(mark_color_at(37.0, 37.0), Some(CREAM));
-        assert_eq!(mark_color_at(71.0, 37.0), Some(LIME));
-        assert_eq!(mark_color_at(37.0, 71.0), Some(CREAM));
-        assert_eq!(mark_color_at(71.0, 71.0), Some(CREAM));
-        assert_eq!(mark_color_at(52.0, 52.0), Some(INK));
+        assert_eq!(mark_color_at(37.0, 37.0), Some(BRAND_CREAM));
+        assert_eq!(mark_color_at(71.0, 37.0), Some(BRAND_LIME));
+        assert_eq!(mark_color_at(37.0, 71.0), Some(BRAND_CREAM));
+        assert_eq!(mark_color_at(71.0, 71.0), Some(BRAND_CREAM));
+        assert_eq!(mark_color_at(52.0, 52.0), Some(BRAND_INK));
     }
 
     #[test]
@@ -253,5 +377,23 @@ mod tests {
         assert_eq!(mark_color_at(0.5, 0.5), None);
         assert_eq!(mark_color_at(107.5, 107.5), None);
         assert_eq!(mark_color_at(-1.0, 50.0), None);
+    }
+
+    #[test]
+    fn washes_keep_the_semantic_colour_at_the_documented_alpha() {
+        let [r, g, b, _] = palettes::ALL[0].danger.to_srgba_unmultiplied();
+        let [er, eg, eb, ea] = danger_edge().to_srgba_unmultiplied();
+        // Egui stores premultiplied colour, so each channel may move by one step.
+        assert!(er.abs_diff(r) <= 1 && eg.abs_diff(g) <= 1 && eb.abs_diff(b) <= 1);
+        assert_eq!(ea, DANGER_EDGE_ALPHA);
+        assert_eq!(danger_wash().a(), DANGER_WASH_ALPHA);
+    }
+
+    #[test]
+    fn pressed_fill_is_one_step_lighter_than_highest() {
+        let palette = &palettes::ALL[0];
+        let pressed = palette.pressed_fill();
+        assert!(pressed.r() > palette.highest.r());
+        assert!(pressed.r() < palette.text.r());
     }
 }

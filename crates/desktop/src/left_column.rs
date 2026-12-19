@@ -9,7 +9,7 @@ use crate::checks::ChecksCard;
 use crate::devices_card::{self, DeviceAction, DevicesState, RemovalState};
 use crate::helpers::mode_label;
 use crate::settings_card::SettingsCard;
-use crate::theme::{AMBER, CREAM, DANGER, LIME, MUTED, display};
+use crate::theme::{self, accent, danger, display, muted, warning};
 use crate::widgets::{brand_mark, micro_label, mode_chip, status_dot, status_pill};
 
 /// Everything the wide left column reads or changes during one frame.
@@ -36,9 +36,9 @@ pub fn show(ui: &mut egui::Ui, column: LeftColumn<'_>) -> DeviceAction {
 /// Brand row, host name, status row and mode chip.
 pub fn header(ui: &mut egui::Ui, screen: &Screen, launch_dev: bool) {
     let (pill_label, pill_dot, status_word, status_word_color) = match screen {
-        Screen::Starting => ("Starting", AMBER, "Starting…", AMBER),
-        Screen::Running(_) => ("Running", LIME, "Running", CREAM),
-        Screen::Error { .. } => ("Stopped", DANGER, "Not running", DANGER),
+        Screen::Starting => ("Starting", warning(), "Starting…", warning()),
+        Screen::Running(_) => ("Running", accent(), "Running", theme::text()),
+        Screen::Error { .. } => ("Stopped", danger(), "Not running", danger()),
     };
     let host_name = match screen {
         Screen::Running(info) => info.host_name.as_str(),
@@ -51,7 +51,7 @@ pub fn header(ui: &mut egui::Ui, screen: &Screen, launch_dev: bool) {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
             ui.add_space(3.0);
-            let brand_label = micro_label(ui, "DECK HOST", MUTED);
+            let brand_label = micro_label(ui, "DECK HOST", muted());
             if let Screen::Running(info) = screen {
                 brand_label.on_hover_text(format!(
                     "Host id: {}\nSHA-256 fingerprint: {}",
@@ -61,16 +61,23 @@ pub fn header(ui: &mut egui::Ui, screen: &Screen, launch_dev: bool) {
             ui.label(
                 RichText::new("Connect your phone to this PC")
                     .size(12.5)
-                    .color(MUTED),
+                    .color(muted()),
             );
         });
         ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
             ui.add_space(4.0);
-            status_pill(ui, pill_label, pill_dot, CREAM);
+            status_pill(ui, pill_label, pill_dot, theme::text());
         });
     });
     ui.add_space(8.0);
-    ui.add(egui::Label::new(RichText::new(host_name).font(display(30.0)).color(CREAM)).wrap());
+    ui.add(
+        egui::Label::new(
+            RichText::new(host_name)
+                .font(display(30.0))
+                .color(theme::text()),
+        )
+        .wrap(),
+    );
     ui.add_space(4.0);
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
@@ -86,13 +93,13 @@ pub fn header(ui: &mut egui::Ui, screen: &Screen, launch_dev: bool) {
             ui.label(
                 RichText::new(primary)
                     .font(egui::FontId::new(13.0, egui::FontFamily::Monospace))
-                    .color(CREAM),
+                    .color(theme::text()),
             );
             if info.addresses.len() > 1 {
                 ui.label(
                     RichText::new(format!("+{} more", info.addresses.len() - 1))
                         .size(12.5)
-                        .color(MUTED),
+                        .color(muted()),
                 );
             }
         }
@@ -104,6 +111,6 @@ pub fn header(ui: &mut egui::Ui, screen: &Screen, launch_dev: bool) {
     };
     if let Some(mode) = mode {
         ui.add_space(8.0);
-        mode_chip(ui, mode, if dev { AMBER } else { LIME });
+        mode_chip(ui, mode, if dev { warning() } else { accent() });
     }
 }

@@ -10,7 +10,7 @@ use eframe::egui::{
 use crate::helpers::{QrLayout, QrMatrix, access_labels, plan_qr_layout, plan_qr_within};
 use crate::host::HostInfo;
 use crate::layout::{qr_beside_steps, qr_side_for};
-use crate::theme::{AMBER, AMBER_EDGE, AMBER_WASH, BODY, CREAM, DANGER, MUTED, WELL, display};
+use crate::theme::{self, amber_edge, amber_wash, body, danger, display, muted, warning, well};
 use crate::widgets::{
     Tone, card, detail_row, loopback_banner, micro_label, muted_wrapped, pill_button,
     remaining_column, section_title, status_dot, step_row, well_text, well_text_selectable,
@@ -88,7 +88,7 @@ pub fn pairing_card(ui: &mut egui::Ui, view: PairingView<'_>, layout: PairingLay
                 ui.label(
                     RichText::new(format!("Code refreshes every {}s", info.refresh_secs))
                         .size(12.0)
-                        .color(MUTED),
+                        .color(muted()),
                 );
             });
         });
@@ -119,7 +119,7 @@ pub fn pairing_card(ui: &mut egui::Ui, view: PairingView<'_>, layout: PairingLay
                         well_text(
                             ui,
                             &format!("Couldn't render the pairing QR code: {error}"),
-                            DANGER,
+                            danger(),
                         );
                     }
                 }
@@ -192,7 +192,7 @@ fn steps_and_link(ui: &mut egui::Ui, uri: &str, info: &HostInfo, copied: bool) -
     );
 
     ui.add_space(10.0);
-    well_text_selectable(ui, uri, BODY);
+    well_text_selectable(ui, uri, body());
     ui.add_space(10.0);
     ui.horizontal(|ui| {
         let label = if copied { "Copied" } else { "Copy link" };
@@ -203,7 +203,7 @@ fn steps_and_link(ui: &mut egui::Ui, uri: &str, info: &HostInfo, copied: bool) -
             ui.label(
                 RichText::new("Pairing link copied to clipboard")
                     .size(12.5)
-                    .color(MUTED),
+                    .color(muted()),
             );
         }
     });
@@ -233,26 +233,26 @@ fn approval_card(
 ) -> (Option<bool>, Rect) {
     let mut decision = None;
     let response = egui::Frame::NONE
-        .fill(AMBER_WASH)
-        .stroke(Stroke::new(1.5, AMBER))
+        .fill(amber_wash())
+        .stroke(Stroke::new(1.5, warning()))
         .corner_radius(CornerRadius::same(18))
         .inner_margin(Margin::same(20))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                status_dot(ui, AMBER, 4.0);
-                micro_label(ui, "PAIRING REQUEST", AMBER);
+                status_dot(ui, warning(), 4.0);
+                micro_label(ui, "PAIRING REQUEST", warning());
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(RichText::new("Waiting for your decision").size(12.5).color(AMBER));
+                    ui.label(RichText::new("Waiting for your decision").size(12.5).color(warning()));
                 });
             });
             ui.add_space(4.0);
-            ui.add(egui::Label::new(RichText::new("Pairing request").font(display(22.0)).color(CREAM)).wrap());
+            ui.add(egui::Label::new(RichText::new("Pairing request").font(display(22.0)).color(theme::text())).wrap());
             ui.add_space(8.0);
 
             detail_row(ui, "Device", |ui| {
                 ui.add(
-                    egui::Label::new(RichText::new(&approval.device_name).size(14.0).color(CREAM))
+                    egui::Label::new(RichText::new(&approval.device_name).size(14.0).color(theme::text()))
                         .wrap(),
                 );
             });
@@ -262,7 +262,7 @@ fn approval_card(
                         RichText::new(&approval.address)
                             .monospace()
                             .size(12.5)
-                            .color(CREAM),
+                            .color(theme::text()),
                     )
                     .wrap(),
                 );
@@ -272,16 +272,16 @@ fn approval_card(
                 for label in access_labels(&approval.scopes) {
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        status_dot(ui, BODY, 3.0);
-                        ui.label(RichText::new(label).size(13.5).color(CREAM));
+                        status_dot(ui, body(), 3.0);
+                        ui.label(RichText::new(label).size(13.5).color(theme::text()));
                     });
                 }
             });
 
             ui.add_space(12.0);
             egui::Frame::NONE
-                .fill(WELL)
-                .stroke(Stroke::new(1.0, AMBER_EDGE))
+                .fill(well())
+                .stroke(Stroke::new(1.0, amber_edge()))
                 .corner_radius(CornerRadius::same(12))
                 .inner_margin(Margin::same(12))
                 .show(ui, |ui| {
@@ -290,7 +290,7 @@ fn approval_card(
                         ui.spacing_mut().item_spacing.x = 10.0;
                         ui.vertical(|ui| {
                             ui.add_space(5.0);
-                            status_dot(ui, AMBER, 3.5);
+                            status_dot(ui, warning(), 3.5);
                         });
                         remaining_column(ui, |ui| {
                             ui.add(
@@ -299,7 +299,7 @@ fn approval_card(
                                         "Only approve if you just scanned or pasted a pairing code from this PC.",
                                     )
                                     .size(13.0)
-                                    .color(CREAM),
+                                    .color(theme::text()),
                                 )
                                 .wrap(),
                             );
@@ -328,7 +328,7 @@ fn approval_card(
                     format!("{more_waiting} more requests are waiting.")
                 };
                 ui.add_space(4.0);
-                ui.label(RichText::new(label).size(12.5).color(MUTED));
+                ui.label(RichText::new(label).size(12.5).color(muted()));
             }
         });
     (decision, response.response.rect)

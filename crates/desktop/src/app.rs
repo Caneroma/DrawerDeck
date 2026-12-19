@@ -24,8 +24,9 @@ use crate::host::{HostEvent, HostInfo, HostRuntime, LaunchConfig, UiApproval};
 use crate::layout::{COLUMN_GAP, LayoutMode, column_widths, layout_mode};
 use crate::left_column::{self, LeftColumn};
 use crate::right_column::{self, ApprovalDisplay, PairingLayout, PairingView};
+use crate::settings;
 use crate::settings_card::SettingsCard;
-use crate::theme::{self, BODY, CREAM, DANGER, DANGER_EDGE, INK, LIME, MUTED, display};
+use crate::theme::{self, accent, bg, body, danger, danger_edge, display, muted};
 use crate::widgets::{
     Tone, card, detail_row, muted_wrapped, pill_button, remaining_column, section_title,
     status_dot, well_text_selectable,
@@ -78,7 +79,8 @@ pub struct DeckApp {
 
 impl DeckApp {
     pub fn new(cc: &eframe::CreationContext<'_>, launch: LaunchConfig) -> Self {
-        theme::install(&cc.egui_ctx);
+        let theme_id = settings::load(&launch.data_dir).theme_id;
+        theme::install(&cc.egui_ctx, &theme_id);
         let settings = SettingsCard::load(&launch.data_dir);
         let minimized = launch.minimized;
         let mut app = Self {
@@ -480,7 +482,7 @@ impl DeckApp {
             }
             if let Some(note) = note {
                 ui.add_space(6.0);
-                ui.label(RichText::new(note).size(12.0).color(MUTED));
+                ui.label(RichText::new(note).size(12.0).color(muted()));
             }
         });
         if quit {
@@ -494,7 +496,7 @@ impl DeckApp {
         let mut quit = false;
         ui.horizontal(|ui| {
             if let Some(note) = note {
-                ui.label(RichText::new(note).size(12.0).color(MUTED));
+                ui.label(RichText::new(note).size(12.0).color(muted()));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if pill_button(ui, "Quit Deck Host", Tone::Quiet, vec2(184.0, 40.0)).clicked() {
@@ -511,7 +513,7 @@ impl DeckApp {
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.add(egui::Spinner::new().size(24.0).color(LIME));
+                ui.add(egui::Spinner::new().size(24.0).color(accent()));
                 ui.add_space(2.0);
                 remaining_column(ui, |ui| {
                     section_title(ui, "Starting Deck Host…");
@@ -525,7 +527,7 @@ impl DeckApp {
                         RichText::new(self.launch.data_dir.display().to_string())
                             .monospace()
                             .size(12.0)
-                            .color(BODY),
+                            .color(body()),
                     )
                     .wrap(),
                 );
@@ -558,33 +560,35 @@ impl DeckApp {
     fn render_error(&mut self, ui: &mut egui::Ui, message: &str, ctx: &egui::Context) {
         let mut restart = false;
         let mut quit = false;
-        card().stroke(Stroke::new(1.0, DANGER_EDGE)).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                status_dot(ui, DANGER, 4.5);
-                ui.label(
-                    RichText::new("Couldn't start Deck Host")
-                        .font(display(22.0))
-                        .color(CREAM),
+        card()
+            .stroke(Stroke::new(1.0, danger_edge()))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    status_dot(ui, danger(), 4.5);
+                    ui.label(
+                        RichText::new("Couldn't start Deck Host")
+                            .font(display(22.0))
+                            .color(theme::text()),
+                    );
+                });
+                muted_wrapped(
+                    ui,
+                    "Deck Host is not running. Fix the problem below, then choose Retry.",
                 );
+                ui.add_space(4.0);
+                well_text_selectable(ui, message, danger());
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    if pill_button(ui, "Retry", Tone::Primary, vec2(128.0, 44.0)).clicked() {
+                        restart = true;
+                    }
+                    if pill_button(ui, "Quit", Tone::Quiet, vec2(104.0, 44.0)).clicked() {
+                        quit = true;
+                    }
+                });
             });
-            muted_wrapped(
-                ui,
-                "Deck Host is not running. Fix the problem below, then choose Retry.",
-            );
-            ui.add_space(4.0);
-            well_text_selectable(ui, message, DANGER);
-            ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 10.0;
-                if pill_button(ui, "Retry", Tone::Primary, vec2(128.0, 44.0)).clicked() {
-                    restart = true;
-                }
-                if pill_button(ui, "Quit", Tone::Quiet, vec2(104.0, 44.0)).clicked() {
-                    quit = true;
-                }
-            });
-        });
         if restart {
             self.restart_host();
         }
@@ -597,7 +601,7 @@ impl DeckApp {
     /// the first release.
     fn show_narrow(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let panel_frame = egui::Frame::NONE
-            .fill(INK)
+            .fill(bg())
             .inner_margin(Margin::same(OUTER_MARGIN));
         egui::CentralPanel::default()
             .frame(panel_frame)
@@ -619,7 +623,7 @@ impl DeckApp {
     /// the host runs, or one centred card when it is starting or has failed.
     fn show_wide(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let footer_frame = egui::Frame::NONE
-            .fill(INK)
+            .fill(bg())
             .inner_margin(Margin::symmetric(WIDE_OUTER_MARGIN, 12));
         egui::Panel::bottom("deck_footer")
             .frame(footer_frame)
@@ -627,7 +631,7 @@ impl DeckApp {
             .show(ui, |ui| self.footer_wide(ui, ctx));
 
         let panel_frame = egui::Frame::NONE
-            .fill(INK)
+            .fill(bg())
             .inner_margin(Margin::same(WIDE_OUTER_MARGIN));
         egui::CentralPanel::default()
             .frame(panel_frame)

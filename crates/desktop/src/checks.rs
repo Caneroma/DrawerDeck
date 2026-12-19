@@ -15,7 +15,7 @@ use deck_host::health::{
 use eframe::egui::{self, Align, Color32, Layout, RichText};
 
 use crate::host::HostInfo;
-use crate::theme::{AMBER, BODY, CREAM, DANGER, MUTED, SUCCESS};
+use crate::theme::{self, body, danger, muted, success, warning};
 use crate::widgets::{
     Tone, card, micro_label, muted_wrapped, pill_button, remaining_column, section_title,
     status_dot, status_text, well_text_selectable,
@@ -262,8 +262,8 @@ impl ChecksCard {
 fn ready_line(ui: &mut egui::Ui, fix: &FixState) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
-        status_dot(ui, SUCCESS, 4.0);
-        ui.label(RichText::new(READY_TO_PAIR).size(15.0).color(CREAM));
+        status_dot(ui, success(), 4.0);
+        ui.label(RichText::new(READY_TO_PAIR).size(15.0).color(theme::text()));
     });
     if *fix == FixState::Succeeded {
         ui.add_space(4.0);
@@ -287,19 +287,19 @@ fn check_row(
         });
         remaining_column(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
-            ui.label(RichText::new(&check.title).size(15.0).color(CREAM));
+            ui.label(RichText::new(&check.title).size(15.0).color(theme::text()));
             ui.add(
                 egui::Label::new(
                     RichText::new(row_detail(&check.detail))
                         .size(13.0)
-                        .color(MUTED),
+                        .color(muted()),
                 )
                 .wrap(),
             );
             match &check.fix {
                 Some(HealthFix::CopyCommand(command)) => {
                     ui.add_space(4.0);
-                    well_text_selectable(ui, command, BODY);
+                    well_text_selectable(ui, command, body());
                     ui.add_space(4.0);
                     let label = if copied { "Copied" } else { "Copy command" };
                     if pill_button(ui, label, Tone::Quiet, egui::vec2(160.0, 38.0)).clicked() {
@@ -373,9 +373,9 @@ pub fn summary_label(checks: &[HealthCheck]) -> &'static str {
 
 pub fn status_color(status: HealthStatus) -> Color32 {
     match status {
-        HealthStatus::Ok => SUCCESS,
-        HealthStatus::Warn => AMBER,
-        HealthStatus::Action => DANGER,
+        HealthStatus::Ok => success(),
+        HealthStatus::Warn => warning(),
+        HealthStatus::Action => danger(),
     }
 }
 
@@ -419,11 +419,11 @@ pub fn fix_state_after_restart(checks: &[HealthCheck]) -> FixState {
 pub fn fix_status_text(state: &FixState) -> Option<(String, Color32)> {
     match state {
         FixState::Idle => None,
-        FixState::WaitingForPermission => Some((WAITING_TEXT.to_string(), MUTED)),
-        FixState::Restarting => Some((RESTARTING_TEXT.to_string(), MUTED)),
-        FixState::Succeeded => Some((INPUT_READY_TEXT.to_string(), SUCCESS)),
-        FixState::Cancelled => Some((CANCELLED_TEXT.to_string(), MUTED)),
-        FixState::Failed(message) => Some((message.clone(), DANGER)),
+        FixState::WaitingForPermission => Some((WAITING_TEXT.to_string(), muted())),
+        FixState::Restarting => Some((RESTARTING_TEXT.to_string(), muted())),
+        FixState::Succeeded => Some((INPUT_READY_TEXT.to_string(), success())),
+        FixState::Cancelled => Some((CANCELLED_TEXT.to_string(), muted())),
+        FixState::Failed(message) => Some((message.clone(), danger())),
     }
 }
 
@@ -483,9 +483,9 @@ mod tests {
 
     #[test]
     fn status_colours_map_to_the_semantic_palette() {
-        assert_eq!(status_color(HealthStatus::Ok), SUCCESS);
-        assert_eq!(status_color(HealthStatus::Warn), AMBER);
-        assert_eq!(status_color(HealthStatus::Action), DANGER);
+        assert_eq!(status_color(HealthStatus::Ok), success());
+        assert_eq!(status_color(HealthStatus::Warn), warning());
+        assert_eq!(status_color(HealthStatus::Action), danger());
     }
 
     #[test]
@@ -541,23 +541,26 @@ mod tests {
         assert_eq!(fix_status_text(&FixState::Idle), None);
         assert_eq!(
             fix_status_text(&FixState::WaitingForPermission),
-            Some(("Waiting for permission".to_string(), MUTED))
+            Some(("Waiting for permission".to_string(), muted()))
         );
         assert_eq!(
             fix_status_text(&FixState::Restarting),
-            Some(("Restarting Deck Host".to_string(), MUTED))
+            Some(("Restarting Deck Host".to_string(), muted()))
         );
         assert_eq!(
             fix_status_text(&FixState::Succeeded),
-            Some(("Mouse and keyboard control is ready.".to_string(), SUCCESS))
+            Some((
+                "Mouse and keyboard control is ready.".to_string(),
+                success()
+            ))
         );
         assert_eq!(
             fix_status_text(&FixState::Cancelled),
-            Some(("Cancelled. Nothing was changed.".to_string(), MUTED))
+            Some(("Cancelled. Nothing was changed.".to_string(), muted()))
         );
         assert_eq!(
             fix_status_text(&FixState::Failed("Nope.".to_string())),
-            Some(("Nope.".to_string(), DANGER))
+            Some(("Nope.".to_string(), danger()))
         );
     }
 

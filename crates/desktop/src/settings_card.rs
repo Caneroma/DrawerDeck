@@ -7,13 +7,14 @@
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, CursorIcon, Layout, Rect, RichText, Sense, Stroke,
+    self, Align, Align2, CornerRadius, CursorIcon, Layout, Pos2, Rect, RichText, Sense, Stroke,
     StrokeKind, pos2, vec2,
 };
 
 use crate::autostart;
+use crate::palettes::{self, Palette, mix};
 use crate::settings::{self, DesktopSettings};
-use crate::theme::{AMBER, CREAM, INK, LIME, LINE_STRONG, MUTED, RAISED};
+use crate::theme::{self, accent, bg, line_strong, muted, raised, warning};
 use crate::widgets::{card, section_title};
 
 pub const KEEP_RUNNING_LABEL: &str = "Keep running when I close the window";
@@ -24,6 +25,10 @@ const SWITCH_HEIGHT: f32 = 26.0;
 const SWITCH_PADDING: f32 = 3.0;
 const SWITCH_ANIMATION_SECS: f32 = 0.14;
 const ROW_GAP: f32 = 14.0;
+const THEME_SWATCH_SIZE: f32 = 12.0;
+const THEME_SWATCH_GAP: f32 = 4.0;
+const THEME_COMBO_WIDTH: f32 = 230.0;
+const THEME_LABEL_GAP: f32 = 10.0;
 
 pub struct SettingsCard {
     data_dir: PathBuf,
@@ -77,13 +82,65 @@ impl SettingsCard {
                 self.set_start_at_login(start_at_login);
             }
 
+            ui.add_space(14.0);
+            self.theme_row(ui);
+
             if let Some(error) = &self.error {
                 ui.add_space(12.0);
                 ui.add(
-                    egui::Label::new(RichText::new(error).size(12.5).color(AMBER)).wrap(),
+                    egui::Label::new(RichText::new(error).size(12.5).color(warning())).wrap(),
                 );
             }
         });
+    }
+
+    /// Theme label on the left, a dropdown on the right. The dropdown shows the
+    /// current theme with its swatches; the list shows every theme. Picking one
+    /// applies it at once and saves it.
+    fn theme_row(&mut self, ui: &mut egui::Ui) {
+        let current = palettes::by_id(&self.settings.theme_id);
+        let mut chosen: Option<&'static Palette> = None;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Theme").size(15.0).color(theme::text()));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let combo = egui::ComboBox::from_id_salt("settings_theme")
+                    .width(THEME_COMBO_WIDTH)
+                    .selected_text("")
+                    .show_ui(ui, |ui| {
+                        for palette in &palettes::ALL {
+                            let selected = palette.id == current.id;
+                            if theme_option(ui, palette, selected).clicked() {
+                                chosen = Some(palette);
+                            }
+                        }
+                    });
+                let rect = combo.response.rect;
+                let painter = ui.painter();
+                let swatches_left = rect.left() + 10.0;
+                let middle = rect.center().y;
+                let swatches_width = swatches_width();
+                paint_swatches(painter, pos2(swatches_left, middle), current);
+                painter.text(
+                    pos2(swatches_left + swatches_width + THEME_LABEL_GAP, middle),
+                    Align2::LEFT_CENTER,
+                    current.name,
+                    egui::FontId::new(14.0, egui::FontFamily::Proportional),
+                    theme::text(),
+                );
+            });
+        });
+        if let Some(palette) = chosen {
+            self.set_theme(ui.ctx(), palette.id);
+        }
+    }
+
+    fn set_theme(&mut self, ctx: &egui::Context, id: &str) {
+        if self.settings.theme_id == id {
+            return;
+        }
+        self.settings.theme_id = id.to_string();
+        theme::apply_palette(ctx, id);
+        self.persist();
     }
 
     fn set_keep_running(&mut self, value: bool) {
@@ -122,11 +179,11 @@ fn switch_row(ui: &mut egui::Ui, label: &str, detail: &str, value: &mut bool) ->
                 ui.set_max_width(column_width);
                 ui.spacing_mut().item_spacing.y = 3.0;
                 let label_response = ui.add(
-                    egui::Label::new(RichText::new(label).size(15.0).color(CREAM))
+                    egui::Label::new(RichText::new(label).size(15.0).color(theme::text()))
                         .wrap()
                         .sense(Sense::click()),
                 );
-                ui.add(egui::Label::new(RichText::new(detail).size(13.0).color(MUTED)).wrap());
+                ui.add(egui::Label::new(RichText::new(detail).size(13.0).color(muted())).wrap());
                 if label_response.clicked() {
                     *value = !*value;
                     changed = true;
@@ -167,11 +224,11 @@ fn switch(ui: &mut egui::Ui, label: &str, value: &mut bool) -> bool {
     let track = Rect::from_center_size(rect.center(), rect.size() * scale);
     let radius = CornerRadius::same((SWITCH_HEIGHT * 0.5).round() as u8);
     let painter = ui.painter();
-    painter.rect_filled(track, radius, mix(RAISED, LIME, progress));
+    painter.rect_filled(track, radius, mix(raised(), accent(), progress));
     painter.rect_stroke(
         track,
         radius,
-        Stroke::new(1.0, mix(LINE_STRONG, LIME, progress)),
+        Stroke::new(1.0, mix(line_strong(), accent(), progress)),
         StrokeKind::Inside,
     );
 
@@ -182,14 +239,14 @@ fn switch(ui: &mut egui::Ui, label: &str, value: &mut bool) -> bool {
     painter.circle_filled(
         pos2(knob_x, track.center().y),
         knob * 0.5,
-        mix(MUTED, INK, progress),
+        mix(muted(), bg(), progress),
     );
 
     if response.has_focus() {
         painter.rect_stroke(
             rect.expand(3.0),
             CornerRadius::same((SWITCH_HEIGHT * 0.5 + 3.0).round() as u8),
-            Stroke::new(1.5, LIME),
+            Stroke::new(1.5, accent()),
             StrokeKind::Outside,
         );
     }
@@ -197,15 +254,40 @@ fn switch(ui: &mut egui::Ui, label: &str, value: &mut bool) -> bool {
     changed
 }
 
-/// Straight-line blend between two colours; `t` is clamped to 0..=1.
-fn mix(from: Color32, to: Color32, t: f32) -> Color32 {
-    let t = t.clamp(0.0, 1.0);
-    let channel = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * t).round() as u8;
-    Color32::from_rgb(
-        channel(from.r(), to.r()),
-        channel(from.g(), to.g()),
-        channel(from.b(), to.b()),
-    )
+/// One row of the theme list: the swatches, then the name as a selectable label.
+fn theme_option(ui: &mut egui::Ui, palette: &Palette, selected: bool) -> egui::Response {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = THEME_LABEL_GAP;
+        let (rect, _) =
+            ui.allocate_exact_size(vec2(swatches_width(), THEME_SWATCH_SIZE), Sense::hover());
+        paint_swatches(ui.painter(), rect.left_center(), palette);
+        ui.selectable_label(selected, palette.name)
+    })
+    .inner
+}
+
+fn swatches_width() -> f32 {
+    THEME_SWATCH_SIZE * 3.0 + THEME_SWATCH_GAP * 2.0
+}
+
+/// Accent, surface and text swatches in a row, starting at `left_middle`.
+fn paint_swatches(painter: &egui::Painter, left_middle: Pos2, palette: &Palette) {
+    let colours = [palette.primary, palette.surface, palette.text];
+    for (index, colour) in colours.into_iter().enumerate() {
+        let left = left_middle.x + index as f32 * (THEME_SWATCH_SIZE + THEME_SWATCH_GAP);
+        let rect = Rect::from_min_size(
+            pos2(left, left_middle.y - THEME_SWATCH_SIZE * 0.5),
+            vec2(THEME_SWATCH_SIZE, THEME_SWATCH_SIZE),
+        );
+        let corner = CornerRadius::same(3);
+        painter.rect_filled(rect, corner, colour);
+        painter.rect_stroke(
+            rect,
+            corner,
+            Stroke::new(1.0, line_strong()),
+            StrokeKind::Inside,
+        );
+    }
 }
 
 #[cfg(test)]
@@ -213,14 +295,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mix_returns_the_ends_and_a_midpoint() {
-        assert_eq!(mix(INK, LIME, 0.0), INK);
-        assert_eq!(mix(INK, LIME, 1.0), LIME);
-        assert_eq!(
-            mix(Color32::BLACK, Color32::WHITE, 0.5),
-            Color32::from_rgb(128, 128, 128)
-        );
-        assert_eq!(mix(INK, LIME, 7.0), LIME);
+    fn switch_mix_returns_both_ends() {
+        assert_eq!(mix(bg(), accent(), 0.0), bg());
+        assert_eq!(mix(bg(), accent(), 1.0), accent());
     }
 
     #[test]

@@ -13,23 +13,23 @@ The values below are the Deck theme, the default. They are the tokens in
 every token is theme driven: `Color.kt` exposes each name as a getter that reads the active
 `DeckPalette`, so the other themes in "Colour themes" below change the same names without call-site changes.
 
-| Role | Hex | Desktop constant | Used for |
+| Role | Hex | Desktop accessor | Used for |
 |---|---|---|---|
-| Ink | `#0B0C0A` | `INK` | Screen background, launcher icon tile |
-| Well | `#0D0E0B` | `WELL` | Inset wells, the pairing link well |
-| Surface | `#151613` | `SURFACE` | Cards, bars, sheets |
-| Raised | `#1C1D19` | `RAISED` | Raised controls and keys |
-| Highest | `#262721` | `HIGHEST` | Pressed and selected surfaces |
-| Text cream | `#F3F1E8` | `CREAM` | Primary text |
-| Soft text | `#D5D3C8` | `BODY` | Body text |
-| Muted | `#A3A599` | `MUTED` | Secondary labels |
+| Ink | `#0B0C0A` | `bg()` | Screen background, launcher icon tile |
+| Well | `#0D0E0B` | `well()` | Inset wells, the pairing link well |
+| Surface | `#151613` | `surface()` | Cards, bars, sheets |
+| Raised | `#1C1D19` | `raised()` | Raised controls and keys |
+| Highest | `#262721` | `highest()` | Pressed and selected surfaces |
+| Text cream | `#F3F1E8` | `text()` | Primary text |
+| Soft text | `#D5D3C8` | `body()` | Body text |
+| Muted | `#A3A599` | `muted()` | Secondary labels |
 | Faint | `#8A8C80` | not a desktop constant | Tertiary labels (Android `DeckFaintMuted`) |
-| Accent lime | `#DAFA9C` | `LIME` | "Act here" and "live" only. The text on lime is `#0B0C0A`. |
-| Hairline | cream at 10 percent | `LINE` | Separators |
-| Strong hairline | cream at 20 percent (Android), 18 percent (desktop) | `LINE_STRONG` | Stronger separators |
-| Success | `#4ADE80` | `SUCCESS` | Connected and OK states |
-| Warning | `#FBBF24` | `AMBER` | Warnings and approval requests |
-| Danger | `#F87171` | `DANGER` | Deny, Remove, errors |
+| Accent lime | `#DAFA9C` | `accent()` | "Act here" and "live" only. The text on lime is `#0B0C0A`. |
+| Hairline | cream at 10 percent | `line()` | Separators |
+| Strong hairline | cream at 20 percent (Android), 18 percent (desktop) | `line_strong()` | Stronger separators |
+| Success | `#4ADE80` | `success()` | Connected and OK states |
+| Warning | `#FBBF24` | `warning()` | Warnings and approval requests |
+| Danger | `#F87171` | `danger()` | Deny, Remove, errors |
 | Info | `#60A5FA` | Android `DeckInfo` | Informational states |
 | Scrim | `#CC0B0C0A` and `#B30B0C0A` | Android `DeckScrim`, `DeckSheetScrim` | Behind sheets and dialogs |
 
@@ -104,6 +104,27 @@ surface steps and semantic tones moved, plus the outline alpha for themes where 
 `DeckAccentLabel` is derived. It equals the accent when that passes 4.5:1 on every fill. Otherwise it
 moves toward the cream text in 5 percent steps until it passes. Only GitHub Dark Dimmed (`#84ACDC`),
 Dracula (`#C9A7F8`) and Nord (`#92C5D4`) differ from their accent. The accent itself is unchanged.
+
+### Colour themes (desktop)
+
+The desktop window offers the same ten themes as the phone, with the same ids, names and values.
+`crates/desktop/src/palettes.rs` holds them. `Palettes.kt` is the source of truth. A unit test parses
+that Kotlin file and fails when an id, name, colour, secondary colour or outline alpha differs.
+
+The theme is chosen on the Settings card, in a Theme dropdown. Each entry shows three swatches (accent,
+surface, text). Picking a theme applies it at once and saves it as `theme_id` in `desktop.json`. An
+unknown id loads as Deck. `theme::apply_palette` swaps the current palette and re-applies the egui
+visuals. Fonts are installed once at start.
+
+The brand key mark keeps its fixed colours in every theme, so the logo and the window icon do not change.
+
+Quiet buttons (`Tone::Quiet`, `Tone::QuietDanger`) are rounded rectangles, 12 px radius and at least
+32 px tall. They have a raised fill and a 1 px outline at the theme's outline alpha. The label is the
+text colour, or danger for QuietDanger. Hover uses the highest fill, press uses one step lighter, and a
+disabled button is drawn at 45 percent alpha. `palettes::tests` checks the contrast rules for every theme.
+Two transient fills are below 4.5:1 in some themes and are not covered by the rules: the pressed quiet
+fill (4.07 in GitHub Dark Dimmed, 4.10 in One Dark) and the danger wash of QuietDanger hover (about 3.9
+in several dark themes, the same wash the desktop already used).
 
 ### Type
 
