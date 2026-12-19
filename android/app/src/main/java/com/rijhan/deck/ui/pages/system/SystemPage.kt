@@ -41,7 +41,7 @@ import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckText
 
 private const val SpanUnits = 6
-private const val SectionMinWidthDp = 340
+private const val SectionMinWidthDp = 300
 private val SparklineHeightPortrait = 44.dp
 private val SparklineHeightLandscape = 72.dp
 
@@ -220,7 +220,6 @@ private fun CpuCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = DeckMuted,
                 modifier = Modifier.padding(bottom = 6.dp),
-                maxLines = 1,
             )
         }
         CpuSparkline(

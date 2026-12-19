@@ -28,6 +28,13 @@ class ColumnsTest {
     }
 
     @Test
+    fun systemCardsUseTwoColumnsInLandscapePhoneAndOneInPortrait() {
+        assertEquals(2, columnsFor(664, 300))
+        assertEquals(1, columnsFor(320, 300))
+        assertEquals(3, columnsFor(900, 300))
+    }
+
+    @Test
     fun wideWidthFitsThreeColumns() {
         assertEquals(3, columnsFor(1000, 320))
     }

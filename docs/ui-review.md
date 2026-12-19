@@ -129,7 +129,8 @@ Macros are a grid of square keys, sized by `macroGridSpec`:
 - Key grids on the keyboard use 3 columns below 480 dp of width, 4 columns from 480 to 719 dp and 6
   columns from 720 dp. The width is the width of the grid's own pane.
 - Usage cards are in columns at least 300 dp wide, so landscape phones show two columns.
-- System cards are in columns at least 340 dp wide. Portrait phones show one column.
+- System cards are in columns at least 300 dp wide. Portrait phones show one column and phone
+  landscape (about 660 dp of content) shows two.
 
 ### System page
 

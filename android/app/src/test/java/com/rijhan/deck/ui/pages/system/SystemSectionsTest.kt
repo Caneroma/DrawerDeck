@@ -395,6 +395,14 @@ class SystemSectionsTest {
     }
 
     @Test
+    fun twoColumnsWithGpuPlaceCpuAndGpuAdjacentAsTheFirstRow() {
+        val view = buildSections(snapshot(disks = listOf(disk("/", usedGib = 200, totalGib = 500)), gpuLoad = 40.0))
+        val sections = view.primary.map { it.section }
+        assertEquals(listOf(HardwareSection.CPU, HardwareSection.GPU), sections.take(2))
+        assertEquals(listOf(1, 1), primarySpans(sections, columns = 2).take(2))
+    }
+
+    @Test
     fun primarySpansTwoColumnsWithoutGpuSpanCpuOnlyWhenFewerThanThreeSections() {
         assertEquals(listOf(2, 1), primarySpans(listOf(HardwareSection.CPU, HardwareSection.MEMORY), columns = 2))
         assertEquals(listOf(1, 1, 1), primarySpans(withoutGpu, columns = 2))

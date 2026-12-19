@@ -109,8 +109,6 @@ internal fun SectionHeadlineBlock(
             text = headline.caption,
             style = MaterialTheme.typography.bodySmall,
             color = DeckMuted,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
         )
         headline.usedPercent?.let { percent ->
             Meter(
@@ -172,8 +170,6 @@ private fun SectionRowItem(row: SectionRow) {
                 text = row.value,
                 style = DeckMonoSmall,
                 color = row.level?.let { temperatureColor(it) } ?: DeckText,
-                maxLines = 1,
-                softWrap = false,
                 textAlign = TextAlign.End,
             )
         }
@@ -297,8 +293,6 @@ private fun DiskSummaryBlock(
                 "${SystemFormat.bytesGiB(summary.totalBytes)} used",
             style = MaterialTheme.typography.bodyMedium,
             color = DeckMuted,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
         )
         Meter(
             usedPercent = summary.percent.toDouble(),
