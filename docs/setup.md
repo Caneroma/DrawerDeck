@@ -177,6 +177,19 @@ Without a session bus the phone shows "Media control needs a desktop session".
   with a private session bus. Real desktop players and real volume tools have not been tested on
   hardware.
 
+### Windows: media control
+
+The Media page shows whatever appears in the Windows media overlay (the volume flyout's
+"now playing" card): Spotify, Media Player, VLC, and browser tabs such as YouTube in Chrome or
+Netflix in Edge. The host reads the title, artist, artwork and timeline, and sends play, pause,
+seek, next, previous, shuffle and repeat to the active session. Volume and mute use the default
+output device through Core Audio. If that fails, the volume and mute controls press the media keys,
+and each press changes the level by about 5 percent. A PC where the media manager is missing or
+blocked by policy shows "Windows media sessions are not available on this PC."
+
+This code has been type-checked for the Windows target and its pure logic is unit tested on Linux.
+It has not been run on a Windows PC. See `smoke-test.md`, section 19, for the checks to run there.
+
 ### Background running, start at login and settings
 
 - **Closing the window** minimises it. The host keeps running, so a paired phone can still

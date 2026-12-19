@@ -1,0 +1,435 @@
+//! Windows media backend: the system media sessions (GlobalSystemMediaTransportControls)
+//! and the default render endpoint's volume (Core Audio). This is the only file
+//! that calls the Windows APIs. The rules live in `windows_model`.
+//!
+//! Two dedicated threads own the objects. One runs the media session manager
+//! and the other runs Core Audio. Each thread initialises COM as multithreaded
+//! before it touches anything, so no async runtime thread does.
+
+use std::sync::Arc;
+
+use ::windows::Media::Control::{
+    GlobalSystemMediaTransportControlsSession, GlobalSystemMediaTransportControlsSessionManager,
+    GlobalSystemMediaTransportControlsSessionPlaybackStatus,
+};
+use ::windows::Media::MediaPlaybackAutoRepeatMode;
+use ::windows::Storage::Streams::DataReader;
+use ::windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+use ::windows::Win32::Media::Audio::{IMMDeviceEnumerator, eConsole, eRender};
+use ::windows::Win32::System::Com::{
+    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+};
+use ::windows::core::{GUID, HSTRING};
+use async_trait::async_trait;
+
+use super::MediaError;
+use super::volume::ControllerKeys;
+use super::windows_model::{
+    MAX_THUMBNAIL_BYTES, OwnedThread, RawControls, RawRepeat, RawSession, RawStatus, SessionApi,
+    SessionCall, VolumeApi, VolumeLevel, WindowsMediaBackend, universal_ticks_to_unix_ms,
+};
+use crate::input::InputController;
+
+/// `CLSID_MMDeviceEnumerator`.
+const MM_DEVICE_ENUMERATOR: GUID = GUID::from_u128(0xbcde0395_e52f_467c_8e3d_c4579291692e);
+
+/// Builds the Windows backend. Starts the two dedicated threads. Their COM
+/// work happens on their own threads, and nothing is created until the first call.
+pub fn system_backend(input: InputController) -> Result<WindowsMediaBackend, MediaError> {
+    let sessions = OwnedThread::spawn("deck-media-sessions", || {
+        com_initialise();
+        SessionState::default()
+    })?;
+    let volume = OwnedThread::spawn("deck-media-audio", || {
+        com_initialise();
+        AudioState::default()
+    })?;
+    Ok(WindowsMediaBackend::new(
+        Arc::new(WinSessions { thread: sessions }),
+        Arc::new(WinVolume { thread: volume }),
+        Arc::new(ControllerKeys(input)),
+    ))
+}
+
+/// Initialises COM as multithreaded on the calling thread. `S_FALSE` (already
+/// initialised) and `RPC_E_CHANGED_MODE` are fine here, so the result is not checked.
+fn com_initialise() {
+    // SAFETY: called once on a thread that then owns every COM object it creates.
+    // The thread never uninitialises, so the apartment lasts as long as the thread.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+    }
+}
+
+fn unavailable() -> MediaError {
+    MediaError::Unavailable("media sessions are not available".into())
+}
+
+/// State owned by the sessions thread. The manager is created on first use
+/// and retried after a failure, so a temporary problem does not stick.
+#[derive(Default)]
+struct SessionState {
+    manager: Option<GlobalSystemMediaTransportControlsSessionManager>,
+}
+
+fn manager(
+    state: &mut SessionState,
+) -> ::windows::core::Result<GlobalSystemMediaTransportControlsSessionManager> {
+    if let Some(manager) = &state.manager {
+        return Ok(manager.clone());
+    }
+    let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()?.get()?;
+    state.manager = Some(manager.clone());
+    Ok(manager)
+}
+
+/// Runs `read` on the manager. A failure drops the manager so the next call
+/// asks for it again.
+fn with_manager<R>(
+    state: &mut SessionState,
+    read: impl FnOnce(&GlobalSystemMediaTransportControlsSessionManager) -> ::windows::core::Result<R>,
+) -> Result<R, MediaError> {
+    let outcome = manager(state).and_then(|manager| read(&manager));
+    outcome.map_err(|_| {
+        state.manager = None;
+        unavailable()
+    })
+}
+
+fn read_sessions(state: &mut SessionState) -> Result<Vec<RawSession>, MediaError> {
+    with_manager(state, |manager| {
+        let current = manager
+            .GetCurrentSession()
+            .ok()
+            .and_then(|session| session.SourceAppUserModelId().ok())
+            .map(|id| id.to_string());
+        let list = manager.GetSessions()?;
+        let count = list.Size()?;
+        let mut sessions = Vec::with_capacity(count as usize);
+        for index in 0..count {
+            let Ok(session) = list.GetAt(index) else {
+                continue;
+            };
+            if let Some(raw) = read_session(&session, current.as_deref()) {
+                sessions.push(raw);
+            }
+        }
+        Ok(sessions)
+    })
+}
+
+/// Reads one session. A property that fails reads as empty or off, and a
+/// session without an app id is skipped.
+fn read_session(
+    session: &GlobalSystemMediaTransportControlsSession,
+    current: Option<&str>,
+) -> Option<RawSession> {
+    let app_id = session.SourceAppUserModelId().ok()?.to_string();
+    let is_current = current == Some(app_id.as_str());
+
+    let (title, artist, album) = match session.TryGetMediaPropertiesAsync().and_then(|op| op.get())
+    {
+        Ok(properties) => (
+            text(properties.Title()),
+            text(properties.Artist()),
+            text(properties.AlbumTitle()),
+        ),
+        Err(_) => (String::new(), String::new(), String::new()),
+    };
+
+    let info = session.GetPlaybackInfo().ok()?;
+    let status = raw_status(info.PlaybackStatus().ok());
+    let controls = match info.Controls() {
+        Ok(controls) => RawControls {
+            play: flag(controls.IsPlayEnabled()),
+            pause: flag(controls.IsPauseEnabled()),
+            play_pause_toggle: flag(controls.IsPlayPauseToggleEnabled()),
+            stop: flag(controls.IsStopEnabled()),
+            next: flag(controls.IsNextEnabled()),
+            previous: flag(controls.IsPreviousEnabled()),
+            seek: flag(controls.IsPlaybackPositionEnabled()),
+            shuffle: flag(controls.IsShuffleEnabled()),
+            repeat: flag(controls.IsRepeatEnabled()),
+        },
+        Err(_) => RawControls::default(),
+    };
+    let shuffle = info
+        .IsShuffleActive()
+        .ok()
+        .and_then(|value| value.Value().ok())
+        .unwrap_or(false);
+    let repeat = info
+        .AutoRepeatMode()
+        .ok()
+        .and_then(|value| value.Value().ok())
+        .map(raw_repeat)
+        .unwrap_or(RawRepeat::None);
+
+    let (position_ticks, end_ticks, last_updated_ms) = match session.GetTimelineProperties() {
+        Ok(timeline) => (
+            timeline.Position().map(|span| span.Duration).unwrap_or(0),
+            timeline.EndTime().map(|span| span.Duration).unwrap_or(0),
+            timeline
+                .LastUpdatedTime()
+                .map(|time| universal_ticks_to_unix_ms(time.UniversalTime))
+                .unwrap_or(0),
+        ),
+        Err(_) => (0, 0, 0),
+    };
+
+    Some(RawSession {
+        app_id,
+        is_current,
+        title,
+        artist,
+        album,
+        status,
+        controls,
+        shuffle,
+        repeat,
+        position_ticks,
+        end_ticks,
+        last_updated_ms,
+    })
+}
+
+fn text(value: ::windows::core::Result<HSTRING>) -> String {
+    value.map(|text| text.to_string()).unwrap_or_default()
+}
+
+fn flag(value: ::windows::core::Result<bool>) -> bool {
+    value.unwrap_or(false)
+}
+
+fn raw_status(
+    status: Option<GlobalSystemMediaTransportControlsSessionPlaybackStatus>,
+) -> RawStatus {
+    let Some(status) = status else {
+        return RawStatus::Stopped;
+    };
+    if status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing {
+        RawStatus::Playing
+    } else if status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Paused {
+        RawStatus::Paused
+    } else if status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Stopped {
+        RawStatus::Stopped
+    } else if status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Opened {
+        RawStatus::Opened
+    } else if status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Changing {
+        RawStatus::Changing
+    } else {
+        RawStatus::Closed
+    }
+}
+
+fn raw_repeat(mode: MediaPlaybackAutoRepeatMode) -> RawRepeat {
+    if mode == MediaPlaybackAutoRepeatMode::Track {
+        RawRepeat::Track
+    } else if mode == MediaPlaybackAutoRepeatMode::List {
+        RawRepeat::List
+    } else {
+        RawRepeat::None
+    }
+}
+
+fn windows_repeat(mode: RawRepeat) -> MediaPlaybackAutoRepeatMode {
+    match mode {
+        RawRepeat::None => MediaPlaybackAutoRepeatMode::None,
+        RawRepeat::Track => MediaPlaybackAutoRepeatMode::Track,
+        RawRepeat::List => MediaPlaybackAutoRepeatMode::List,
+    }
+}
+
+/// The session with this app id, if the manager still lists it.
+fn find_session(
+    manager: &GlobalSystemMediaTransportControlsSessionManager,
+    app_id: &str,
+) -> Option<GlobalSystemMediaTransportControlsSession> {
+    let list = manager.GetSessions().ok()?;
+    let count = list.Size().ok()?;
+    (0..count)
+        .filter_map(|index| list.GetAt(index).ok())
+        .find(|session| {
+            session.SourceAppUserModelId().ok().is_some_and(|id| {
+                let id = id.to_string();
+                id == app_id
+            })
+        })
+}
+
+fn read_thumbnail(state: &mut SessionState, app_id: &str) -> Result<Option<Vec<u8>>, MediaError> {
+    with_manager(state, |manager| {
+        let Some(session) = find_session(manager, app_id) else {
+            return Ok(None);
+        };
+        let properties = session.TryGetMediaPropertiesAsync()?.get()?;
+        let Ok(reference) = properties.Thumbnail() else {
+            return Ok(None);
+        };
+        let stream = reference.OpenReadAsync()?.get()?;
+        let size = stream.Size()?;
+        if size == 0 || size > MAX_THUMBNAIL_BYTES as u64 {
+            return Ok(None);
+        }
+        let reader = DataReader::CreateDataReader(&stream)?;
+        let loaded = reader.LoadAsync(size as u32)?.get()?;
+        let mut bytes = vec![0u8; loaded as usize];
+        reader.ReadBytes(&mut bytes)?;
+        Ok(Some(bytes))
+    })
+}
+
+/// Runs one call on the session with this app id. `Ok(false)` from Windows
+/// means the session refused it.
+fn control_session(
+    state: &mut SessionState,
+    app_id: &str,
+    call: SessionCall,
+) -> Result<(), MediaError> {
+    let accepted = with_manager(state, |manager| {
+        let Some(session) = find_session(manager, app_id) else {
+            return Ok(None);
+        };
+        let operation = match call {
+            SessionCall::Play => session.TryPlayAsync(),
+            SessionCall::Pause => session.TryPauseAsync(),
+            SessionCall::TogglePlayPause => session.TryTogglePlayPauseAsync(),
+            SessionCall::Stop => session.TryStopAsync(),
+            SessionCall::Next => session.TrySkipNextAsync(),
+            SessionCall::Previous => session.TrySkipPreviousAsync(),
+            SessionCall::SeekTo(ticks) => session.TryChangePlaybackPositionAsync(ticks),
+            SessionCall::SetShuffle(on) => session.TryChangeShuffleActiveAsync(on),
+            SessionCall::SetRepeat(mode) => {
+                session.TryChangeAutoRepeatModeAsync(windows_repeat(mode))
+            }
+        };
+        Ok(Some(operation?.get()?))
+    })?;
+    match accepted {
+        None => Err(MediaError::NotFound),
+        Some(true) => Ok(()),
+        Some(false) => Err(MediaError::Unavailable(
+            "the player did not accept the command".into(),
+        )),
+    }
+}
+
+/// Media sessions through the sessions thread.
+struct WinSessions {
+    thread: OwnedThread<SessionState>,
+}
+
+#[async_trait]
+impl SessionApi for WinSessions {
+    async fn sessions(&self) -> Result<Vec<RawSession>, MediaError> {
+        self.thread.run(read_sessions).await?
+    }
+
+    async fn thumbnail(&self, app_id: &str) -> Result<Option<Vec<u8>>, MediaError> {
+        let app_id = app_id.to_string();
+        self.thread
+            .run(move |state| read_thumbnail(state, &app_id))
+            .await?
+    }
+
+    async fn control(&self, app_id: &str, call: SessionCall) -> Result<(), MediaError> {
+        let app_id = app_id.to_string();
+        self.thread
+            .run(move |state| control_session(state, &app_id, call))
+            .await?
+    }
+}
+
+/// State owned by the Core Audio thread. The endpoint is acquired on first use
+/// and dropped after a failure, so a changed default device is picked up.
+#[derive(Default)]
+struct AudioState {
+    endpoint: Option<IAudioEndpointVolume>,
+}
+
+fn endpoint(state: &mut AudioState) -> ::windows::core::Result<IAudioEndpointVolume> {
+    if let Some(endpoint) = &state.endpoint {
+        return Ok(endpoint.clone());
+    }
+    let endpoint = acquire_endpoint()?;
+    state.endpoint = Some(endpoint.clone());
+    Ok(endpoint)
+}
+
+fn acquire_endpoint() -> ::windows::core::Result<IAudioEndpointVolume> {
+    // SAFETY: COM is initialised on this thread (see `com_initialise`). The
+    // calls take valid class ids and enum values and no raw buffers.
+    unsafe {
+        let enumerator: IMMDeviceEnumerator = CoCreateInstance(
+            &MM_DEVICE_ENUMERATOR,
+            None::<&::windows::core::IUnknown>,
+            CLSCTX_ALL,
+        )?;
+        let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole)?;
+        device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None)
+    }
+}
+
+/// Runs one Core Audio call on the endpoint. A failure drops the endpoint.
+fn with_endpoint<R>(
+    state: &mut AudioState,
+    call: impl FnOnce(&IAudioEndpointVolume) -> ::windows::core::Result<R>,
+) -> Result<R, MediaError> {
+    let outcome = endpoint(state).and_then(|endpoint| call(&endpoint));
+    outcome.map_err(|_| {
+        state.endpoint = None;
+        MediaError::Unavailable("system volume is not available".into())
+    })
+}
+
+fn read_level(state: &mut AudioState) -> Result<VolumeLevel, MediaError> {
+    with_endpoint(state, |endpoint| {
+        // SAFETY: the endpoint is a live interface owned by this thread. The
+        // getters take no buffers.
+        unsafe {
+            Ok(VolumeLevel {
+                volume: f64::from(endpoint.GetMasterVolumeLevelScalar()?),
+                muted: endpoint.GetMute()?.as_bool(),
+            })
+        }
+    })
+}
+
+fn write_volume(state: &mut AudioState, volume: f64) -> Result<(), MediaError> {
+    with_endpoint(state, |endpoint| {
+        // SAFETY: the endpoint is a live interface owned by this thread. A null
+        // event context means no change notification is tagged.
+        unsafe { endpoint.SetMasterVolumeLevelScalar(volume as f32, std::ptr::null()) }
+    })
+}
+
+fn write_mute(state: &mut AudioState, muted: bool) -> Result<(), MediaError> {
+    with_endpoint(state, |endpoint| {
+        // SAFETY: as in `write_volume`.
+        unsafe { endpoint.SetMute(muted, std::ptr::null()) }
+    })
+}
+
+/// Core Audio volume through the audio thread.
+struct WinVolume {
+    thread: OwnedThread<AudioState>,
+}
+
+#[async_trait]
+impl VolumeApi for WinVolume {
+    async fn level(&self) -> Result<VolumeLevel, MediaError> {
+        self.thread.run(read_level).await?
+    }
+
+    async fn set_volume(&self, volume: f64) -> Result<(), MediaError> {
+        self.thread
+            .run(move |state| write_volume(state, volume))
+            .await?
+    }
+
+    async fn set_mute(&self, muted: bool) -> Result<(), MediaError> {
+        self.thread
+            .run(move |state| write_mute(state, muted))
+            .await?
+    }
+}

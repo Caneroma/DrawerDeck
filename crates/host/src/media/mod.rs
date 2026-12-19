@@ -10,6 +10,9 @@ pub mod mock;
 pub mod mpris;
 pub mod service;
 pub mod volume;
+#[cfg(windows)]
+pub mod windows;
+pub mod windows_model;
 
 use std::sync::Arc;
 
@@ -364,13 +367,24 @@ impl MediaBackend for UnsupportedMediaBackend {
 
 /// Backend for a real (non-dev) host on this platform. On Linux it reads the
 /// session bus, connecting lazily: while the bus is down the phone sees the
-/// session reason, and the backend retries on later snapshots.
+/// session reason, and the backend retries on later snapshots. On Windows it
+/// reads the media sessions and Core Audio, and falls back to media keys for
+/// volume. Other platforms report the media backend as not set up.
 pub async fn platform_backend(input: InputController) -> Arc<dyn MediaBackend> {
     #[cfg(target_os = "linux")]
     {
         Arc::new(linux::LinuxMediaBackend::session(input))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        match windows::system_backend(input) {
+            Ok(backend) => Arc::new(backend),
+            Err(_) => Arc::new(UnsupportedMediaBackend::with_reason(
+                windows_model::UNAVAILABLE_REASON,
+            )),
+        }
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = input;
         Arc::new(UnsupportedMediaBackend::new())

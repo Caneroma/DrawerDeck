@@ -554,3 +554,28 @@ a real desktop session or real Windows.
       exits. With a display set, it also shows the message in zenity or kdialog when one is installed.
       Record what the plain binary does on the same system: it panics.
 - [ ] The tarball on a non-Debian distribution: `install.sh` runs and the menu entry starts the app.
+
+## 19. Windows media control (not run on Windows)
+
+The Windows media backend has been type-checked for the Windows GNU target and its pure logic is
+unit tested on Linux. Nothing below has run on a Windows PC. Run these on a Windows 10 or 11 PC
+with the desktop host open and a phone on the Media page.
+
+- [ ] Spotify playing a track: the title, artist and artwork match Spotify. The player is named
+      "Spotify" in the player list.
+- [ ] Spotify: play, pause, seek (drag the bar, then check the position on the PC), next and
+      previous change the track and state on both the PC and the phone.
+- [ ] A YouTube video in a Chrome tab: the title and thumbnail match the tab. The player is named
+      "Chrome". Play, pause and seek work.
+- [ ] A Netflix title in an Edge tab: the title and artwork appear. The player is named "Edge".
+      Play and pause work. Record whether seek works, since Netflix may refuse it.
+- [ ] With two players, the one that is playing is the active one. Select the other player on the
+      phone and confirm it becomes active until it stops.
+- [ ] Volume: move the phone slider. The PC output volume (Settings, System, Sound) changes to match,
+      and the level shown on the phone follows it.
+- [ ] Mute: the phone mute control mutes the PC output and the phone shows it. Unmute restores it.
+- [ ] Shuffle and repeat, where the player offers them, change on the PC and on the phone.
+- [ ] Close every media app. The Media page shows no active player and no error. Starting Spotify
+      again brings the player back without restarting the host.
+- [ ] With the Core Audio path unavailable (for example, no default output device), the volume and
+      mute controls press the media keys. Record how far each press moves the level.
