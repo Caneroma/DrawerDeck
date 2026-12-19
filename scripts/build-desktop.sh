@@ -3,19 +3,20 @@
 #
 # Linux defaults to the portable pipeline (./scripts/build-linux-portable.sh):
 # the binary is compiled inside Debian 11 (glibc 2.31) with Docker, verified to
-# require no GLIBC symbol newer than 2.31, and wrapped in an AppImage. If Docker
-# is unavailable the script falls back to a host cargo build with a warning;
-# --host-linux-build forces that host build (which links this machine's newer
-# glibc and is not portable to older distros, and does not produce an AppImage).
+# require no GLIBC symbol newer than 2.31, wrapped in an AppImage, and packaged
+# as a .deb and a no-root tarball installer. If Docker is unavailable the script
+# falls back to a host cargo build with a warning; --host-linux-build forces that
+# host build (which links this machine's newer glibc and is not portable to older
+# distros, and does not produce the AppImage, .deb or tarball).
 #
 # Outputs (untracked, see .gitignore):
-#   dist/linux/deck-host                         Linux GUI binary
-#   dist/linux/Deck Host-x86_64.AppImage         one-file AppImage (portable pipeline)
-#   dist/linux/Deck Host-x86_64.AppImage.sha256  checksum for the AppImage
-#   dist/linux/deck-host.svg                     launcher icon
-#   dist/linux/Deck Host.desktop                 launcher (absolute Exec/Icon for this checkout)
-#   dist/windows/Deck Host.exe                   Windows GUI-subsystem binary (GNU cross-build)
-#   dist/windows/deck-host.exe                   identical copy without spaces in the name
+#   dist/linux/deck-host                                 Linux GUI binary (portable)
+#   dist/linux/DeckHost-x86_64.AppImage                  one-file AppImage (portable pipeline)
+#   dist/linux/DeckHost-x86_64.AppImage.sha256           checksum for the AppImage
+#   dist/linux/deck-host_<version>_amd64.deb             Debian/Ubuntu/Mint package
+#   dist/linux/deck-host-<version>-linux-x86_64.tar.gz   tarball with install.sh and uninstall.sh
+#   dist/windows/Deck Host.exe                           Windows GUI-subsystem binary (GNU cross-build)
+#   dist/windows/deck-host.exe                           identical copy without spaces in the name
 #
 # Usage: ./scripts/build-desktop.sh [--linux-only] [--no-appimage]
 #                                   [--host-linux-build] [--rebuild-image] [--no-smoke]
@@ -57,10 +58,7 @@ done
 
 DIST_LINUX="$ROOT_DIR/dist/linux"
 DIST_WINDOWS="$ROOT_DIR/dist/windows"
-ICON_SRC="$ROOT_DIR/packaging/linux/deck-host.svg"
-ICON_DEST="$DIST_LINUX/deck-host.svg"
-DESKTOP_FILE="$DIST_LINUX/Deck Host.desktop"
-APPIMAGE_NAME="Deck Host-x86_64.AppImage"
+APPIMAGE_NAME="DeckHost-x86_64.AppImage"
 APPIMAGE_PATH="$DIST_LINUX/$APPIMAGE_NAME"
 WINDOWS_TARGET="x86_64-pc-windows-gnu"
 
@@ -101,37 +99,6 @@ else
     build_linux_on_host
 fi
 
-cp "$ICON_SRC" "$ICON_DEST"
-chmod 0644 "$ICON_DEST"
-
-case "$DIST_LINUX" in
-    *" "*) EXEC_LINE="Exec=\"$DIST_LINUX/deck-host\"" ;;
-    *) EXEC_LINE="Exec=$DIST_LINUX/deck-host" ;;
-esac
-
-cat > "$DESKTOP_FILE" <<DESKTOP
-[Desktop Entry]
-Type=Application
-Version=1.0
-Name=Deck Host
-GenericName=Phone Companion Host
-Comment=Connect the Deck Android app to this PC over the local network
-$EXEC_LINE
-Icon=$ICON_DEST
-Terminal=false
-Categories=Network;
-StartupNotify=true
-StartupWMClass=deck-host
-DESKTOP
-chmod 0644 "$DESKTOP_FILE"
-
-if command -v desktop-file-validate >/dev/null 2>&1; then
-    desktop-file-validate "$DESKTOP_FILE"
-    echo "==> desktop-file-validate: passed"
-else
-    echo "==> desktop-file-validate not installed; skipped launcher validation"
-fi
-
 WINDOWS_STATUS="built"
 if [[ "$LINUX_ONLY" -eq 1 ]]; then
     WINDOWS_STATUS="skipped (--linux-only)"
@@ -164,14 +131,16 @@ fi
 
 echo
 echo "==> Deck desktop build summary"
-for artifact in "$DIST_LINUX/deck-host" "$DESKTOP_FILE" "$ICON_DEST"; do
-    if [[ -f "$artifact" ]]; then
-        printf '%-52s %10s bytes  sha256 %s\n' "${artifact#"$ROOT_DIR/"}" "$(stat -c '%s' "$artifact")" "$(sha256sum "$artifact" | awk '{print $1}')"
-    fi
-done
-if [[ "$APPIMAGE_BUILT" -eq 1 && -f "$APPIMAGE_PATH" ]]; then
-    for artifact in "$APPIMAGE_PATH" "$APPIMAGE_PATH.sha256"; do
-        printf '%-52s %10s bytes  sha256 %s\n' "${artifact#"$ROOT_DIR/"}" "$(stat -c '%s' "$artifact")" "$(sha256sum "$artifact" | awk '{print $1}')"
+if [[ -f "$DIST_LINUX/deck-host" ]]; then
+    artifact="$DIST_LINUX/deck-host"
+    printf '%-52s %10s bytes  sha256 %s\n' "${artifact#"$ROOT_DIR/"}" "$(stat -c '%s' "$artifact")" "$(sha256sum "$artifact" | awk '{print $1}')"
+fi
+if [[ "$APPIMAGE_BUILT" -eq 1 ]]; then
+    for artifact in "$APPIMAGE_PATH" "$APPIMAGE_PATH.sha256" \
+        "$DIST_LINUX"/deck-host_*_amd64.deb "$DIST_LINUX"/deck-host-*-linux-x86_64.tar.gz; do
+        if [[ -f "$artifact" ]]; then
+            printf '%-52s %10s bytes  sha256 %s\n' "${artifact#"$ROOT_DIR/"}" "$(stat -c '%s' "$artifact")" "$(sha256sum "$artifact" | awk '{print $1}')"
+        fi
     done
 fi
 if [[ -f "$DIST_WINDOWS/Deck Host.exe" ]]; then

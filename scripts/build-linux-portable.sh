@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Build the portable x86_64 Linux Deck Host desktop artifacts.
+# Build the portable x86_64 Linux Deck Host artifacts. The version is read from
+# crates/desktop/Cargo.toml.
 #
-#   dist/linux/deck-host                       portable GUI binary (stripped), built in Debian 11 (glibc 2.31)
-#   dist/linux/Deck Host-x86_64.AppImage       one-file AppImage wrapping the portable binary
-#   dist/linux/Deck Host-x86_64.AppImage.sha256
+#   dist/linux/deck-host                                 portable GUI binary (stripped), built in Debian 11 (glibc 2.31)
+#   dist/linux/DeckHost-x86_64.AppImage                  one-file AppImage; AppRun checks the desktop libraries first
+#   dist/linux/DeckHost-x86_64.AppImage.sha256
+#   dist/linux/deck-host_<version>_amd64.deb             Debian/Ubuntu/Mint package, built in the same Debian 11 image
+#   dist/linux/deck-host-<version>-linux-x86_64.tar.gz   no-root tarball: install.sh and uninstall.sh
 #
 # The binary is compiled inside Docker using packaging/linux/Dockerfile.build so
 # it links only GLIBC symbols <= 2.31 (Ubuntu 20.04+, Debian 11+, RHEL/Rocky/Alma 9+,
@@ -11,6 +14,8 @@
 # Docker caches live in the named volumes deck-portable-registry and
 # deck-portable-target (not in the repo). appimagetool is downloaded and
 # extracted under ${XDG_CACHE_HOME:-$HOME/.cache}/deck-build/, never in the repo.
+# Packaging inputs are in packaging/linux and packaging/icons; the staged payload
+# is written to target/linux-package/ (gitignored).
 #
 # Usage: ./scripts/build-linux-portable.sh [--no-appimage] [--appimage-only]
 #                                         [--rebuild-image] [--no-smoke]
@@ -30,7 +35,23 @@ REGISTRY_VOLUME="${DECK_CARGO_REGISTRY_VOLUME:-deck-portable-registry}"
 TARGET_VOLUME="${DECK_CARGO_TARGET_VOLUME:-deck-portable-target}"
 MAX_GLIBC="2.31"
 
-APPIMAGE_NAME="Deck Host-x86_64.AppImage"
+# Single source of the version: the desktop crate's package version.
+DECK_VERSION="$(sed -n 's/^version = "\([^"]*\)"$/\1/p' "$ROOT_DIR/crates/desktop/Cargo.toml" | head -n 1)"
+if [[ -z "$DECK_VERSION" ]]; then
+    echo "ERROR: could not read the version from crates/desktop/Cargo.toml" >&2
+    exit 1
+fi
+DEB_NAME="deck-host_${DECK_VERSION}_amd64.deb"
+TARBALL_NAME="deck-host-${DECK_VERSION}-linux-x86_64.tar.gz"
+DEB_PATH="$DIST_LINUX/$DEB_NAME"
+TARBALL_PATH="$DIST_LINUX/$TARBALL_NAME"
+PACKAGE_WORK="$ROOT_DIR/target/linux-package"
+PAYLOAD_DIR="$PACKAGE_WORK/payload"
+ICON_SVG="$ROOT_DIR/packaging/linux/deck-host.svg"
+DESKTOP_TEMPLATE="$ROOT_DIR/packaging/linux/deck-host.desktop"
+ICON_SIZES="16 32 48 64 128 256 512"
+
+APPIMAGE_NAME="DeckHost-x86_64.AppImage"
 APPIMAGE_PATH="$DIST_LINUX/$APPIMAGE_NAME"
 APPIMAGE_SHA="$APPIMAGE_PATH.sha256"
 APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
@@ -53,19 +74,21 @@ usage() {
 Usage: ./scripts/build-linux-portable.sh [options]
 
 Builds the portable Linux x86_64 desktop binary in a Debian 11 (glibc 2.31)
-Docker container and packages it as an AppImage.
+Docker container, then packages it as an AppImage, a .deb and a tarball installer.
 
 Options:
-  --no-appimage     Build/verify only dist/linux/deck-host; skip the AppImage
+  --no-appimage     Skip the AppImage (the .deb and tarball are still built)
   --appimage-only   Rebuild only the AppImage from the existing dist/linux/deck-host
   --rebuild-image   Rebuild the Docker image without cache
-  --no-smoke         Skip the GUI launch smoke test (also DECK_SMOKE_LAUNCH=0)
+  --no-smoke        Skip the GUI launch smoke test (also DECK_SMOKE_LAUNCH=0)
   -h, --help        Show this help
 
 Outputs (gitignored):
   dist/linux/deck-host
   dist/linux/$APPIMAGE_NAME
   dist/linux/$APPIMAGE_NAME.sha256
+  dist/linux/$DEB_NAME
+  dist/linux/$TARBALL_NAME
 
 Docker caches: named volumes $REGISTRY_VOLUME and $TARGET_VOLUME.
 appimagetool/AppImage runtime cache: $CACHE_DIR (outside the repo).
@@ -250,39 +273,130 @@ build_appdir() {
     rm -rf "$APPDIR"
     mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/icons/hicolor/scalable/apps"
     install -m 0755 "$BIN" "$APPDIR/usr/bin/deck-host"
-    install -m 0644 "$ROOT_DIR/packaging/linux/deck-host.svg" "$APPDIR/deck-host.svg"
-    install -m 0644 "$ROOT_DIR/packaging/linux/deck-host.svg" \
-        "$APPDIR/usr/share/icons/hicolor/scalable/apps/deck-host.svg"
-    cp "$APPDIR/deck-host.svg" "$APPDIR/.DirIcon"
-
-    cat > "$APPDIR/AppRun" <<'APPRUN'
-#!/bin/sh
-# Resolve this script's own directory (the AppImage may live under a path with spaces).
-HERE="$(dirname -- "$(readlink -f -- "$0")")"
-exec "$HERE/usr/bin/deck-host" "$@"
-APPRUN
-    chmod 0755 "$APPDIR/AppRun"
-
-    cat > "$APPDIR/deck-host.desktop" <<'DESKTOP'
-[Desktop Entry]
-Type=Application
-Version=1.0
-Name=Deck Host
-GenericName=Phone Companion Host
-Comment=Connect the Deck Android app to this PC over the local network
-Exec=deck-host
-Icon=deck-host
-Terminal=false
-Categories=Network;
-StartupNotify=true
-StartupWMClass=deck-host
-DESKTOP
-    chmod 0644 "$APPDIR/deck-host.desktop"
+    install -m 0755 "$ROOT_DIR/packaging/linux/AppRun" "$APPDIR/AppRun"
+    # appimagetool needs a PNG for .DirIcon; the SVG goes in the hicolor tree.
+    install -m 0644 "$ROOT_DIR/packaging/icons/deck-512.png" "$APPDIR/deck-host.png"
+    cp "$APPDIR/deck-host.png" "$APPDIR/.DirIcon"
+    install -m 0644 "$ICON_SVG" "$APPDIR/usr/share/icons/hicolor/scalable/apps/deck-host.svg"
+    install -m 0644 "$DESKTOP_TEMPLATE" "$APPDIR/deck-host.desktop"
 
     if command -v desktop-file-validate >/dev/null 2>&1; then
         desktop-file-validate "$APPDIR/deck-host.desktop"
         echo "==> desktop-file-validate: passed (AppDir deck-host.desktop)"
     fi
+}
+
+# Stage the files shared by the .deb and the tarball under target/linux-package/payload.
+# The layout mirrors the installed paths: usr/bin, usr/share, usr/lib.
+build_payload() {
+    rm -rf "$PACKAGE_WORK"
+    mkdir -p "$PAYLOAD_DIR/usr/bin" \
+        "$PAYLOAD_DIR/usr/share/applications" \
+        "$PAYLOAD_DIR/usr/share/icons/hicolor/scalable/apps" \
+        "$PAYLOAD_DIR/usr/lib/udev/rules.d" \
+        "$PAYLOAD_DIR/usr/lib/modules-load.d"
+    install -m 0755 "$BIN" "$PAYLOAD_DIR/usr/bin/deck-host"
+    install -m 0644 "$DESKTOP_TEMPLATE" "$PAYLOAD_DIR/usr/share/applications/deck-host.desktop"
+    install -m 0644 "$ICON_SVG" "$PAYLOAD_DIR/usr/share/icons/hicolor/scalable/apps/deck-host.svg"
+    local size
+    for size in $ICON_SIZES; do
+        mkdir -p "$PAYLOAD_DIR/usr/share/icons/hicolor/${size}x${size}/apps"
+        install -m 0644 "$ROOT_DIR/packaging/icons/deck-$size.png" \
+            "$PAYLOAD_DIR/usr/share/icons/hicolor/${size}x${size}/apps/deck-host.png"
+    done
+    install -m 0644 "$ROOT_DIR/packaging/linux/70-deck-uinput.rules" \
+        "$PAYLOAD_DIR/usr/lib/udev/rules.d/70-deck-uinput.rules"
+    install -m 0644 "$ROOT_DIR/packaging/linux/deck-uinput.conf" \
+        "$PAYLOAD_DIR/usr/lib/modules-load.d/deck-uinput.conf"
+    if command -v desktop-file-validate >/dev/null 2>&1; then
+        desktop-file-validate "$PAYLOAD_DIR/usr/share/applications/deck-host.desktop"
+        echo "==> desktop-file-validate: passed (payload deck-host.desktop)"
+    fi
+}
+
+# Build the .deb inside the Debian 11 image, where dpkg-deb runs from the staged payload.
+build_deb() {
+    echo "==> docker run: dpkg-deb $DEB_NAME (Debian 11 image)"
+    docker run --rm \
+        -e HOST_UID="$(id -u)" \
+        -e HOST_GID="$(id -g)" \
+        -e DECK_VERSION="$DECK_VERSION" \
+        -e DECK_PAYLOAD="/work/target/linux-package/payload" \
+        -e DECK_DEB_OUT="/out/linux/$DEB_NAME" \
+        -v "$ROOT_DIR:/work" \
+        -v "$DIST_LINUX:/out/linux" \
+        "$IMAGE_NAME" \
+        sh /work/packaging/linux/build-deb.sh
+    if [[ ! -s "$DEB_PATH" ]]; then
+        echo "ERROR: $DEB_PATH was not produced" >&2
+        exit 1
+    fi
+}
+
+# Check the finished .deb from the host: unpack data.tar.xz and confirm the payload and desktop entry.
+validate_deb() {
+    local tmp
+    if ! command -v ar >/dev/null 2>&1; then
+        echo "ERROR: ar (binutils) is required to inspect $DEB_PATH" >&2
+        return 1
+    fi
+    tmp="$(mktemp -d "${TMPDIR:-/tmp}/deck-deb-check.XXXXXX")"
+    if ! ar p "$DEB_PATH" data.tar.xz | tar -xJf - -C "$tmp"; then
+        echo "ERROR: could not unpack data.tar.xz from $DEB_PATH" >&2
+        rm -rf "$tmp"
+        return 1
+    fi
+    local rel
+    for rel in usr/bin/deck-host usr/share/applications/deck-host.desktop \
+        usr/share/icons/hicolor/512x512/apps/deck-host.png \
+        usr/share/icons/hicolor/scalable/apps/deck-host.svg \
+        usr/lib/udev/rules.d/70-deck-uinput.rules usr/lib/modules-load.d/deck-uinput.conf; do
+        if [[ ! -e "$tmp/$rel" ]]; then
+            echo "ERROR: $DEB_NAME is missing $rel" >&2
+            rm -rf "$tmp"
+            return 1
+        fi
+    done
+    if ! cmp -s "$tmp/usr/bin/deck-host" "$BIN"; then
+        echo "ERROR: $DEB_NAME payload differs from $BIN" >&2
+        rm -rf "$tmp"
+        return 1
+    fi
+    if command -v desktop-file-validate >/dev/null 2>&1; then
+        desktop-file-validate "$tmp/usr/share/applications/deck-host.desktop"
+        echo "==> desktop-file-validate: passed (extracted $DEB_NAME deck-host.desktop)"
+    fi
+    rm -rf "$tmp"
+    echo "==> $DEB_NAME: payload and desktop entry check passed"
+}
+
+# Plain tarball: the same payload plus install.sh and uninstall.sh, rooted in one folder.
+build_tarball() {
+    local top="deck-host-${DECK_VERSION}-linux-x86_64" stage tmp
+    stage="$PACKAGE_WORK/tarball"
+    mkdir -p "$stage/$top"
+    cp -R "$PAYLOAD_DIR/usr" "$stage/$top/usr"
+    install -m 0755 "$ROOT_DIR/packaging/linux/install.sh" "$stage/$top/install.sh"
+    install -m 0755 "$ROOT_DIR/packaging/linux/uninstall.sh" "$stage/$top/uninstall.sh"
+    tmp="$DIST_LINUX/.$TARBALL_NAME.tmp.$$"
+    tar -C "$stage" --owner=0 --group=0 --numeric-owner -czf "$tmp" "$top"
+    chmod 0644 "$tmp"
+    mv -f "$tmp" "$TARBALL_PATH"
+    echo "==> built $TARBALL_NAME"
+    local listing
+    listing="$(tar -tzf "$TARBALL_PATH")"
+    if ! grep -qx "$top/install.sh" <<<"$listing" \
+        || ! grep -qx "$top/usr/bin/deck-host" <<<"$listing"; then
+        echo "ERROR: $TARBALL_NAME does not contain install.sh and usr/bin/deck-host" >&2
+        return 1
+    fi
+}
+
+build_linux_packages() {
+    build_payload
+    build_deb
+    validate_deb
+    build_tarball
 }
 
 validate_appimage() {
@@ -300,7 +414,7 @@ validate_appimage() {
         rm -rf "$tmp"
         return 1
     fi
-    for rel in AppRun .DirIcon deck-host.desktop deck-host.svg usr/bin/deck-host \
+    for rel in AppRun .DirIcon deck-host.desktop deck-host.png usr/bin/deck-host \
         usr/share/icons/hicolor/scalable/apps/deck-host.svg; do
         if [[ ! -e "$tmp/squashfs-root/$rel" ]]; then
             echo "ERROR: extracted AppImage is missing $rel" >&2
@@ -310,6 +424,16 @@ validate_appimage() {
     done
     if ! cmp -s "$tmp/squashfs-root/usr/bin/deck-host" "$BIN"; then
         echo "ERROR: AppImage payload differs from $BIN" >&2
+        rm -rf "$tmp"
+        return 1
+    fi
+    if ! cmp -s "$tmp/squashfs-root/AppRun" "$ROOT_DIR/packaging/linux/AppRun"; then
+        echo "ERROR: AppImage AppRun differs from packaging/linux/AppRun" >&2
+        rm -rf "$tmp"
+        return 1
+    fi
+    if ! cmp -s "$tmp/squashfs-root/.DirIcon" "$tmp/squashfs-root/deck-host.png"; then
+        echo "ERROR: AppImage .DirIcon is not the deck-host.png icon" >&2
         rm -rf "$tmp"
         return 1
     fi
@@ -343,7 +467,7 @@ build_appimage() {
     build_appdir
 
     mkdir -p "$DIST_LINUX" "$APPIMAGE_WORK"
-    local tmp_appimage="$DIST_LINUX/.Deck Host-x86_64.tmp.$$.AppImage"
+    local tmp_appimage="$DIST_LINUX/.$APPIMAGE_NAME.tmp.$$"
     rm -f "$tmp_appimage"
     echo "==> appimagetool: building $APPIMAGE_NAME"
     if ! (cd "$APPIMAGE_WORK" && ARCH=x86_64 NO_STRIP=1 "$APPIMAGETOOL_RUN" \
@@ -360,6 +484,7 @@ build_appimage() {
     chmod 0755 "$tmp_appimage"
     mv -f "$tmp_appimage" "$APPIMAGE_PATH"
     (cd "$DIST_LINUX" && sha256sum "$APPIMAGE_NAME" > "$APPIMAGE_NAME.sha256")
+    (cd "$DIST_LINUX" && sha256sum -c "$APPIMAGE_NAME.sha256")
     validate_appimage
 }
 
@@ -458,10 +583,11 @@ maybe_run_launch_smoke() {
 }
 
 START=$SECONDS
-echo "==> Portable Linux Deck Host build (Debian 11 / glibc $MAX_GLIBC ceiling)"
+echo "==> Portable Linux Deck Host build (version $DECK_VERSION, Debian 11 / glibc $MAX_GLIBC ceiling)"
 
 if [[ "$APPIMAGE_ONLY" -eq 0 ]]; then
     build_portable_binary
+    build_linux_packages
 fi
 
 if [[ "$NO_APPIMAGE" -eq 0 ]]; then
@@ -475,12 +601,19 @@ fi
 
 maybe_run_launch_smoke
 
+summary_line() {
+    printf '%-58s %10s bytes  sha256 %s\n' \
+        "${1#"$ROOT_DIR/"}" "$(stat -c '%s' "$1")" "$(sha256sum "$1" | awk '{print $1}')"
+}
+
 echo
 echo "==> Portable Linux build summary (total $((SECONDS - START))s)"
-printf '%-46s %10s bytes  sha256 %s\n' \
-    "dist/linux/deck-host" "$(stat -c '%s' "$BIN")" "$(sha256sum "$BIN" | awk '{print $1}')"
-if [[ -f "$APPIMAGE_PATH" ]]; then
-    printf '%-46s %10s bytes  sha256 %s\n' \
-        "dist/linux/$APPIMAGE_NAME" "$(stat -c '%s' "$APPIMAGE_PATH")" "$(sha256sum "$APPIMAGE_PATH" | awk '{print $1}')"
-    printf '%-46s %s\n' "dist/linux/$APPIMAGE_NAME.sha256" "written"
+summary_line "$BIN"
+if [[ "$APPIMAGE_ONLY" -eq 0 && -f "$DEB_PATH" ]]; then
+    summary_line "$DEB_PATH"
+    summary_line "$TARBALL_PATH"
+fi
+if [[ "$NO_APPIMAGE" -eq 0 && -f "$APPIMAGE_PATH" ]]; then
+    summary_line "$APPIMAGE_PATH"
+    printf '%-58s %s\n' "${APPIMAGE_SHA#"$ROOT_DIR/"}" "written, verified with sha256sum -c"
 fi
