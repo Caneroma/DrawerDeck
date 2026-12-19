@@ -191,9 +191,11 @@ the watched stream. Events are only sent to connections that currently watch tha
   the message text; the wire has no separate field). Failures keep previous windows as
   `STALE` (or `AUTH_REQUIRED`/`UNAVAILABLE`/`ERROR` if
   there are none) and back off: doubling from the poll interval, at least
-  `max(poll_interval, Retry-After)` for rate limits, capped at 300 s. Normalized snapshots
-  (no secrets) are cached as protobuf at `<data-dir>/cache/usage.bin` and reloaded as
-  `STALE` at startup.
+  `max(poll_interval, Retry-After)` for rate limits, capped at `max_backoff_secs` (1800 s by
+  default). Normalized snapshots (no secrets) are cached as protobuf at
+  `<data-dir>/cache/usage.bin`. At startup a cached reading younger than its poll interval is
+  shown as current and not fetched again. An older reading is shown as `STALE` and fetched once a
+  phone watches. The next allowed check and any active rate-limit wait are kept in the cache.
 - Adapters:
   - **Claude** reads `claudeAiOauth.accessToken` from the Claude Code credentials file
     (`usage.claude.credentials_path`, else `$CLAUDE_CONFIG_DIR/.credentials.json`, else

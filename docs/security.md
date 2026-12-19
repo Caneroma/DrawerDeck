@@ -137,6 +137,12 @@ matching the requested stream; `Unwatch` with a valid stream but missing scope r
 `PERMISSION_DENIED`. There is currently no host CLI to edit scopes after pairing; change
 `scope_numbers` in `devices.json` with the host stopped, or re-pair.
 
+Hotkey macros run under `SCOPE_MACROS_RUN` and do not check `SCOPE_INPUT_CONTROL`. The PC owner
+writes each chord in `macros.toml`, and a phone can only trigger the macros that are defined there.
+A phone with the macro run scope can therefore press any chord that the owner has written, including
+the media keys in the starter file, but it cannot send a chord that is not in `macros.toml`. See
+[Macro kinds and the scopes they need](#macro-kinds-and-the-scopes-they-need).
+
 ## Credentials and privacy
 
 Host-side provider credentials stay on the PC. They are never included in wire messages,
@@ -216,6 +222,8 @@ identity/host.json   host id, name, self-signed cert PEM, private key PEM (0600;
 devices.json         paired device records: device_id, name, public_key_der (base64),
                      scope_numbers, paired_at_ms (0600 on Unix; atomic temp+rename)
 cache/usage.bin      protobuf usage snapshot cache (normalized data, no secrets)
+desktop.json         desktop window settings: keep_running_on_close, start_at_login
+                     (0600 on Unix)
 deck-desktop.log     desktop-app diagnostics only (append-only; no tokens, keys, or text)
 ```
 
@@ -240,8 +248,11 @@ credentials, or typed text.
 
 ## Lost or stolen phone
 
-There is **no host device-revoke CLI or UI** in the prototype, and the phone's Forget action
-does not remove the host record. Do this:
+The desktop window can remove a paired phone. In **Paired devices**, press **Remove** and then
+**Remove** again to confirm. The window deletes the record from `devices.json` (through the same
+atomic write as pairing), closes that phone's live connection, and refuses its next sign-in with
+the generic `Authentication failed`. Use this first. The phone's Forget action does not remove the
+host record. Without the desktop window, for example when you run the terminal host, do this:
 
 1. Stop `deck-host` on the PC (Ctrl+C) so no connection can be accepted while editing.
 2. Edit `<data-dir>/devices.json` (a JSON array of objects with `device_id`, `name`,
@@ -271,6 +282,78 @@ changed host certificate fails the TLS pin before the socket opens, so the phone
 reconnecting/failing until the user taps **Pages → Forget this PC** and pairs with a fresh
 QR; there is no re-pair flow without Forget.
 
+## Linux input helper (pkexec)
+
+The desktop Checks card can give the app access to `/dev/uinput`, which the host needs to create
+its virtual mouse and keyboard. The **Fix** button runs this fixed script as root through
+`/usr/bin/pkexec`. The window checks that `/usr/bin/pkexec` exists before it starts anything:
+
+```sh
+set -eu
+mkdir -p /etc/udev/rules.d /etc/modules-load.d
+printf '%s\n' 'KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"' > /etc/udev/rules.d/70-deck-uinput.rules
+printf '%s\n' 'uinput' > /etc/modules-load.d/deck-uinput.conf
+modprobe uinput
+udevadm control --reload-rules
+udevadm trigger --subsystem-match=misc --sysname-match=uinput
+```
+
+The script is a constant in `crates/host/src/health.rs`. It contains no user input, so the path,
+the device name and the rule text cannot be changed from the phone or from a config file. The two
+written files match `packaging/linux/70-deck-uinput.rules` and `packaging/linux/deck-uinput.conf`,
+and tests check that they match.
+
+What it grants:
+
+- The udev rule tags `/dev/uinput` with `uaccess`. systemd-logind then gives an ACL on that device to
+  the user who is logged in on the active local seat. Other local users get no access.
+- The modules-load file loads the `uinput` module at boot. The helper does not add a sudoers rule,
+  does not start a service, and does not change other devices.
+- The administrator password is requested by polkit, not by Deck.
+
+Limits and what was not tested: the script has never been run through a real polkit prompt in this
+project. The tests check the script text, the argument list and the exit-code messages with a fake
+spawner. The container runs did not click Fix.
+
+To remove the helper, delete `/etc/udev/rules.d/70-deck-uinput.rules` and
+`/etc/modules-load.d/deck-uinput.conf` as an administrator, then run `udevadm control --reload-rules`.
+The access on the existing device node may remain until the device is created again, usually after a
+reboot. This removal path has not been run.
+
+## Discovery (mDNS)
+
+The host advertises the service `_deck._tcp.local.` on the LAN when it listens on a non-loopback
+address and has at least one LAN IPv4 address. The record carries:
+
+- the host name, as the instance name (control characters removed, at most 63 bytes),
+- the bound TCP port,
+- the TXT records `v=1` and `id=<host id>`,
+- the LAN IPv4 addresses. Loopback, link-local, unspecified, multicast and IPv6 addresses are not
+  advertised.
+
+Nothing else is advertised: no certificate, no fingerprint, no devices, no scopes and no provider
+data. The host checks its addresses every 30 seconds and registers the service again when the set
+changes.
+
+The host id is not secret. It is in the pairing QR code, and anyone on the LAN can read it from the
+advertisement. The protection is the certificate pin, not the id. The phone accepts a discovered
+address only if the certificate there matches the fingerprint saved at pairing. A device that
+advertises the right id but presents another certificate is rejected. Such a device can be saved as a
+candidate address for one attempt, until the eight-address cap pushes it out.
+
+## Macro kinds and the scopes they need
+
+| Kind | Scope to run | What the host does | What the phone and logs see |
+|---|---|---|---|
+| `command` | `SCOPE_MACROS_RUN` | Runs the program in `command` with `args`, `cwd` and `env` from `macros.toml`, using an argument array and no shell. Confirmation, busy and concurrency checks apply. | Name, icon, colour and state only. |
+| `hotkey` | `SCOPE_MACROS_RUN` | Presses the chord in `keys` through the host's input controller. Chords are written by the PC owner. No `SCOPE_INPUT_CONTROL` check is made. | Name, icon, colour and state only. The keys are not sent. |
+| `url` | `SCOPE_MACROS_RUN` | Starts the platform opener (`xdg-open`, `open` or `rundll32 url.dll,FileProtocolHandler`) with the link as one argument. Only `http` and `https` links are accepted. | Name, icon, colour and state only. The link, path and query are not logged. The output tail reads `Opened <host>`. |
+
+The reason for the hotkey row is the trust boundary. The PC owner decides which chords exist. The
+phone can only trigger those macros, so it does not need the input scope to press a chord the owner
+already defined. The owner who writes `macros.toml` should treat each hotkey macro as an action that
+any paired phone with the macro run scope can take.
+
 ## Known limitations
 
 - **No remote access or VPN built in.** Phone↔PC control traffic is LAN-only with no Deck
@@ -279,8 +362,9 @@ QR; there is no re-pair flow without Forget.
   CLI / optional local LibreHardwareMonitor server); see the credential section above. Use a
   VPN such as WireGuard or Tailscale later if remote access is needed. Bind `0.0.0.0:47653`
   only on networks you trust (Windows Firewall should allow only the Private profile).
-- **No host device-revoke CLI/UI.** Removal requires stopping the host, editing
-  `devices.json`, and restarting (above). Phone Forget leaves the host record intact.
+- **Device removal is in the desktop window only.** The terminal host has no remove command. Edit
+  `devices.json` with the host stopped, as described above. Phone Forget leaves the host record
+  intact.
 - **No per-device scope editing UI** after pairing; scopes are granted at pairing time and
   stored in `devices.json`.
 - **No separate approval timeout.** The pairing gate is held while the CLI waits for `y`/`yes`
@@ -292,9 +376,15 @@ QR; there is no re-pair flow without Forget.
   `PairPending` while the PC user decides. The desktop window queues concurrent requests and
   shows one card at a time; closing it denies the pending card.
 - **Windows protection relies on user-profile ACLs.** DPAPI/CNG protection for the host key
-  and Authenticode code signing are future hardening, not present; the desktop prototype
-  executable (`dist/windows/DeckHost.exe`, cross-built) is unsigned and has not been run on
-  Windows in this environment.
+  and Authenticode code signing are future hardening, not present. `dist/windows/DeckHost.exe`
+  and `dist/windows/DeckHost-Setup.exe` are cross-built and unsigned. Neither has been run on
+  Windows.
+- **Linux input helper.** The Fix button in the Checks card grants the active local user access to
+  `/dev/uinput` through `pkexec`. See [the Linux input helper](#linux-input-helper-pkexec). The
+  tarball installer does not install the udev rule, so tarball users rely on the Fix button or the
+  manual steps.
+- **Discovery is public on the LAN.** Anyone on the same network can read the advertised host name,
+  host id, port and LAN IPv4 addresses. See [Discovery (mDNS)](#discovery-mdns).
 - **Input backend limits.** On Windows, `SendInput` cannot inject into the secure desktop
   (UAC/lock screen), elevated windows (UIPI), or some games/protected apps. On Linux real
   mode creates `/dev/uinput` virtual mouse and keyboard devices; this requires write access
@@ -331,11 +421,10 @@ QR; there is no re-pair flow without Forget.
 - **Generic errors.** Protocol and auth errors are intentionally non-enumerating and short;
   detailed failure reasons stay in host logs (without secrets). Some diagnostics are
   therefore coarse.
-- **UI polish is complete; hardware visual QA is pending.** Task 16's presentation-only
-  Apple-design pass is complete (`docs/ui-review.md`), including wrapping and sanitizing
-  untrusted terminal prompt fields and advertising only reachable addresses on loopback
-  binds. No real Android device or Windows terminal visual/runtime verification has been
-  done here.
+- **Device and desktop visual checks are pending.** The phone's later screens (the Pages and
+  settings sheet, the macro key grid, usage not-available rows and the discovery label) and the
+  desktop Checks card have not been checked on a device or on a real desktop session. The record
+  is in [ui-review.md](ui-review.md).
 - **Hardware verification pending.** The host's Windows GNU target type-check passes with
   mingw (`x86_64-w64-mingw32-gcc`) and runs in `scripts/check.sh`, but native Windows
   MSVC compilation/runtime, Windows Firewall, `SendInput`, Windows hardware behavior, real

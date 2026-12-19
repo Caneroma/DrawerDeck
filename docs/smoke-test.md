@@ -1,21 +1,16 @@
 # Deck manual smoke-test checklist (real hardware)
 
-**Status: IN PROGRESS.** Host/Android JVM tests, the debug APK build, and the host Windows GNU
-target type-check with mingw (`x86_64-w64-mingw32-gcc` 16.2.0, run by `scripts/check.sh`) are
-verified. An initial physical-device USB smoke baseline passed on 2026-12-19 with a OnePlus
-CPH2649 (Android 16, SDK 36) and Linux `deck-host --dev` over `adb reverse`: install/cold
-launch, paste-link pairing + host approval, notification prompt, paired Usage/System/Macros/
-Touchpad/Keyboard/Pages rendering, foreground service, one dev macro run, and Forget/unpair.
-There was no Windows hardware, no real provider credentials/endpoints, and no
-LibreHardwareMonitor installation for that run. The checklist boxes below remain unchecked
-unless you verify each item yourself (camera QR scanning, same-LAN pairing, real input effect
-on a PC, reconnect, rotation/large fonts, native Windows MSVC build/run, real providers/LHM,
-and security negatives are still pending). The one-click desktop app (`crates/desktop`) builds
-on Linux and cross-builds to a Windows GUI-subsystem PE here; its Linux release window was
-smoke-launched on this KDE Wayland session (temporary data dirs and loopback ports only), while
-Windows desktop runtime and real-phone pairing through the window's Approve/Deny card remain
-unverified — use section 17 for those checks. Record date, OS/phone versions, build hash, and
-any failures beside the checklist when you run it.
+**Status: IN PROGRESS.** Host and Android JVM tests, the debug APK build, the Windows GNU target
+type-check, the Linux artifact matrix and the Wine checks are run by the scripts named in
+[compatibility.md](compatibility.md). A physical-device USB smoke baseline passed on 2026-12-19
+on a OnePlus CPH2649 (Android 16, SDK 36) with Linux `deck-host --dev` over `adb reverse`:
+install and cold launch, paste-link pairing with host approval, the notification prompt, the
+Usage, System, Macros, Touchpad and Keyboard pages, the foreground service, one dev macro run,
+and Forget and unpair. That baseline predates the polish pass. Section 18 lists the checks from
+the polish pass that have not been run. Section 17 covers the desktop app. Nothing has run on
+Windows hardware, with real provider credentials, or with LibreHardwareMonitor installed. The
+checklist boxes remain unchecked unless you verify each item yourself. Record the date, the OS
+and phone versions, the build hash, and any failures beside the checklist when you run it.
 
 Use a build from the current commit (`scripts/check.sh` passes; note APK path/size/SHA-256
 from its output).
@@ -28,12 +23,12 @@ from its output).
       (`--data-dir`, `--config`, `--macros`, `--bind`, `--dev`, `--advertise`).
 - [ ] First real-mode run creates `%LOCALAPPDATA%\deck\config.toml`, `macros.toml`,
       `identity\host.json`, and prints the pairing panel: host id/name, `Mode` =
-      `Live — real providers and PC sensors`, `SHA-256 fingerprint`, addresses, data
+      `Live: real providers and PC sensors`, `SHA-256 fingerprint`, addresses, data
       dir/config/macros paths, `PAIR A PHONE` steps, reprint timing, terminal QR, and
       `Pairing link: deck://pair?...`.
 - [ ] Second run reuses the same `host_id`/fingerprint and does not overwrite config/macros.
 - [ ] `--dev --data-dir .deck-dev --bind 127.0.0.1:47653` runs with `Mode` =
-      `Development — simulated usage, sensors, and input`, creates the two dev sample
+      `Development: simulated usage, sensors, and input`, creates the two dev sample
       macros, and shows clearly labeled simulated usage/system. The panel lists only
       `127.0.0.1:47653` (no discovered LAN/Docker addresses) and warns that a real phone
       requires `--bind 0.0.0.0:47653` (`--advertise` only adds another address).
@@ -281,7 +276,7 @@ from its output).
 - [ ] Device with limited scopes (edit `devices.json` scope_numbers with host stopped, e.g.
       only `1` = usage) can watch usage but gets `PERMISSION_DENIED` RPC errors for
       system/macro/refresh requests and no system/macro stream events. Input events are
-      different: there is no `PERMISSION_DENIED` RPC response for input — the host logs a
+      different: there is no `PERMISSION_DENIED` RPC response for input. The host logs a
       permission denial and drops the input (verify via custom client or UI disabled state;
       host tests cover enforcement).
 - [ ] Input events without `INPUT_CONTROL` produce no host input and only a permission-denied
@@ -300,7 +295,7 @@ from its output).
 - [ ] Safe-area/edge-to-edge handling around status/navigation bars and camera cutouts.
 - [ ] Touch targets remain reasonably large (48dp+) and tab rail scrolls horizontally.
 
-## 16. Final UI polish items (Task 16 — complete, verify on hardware)
+## 16. Final UI polish items (prototype, verify on hardware)
 
 The presentation-only Apple-design polish is complete and reviewed; see
 [ui-review.md](ui-review.md). No real Android device, emulator, or Windows terminal visual
@@ -354,116 +349,208 @@ verification exists here. On hardware, verify:
 - [ ] Native Windows MSVC build/run, Windows terminal QR scan reliability, and all earlier
       hardware checklist sections still pass.
 
-## 17. Desktop app (one click) — Linux and Windows (Task 20)
 
-Build the artifacts on Linux from the repository root with `./scripts/build-desktop.sh`
-(builds both platforms when `x86_64-w64-mingw32-gcc` is present; `--linux-only` skips
-Windows). Artifacts are gitignored under `dist/`. Verified here: Linux release window opens
-and host listens (temporary data dirs, loopback ports only); `.desktop` validates; Windows PE
-is a PE32+ GUI-subsystem executable. Not verified here: anything below run on Windows, real
-phone QR scan from the window, clicking Approve/Deny/Copy link/Retry with a mouse, and closing
-via the window close button (release smoke used `timeout`, exit 124).
+## 17. Desktop app: Linux and Windows
 
-**Linux one-click launch**
+Build the artifacts on Linux from the repository root with `./scripts/build-desktop.sh --no-smoke`.
+Pass `--linux-only` to skip Windows. The outputs are gitignored under `dist/`. Verified in containers
+before this pass: the Linux artifacts started on the distribution images, the Windows executable is
+a PE32+ GUI-subsystem binary with resources, and the Wine round trip passed. Not verified: any
+item below on Windows, a real phone scanning the window's QR code, and clicking Approve, Deny, Copy
+link, Retry or the window close button with a mouse on a real desktop session.
 
-- [ ] `./scripts/build-desktop.sh` exits 0 and prints `desktop-file-validate: passed`,
-      `Windows PE: Subsystem 00000002 (Windows GUI)`, and sizes/SHA-256 for
-      `dist/linux/deck-host`, `dist/linux/Deck Host.desktop`, `dist/linux/deck-host.svg`,
-      `dist/windows/DeckHost.exe`, and `dist/windows/DeckHost-Setup.exe`.
-- [ ] `desktop-file-validate "dist/linux/Deck Host.desktop"` is quiet; the file has absolute
-      `Exec=/…/dist/linux/deck-host`, `Icon=/…/dist/linux/deck-host.svg`, `Terminal=false`,
-      `Type=Application`.
-- [ ] From the file manager or app launcher, double-click **Deck Host** (KDE may ask once to
-      trust/allow launching); no terminal opens. Alternatively run `dist/linux/deck-host`.
-- [ ] A dark 560x840 **Deck Host** window opens (resizable, minimum 460x660, content scrolls),
-      with the teal 3-bar brand mark, tracked `DECK HOST`, host name, green dot + `Running` +
-      primary listening address, and mode chip `Live — real providers and PC sensors`.
-- [ ] `~/.local/share/deck` (or `$XDG_DATA_HOME/deck`) is created with `config.toml` (0600,
-      `bind = "0.0.0.0:47653"`), comment-only `macros.toml` (0600), `identity/host.json`
-      (0600 in a 0700 dir), and `deck-desktop.log`; `.deck-dev` is untouched.
-- [ ] No amber loopback banner on the default 0.0.0.0 bind; the LAN hint mentions TCP 47653
-      on private networks. With `--dev` or `--bind 127.0.0.1:47653`, the amber
-      "Loopback only — real phones can't reach this PC." banner appears with the
-      `bind = "0.0.0.0:47653"` / `--bind 0.0.0.0:47653` instruction.
+**Linux artifacts (run on the desktop, not in a container)**
 
-**Window QR, link, and pairing**
+- [ ] `./scripts/build-desktop.sh --no-smoke` exits 0 and prints the sizes and SHA-256 of
+      `dist/linux/deck-host`, `dist/linux/DeckHost-x86_64.AppImage`,
+      `dist/linux/deck-host_0.1.0_amd64.deb`, `dist/linux/deck-host-0.1.0-linux-x86_64.tar.gz`,
+      `dist/windows/DeckHost.exe` and `dist/windows/DeckHost-Setup.exe`.
+- [ ] Double-click the AppImage (or `chmod +x` it and run it). The Deck Host window opens with no
+      terminal. Without FUSE, `APPIMAGE_EXTRACT_AND_RUN=1 ./DeckHost-x86_64.AppImage` also starts it.
+- [ ] A dark Deck Host window opens at 560x840 (resizable, minimum 460x660), the content scrolls, and
+      the lime key mark, the host name, the Running status and the mode chip
+      `Live: real providers and PC sensors` are visible.
+- [ ] `~/.local/share/deck` (or `$XDG_DATA_HOME/deck`) gets `config.toml` (mode 0600,
+      `bind = "0.0.0.0:47653"`), `macros.toml` (0600) with the six media hotkeys, `identity/host.json`
+      (0600 in a 0700 directory), `desktop.json` and `deck-desktop.log`. `.deck-dev` is not used.
+- [ ] No amber loopback banner appears with the default bind. With `--dev` or
+      `--bind 127.0.0.1:47653` the banner appears, and it says phones cannot reach this PC.
+- [ ] `sudo apt install ./dist/linux/deck-host_0.1.0_amd64.deb` on a Debian or Ubuntu system installs
+      the binary, the menu entry, the icons, the udev rule and the modules-load file. The menu entry
+      starts the app. `sudo apt remove deck-host` removes them.
+- [ ] `./install.sh` from the unpacked tarball installs into `~/.local` without a password prompt,
+      the menu entry starts the app, and `./uninstall.sh` removes the files it installed.
 
-- [ ] The QR is crisp black-on-white, centered, dominant, has a white quiet zone of at least
-      four modules and ~4 px modules at the default width; it scans from the screen with the
-      Deck phone camera (camera/ML Kit). A long URI still fits the card.
-- [ ] Below the QR are the three numbered steps; the `deck://pair?v=1…` URI appears in a
-      darker monospace well, can be selected with the mouse, wraps without horizontal
-      scrolling, and **Copy link** copies it so it pastes into the phone's **Paste pairing
-      link** flow (button briefly shows `Copied`).
-- [ ] Text reads "A fresh code appears automatically every 240 seconds (each code is valid
-      for 300 seconds). Each code is single-use." With a small `pairing_ttl_secs` (for
-      example 90 → refreshes every 30 s) the QR and link visibly rotate, and the previous link
-      is rejected.
-- [ ] Scanning/pasting on the phone makes a **Pairing request** card appear at the top of
-      the window within a frame or two: amber border/tracked label, large title, Device /
-      Address / Access rows with human-readable access (Usage limits, PC metrics, Macros
-      (view), Macros (run), Mouse & keyboard; Unspecified access if sent), trust cue "Only
-      approve if you just scanned or pasted a pairing code from this PC.", and large teal
-      **Approve** / dark red **Deny** buttons.
-- [ ] Control characters/newlines in a crafted device name cannot add fake rows or buttons;
-      long names/addresses wrap or truncate with `...` and the buttons stay usable.
-- [ ] Clicking **Approve** admits the phone (home screen opens, foreground service starts);
-      the card disappears, a brief `Paired <name>` line appears, and the **Paired devices**
-      card lists the device name and `Paired YYYY-MM-DD` (count badge updates) within about a
-      second; no keys/secrets are displayed. Restarting the host window still lists the
-      device.
-- [ ] On a fresh code, clicking **Deny** makes the phone show "Denied on host"; no device is
-      added, the card disappears, and a new code can be generated/rotated for another try.
-- [ ] Closing the window (or killing the process) while a card is pending denies the request
-      instead of leaving the phone paired.
-- [ ] Multiple scan attempts while a card is pending do not break the card; only one pairing
-      is admitted for a single-use token, and any extra request is denied/ignored after the
-      decision.
+**Checks card**
 
-**Close, errors, and Retry**
+- [ ] The Checks card shows the Phone connection, Mouse and keyboard control, and Firewall rows.
+      When all three are OK the card collapses to "Ready to pair".
+- [ ] With a dev or loopback bind, the Phone connection row warns and names the bind change.
+- [ ] Fix button and polkit: see section 18, "Linux input fix on real distributions".
+- [ ] Firewall row: on a system with firewalld or ufw enabled and TCP 47653 closed, the row warns
+      with the command. Copy command puts it on the clipboard and shows "Copied" briefly.
 
-- [ ] Clicking the window close button exits the process and host; TCP 47653 is no longer
-      listening (`ss -ltn | grep 47653` on Linux, `netstat -ano | findstr 47653` on Windows),
-      and the terminal-free process list shows no leftover `deck-host`/`Deck Host`.
-- [ ] Occupy TCP 47653 (for example run the CLI host or a second Deck Host on the same
-      port), then launch another Deck Host window: it shows the red `Stopped` pill, the card
-      **Couldn't start Deck Host** with the exact error
-      (`Couldn't listen on 0.0.0.0:47653: Address already in use (os error 98/10048)`),
-      **Retry** (teal) and **Quit** buttons, and the note "Closing this window stops the
-      host." No crash dialog/console exit.
-- [ ] Free the port and click **Retry**: the window returns to Starting then Running with a
-      fresh QR; closing it releases the port again. With the port still busy, Retry returns
-      to the same error card.
-- [ ] Corrupt/remove permissions on `config.toml` or break `macros.toml` syntax → error card
-      shows the exact config/macros error; fixing the file and clicking Retry succeeds
-      without relaunching. **Quit** closes the app.
+**Pairing from the window**
 
-**Windows executable**
+- [ ] The QR is black on white with a quiet zone, and it scans from the screen with the Deck phone
+      camera. A long link fits its card.
+- [ ] The `deck://pair?...` link can be selected, and **Copy link** copies it so it pastes into the
+      phone's pairing screen.
+- [ ] With a small `pairing_ttl_secs` the QR and link rotate, and the previous link is rejected.
+- [ ] Scanning or pasting on the phone shows a **Pairing request** card at the top of the window. It
+      lists the device name, the address and the access in plain words. Approve admits the phone and
+      the **Paired devices** card lists it. Deny makes the phone show "Denied on host".
+- [ ] Closing the window while a request is pending denies it.
 
-- [ ] Run `dist/windows/DeckHost-Setup.exe` on a Windows 10/11 x64 PC as a normal user. It
-      installs without a UAC prompt to `%LOCALAPPDATA%\Programs\Deck Host`, and the Start Menu
-      shortcut starts the app. If SmartScreen warns because the prototype is unsigned, use
-      "More info → Run anyway" for your own build.
-- [ ] Copy `dist/windows/DeckHost.exe` to a Windows 10/11 x64 PC (no DLLs to install) and
-      double-click it. No console window appears (PE subsystem is Windows GUI), and the file
-      shows the Deck Host icon in Explorer.
-- [ ] The same dark Deck Host window, fonts, QR, and layout render correctly at 100%, 125%,
-      and 150% display scaling; the window is resizable with a working scrollbar.
-- [ ] `%LOCALAPPDATA%\deck` gets `config.toml`, `macros.toml`, `identity\host.json`, and
-      `deck-desktop.log`; Windows Firewall (Private profile) allows TCP 47653; a real phone on
-      the same Wi-Fi scans the window QR and pairs via Approve; Deny works; the paired list
-      shows the device from `devices.json`.
-- [ ] Closing the window stops the process and frees the port (`netstat -ano | findstr
-      47653`); a port-busy launch shows the error card and Retry recovers after freeing it.
-- [ ] Live providers, native sensors, optional LHM (`system.lhm_url`), macros, and input
-      behave as in the CLI live checks above when launched from the desktop app.
+**Close, background and errors**
 
-**Dev/testing flags (not part of the one-click launcher)**
+- [ ] With "Keep running in the background when the window closes" on (the default), the close
+      button minimises the window. The host still listens on TCP 47653 (`ss -ltn | grep 47653`), and
+      a paired phone can still connect.
+- [ ] With that setting off, the close button stops the host, and TCP 47653 is released.
+- [ ] Quit Deck Host and Ctrl+Q stop the host and release TCP 47653, with the setting on or off.
+- [ ] With another process on TCP 47653, the window shows "Couldn't start Deck Host" with the exact
+      error, and Retry works once the port is free.
+- [ ] A broken `macros.toml` shows the exact error on the card, and Retry works after the file is fixed.
 
-- [ ] `dist/linux/deck-host --dev --data-dir <temp> --bind 127.0.0.1:47654` (or
-      `--data-dir <temp>` with a `config.toml` bind) shows the amber
-      `Development — simulated usage, sensors, and input` chip, simulated usage/sensors/input,
-      the loopback banner, and starts cleanly; closing it cleans up.
-- [ ] `--help` prints the short usage text; `--data-dir=`/`--bind=` forms work; unknown flags
-      exit non-zero with a clear message in a terminal.
+**Windows executable and installer (Windows 10 and 11, x64)**
 
+- [ ] `DeckHost-Setup.exe` runs as a normal user without a UAC prompt, installs to
+      `%LOCALAPPDATA%\Programs\Deck Host`, and the Start Menu shortcut starts the app.
+- [ ] The "Start Deck Host when I sign in" option is unchecked by default. When checked, the
+      `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value `Deck Host` is written.
+- [ ] Uninstall from Settings, Apps removes the files, the shortcut and the Run value, and keeps
+      `%LOCALAPPDATA%\deck`.
+- [ ] Silent install and uninstall (`DeckHost-Setup.exe /S`, then `Uninstall.exe /S`) work.
+- [ ] Run the installer while `Deck Host` is open. Record what happens. The installer does not check
+      for a running copy, so a locked file may make the copy fail.
+- [ ] `DeckHost.exe` opens without a console window and shows the Deck Host icon in Explorer.
+- [ ] The window renders correctly at 100, 125 and 150 percent scaling.
+- [ ] The Windows Firewall rule for TCP 47653 on the Private profile lets a phone on the same Wi-Fi
+      connect (see section 4).
+
+## 18. Checks from the polish pass that have not been run
+
+Nothing in this section was run before the polish pass was recorded. Each item needs a real phone,
+a real desktop session or real Windows.
+
+**Phone: every page in both orientations**
+
+- [ ] Usage, Macros, System, Touchpad and Keyboard in portrait and landscape on a phone about 360 dp
+      wide. Tab bar and rail labels fit, nothing clips, and the status strip shows the host name, the
+      connection pill and the round-trip time.
+- [ ] Landscape on a short phone (height below 480 dp): the status strip is shorter and the content
+      still scrolls.
+- [ ] Font scale 1.3 on Touchpad and Keyboard: the hint line and key labels do not overlap. The tab
+      bar scrolls, which is the intended fallback.
+- [ ] Usage in landscape on a wide phone shows two provider columns. System shows its tiles two
+      across in portrait on a 360 dp phone.
+
+**Rotation with drag lock held**
+
+- [ ] Turn on drag lock on the touchpad, rotate the phone, then drag and release. The drag continues
+      or stops without a jump. Release the finger, then check that the PC's left button is not stuck.
+      If it is, tap Left once and record the result.
+- [ ] Rotate the phone with the drag lock on and no finger down. Turn drag lock off. The PC button is
+      released.
+
+**Keyboard with the keyboard open in landscape**
+
+- [ ] Open the keyboard in landscape. The text field stays visible at the top of the left pane. Send
+      and Backspace are reachable by scrolling that pane. The right pane scrolls on its own.
+- [ ] In portrait with the keyboard open, the tab bar is hidden and comes back when the keyboard
+      closes.
+- [ ] Type text, rotate the phone, and confirm the text is still in the field. Record whether the
+      keyboard closes on rotation.
+
+**Settings sheet**
+
+- [ ] Open **Pages** and the settings are below the page list. The pointer speed slider runs from
+      0.5x to 2.5x and its value label updates while you drag.
+- [ ] After you release the slider, close the app fully and open it again. The speed is kept.
+- [ ] At 2.0x a 100 dp movement on the phone moves the PC pointer about twice as far as at 1.0x.
+- [ ] Natural scroll on (the default): a two-finger move down scrolls the page content down on the
+      PC, on Linux and on Windows. With it off, the direction reverses.
+- [ ] Haptics on: ticks on keyboard keys, macro taps and drag-lock toggles. Haptics off: no ticks.
+- [ ] Keep screen on: the screen stays awake while the Deck home screen is open. After leaving Deck,
+      the phone's normal screen timeout applies.
+
+**Media keys on Linux and Windows**
+
+- [ ] Keyboard page, MEDIA group, on KDE Wayland: Play or pause pauses a playing player, Next and
+      Previous change tracks, Volume up and down change the output volume, and Mute toggles mute.
+- [ ] The same six keys on Windows, with a player open.
+- [ ] Record any key the desktop does not handle. The host maps the keys to uinput or SendInput, and
+      the desktop decides what they do.
+- [ ] The six media hotkey macros in the starter `macros.toml` press the same keys from the Macros
+      page.
+
+**Macros of each kind**
+
+- [ ] `command`: a command macro runs its program, the run strip shows the output tail, and the
+      confirm prompt appears when the macro sets `confirm`.
+- [ ] `hotkey`: a hotkey macro presses its chord on the PC. Test with a text editor focused and a
+      chord that you define in `macros.toml`.
+- [ ] `url`: a url macro opens the link in the default browser. The phone shows only the name and
+      state, and the run strip shows `Opened <host>`.
+- [ ] A hotkey macro on a PC without input access shows "Couldn't press the keys on this PC".
+- [ ] A command macro with a short `timeout_secs` is stopped and its process tree is killed.
+
+**Linux input fix on real distributions**
+
+- [ ] On an account without `/dev/uinput` access, the Mouse and keyboard control row shows **Fix**.
+      Cancelling the prompt shows "Cancelled. Nothing was changed.". Approving restarts the host, and
+      the row becomes OK. A phone can then move the pointer.
+- [ ] Run the check on one Debian or Ubuntu family system, one Fedora or Arch family system, and one
+      system without a polkit agent. The last one should show "This PC has no permission prompt
+      installed (polkit). Use the manual steps.".
+- [ ] `getfacl /dev/uinput` shows an ACL for the logged-in user after the fix. Record whether the
+      access survives a reboot.
+- [ ] Run the manual steps from [setup.md](setup.md) on one system and record the result.
+
+**Start at login**
+
+- [ ] Linux: turn on start at login. `~/.config/autostart/deck-host.desktop` is written. When started
+      from the AppImage, its `Exec` line points at the AppImage. After logging out and back in, the
+      host starts minimised and a phone can connect. Turning the setting off removes the file.
+- [ ] Windows: turn on start at login. The `Deck Host` value under the HKCU Run key is written. After
+      signing out and back in, the app starts minimised. Turning it off removes the value. Record
+      whether the window flashes before it minimises.
+
+**Removing a paired phone**
+
+- [ ] In **Paired devices**, press Remove and then Remove again. The card shows "Removed <name>" for
+      about four seconds.
+- [ ] The phone's live connection drops, and its next sign-in fails.
+- [ ] On the phone, the "Forget this PC" banner appears. Tapping it returns the app to pairing.
+      Pairing again with a fresh code works.
+- [ ] `devices.json` no longer lists the removed phone.
+
+**Discovery and rediscovery after an address change**
+
+- [ ] Change the PC's LAN address (a DHCP renewal or a switch to another network) while the host runs.
+      Within about 30 seconds, an mDNS browser shows the new address. On Linux, `avahi-browse -rt
+      _deck._tcp` is one option.
+- [ ] A phone that saved the old address reconnects after the change without pairing again. Its
+      label reads "Looking for this PC on your network" while it searches.
+- [ ] On a network with client isolation, discovery finds nothing and the saved address still works
+      when the PC is reachable. Record what you see.
+
+**Usage: not-available rows and the refresh lock**
+
+- [ ] With no Antigravity CLI and no OpenCode sign-in, those providers show a compact "Not available"
+      row with the host's reason. The rows sort after providers with data.
+- [ ] **Check again** on a not-available row works once, then shows `Wait Ns` for 30 seconds.
+- [ ] **Refresh all** does not call not-available providers. The host log shows which providers were
+      asked.
+- [ ] When a live provider answers "too many requests", the refresh button shows the host's wait,
+      and the snackbar reads "Checked recently. Try again in Ns.".
+- [ ] "Next check in" appears under the update time of a provider with data.
+
+**Linux installers and the missing-library message**
+
+- [ ] The AppImage on a system without FUSE, with `APPIMAGE_EXTRACT_AND_RUN=1`, and with FUSE.
+- [ ] On a system without `libxkbcommon-x11`, the AppImage prints the missing-library message and
+      exits. With a display set, it also shows the message in zenity or kdialog when one is installed.
+      Record what the plain binary does on the same system: it panics.
+- [ ] The tarball on a non-Debian distribution: `install.sh` runs and the menu entry starts the app.

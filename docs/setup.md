@@ -1,150 +1,279 @@
 # Deck setup guide
 
-This guide covers installing and running the prototype on a Windows PC host, configuring
-optional providers, building/installing the Android app, pairing, and troubleshooting. For
-the security model and limitations see [security.md](security.md).
+This guide covers building and running the desktop host on Linux and Windows, the Linux
+input fix, discovery, provider setup, building and installing the Android app, pairing, and
+troubleshooting. For the security model and limitations see [security.md](security.md). For
+what was run on which system see [compatibility.md](compatibility.md).
 
-> **Verification note:** The host's Windows GNU target type-check
-> (`cargo check -p deck-host --target x86_64-pc-windows-gnu`) passes in the development
-> environment with mingw (`x86_64-w64-mingw32-gcc` 16.2.0) and runs as part of
-> `scripts/check.sh`. The native Windows MSVC release build and runtime, real provider
-> endpoints, LibreHardwareMonitor, Windows Firewall/SendInput, and real Android device
-> behavior have **not** been verified on Windows/Android hardware there. The Linux dev host,
-> Linux native hwmon/nvidia-smi collection (via fake sysfs/fixture tests) and Linux
-> `/dev/uinput` input mapping/encoder unit tests, Rust tests, Android JVM tests, and debug
-> APK build are verified. Live Linux `/dev/uinput` virtual-device input still needs manual
-> smoke verification. Treat the steps below as the intended procedure and record results in
+> **Verification status:** the Linux artifacts were started in headless containers on eight
+> distribution images (see [compatibility.md](compatibility.md)). The Windows executable and
+> installer were run under Wine 11 only, which is not Windows. Nothing has run on a real
+> Windows PC, and the Linux desktop sessions were not tested except for the author's own
+> machine in an earlier prototype. Real provider endpoints, LibreHardwareMonitor, Windows
+> Firewall, `SendInput`, and the phone's later screens have not been verified on hardware.
+> Treat the steps below as the intended procedure and record results in
 > [smoke-test.md](smoke-test.md).
 >
-> Phone↔PC traffic stays on the LAN with no Deck relay or account service; the PC host makes
-> outbound HTTPS requests to the configured Claude/OpenCode provider APIs (plus optional
-> local `agy` CLI and optional local LibreHardwareMonitor HTTP server), so the PC needs
-> outbound network access for those providers.
+> Phone and PC traffic stays on the LAN with no Deck relay or account service. The PC host makes
+> outbound HTTPS requests to the configured Claude and OpenCode provider APIs, and it runs the
+> optional local `agy` CLI and the optional LibreHardwareMonitor web server. The PC needs outbound
+> network access for those providers.
 
-## 0. Desktop app (one click)
+## 0. Desktop app
 
-The desktop app is the primary way to run the host on Linux and Windows: it opens a native
-**Deck Host** window, starts the host in the background, shows the pairing QR code, and asks
-for **Approve**/**Deny** in the window. No terminal, flags, or separate `deck-host` process is
-needed.
+The desktop app is the way to run the host on Linux and Windows. It opens the **Deck Host**
+window, starts the host, shows the pairing QR code, and handles approval requests. It does not
+need a terminal, flags, or a separate `deck-host` process.
 
-Build the release artifacts from the repository root on Linux (needs Docker for the portable
-Linux build; for the Windows executable, `x86_64-w64-mingw32-gcc`; use `--linux-only` to skip
-Windows):
+### Build the artifacts
+
+Run these from the repository root:
 
 ```bash
-./scripts/build-desktop.sh
-# Portable Linux binary + AppImage only:
-./scripts/build-linux-portable.sh
+./scripts/build-desktop.sh --no-smoke
 ```
 
-Artifacts (written to `dist/`, which is gitignored and not committed; the build script
-maintains them locally):
+| Flag | Effect |
+|---|---|
+| `--no-smoke` | Skip the short launch test of the Linux artifacts on the current display. Use it on a machine where you do not want a window opened. |
+| `--linux-only` | Skip the Windows executable and installer. |
+| `--no-appimage` | Build the binary, `.deb` and tarball, but not the AppImage. |
+| `--host-linux-build` | Build the Linux binary on the host instead of in Docker. The result is not portable (see below). |
+| `--rebuild-image` | Rebuild the Docker builder image without its cache. |
 
-| Platform | Path | How to launch |
+What each part needs:
+
+- **Linux binary, AppImage, `.deb` and tarball:** Docker. The binary is compiled inside
+  `packaging/linux/Dockerfile.build` (Debian 11, glibc 2.31, Rust 1.100.1). The build fails if the
+  binary needs a `GLIBC_` symbol newer than 2.31. The Docker image, the Cargo caches and the
+  `appimagetool` download are reused across builds. The AppImage's tool cache is kept under
+  `${XDG_CACHE_HOME:-$HOME/.cache}/deck-build/`.
+- **Windows executable:** `x86_64-w64-mingw32-gcc`. The build strips the executable and embeds the
+  icon, version information and a manifest.
+- **Windows installer:** Docker, using a Debian 12 container with the `nsis` package.
+
+If Docker is not running, `build-desktop.sh` falls back to a host build of the Linux binary and
+prints a warning. That binary links this machine's glibc, so it does not start on older
+distributions, and no AppImage, `.deb` or tarball is produced. `./scripts/build-linux-portable.sh`
+builds only the Linux artifacts. `--no-smoke` works there too.
+
+### Artifacts
+
+Artifacts are written to `dist/`, which is gitignored. The build prints each file's size and
+SHA-256 at the end.
+
+| Platform | File | How to use it |
 |---|---|---|
-| Linux | `dist/linux/Deck Host-x86_64.AppImage` | One-file AppImage wrapping the portable binary (+ `.sha256` checksum). Run it directly; on systems without FUSE use `APPIMAGE_EXTRACT_AND_RUN=1 "./dist/linux/Deck Host-x86_64.AppImage"`. |
-| Linux | `dist/linux/Deck Host.desktop` | Double-click the launcher (KDE may ask once to trust/allow launching). It runs `dist/linux/deck-host` with `Terminal=false` and uses `dist/linux/deck-host.svg`. |
-| Linux | `dist/linux/deck-host` | Portable stripped GUI binary built in Debian 11 (glibc 2.31). Run it directly (file manager or app launcher); no terminal window is needed. |
-| Windows | `dist/windows/DeckHost-Setup.exe` (+ `.sha256`) | Per-user installer. Double-click it; no administrator rights are needed. It installs to `%LOCALAPPDATA%\Programs\Deck Host`, adds a Start Menu shortcut, and offers "Start Deck Host when I sign in" (unchecked by default). Uninstall from Windows Settings, Apps. The uninstaller keeps your data in `%LOCALAPPDATA%\deck`. Silent install: `DeckHost-Setup.exe /S`. |
-| Windows | `dist/windows/DeckHost.exe` (+ `.sha256`) | Portable copy with no installer. It is a GUI-subsystem executable, so no console window opens, and it carries the app icon, version info and a per-monitor DPI manifest. |
+| Linux | `dist/linux/DeckHost-x86_64.AppImage` (+ `.sha256`) | One file. Make it executable and run it. Without FUSE, use `APPIMAGE_EXTRACT_AND_RUN=1 ./DeckHost-x86_64.AppImage`. Its launcher (`AppRun`) checks the desktop libraries before it starts the host. |
+| Linux, Debian and Ubuntu family | `dist/linux/deck-host_0.1.0_amd64.deb` | `sudo apt install ./deck-host_0.1.0_amd64.deb`. Installs the binary, menu entry, icons, the udev rule and the modules-load file. The package declares its library dependencies, so apt installs them. Remove it with `sudo apt remove deck-host`. |
+| Linux, any distribution | `dist/linux/deck-host-0.1.0-linux-x86_64.tar.gz` | Unpack it, then run `./install.sh`. It installs into `~/.local` (or `--prefix DIR`) without root. `./uninstall.sh` removes the same files. The installer does not check for desktop libraries. |
+| Linux | `dist/linux/deck-host` | The plain stripped binary. It needs the desktop libraries already installed, and it does not check for them. Use it only when you know the libraries are present. |
+| Windows 10 and 11 (x64) | `dist/windows/DeckHost-Setup.exe` (+ `.sha256`) | Per-user installer. No administrator rights are needed. It installs to `%LOCALAPPDATA%\Programs\Deck Host`, adds a Start Menu shortcut, and has an unchecked option "Start Deck Host when I sign in". Uninstall from Windows Settings, Apps, or run `Uninstall.exe` in the install folder. The uninstaller keeps your data in `%LOCALAPPDATA%\deck`. Silent install: `DeckHost-Setup.exe /S`. |
+| Windows 10 and 11 (x64) | `dist/windows/DeckHost.exe` (+ `.sha256`) | Portable copy with no installer. It is a GUI-subsystem executable, so no console window opens. It embeds the app icon, version information and a per-monitor DPI manifest. |
 
-**Portable Linux build:** the Linux binary is compiled inside Docker from
-`packaging/linux/Dockerfile.build` (Debian 11 bullseye, glibc 2.31, Rust 1.100.1) so it links
-only `GLIBC_` symbols up to `GLIBC_2.31`; the build script fails if a newer symbol appears.
-The Docker image (`deck-linux-portable-builder`), Cargo target/registry volumes
-(`deck-portable-target`, `deck-portable-registry`), and the `appimagetool` download/extract
-and AppImage runtime cache (`${XDG_CACHE_HOME:-$HOME/.cache}/deck-build/`) are reused across
-rebuilds. If Docker
-is unavailable, or when `--host-linux-build` is passed, `build-desktop.sh` falls back to a
-host cargo build with a warning: that binary links this machine's glibc, is not portable to
-older distros, and no AppImage is produced. `--no-appimage` skips the AppImage;
-`--rebuild-image` rebuilds the Docker image without cache. `build-linux-portable.sh` also
-runs a short launch smoke test (`--dev`, temp data dir, free loopback port) when a graphical
-display is present (`--no-smoke` disables it).
+The Windows resource version is `0.1.0.0`. It is written by hand in
+`packaging/windows/deck-host.rc` and `packaging/windows/deck-host.manifest`. A version change must
+update those two files. The installer version comes from `crates/desktop/Cargo.toml`.
 
-**Linux compatibility (x86_64, X11/Wayland + OpenGL):**
+### Linux: what the packages check and install
 
-- Intended targets: Ubuntu 20.04+, Debian 11+, Linux Mint 21+, RHEL/Rocky/Alma 9+, Fedora,
-  Arch/Manjaro, openSUSE Leap 15.5+, with a working X11 or Wayland session and OpenGL/EGL.
-- Not covered: glibc older than 2.31 (Debian 10, Ubuntu 18.04, RHEL 8), non-x86_64, headless
-  or no-OpenGL systems, and musl-only distros such as Alpine. The AppImage does not bundle
-  X11/Wayland/OpenGL system libraries.
-- Verified only by build + smoke launch on the KDE Wayland development desktop here; the
-  binary was not executed on every listed distribution.
+The AppImage launcher checks for these libraries before it starts the host:
 
-On Windows with Rust installed you can also build it natively (PowerShell):
+- `libxkbcommon.so.0` (keyboard support)
+- `libGL.so.1` or `libEGL.so.1` (OpenGL)
+- `libwayland-client.so.0`, or the X11 set: `libX11.so.6`, `libX11-xcb.so.1`, `libXcursor.so.1`,
+  `libXi.so.6` and `libxkbcommon-x11.so.0`
 
-```powershell
-cargo build -p deck-desktop --release
-# target\release\deck-desktop.exe
+If one is missing, it prints this message to stderr and, when a display is set, shows it in
+`zenity` or `kdialog` if one is installed. The message lists the package names for the detected
+distribution:
+
+```text
+Deck Host cannot start because a required system library is missing:
+  keyboard support (libxkbcommon.so.0)
+
+Install the packages for your distribution, then start Deck Host again.
+Debian/Ubuntu: libxkbcommon0 libxkbcommon-x11-0 libgl1 libegl1 libwayland-client0 libx11-6 libx11-xcb1 libxcursor1 libxi6
+Fedora: libxkbcommon libxkbcommon-x11 mesa-libGL mesa-libEGL libwayland-client libX11 libX11-xcb libXcursor libXi
+Arch: libxkbcommon libxkbcommon-x11 mesa libglvnd wayland libx11 libxcursor libxi
+openSUSE: libxkbcommon0 libxkbcommon-x11-0 Mesa-libGL1 Mesa-libEGL1 libwayland-client0 libX11-6 libX11-xcb1 libXcursor1 libXi6
 ```
 
-**First launch (no arguments):**
+Known gap: the plain binary, and the binary inside the tarball, do not check. When a library is
+missing, the Rust program panics from inside its windowing dependency instead of showing this
+message. The `.deb` declares the same libraries, so apt installs them. Running the AppImage is
+the path that gives the explained message.
 
-- Opens the dark "Deck Host" window (`560x840`, resizable, minimum `460x660`) and starts the
-  host immediately in **live mode**: real usage adapters (Claude Code credentials, OpenCode Go
-  env or read-only local store, Antigravity `agy`), native PC sensors (Linux hwmon plus
-  best-effort `nvidia-smi`; optional LibreHardwareMonitor via `system.lhm_url`), real input
-  backend, and your `macros.toml`. Like the CLI live mode, it creates a starter `macros.toml`
-  with six media hotkeys (see [Macros file](#macros-file)).
-- Uses the standard per-user data directory: `~/.local/share/deck` on Linux (or
-  `$XDG_DATA_HOME/deck`) and `%LOCALAPPDATA%\deck` on Windows. Files are the same as the CLI
-  (`config.toml`, `macros.toml`, `identity/host.json`, `devices.json`, `cache/usage.bin`),
-  plus a small diagnostic log `deck-desktop.log`. It never uses `.deck-dev`.
-- Binds `0.0.0.0:47653` by default (from `config.toml` on first run) and advertises the
-  discovered LAN IPv4 address(es), exactly like the CLI live mode. Allow TCP `47653` on the
-  Windows Firewall **Private** profile (section 4) the first time.
+The `.deb` installs the udev rule (`/usr/lib/udev/rules.d/70-deck-uinput.rules`) and the
+modules-load file (`/usr/lib/modules-load.d/deck-uinput.conf`). The tarball contains the same two
+files, but `install.sh` does not copy them. Tarball users get input access from the Fix button or
+from the manual steps in the next section.
 
-**Pairing from the window:** open Deck on the phone, tap **Scan QR on PC**, and scan the QR
-shown in the window (or use **Copy link** / **Paste pairing link** with the `deck://pair?...`
-text in the darker well). When the phone's request reaches the PC, a **Pairing request** card
-appears at the top of the window listing the device name, remote address, and the requested
-access in plain names (Usage limits, PC metrics, Macros (view), Macros (run), Mouse &
-keyboard; Unspecified access), with the reminder "Only approve if you just scanned or pasted a
-pairing code from this PC." Click **Approve** to admit the phone or **Deny** to reject it —
-nothing is approved automatically. After approval the card disappears, a brief "Paired
-<name>" note appears, and the **Paired devices** card lists the phone from `devices.json`.
-The QR and link rotate automatically every `max(pairing_ttl_secs - 60, 30)` seconds (240 s
-default); each code is single-use. Closing the window minimises it and keeps the host running
-(turn this off in **Settings**, and closing then stops the host, releases TCP 47653, and denies
-any pending request). **Quit Deck Host** always stops the host and releases TCP 47653.
+### Linux: the Fix button (input access)
 
-**Loopback-only notice:** if the host is bound to loopback (for example when started with
-`--dev`, whose default bind is `127.0.0.1:47653`), an amber banner in the window says real
-phones cannot reach this PC and tells you to set `bind = "0.0.0.0:47653"` in `config.toml` (or
-launch with `--bind 0.0.0.0:47653`) and restart. The GUI has no `--advertise` flag; add
-`advertised_addrs` in `config.toml` if LAN discovery picks the wrong interface.
+Linux needs write access to `/dev/uinput` to create the virtual mouse and keyboard. The Checks card
+shows a row named **Mouse and keyboard control** when that access is missing. Click **Fix**, then
+approve the system prompt. The window runs this fixed script through `/usr/bin/pkexec`:
 
-**If startup fails** (for example another process already uses TCP 47653, `config.toml` or
-`macros.toml` is invalid, or the data directory is not writable), the window shows "Couldn't
-start Deck Host" with the exact error text and **Retry** / **Quit** buttons. Fix the problem
-and click Retry to try again without relaunching; Quit exits. A fatal
-error after startup is shown in the same error card.
+```sh
+set -eu
+mkdir -p /etc/udev/rules.d /etc/modules-load.d
+printf '%s\n' 'KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"' > /etc/udev/rules.d/70-deck-uinput.rules
+printf '%s\n' 'uinput' > /etc/modules-load.d/deck-uinput.conf
+modprobe uinput
+udevadm control --reload-rules
+udevadm trigger --subsystem-match=misc --sysname-match=uinput
+```
 
-**Advanced/testing flags** (optional; end users do not need them):
+What it changes:
+
+- `/etc/udev/rules.d/70-deck-uinput.rules` tags `/dev/uinput` with `uaccess`. systemd-logind then
+  gives an ACL on that device to the user who is logged in on the active local seat. No other user
+  gains access.
+- `/etc/modules-load.d/deck-uinput.conf` loads the `uinput` module at boot.
+- `modprobe uinput` loads the module now, and the two `udevadm` commands apply the rule to the
+  existing device node.
+
+Nothing else is changed, and nothing runs as a background service. The Fix button waits up to 90 s
+for the prompt. After the script succeeds, the window restarts the host and checks again.
+
+The exact outcomes shown in the window:
+
+- The prompt is cancelled: the window shows "Cancelled. Nothing was changed."
+- Exit 127: "Couldn't get permission, or a tool this step needs is missing. Use the manual steps."
+- `pkexec` is not installed at `/usr/bin/pkexec`: "This PC has no permission prompt installed
+  (polkit). Use the manual steps."
+- Timeout: "The permission prompt timed out. Try again or use the manual steps."
+- Any other failure: "The change didn't finish. Try again or use the manual steps."
+
+**Manual equivalent.** If you prefer to run the steps yourself, run these as an administrator
+(the `sudo` prefix needs a password):
+
+```sh
+sudo mkdir -p /etc/udev/rules.d /etc/modules-load.d
+printf '%s\n' 'KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"' | sudo tee /etc/udev/rules.d/70-deck-uinput.rules > /dev/null
+printf '%s\n' 'uinput' | sudo tee /etc/modules-load.d/deck-uinput.conf > /dev/null
+sudo modprobe uinput
+sudo udevadm control --reload-rules
+sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput
+```
+
+Then start Deck Host again and check that the row is gone.
+
+### Background running, start at login and settings
+
+- **Closing the window** minimises it. The host keeps running, so a paired phone can still
+  connect. This is the default. Turn it off in **Settings** and closing the window stops the host
+  and releases TCP 47653 instead.
+- **Quit Deck Host** in the window footer, the Quit button on an error card, and Ctrl+Q always stop
+  the host.
+- **Start at login** is off by default. Turn it on in **Settings** and the window applies it
+  immediately. On Linux it writes `~/.config/autostart/deck-host.desktop`, with an `Exec` line that
+  points at the AppImage when `$APPIMAGE` is set. On Windows it writes a value named `Deck Host`
+  under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Both start the program with
+  `--minimized`.
+- Settings are stored in `desktop.json` in the data directory. The keys are `keep_running_on_close`
+  (default `true`) and `start_at_login` (default `false`). The file is written owner-only on Unix.
+- `--minimized` is applied by sending a minimise command on the first frame. The window may flash
+  for a moment before it minimises. Not tested on Windows.
+
+### Checks card
+
+The Checks card runs the host health checks in a background thread when the window starts, after
+Retry, after a fix, and every 30 seconds. When every check passes, the card collapses to a single
+"Ready to pair" line. Otherwise each row shows its status:
+
+- **Phone connection.** Warns when the host listens only on loopback, and shows the `--bind
+  0.0.0.0:<port>` change to make. Shows the LAN addresses when the host has them.
+- **Mouse and keyboard control.** On Linux, shows the Fix button described above when `/dev/uinput`
+  is missing or not writable. On Windows, it notes that elevated windows and the lock screen cannot
+  be controlled. In development mode it reports that input is simulated.
+- **Firewall.** Warns when `firewalld` is running (with a command that opens TCP `<port>`) or when
+  `ufw` is enabled (with `sudo ufw allow <port>/tcp`). On Windows, the row is OK and reminds you to
+  allow Deck on Private networks.
+
+The network check does not read `advertised_addrs` from `config.toml`. It uses the detected LAN
+addresses only.
+
+### Phone pairing from the window
+
+Open Deck on the phone, tap **Scan QR on PC**, and scan the QR code shown in the window. You can also
+use **Copy link** on the PC and paste the `deck://pair?...` text on the phone. When the phone's
+request reaches the PC, a **Pairing request** card appears at the top of the window. It lists the
+device name, the remote address, and the access the phone asked for, in plain words: Usage limits,
+PC metrics, Macros (view), Macros (run), and Mouse and keyboard. Click **Approve** to admit the phone
+or **Deny** to reject it. Nothing is approved automatically. After approval, a short "Paired <name>"
+note appears and the phone is listed in **Paired devices**.
+
+The QR code and link are replaced automatically every `max(pairing_ttl_secs - 60, 30)` seconds
+(240 seconds by default). Each code is single-use.
+
+### Removing a paired phone
+
+In **Paired devices**, press **Remove** next to a phone, then **Remove** again to confirm. The
+window removes the phone from `devices.json`, closes its live connection, and makes its next
+sign-in fail with the same generic message as any other refused sign-in. The window confirms with
+"Removed <name>" for four seconds. The phone's next sign-in fails. Its app shows
+**Forget this PC** when the host refuses it, and tapping that deletes the pairing on the phone.
+
+### Discovery and its limits
+
+The host advertises itself on the local network with mDNS. The phone looks for it when it cannot
+reach the address it saved.
+
+- **What is advertised:** the service `_deck._tcp.local.`, the host name (as the instance name),
+  the bound port, the TXT records `v=1` and `id=<host id>`, and the PC's LAN IPv4 addresses. It
+  does not advertise loopback, link-local or IPv6 addresses. Discovery is not started when the host
+  listens only on loopback.
+- **Address changes:** the host checks its LAN addresses every 30 seconds. When the set changes, it
+  registers the service again with the same name, so a DHCP renewal or a switch to another network
+  takes effect within about 30 seconds without a restart.
+- **What the phone does:** it waits 5 seconds after the connection leaves the ready state. It then
+  browses for the paired host id and tries the addresses it finds before the saved ones. It keeps at
+  most eight addresses. The phone label reads "Looking for this PC on your network" while this runs.
+- **Certificate pinning is unchanged.** A discovered address still has to present the certificate
+  whose fingerprint was saved at pairing. A host that presents a different certificate is rejected by the pin check.
+- **When it fails silently:** discovery does nothing useful when the router or access point isolates
+  Wi-Fi clients, when UDP port 5353 is blocked by the PC's firewall, when multicast is filtered, when
+  the PC has only a VPN or a container network, or when the phone's NSD service fails on that
+  Android build. In each case the host logs a warning or nothing, and the phone keeps trying the saved
+  addresses. Check the Phone connection row and the saved address first.
+- **Limit of the refresh:** the host re-reads its addresses only from its own network interfaces. Explicit
+  entries in `advertised_addrs` that are not on any interface are dropped from mDNS at the first
+  refresh after a network change. They stay in the QR code and in the phone's saved list.
+
+### Compatibility status
+
+The current build was started in headless containers on eight distribution images. The results and
+the exact commands are in [compatibility.md](compatibility.md). A PASS there means the artifact
+started, listened and drew its window on a virtual display. It does not mean the app works on that
+distribution's desktop session.
+
+The Windows executable and installer were run under Wine 11 on Arch Linux. Wine 8.0 and Wine 10.0 in
+Debian containers could not run the executable. Nothing has run on Windows.
+
+**Advanced flags** (optional; end users do not need them):
 
 ```text
 --data-dir <PATH>   Use another data directory (config, macros, identity, devices, cache)
 --bind <ADDR>       Listen address override, e.g. 0.0.0.0:47653 or 127.0.0.1:47654
 --dev               Development only: simulated usage, sensors, and input; loopback default bind
+--minimized         Start with the window minimised (used by start at login)
 -h, --help          Show help
 ```
 
-`--dev` is for development and testing only: it serves clearly labeled simulated usage,
-sensors, and input, and (like the CLI) switches the stock bind to `127.0.0.1:47653` when no
-`--bind` is given. The CLI (`deck-host`, section 5) remains available unchanged for terminal
-workflows and keeps writing the same data files.
+`--dev` is for development and testing only. It serves clearly labelled simulated usage, sensors and
+input, and switches the default bind to `127.0.0.1:47653` when no `--bind` is given. The terminal host
+(`deck-host`, section 5) remains available for scripted workflows and keeps writing the same data files.
 
-**Compatibility status:** the portable Linux binary is built in Debian 11 (glibc ≤ 2.31)
-and was launched and run on this KDE Wayland desktop (window opened, host listening in dev
-and live-loopback modes); the `.desktop` file passes `desktop-file-validate`. Its AppImage
-was extracted, inspected, and smoke-launched with `APPIMAGE_EXTRACT_AND_RUN=1` here; it was
-not tried on every distro in the matrix above, and a FUSE-mounted launch was not exercised.
-The Windows `.exe` was cross-built with mingw and verified as a
-PE32+ GUI-subsystem binary, but its runtime, rendering, and pairing behavior have **not** been
-verified on Windows in this environment. Treat the Windows desktop flow as needing the
-hardware checks in [smoke-test.md](smoke-test.md) section 17.
+**Loopback-only notice:** when the host is bound to loopback (for example with `--dev`), an amber
+banner in the window says that real phones cannot reach this PC. It tells you to set
+`bind = "0.0.0.0:47653"` in `config.toml` and restart. Add `advertised_addrs` in `config.toml` if
+discovery picks the wrong network interface.
+
+**If startup fails** (for example another process already uses TCP 47653, `config.toml` or
+`macros.toml` is invalid, or the data directory is not writable), the window shows "Couldn't start
+Deck Host" with the error text and **Retry** and **Quit** buttons. Fix the problem and click Retry.
 
 ## 1. Windows host prerequisites
 
@@ -178,6 +307,8 @@ By default the host stores everything under the user's local app data directory:
 - **Windows:** `%LOCALAPPDATA%\deck\`
 - **Linux:** `~/.local/share/deck/` (or `$XDG_DATA_HOME/deck` when set)
 - Override with `--data-dir <path>` (for example `.deck-dev` during development).
+- The desktop app also writes `desktop.json` (window settings: keep running on close, start at
+  login) and appends host diagnostics to `deck-desktop.log`.
 
 On first run the host creates missing files in the data directory:
 
@@ -528,7 +659,12 @@ New-NetFirewallRule -DisplayName "Deck Host (Private)" `
 ```
 
 Or use **Windows Defender Firewall with Advanced Security → Inbound Rules → New Rule →
-Port → TCP → 47653 → Allow the connection → Private only**. Do **not** enable the rule for
+Port → TCP → 47653 → Allow the connection → Private only**.
+
+Discovery also needs multicast DNS, which uses UDP port 5353. The host advertises itself on the
+Private network and the phone browses for it. If phones never find the PC on their own, check
+that inbound UDP 5353 is not blocked on the Private profile. Saved addresses still work without
+discovery, so this is not needed for pairing that already succeeded. Do **not** enable the rule for
 Public networks, and do not port-forward `47653` on your router. If you change `host.bind`
 to another port, allow that port instead and make sure advertised addresses include it.
 
@@ -552,8 +688,8 @@ cargo run -p deck-host -- --dev --data-dir .deck-dev --bind 127.0.0.1:47653
 
 On startup the host prints a pairing panel with:
 
-- host name and `host_id`, `Mode` (`Development — simulated usage, sensors, and input`
-  or `Live — real providers and PC sensors`), advertised addresses, data dir, config and
+- host name and `host_id`, `Mode` (`Development: simulated usage, sensors, and input`
+  or `Live: real providers and PC sensors`), advertised addresses, data dir, config and
   macros paths, and the certificate `SHA-256 fingerprint`;
 - a `PAIR A PHONE` block with three steps;
 - a terminal QR code and the raw `Pairing link: deck://pair?...` URI;
@@ -640,11 +776,25 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 loopback or adb reverse; for a physical phone use `--bind 0.0.0.0:47653` (and
 `--advertise <pc-lan-ip>:47653` if needed) so the QR lists an address on the LAN.
 
+### Phone pages and settings
+
+Tap **Pages** in the header (or in the side rail in landscape) to open the Pages and settings
+sheet. It holds the tab order and visibility, and below them the settings:
+
+- **Pointer speed** from 0.5x to 2.5x. It scales touchpad movement on the phone before the
+  pointer is sent to the PC. Stored on the phone only.
+- **Natural scroll**, on by default. Two-finger scrolling moves the content with your fingers.
+  Turn it off to reverse the direction.
+- **Haptics**, on by default. Short ticks on keyboard keys, macro taps and drag-lock toggles.
+- **Keep screen on**, off by default. The screen stays awake while the Deck home screen is open.
+
+These settings are stored in a separate DataStore file on the phone and are not sent to the PC.
+
 ## 7. Troubleshooting
 
 - **Desktop window says "Couldn't start Deck Host":** the card shows the exact error. For
   `Couldn't listen on 0.0.0.0:47653: Address already in use`, another host/process owns TCP
-  47653 — close it (or set another `bind` in `config.toml`) and click **Retry**. For config or
+  47653. Close it (or set another `bind` in `config.toml`) and click **Retry**. For config or
   macros errors, fix the named file and click **Retry**; no relaunch is needed. Diagnostics
   are appended to `deck-desktop.log` in the data directory.
 - **Desktop window shows the amber "Loopback only" banner:** the host is bound to
@@ -654,9 +804,9 @@ loopback or adb reverse; for a physical phone use `--bind 0.0.0.0:47653` (and
 - **Desktop pairing request never appears / phone waits:** keep the Deck Host window open
   and check its **Pairing request** card; the approval gate serializes requests, so answer
   Approve or Deny on the current card first. Closing the window denies a pending request.
-- **Windows SmartScreen warns about `DeckHost-Setup.exe` or `DeckHost.exe`:** the prototype is not
-  code signed or reputation-aged; choose "More info → Run anyway" if you trust the build source,
-  or build it yourself. Windows runtime behavior is not verified by this repository's checks.
+- **Windows shows a warning before `DeckHost-Setup.exe` or `DeckHost.exe` runs:** the files are not
+  code signed. Run only a build you made yourself or downloaded from a source you trust. This
+  repository's checks did not run the executable on Windows.
 - **Pairing link/QR expired or rejected:** the token rotates every
   `max(pairing_ttl_secs - 60, 30)` seconds (240 s default) and expires after
   `pairing_ttl_secs`. Wait for the next QR/reprint in the host terminal (or restart the host)
@@ -669,7 +819,8 @@ loopback or adb reverse; for a physical phone use `--bind 0.0.0.0:47653` (and
   only for local/emulator testing). Check the `Addresses` lines in the pairing panel; if the
   discovered LAN IP is wrong (VPN/virtual adapters), pass `--advertise <pc-lan-ip>:47653` or
   set `host.advertised_addrs` and re-pair/scan a fresh QR. Allow inbound TCP 47653 on the
-  Windows Firewall **Private** profile and confirm the network profile is Private.
+  Windows Firewall **Private** profile and confirm the network profile is Private. If the phone
+  never finds the PC, see [Discovery and its limits](#discovery-and-its-limits).
 - **"Denied on host":** the operator answered anything other than `y`/`yes` (or stdin
   closed) in the CLI, or clicked **Deny** in the desktop window (closing the window while a
   request is pending also denies). Start pairing again with a fresh QR and approve.
@@ -692,7 +843,8 @@ loopback or adb reverse; for a physical phone use `--bind 0.0.0.0:47653` (and
   Antigravity, confirm CLI 1.5.22+, a non-API-key login with quota access, and that `agy
   usage --json` succeeds from the same environment. Check the host terminal logs and the
   provider's message on the Usage page. Cached windows remain visible marked `Stale` when
-  refresh fails; manual Refresh is rate-limited to once per 5 s per provider.
+  refresh fails. A manual refresh is limited to once per `manual_cooldown_secs` (60 s by default)
+  per provider, and a refresh during a provider's rate-limit wait is refused until the wait ends.
 - **Live-mode sensors missing or show "No sensor":** `--dev` always shows simulated mock
   values; live mode reads real sensors. On **Linux**, confirm `/sys/class/hwmon/hwmon*`
   exists and is readable (no root is required; the host reads `name`, `temp*_input`/
@@ -709,6 +861,20 @@ loopback or adb reverse; for a physical phone use `--bind 0.0.0.0:47653` (and
 - **Input does nothing on Windows:** clicks/keys only work on ordinary desktop windows; UIPI
   blocks elevated windows, and the secure desktop (UAC/lock screen) is not reachable. Confirm
   the device was granted `input control` at pairing.
+- **Checks card shows Mouse and keyboard control on Linux:** click **Fix** and approve the prompt,
+  or run the manual steps in section 0. The tarball installer does not install the udev rule, so
+  this row is the usual way to set it up after a tarball install. Check that `/dev/uinput` is
+  writable afterwards with `ls -l /dev/uinput`, and that the active user has an ACL on it with
+  `getfacl /dev/uinput`.
+- **Phone shows "Not available" for a provider:** the host could not find a usable login or CLI for
+  that provider. The row shows the host's reason. The host checks the provider again after
+  `idle_retry_secs` (600 s by default), and **Check again** works once per cooldown.
+- **Phone label reads "Looking for this PC on your network":** the saved address failed and the
+  phone is browsing with mDNS. It stops when the connection is ready again. If the label stays,
+  check the Phone connection row on the PC's Checks card, then the discovery limits in section 0.
+- **Desktop binary panics with a message about a missing library:** the plain `deck-host` binary and
+  the tarball's installed binary do not check for desktop libraries. Install the packages listed in
+  section 0 for your distribution, or run the AppImage, whose launcher prints them.
 - **Input does nothing on Linux:** real mode (without `--dev`) needs write access to
   `/dev/uinput` for the user running `deck-host` (`[ -w /dev/uinput ]` should succeed; grant
   it with a udev ACL or `input` group membership, then restart the host). Without access the

@@ -1,16 +1,196 @@
-# Deck UI review (Apple-design polish pass)
+# Deck UI review
+
+## Current pass: product polish
+
+This section records the design of the polish pass. The Android app and the desktop window share
+one palette, the same three typefaces and the same shell rules. The earlier teal design is kept
+under "Previous pass (prototype)" at the end of this file.
+
+### Palette
+
+The values below are the tokens in `android/.../ui/theme/Color.kt` and `crates/desktop/src/theme.rs`.
+
+| Role | Hex | Desktop constant | Used for |
+|---|---|---|---|
+| Ink | `#0B0C0A` | `INK` | Screen background, launcher icon tile |
+| Well | `#0D0E0B` | `WELL` | Inset wells, the pairing link well |
+| Surface | `#151613` | `SURFACE` | Cards, bars, sheets |
+| Raised | `#1C1D19` | `RAISED` | Raised controls and keys |
+| Highest | `#262721` | `HIGHEST` | Pressed and selected surfaces |
+| Text cream | `#F3F1E8` | `CREAM` | Primary text |
+| Soft text | `#D5D3C8` | `BODY` | Body text |
+| Muted | `#A3A599` | `MUTED` | Secondary labels |
+| Faint | `#8A8C80` | not a desktop constant | Tertiary labels (Android `DeckFaintMuted`) |
+| Accent lime | `#DAFA9C` | `LIME` | "Act here" and "live" only. The text on lime is `#0B0C0A`. |
+| Hairline | cream at 10 percent | `LINE` | Separators |
+| Strong hairline | cream at 20 percent (Android), 18 percent (desktop) | `LINE_STRONG` | Stronger separators |
+| Success | `#4ADE80` | `SUCCESS` | Connected and OK states |
+| Warning | `#FBBF24` | `AMBER` | Warnings and approval requests |
+| Danger | `#F87171` | `DANGER` | Deny, Remove, errors |
+| Info | `#60A5FA` | Android `DeckInfo` | Informational states |
+| Scrim | `#CC0B0C0A` and `#B30B0C0A` | Android `DeckScrim`, `DeckSheetScrim` | Behind sheets and dialogs |
+
+The lime accent is also used on the selected tab in the phone's tab bar and on its indicator. That is
+outside the "act here" and "live" rule in the design brief. It is kept for now and listed under open
+decisions below.
+
+Contrast was measured by `ContrastTest` (Android JVM tests) with WCAG relative luminance when the
+tokens were set. Every pair in the test passes 4.5:1. The measured ratios are:
+
+- Cream text on ink, surface and raised: 17.32, 16.05 and 14.98.
+- Muted text on ink, surface and raised: 7.84, 7.27 and 6.78.
+- Faint text on ink, surface and raised: 5.74, 5.31 and 4.96. This is the tightest pair.
+- Lime on ink and surface: 16.93 and 15.69. Ink text on lime: 16.93.
+- Semantic colours on surface: success 10.42, warning 10.88, danger 6.57, info 7.14.
+
+Corner radii. The design brief names the family 12, 16, 22 and 28. The code uses these values:
+12 (`md`), 22 (cards and tiles), 28 (sheet top corners and the touchpad). Four values are outside
+the family: the Android tray is 20, the Android dialog is 24, the desktop card is 18 and the desktop
+chip is 13. They are kept as built and listed under open decisions.
+
+Press feedback. Pressed controls scale to 0.97 with a 90 ms ease-out tween and no bounce. On Android
+this is `Modifier.pressScale`. On the desktop the pill buttons scale to 0.97 while the pointer is down.
+
+### Type
+
+- Funnel Display: display and headline text.
+- Funnel Sans: titles, body text and labels.
+- Martian Mono: micro labels, numeric values, tab labels and the pairing link.
+
+The three files are bundled in `packaging/fonts/` with their OFL texts. On Android they are in
+`res/font/` and set to weights 400, 500 and 600 through font variations. The Funnel Sans file
+defaults to a light weight, so the weight is always set in code. The desktop window registers the
+same families with egui's font definitions and keeps egui's own fonts as fallbacks.
+
+Micro labels use positive tracking. Tab labels are Martian Mono 10 sp with 0.3 sp tracking.
+
+### Phone shell
+
+Portrait (width at most height):
+
+- Header, 56 dp: host name (one line, ellipsised), the connection pill, the round-trip time when the
+  connection is ready, and a Pages button with a 48 dp touch target.
+- Content, filling the remaining height.
+- Bottom tab bar on a 1 dp hairline edge. The default tabs are Usage, Macros, System, Touchpad and
+  Keyboard. When the widest label fits one equal slot, every tab takes the same width. Otherwise the
+  bar scrolls horizontally and centres the selected tab. The tab bar is hidden while the keyboard
+  (IME) is open.
+
+Landscape (width greater than height):
+
+- Left rail, 112 dp wide, with the tabs in 48 dp rows and a 2 dp indicator on the left edge. The Pages
+  button sits at the bottom of the rail.
+- A status strip above the content, 36 dp high, or 28 dp when the height is below 480 dp. It holds the
+  host name, the connection pill and the round-trip time.
+
+Layout decisions are in pure functions with unit tests: `DeckLayout` (`isLandscape`,
+`isCompactHeight`), `tabsFitSideBySide`, `tabScrollTarget`, `columnsFor` and
+`touchpadArrangement`.
+
+### Macro key grid
+
+Macros are a grid of square keys, sized by `macroGridSpec`:
+
+- Gutters are 16 dp on each side and the gap between keys is 10 dp.
+- Each key is between 84 and 120 dp square. The column count follows the width and stays between 3
+  and 8.
+- The icon glyph is 24 sp for up to two characters, 18 sp for three and 14 sp for longer text, so
+  it stays on one line.
+- A run strip below the grid shows the state of the last run. It reads "Running. Output appears when
+  it finishes." while the macro runs, and "No output." when the output is empty. A Details control
+  shows the output tail.
+- A tap is accepted only when the connection is ready and the macro is not already running. An
+  accepted tap gives a haptic tick when haptics are on.
+
+### Landscape rules
+
+- Touchpad, landscape: the pad takes the remaining width. A 112 dp column on the right holds Left,
+  Right and Drag as segments, each at least 56 dp high. Portrait: the pad sits above the button tray
+  and takes the remaining height. The hint line at the top of the pad fades after the first touch.
+- Keyboard, landscape: two equal scrolling panes. The left pane holds the title, the text field, the
+  offline banner, Send and Backspace. The right pane holds Media, Special keys and Shortcuts.
+  Portrait: one scrolling column with the same groups in the same order.
+- Key grids on the keyboard use 3 columns below 480 dp of width, 4 columns from 480 to 719 dp and 6
+  columns from 720 dp. The width is the width of the grid's own pane.
+- Usage cards are in columns at least 300 dp wide, so landscape phones show two columns.
+- System tiles are two across on phones (150 dp minimum tile width). Sensor groups and storage are in
+  columns at least 320 dp wide.
+
+### Desktop window
+
+- One centred column, at most 680 dp wide, with 16 dp margins. The window starts at 560x840 and its
+  minimum size is 460x660.
+- Cards are 18 dp radius with a hairline border. The Checks card, the pairing request card (amber
+  edge), the paired devices card and the settings card are stacked in that order.
+- Pill buttons. Primary buttons are lime (Approve, Copy link, Fix and Retry). Quiet buttons are outlined.
+  Danger buttons are outlined in red (Deny and the confirm step of Remove).
+- Mode chip, in the sans face so it fits in one line.
+
+### Verified, and not verified
+
+Verified on one OnePlus CPH2649 (Android 16), portrait and landscape, in two checks:
+
+- First device review, build `f07933b`: the shell, Usage, the System hero and the landscape
+  keyboard looked right. The review found these defects, which Task 5b fixed: the tab bar clipped the
+  KEYBOARD label, the rail labels touched the edge, the System CPU temperature tile was garbled and
+  the network values were ellipsised, the landscape hero was too tall, the touchpad kept a navy
+  gradient, and Usage showed one column in landscape.
+- Second check, after Task 5b: the five-tab portrait bar fits, the System tiles render, and the
+  touchpad uses the ink palette.
+
+Not verified on a device:
+
+- The Task 5b landscape rail width (112 dp), and the usage column count in landscape after the
+  card width change.
+- The macro key grid and the run strip.
+- The MEDIA group on the keyboard page.
+- The Pages and settings sheet, including the pointer speed slider and the switches.
+- The usage Not available rows, the Wait label and the refresh lock.
+- The discovery label in the connection pill.
+- Keyboard behaviour with the IME open in landscape, and rotation with drag lock held.
+- Font scale 1.3 and phones narrower than 360 dp.
+
+Desktop:
+
+- Captured under Xvfb in an Arch container (Task 10): the default 560 px width, the minimum 460 px
+  width, the all-OK "Ready to pair" state, the pairing area and a live-mode Action row. The first
+  capture at 460 px overflowed by about 17 px because the mode chip used the monospace face. The chip
+  now wraps and uses the sans face.
+- Not captured: the settings card and the paired devices card with Remove. The Fix flow was not run
+  on a real polkit prompt.
+- Not verified: rendering on a real desktop session, DPI scaling, and Windows.
+
+Reduced motion was not reviewed in this pass. Do not claim it is handled until it is checked.
+
+### Open decisions
+
+1. The lime accent on the selected tab. The brief reserves lime for "act here" and "live". Moving the
+   selected tab to cream would fit the brief.
+2. Radii outside the 12, 16, 22, 28 family: tray 20, dialog 24 (Android), card 18 and chip 13
+   (desktop). Either align them to the family or record them as the chosen values.
+3. Hairline strengths: the brief says 10 to 14 percent. The code uses 10 percent for hairlines and
+   18 to 20 percent for strong hairlines.
+4. Reduced motion on the phone and the desktop: review and test before the claim is made.
+
+## Previous pass (prototype)
+
+Everything below this heading describes the first prototype: the teal palette (`#5EEAD4`), the
+earlier tab bar, the earlier Rust terminal interface and the first desktop window. It is kept as a
+record. Where the current pass changed a value, the current section above is the reference. The
+original title of this file was "Deck UI review (Apple-design polish pass)".
+
 
 Date: 2026-12-19
 Scope: Task 16 final presentation pass for the Android app and the Rust PC host terminal UI.
 Commits: Android `9801248` + `d8592e9`; Rust PC CLI `9821fed` + `b735638` + `ff51846`.
 
-## Gate
+### Gate
 
 Task 16 ran only after Tasks 1-15 were complete, reviewed, and the full controller check
 passed on commit `4e75e8d`: `./scripts/check.sh` exited 0 with Rust fmt, clippy, workspace
 tests, the Windows GNU host target check (mingw 16.2.0), Android JVM tests, and a debug APK.
 
-## Principles used
+### Principles used
 
 Source: the `apple-design` skill (clarity, hierarchy, restraint, direct labels, agency,
 craft, familiarity, flexibility, responsibility, and delight through craft; response on press,
@@ -34,39 +214,39 @@ The working idea for Deck is **"quiet precision instrument"**:
 - No glassmorphism/gradient mesh, no pill-heavy chrome, no fake data, no new dependencies,
   fonts, or assets.
 
-## Android: before/after
+### Android: before/after
 
 Before the pass the UI was functional but read like Material scaffolding: only 9 of 15
 Material typography slots were set with no tracking strategy, several color roles fell back
 to baseline defaults, corner radii were literals across 8-20dp, and every screen leaned on
 one-size bordered cards plus default `Button`/`OutlinedButton`/`TextButton` controls.
 
-### Design foundation
+#### Design foundation
 
-- **Color (`ui/theme/Color.kt`, `Theme.kt`)** — completed all Material3 dark color roles
+- **Color (`ui/theme/Color.kt`, `Theme.kt`)**: completed all Material3 dark color roles
   (inverse roles, errorContainer, surface containers/bright/dim, scrim, outline variants,
   surfaceTint) while keeping the spec's `#0A0F14` backdrop, layered surfaces, and `#5EEAD4`
   accent. Added hairline/scrim/well tokens; removed unused soft tokens during the review fix.
-- **Type (`ui/theme/Type.kt`)** — all 15 Material3 slots on platform sans with size-specific
+- **Type (`ui/theme/Type.kt`)**: all 15 Material3 slots on platform sans with size-specific
   tracking: -1.2sp at displayLarge tapering to -0.25sp at titleLarge, body near zero, labels
   positive. Added `DeckMicroLabel` (11sp SemiBold, +1.2sp) and monospaced hero/value styles
   with `fontFeatureSettings = "tnum"`; kept `DeckMonoNumeric` and `DeckMonoSmall`.
-- **Spacing/shapes (`ui/theme/Dimensions.kt`)** — `DeckSpacing` (2/4/8/12/16/20/24/32dp;
+- **Spacing/shapes (`ui/theme/Dimensions.kt`)**: `DeckSpacing` (2/4/8/12/16/20/24/32dp;
   20dp screen gutter, 14dp card gap) and `DeckShapes` (card/tile 22, sheet 28 top, trackpad
   28, dialog 24, tray 20, control/field/inset 16, banner 14, key 12, badge 8). Tokens are
   wired across screens; remaining corner literals are only 2dp accent bars, 4dp meter ends,
   and the brand mark.
-- **Components (`ui/components/DeckComponents.kt`)** — restyled `DeckCard`, `Meter` (8dp
+- **Components (`ui/components/DeckComponents.kt`)**: restyled `DeckCard`, `Meter` (8dp
   animated fill), `StatusBadge` (dot + label), `EmptyState`, `ConnectionPill` (dot + label),
   `SectionHeader`. Added `DeckInset`, `DeckMicroLabel`, `DeckInfoBanner`, `DeckPrimaryButton`,
   `DeckSecondaryButton`, `DeckQuietButton`, `DeckMiniButton`, `DeckKey`, `DeckMark` (Canvas
   brand glyph), `DeckSpinner`, shared text-field colors, and `Modifier.pressScale`.
-- **Touch targets and feedback** — every custom button/key/segment/tab/scanner action uses
+- **Touch targets and feedback**: every custom button/key/segment/tab/scanner action uses
   `defaultMinSize` to keep at least 48dp in both dimensions; `pressScale` uses
   `MutableInteractionSource` + `collectIsPressedAsState` + `animateFloatAsState` (90ms tween,
   no overshoot); color tweens are 90-160ms. No infinite decorative animation exists.
 
-### Screen changes
+#### Screen changes
 
 | Screen | After |
 |---|---|
@@ -81,33 +261,33 @@ one-size bordered cards plus default `Button`/`OutlinedButton`/`TextButton` cont
 | Pages sheet | 28dp top sheet with system surface, quiet handle, explicit scrim, stronger title + copy; page rows are one grouped inset list with hairline dividers; primary-colored switches, 48dp Up/Down/Remove tonal controls, last-visible caption, fixed `Page title` + `Optional` field, radio column with `selectableGroup()`, quiet danger Forget, 52dp primary Done. Draft/commit/gating and Forgetting confirm behavior unchanged. |
 | MainActivity | Explicit dark transparent system bars (`SystemBarStyle.dark(Color.TRANSPARENT)`) for the fixed dark theme; no pairing/service logic changes. |
 
-## Rust PC client terminal UI: before/after
+### Rust PC client terminal UI: before/after
 
 The PC host is a CLI; its UI is help text, the pairing panel, the approval prompt, and logs.
 
-- **`--help`** — product-focused description ("Connect the Deck Android app to this PC over
+- **`--help`**: product-focused description ("Connect the Deck Android app to this PC over
   your local network."), plain-language flag descriptions (all flags/behavior preserved),
   and three real examples. The dev example's "loopback only" label is now truthful (see
   loopback fix below).
-- **Startup panel** — tracked `D E C K   H O S T` wordmark, one-line purpose, aligned
+- **Startup panel**: tracked `D E C K   H O S T` wordmark, one-line purpose, aligned
   metadata (Host name, Host id, Mode, Addresses, Data dir, Config, Macros, SHA-256
-  fingerprint), clear mode labels (`Development — simulated usage, sensors, and input` vs
-  `Live — real providers and PC sensors`), a three-step `PAIR A PHONE` block, single-use and
+  fingerprint), clear mode labels (`Development: simulated usage, sensors, and input` vs
+  `Live: real providers and PC sensors`), a three-step `PAIR A PHONE` block, single-use and
   trust reminders, and a loopback-only note when the actual bind IP is loopback. The raw
   terminal QR and single-line `Pairing link: deck://pair?...` remain intact and are the only
   lines allowed to exceed 80 display columns. Every other metadata line wraps by display
   width (CJK/emoji counted as 2, combining marks 0) and never truncates connection or
   verification data.
-- **Refreshed code panel** — distinct compact `NEW PAIRING CODE` layout (QR, pairing link,
+- **Refreshed code panel**: distinct compact `NEW PAIRING CODE` layout (QR, pairing link,
   refresh cadence, single-use reminder) instead of repeating the full startup metadata.
-- **Loopback truthfulness fix** — advertised address selection now uses the actual bound IP:
+- **Loopback truthfulness fix**: advertised address selection now uses the actual bound IP:
   a loopback bind (including dev modes) does not discover or list LAN/Docker addresses, only
   explicit configured `--advertise` entries plus the loopback address. The warning is keyed
   to the real bind state (so it still shows if explicit addresses are present) and says a
   real phone needs a restart with `--bind 0.0.0.0:47653`; `--advertise` only adds another
   reachable address. Non-loopback binds do not show the loopback warning. This corrected a
   panel claim that previously listed unreachable LAN addresses in dev loopback mode.
-- **Pairing request/approval** — transitions from one dense line to a calm `PAIRING REQUEST`
+- **Pairing request/approval**: transitions from one dense line to a calm `PAIRING REQUEST`
   block with `Device`, `Address`, `Requested access` using human labels (Usage limits, PC
   metrics, Macros (view), Macros (run), Mouse & keyboard), the cue "Only approve if you just
   scanned or pasted a pairing code from this PC." (covers the paste flow), and
@@ -115,17 +295,17 @@ The PC host is a CLI; its UI is help text, the pairing panel, the approval promp
   characters/newlines, whitespace-collapsed, and length-bounded before display so they cannot
   fabricate extra prompt lines. Approval semantics are unchanged: stdin mutex, blocking
   read, trimmed lower-case `y`/`yes` only, default deny.
-- **Logging** — runtime `tracing` output now goes to stderr in compact form without target
+- **Logging**: runtime `tracing` output now goes to stderr in compact form without target
   noise or timestamps, `RUST_LOG` still applies, ANSI is enabled only when stderr is a TTY,
   and the redundant startup info line was demoted to debug so the panel is not preceded by
   log noise. Existing security/audit events are unchanged and never include tokens,
   credentials, typed text, or macro output.
-- **Generated templates** — `config.toml` and `macros.toml` template comments explain
+- **Generated templates**: `config.toml` and `macros.toml` template comments explain
   sections, defaults, overrides, append semantics of `--advertise`, and direct-argv execution;
   all keys/defaults/values are unchanged. The commented macro example is Windows-valid
   (`cmd` + `["/C", "echo hello"]`).
 
-## Review findings resolved
+### Review findings resolved
 
 Android (fresh Apple-design review): sparkline tail quadratic to previous sample caused a
 backward hook (now ends with a forward line); latest-run card's outer 190dp cap collapsed the
@@ -144,7 +324,7 @@ LAN/Docker addresses being advertised on loopback binds. Scoped re-review: all a
 new Critical/Important breakage (one minor note: a few BMP emoji/symbol ranges are still
 counted as width 1).
 
-## Final review fix wave
+### Final review fix wave
 
 The final whole-branch review found one Important client issue and four bounded Minor items,
 all fixed in the follow-up commit:
@@ -172,9 +352,9 @@ all fixed in the follow-up commit:
   older-timestamp guard, draining queued connection events on stop/stale-event checks, and
   client-side keyboard text >4096 bytes) were intentionally left unchanged as follow-ups.
 
-## Verification evidence
+### Verification evidence
 
-- **Portable Linux packaging wave (Task 21, 2026-12-19):** packaging/scripts/docs only — no
+- **Portable Linux packaging wave (Task 21, 2026-12-19):** packaging/scripts/docs only: no
   Rust/Android/UI/protocol changes, so the Task 20 visual verification above still applies.
   `./scripts/build-desktop.sh` exited 0 and built the Linux desktop binary inside Debian 11
   via Docker (`packaging/linux/Dockerfile.build`, glibc 2.31, Rust 1.100.1) plus the Windows
@@ -256,7 +436,7 @@ all fixed in the follow-up commit:
   the Android polish; the CLI changes are presentation plus the controller-approved
   loopback-advertised-address truthfulness correction. No tests were weakened.
 
-## Real-device smoke addendum (2026-12-19)
+### Real-device smoke addendum (2026-12-19)
 
 After the final checks, a OnePlus CPH2649 (Android 16, SDK 36) was connected by USB and the
 current debug APK was installed with `adb install -r`. A temporary `deck-host --dev` was run on
@@ -283,7 +463,7 @@ writable and still needs live smoke verification), reconnect after host
 loss/restart, rotation/large-font/landscape visual checks, real provider/LHM/Keystore-verified
 credentials, and any Windows runtime/terminal behavior. Those remain hardware checks below.
 
-## Desktop app (Task 20 addendum, 2026-12-19)
+### Desktop app (Task 20 addendum, 2026-12-19)
 
 `crates/desktop` adds a one-click native window around the existing `deck-host` server (no
 Android, protocol, core server, or CLI behavior changes). Look and feel follows the same
@@ -297,8 +477,8 @@ Android, protocol, core server, or CLI behavior changes). Look and feel follows 
 - **Header:** teal 3-bar brand tile, tracked `DECK HOST` micro label, "Connect your phone to
   this PC", status pill (green `Running` / amber `Starting` / red `Stopped`), large host name,
   status row with green dot + `Running` + primary address in monospace (`+N more` when
-  multiple addresses), and a mode chip (`Live — real providers and PC sensors` with teal dot,
-  or `Development — simulated usage, sensors, and input` with amber dot). Hovering `DECK
+  multiple addresses), and a mode chip (`Live: real providers and PC sensors` with teal dot,
+  or `Development: simulated usage, sensors, and input` with amber dot). Hovering `DECK
   HOST` reveals host id and SHA-256 fingerprint.
 - **Starting:** calm card with a small teal spinner, "Starting Deck Host…", and the data dir.
 - **Pairing card:** "Pair a phone" heading with `Code refreshes every Ns`, amber loopback
@@ -336,7 +516,7 @@ ports only; screenshots kept out of the repo):
   Development mode chip, amber loopback banner, crisp QR, three steps, URI well, Copy link,
   refresh note, paired devices card (with a synthetic `devices.json` in the temp dir), and
   footer; host listened on 47654.
-- Release build, live mode with `--bind 127.0.0.1:47655`: rendered `Live — real providers and
+- Release build, live mode with `--bind 127.0.0.1:47655`: rendered `Live: real providers and
   PC sensors`; config/macros templates and identity created with owner-only permissions.
 - Port-busy launch (debug build, TCP 47654 occupied): rendered the error card with
   "Couldn't listen on 127.0.0.1:47654: Address already in use (os error 98)" and Retry/Quit.
@@ -356,7 +536,7 @@ portable Debian 11 build (Task 21) uses the same GUI code and was only smoke-lau
 KDE Wayland desktop, not on the other distributions in its compatibility matrix; a
 FUSE-mounted AppImage launch was not exercised (`APPIMAGE_EXTRACT_AND_RUN=1` was used).
 
-## Not verified here (needs real hardware)
+### Not verified here (needs real hardware)
 
 - **Desktop app on Windows and real-phone pairing through the window:** the Linux release
   binary was smoke-launched to a running window on KDE Wayland; the Windows PE was
