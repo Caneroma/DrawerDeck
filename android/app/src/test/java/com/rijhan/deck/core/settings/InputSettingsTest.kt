@@ -11,7 +11,7 @@ class InputSettingsTest {
     fun defaultsAreIdentityAndKeepCurrentBehaviour() {
         val defaults = InputSettings()
         assertEquals(1.0f, defaults.pointerSpeed, 0f)
-        assertFalse(defaults.naturalScroll)
+        assertTrue(defaults.naturalScroll)
         assertTrue(defaults.haptics)
         assertFalse(defaults.keepScreenOn)
         assertEquals(1.0f, DEFAULT_POINTER_SPEED, 0f)
@@ -85,13 +85,13 @@ class InputSettingsTest {
     }
 
     @Test
-    fun naturalScrollFlipsBothAxes() {
-        assertEquals(-3f to 4f, applyScrollDirection(3f, -4f, natural = true))
+    fun naturalScrollOnIsIdentity() {
+        assertEquals(3f to -4f, applyScrollDirection(3f, -4f, natural = true))
     }
 
     @Test
-    fun scrollWithoutNaturalFlagPassesThrough() {
-        assertEquals(3f to -4f, applyScrollDirection(3f, -4f, natural = false))
+    fun naturalScrollOffFlipsBothAxes() {
+        assertEquals(-3f to 4f, applyScrollDirection(3f, -4f, natural = false))
     }
 
     @Test
@@ -101,6 +101,6 @@ class InputSettingsTest {
 
     @Test
     fun scrollFlipIsZeroSafe() {
-        assertEquals(0f to 0f, applyScrollDirection(0f, 0f, natural = true))
+        assertEquals(0f to 0f, applyScrollDirection(0f, 0f, natural = false))
     }
 }

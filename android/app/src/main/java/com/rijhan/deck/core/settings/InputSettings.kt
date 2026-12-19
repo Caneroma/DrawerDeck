@@ -10,7 +10,7 @@ const val DEFAULT_POINTER_SPEED = 1.0f
 /** Phone-side input preferences. Pure values, free of Android imports. */
 data class InputSettings(
     val pointerSpeed: Float = DEFAULT_POINTER_SPEED,
-    val naturalScroll: Boolean = false,
+    val naturalScroll: Boolean = true,
     val haptics: Boolean = true,
     val keepScreenOn: Boolean = false,
 ) {
@@ -35,8 +35,8 @@ fun applyPointerSpeed(dx: Float, dy: Float, speed: Float): Pair<Float, Float> {
 }
 
 /**
- * Flips a two-finger scroll delta when [natural] is set. Without the flip the
- * delta passes through untouched, which keeps the existing scroll mapping.
+ * Natural scroll (on by default) keeps the existing mapping, where content
+ * follows the fingers. Turning it off flips both axes.
  */
 fun applyScrollDirection(dx: Float, dy: Float, natural: Boolean): Pair<Float, Float> =
-    if (natural) 0f - dx to 0f - dy else dx to dy
+    if (natural) dx to dy else 0f - dx to 0f - dy

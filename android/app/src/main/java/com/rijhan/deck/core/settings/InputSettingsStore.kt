@@ -19,7 +19,8 @@ private val Context.deckSettingsDataStore: DataStore<Preferences> by
     preferencesDataStore(name = "deck_settings")
 
 private val POINTER_SPEED_KEY = floatPreferencesKey("pointer_speed")
-private val NATURAL_SCROLL_KEY = booleanPreferencesKey("natural_scroll")
+// v2: the stored meaning changed when the default flipped to content-follows-fingers.
+private val NATURAL_SCROLL_KEY = booleanPreferencesKey("natural_scroll_v2")
 private val HAPTICS_KEY = booleanPreferencesKey("haptics")
 private val KEEP_SCREEN_ON_KEY = booleanPreferencesKey("keep_screen_on")
 

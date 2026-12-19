@@ -122,7 +122,7 @@ fun SettingsSection(
 
     SettingSwitchRow(
         title = "Natural scroll",
-        caption = "Reverses the two-finger scroll direction",
+        caption = "Content follows your fingers",
         checked = settings.naturalScroll,
         onCheckedChange = { onChange(settings.copy(naturalScroll = it)) },
     )

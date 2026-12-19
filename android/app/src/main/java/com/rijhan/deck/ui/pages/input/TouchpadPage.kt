@@ -110,7 +110,7 @@ fun TouchpadPage(
     onInput: (InputEvent) -> Unit,
     modifier: Modifier = Modifier,
     pointerSpeed: Float = DEFAULT_POINTER_SPEED,
-    naturalScroll: Boolean = false,
+    naturalScroll: Boolean = true,
     haptics: Boolean = true,
 ) {
     val ready = connection is ConnectionState.Ready
