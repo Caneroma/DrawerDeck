@@ -1,7 +1,8 @@
 //! egui/eframe front end for Deck Host.
 //!
 //! The GUI only polls `std::sync::mpsc` channels and paints; all host work
-//! happens on the background runtime thread owned by `HostRuntime`.
+//! happens on the background runtime thread owned by `HostRuntime`. Health
+//! checks and the Linux fix run on their own threads through `ChecksCard`.
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -9,130 +10,31 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, FontFamily, FontId, Layout, Margin, Rect, RichText,
-    Sense, Stroke, StrokeKind, TextStyle, Vec2, pos2, vec2,
+    self, Align, Color32, CornerRadius, Layout, Margin, Rect, RichText, Sense, Stroke, pos2, vec2,
 };
 
+use crate::checks::ChecksCard;
 use crate::helpers::{
     PairedDevice, QrLayout, QrMatrix, access_labels, format_paired_date, load_paired_devices,
     mode_label, plan_qr_layout,
 };
 use crate::host::{HostEvent, HostInfo, HostRuntime, LaunchConfig, UiApproval};
-
-// Deck palette: near-black backdrop, layered blue-black surfaces, one teal
-// signal accent, semantic colors reserved for state.
-const BG: Color32 = Color32::from_rgb(0x0A, 0x0F, 0x14);
-const SURFACE: Color32 = Color32::from_rgb(0x12, 0x1A, 0x22);
-const RAISED: Color32 = Color32::from_rgb(0x1B, 0x26, 0x30);
-const RAISED_HOVER: Color32 = Color32::from_rgb(0x25, 0x34, 0x41);
-const RAISED_PRESSED: Color32 = Color32::from_rgb(0x13, 0x1D, 0x26);
-const WELL: Color32 = Color32::from_rgb(0x0B, 0x11, 0x17);
-const BORDER: Color32 = Color32::from_rgb(0x26, 0x34, 0x40);
-const BORDER_SOFT: Color32 = Color32::from_rgb(0x1C, 0x28, 0x33);
-const TEAL: Color32 = Color32::from_rgb(0x5E, 0xEA, 0xD4);
-const TEAL_HOVER: Color32 = Color32::from_rgb(0x80, 0xF3, 0xE2);
-const TEAL_PRESSED: Color32 = Color32::from_rgb(0x3F, 0xC9, 0xB5);
-const TEAL_INK: Color32 = Color32::from_rgb(0x04, 0x25, 0x21);
-const TEXT: Color32 = Color32::from_rgb(0xE6, 0xED, 0xF3);
-const BODY: Color32 = Color32::from_rgb(0xC9, 0xD5, 0xE0);
-const MUTED: Color32 = Color32::from_rgb(0x8B, 0x9A, 0xA8);
-const FAINT: Color32 = Color32::from_rgb(0x64, 0x74, 0x83);
-const SUCCESS: Color32 = Color32::from_rgb(0x34, 0xD3, 0x99);
-const AMBER: Color32 = Color32::from_rgb(0xFB, 0xBF, 0x24);
-const DANGER: Color32 = Color32::from_rgb(0xF8, 0x71, 0x71);
-const DANGER_TEXT: Color32 = Color32::from_rgb(0xFC, 0xA5, 0xA5);
-const DANGER_BG: Color32 = Color32::from_rgb(0x3A, 0x1C, 0x20);
-const DANGER_HOVER: Color32 = Color32::from_rgb(0x4D, 0x25, 0x2B);
-const DANGER_PRESSED: Color32 = Color32::from_rgb(0x2C, 0x14, 0x17);
-const DANGER_BORDER: Color32 = Color32::from_rgb(0x70, 0x2C, 0x33);
+use crate::theme::{
+    self, AMBER, AMBER_EDGE, AMBER_WASH, BODY, CREAM, DANGER, DANGER_EDGE, INK, LIME, MUTED,
+    SUCCESS, WELL, display,
+};
+use crate::widgets::{
+    Tone, brand_mark, card, count_badge, detail_row, loopback_banner, micro_label, mode_chip,
+    muted_wrapped, pill_button, remaining_column, section_title, status_dot, status_pill, step_row,
+    well_text, well_text_selectable,
+};
 
 const REPAINT_INTERVAL: Duration = Duration::from_millis(150);
 const DEVICE_POLL_INTERVAL: Duration = Duration::from_secs(1);
 const COPIED_FEEDBACK_DURATION: Duration = Duration::from_secs(2);
 const PAIRED_FEEDBACK_DURATION: Duration = Duration::from_secs(6);
-
-/// Apply the Deck dark theme and typography to both light/dark style slots.
-pub fn install_style(ctx: &egui::Context) {
-    ctx.set_theme(egui::ThemePreference::Dark);
-    ctx.all_styles_mut(|style| {
-        style.text_styles.insert(
-            TextStyle::Heading,
-            FontId::new(20.0, FontFamily::Proportional),
-        );
-        style
-            .text_styles
-            .insert(TextStyle::Body, FontId::new(14.0, FontFamily::Proportional));
-        style.text_styles.insert(
-            TextStyle::Button,
-            FontId::new(14.0, FontFamily::Proportional),
-        );
-        style.text_styles.insert(
-            TextStyle::Small,
-            FontId::new(12.0, FontFamily::Proportional),
-        );
-        style.text_styles.insert(
-            TextStyle::Monospace,
-            FontId::new(12.0, FontFamily::Monospace),
-        );
-        style.spacing.item_spacing = vec2(8.0, 8.0);
-        style.spacing.button_padding = vec2(14.0, 8.0);
-        style.spacing.interact_size = vec2(48.0, 36.0);
-        style.spacing.scroll = egui::style::ScrollStyle::thin();
-        style.animation_time = 0.12;
-
-        let visuals = &mut style.visuals;
-        visuals.dark_mode = true;
-        visuals.override_text_color = Some(TEXT);
-        visuals.weak_text_color = Some(MUTED);
-        visuals.panel_fill = BG;
-        visuals.window_fill = SURFACE;
-        visuals.window_stroke = Stroke::new(1.0, BORDER);
-        visuals.window_corner_radius = CornerRadius::same(18);
-        visuals.extreme_bg_color = WELL;
-        visuals.text_edit_bg_color = Some(WELL);
-        visuals.faint_bg_color = SURFACE;
-        visuals.hyperlink_color = TEAL;
-        visuals.warn_fg_color = AMBER;
-        visuals.error_fg_color = DANGER_TEXT;
-        visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(0x5E, 0xEA, 0xD4, 70);
-        visuals.selection.stroke = Stroke::new(1.0, TEAL);
-
-        let widgets = &mut visuals.widgets;
-        widgets.noninteractive.bg_fill = SURFACE;
-        widgets.noninteractive.weak_bg_fill = SURFACE;
-        widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
-        widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT);
-        widgets.noninteractive.corner_radius = CornerRadius::same(12);
-
-        widgets.inactive.bg_fill = RAISED;
-        widgets.inactive.weak_bg_fill = RAISED;
-        widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER);
-        widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT);
-        widgets.inactive.corner_radius = CornerRadius::same(12);
-        widgets.inactive.expansion = 0.0;
-
-        widgets.hovered.bg_fill = RAISED_HOVER;
-        widgets.hovered.weak_bg_fill = RAISED_HOVER;
-        widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_rgb(0x38, 0x4C, 0x5C));
-        widgets.hovered.fg_stroke = Stroke::new(1.0, TEXT);
-        widgets.hovered.corner_radius = CornerRadius::same(12);
-        widgets.hovered.expansion = 0.0;
-
-        widgets.active.bg_fill = RAISED_PRESSED;
-        widgets.active.weak_bg_fill = RAISED_PRESSED;
-        widgets.active.bg_stroke = Stroke::new(1.0, BORDER);
-        widgets.active.fg_stroke = Stroke::new(1.0, TEXT);
-        widgets.active.corner_radius = CornerRadius::same(12);
-        widgets.active.expansion = 0.0;
-
-        widgets.open.bg_fill = RAISED;
-        widgets.open.weak_bg_fill = RAISED;
-        widgets.open.bg_stroke = Stroke::new(1.0, BORDER);
-        widgets.open.fg_stroke = Stroke::new(1.0, TEXT);
-        widgets.open.corner_radius = CornerRadius::same(12);
-        widgets.open.expansion = 0.0;
-    });
-}
+const CONTENT_MAX_WIDTH: f32 = 680.0;
+const OUTER_MARGIN: i8 = 16;
 
 enum Screen {
     Starting,
@@ -163,11 +65,12 @@ pub struct DeckApp {
     just_paired: Option<(String, Instant)>,
     copied_at: Option<Instant>,
     scroll_to_approval: bool,
+    checks: ChecksCard,
 }
 
 impl DeckApp {
     pub fn new(cc: &eframe::CreationContext<'_>, launch: LaunchConfig) -> Self {
-        install_style(&cc.egui_ctx);
+        theme::install(&cc.egui_ctx);
         let mut app = Self {
             launch,
             screen: Screen::Starting,
@@ -181,6 +84,7 @@ impl DeckApp {
             just_paired: None,
             copied_at: None,
             scroll_to_approval: false,
+            checks: ChecksCard::new(),
         };
         app.restart_host();
         app
@@ -204,6 +108,7 @@ impl DeckApp {
     /// edits such as a changed bind address.
     fn restart_host(&mut self) {
         self.shutdown_host();
+        self.checks.on_host_restart();
         self.screen = Screen::Starting;
         self.uri = None;
         self.qr_cache = None;
@@ -288,6 +193,14 @@ impl DeckApp {
         {
             self.just_paired = None;
         }
+
+        let info = match &self.screen {
+            Screen::Running(info) => Some(info),
+            _ => None,
+        };
+        if self.checks.update(ctx, info, now) {
+            self.restart_host();
+        }
     }
 
     fn handle_event(&mut self, event: HostEvent) {
@@ -298,6 +211,7 @@ impl DeckApp {
                 self.just_paired = None;
                 self.devices = DevicesState::default();
                 self.refresh_devices(false);
+                self.checks.schedule_now();
             }
             HostEvent::PairingCode { uri } => {
                 if matches!(self.screen, Screen::Running(_)) {
@@ -373,10 +287,10 @@ impl DeckApp {
     }
 
     fn header(&self, ui: &mut egui::Ui) {
-        let (pill_label, pill_dot, pill_text, status_word, status_color) = match &self.screen {
-            Screen::Starting => ("Starting", AMBER, AMBER, "Starting…", AMBER),
-            Screen::Running(_) => ("Running", SUCCESS, SUCCESS, "Running", SUCCESS),
-            Screen::Error { .. } => ("Stopped", DANGER, DANGER_TEXT, "Not running", DANGER_TEXT),
+        let (pill_label, pill_dot, status_word, status_word_color) = match &self.screen {
+            Screen::Starting => ("Starting", AMBER, "Starting…", AMBER),
+            Screen::Running(_) => ("Running", LIME, "Running", CREAM),
+            Screen::Error { .. } => ("Stopped", DANGER, "Not running", DANGER),
         };
         let host_name = match &self.screen {
             Screen::Running(info) => info.host_name.as_str(),
@@ -389,12 +303,7 @@ impl DeckApp {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 ui.add_space(3.0);
-                let brand_label = ui.label(
-                    RichText::new("DECK HOST")
-                        .size(11.5)
-                        .color(TEAL)
-                        .extra_letter_spacing(2.2),
-                );
+                let brand_label = micro_label(ui, "DECK HOST", MUTED);
                 if let Screen::Running(info) = &self.screen {
                     brand_label.on_hover_text(format!(
                         "Host id: {}\nSHA-256 fingerprint: {}",
@@ -403,29 +312,38 @@ impl DeckApp {
                 }
                 ui.label(
                     RichText::new("Connect your phone to this PC")
-                        .size(12.0)
+                        .size(12.5)
                         .color(MUTED),
                 );
             });
             ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
                 ui.add_space(4.0);
-                status_pill(ui, pill_label, pill_dot, pill_text);
+                status_pill(ui, pill_label, pill_dot, CREAM);
             });
         });
-        ui.add_space(2.0);
-        ui.add(egui::Label::new(RichText::new(host_name).size(28.0).color(TEXT)).wrap());
-        ui.add_space(2.0);
+        ui.add_space(8.0);
+        ui.add(egui::Label::new(RichText::new(host_name).font(display(30.0)).color(CREAM)).wrap());
+        ui.add_space(4.0);
         ui.horizontal_top(|ui| {
-            status_dot(ui, status_color, 4.0);
-            ui.label(RichText::new(status_word).size(13.5).color(status_color));
+            ui.spacing_mut().item_spacing.x = 8.0;
+            status_dot(ui, pill_dot, 4.0);
+            ui.label(
+                RichText::new(status_word)
+                    .size(13.5)
+                    .color(status_word_color),
+            );
             if let Screen::Running(info) = &self.screen
                 && let Some(primary) = info.addresses.first()
             {
-                ui.label(RichText::new(primary).monospace().size(13.0).color(TEXT));
+                ui.label(
+                    RichText::new(primary)
+                        .font(egui::FontId::new(13.0, egui::FontFamily::Monospace))
+                        .color(CREAM),
+                );
                 if info.addresses.len() > 1 {
                     ui.label(
                         RichText::new(format!("+{} more", info.addresses.len() - 1))
-                            .size(12.0)
+                            .size(12.5)
                             .color(MUTED),
                     );
                 }
@@ -437,8 +355,8 @@ impl DeckApp {
             _ => (None, self.launch.dev),
         };
         if let Some(mode) = mode {
-            ui.add_space(1.0);
-            mode_chip(ui, mode, dev);
+            ui.add_space(8.0);
+            mode_chip(ui, mode, if dev { AMBER } else { LIME });
         }
     }
 
@@ -448,9 +366,12 @@ impl DeckApp {
         ui.spacing_mut().item_spacing.x = 8.0;
         self.ensure_qr();
         self.header(ui);
-        ui.add_space(6.0);
+        ui.add_space(14.0);
         match &self.screen {
-            Screen::Starting => self.render_starting(ui),
+            Screen::Starting => {
+                self.render_starting(ui);
+                self.checks.show(ui, false);
+            }
             Screen::Running(info) => {
                 let info = info.clone();
                 self.render_running(ui, &info, ctx);
@@ -460,7 +381,7 @@ impl DeckApp {
                 self.render_error(ui, &message, ctx);
             }
         }
-        ui.add_space(6.0);
+        ui.add_space(10.0);
         ui.vertical_centered(|ui| {
             ui.label(
                 RichText::new("Closing this window stops the host.")
@@ -475,21 +396,14 @@ impl DeckApp {
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.add(egui::Spinner::new().size(24.0).color(TEAL));
+                ui.add(egui::Spinner::new().size(24.0).color(LIME));
                 ui.add_space(2.0);
                 remaining_column(ui, |ui| {
-                    ui.label(RichText::new("Starting Deck Host…").size(20.0).color(TEXT));
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new("Opening the pairing service and PC sensors.")
-                                .size(13.0)
-                                .color(MUTED),
-                        )
-                        .wrap(),
-                    );
+                    section_title(ui, "Starting Deck Host…");
+                    muted_wrapped(ui, "Opening the pairing service and PC sensors.");
                 });
             });
-            ui.add_space(6.0);
+            ui.add_space(8.0);
             detail_row(ui, "Data dir", |ui| {
                 ui.add(
                     egui::Label::new(
@@ -521,6 +435,7 @@ impl DeckApp {
                 self.respond_approval(decision);
             }
         }
+        self.checks.show(ui, true);
         self.pairing_card(ui, info, ctx);
         self.devices_card(ui, info);
     }
@@ -549,8 +464,8 @@ impl DeckApp {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(
                         RichText::new(format!("Code refreshes every {}s", info.refresh_secs))
-                            .size(11.5)
-                            .color(FAINT),
+                            .size(12.0)
+                            .color(MUTED),
                     );
                 });
             });
@@ -567,7 +482,7 @@ impl DeckApp {
                 );
             }
 
-            ui.add_space(2.0);
+            ui.add_space(6.0);
             match &matrix {
                 Ok(matrix) => {
                     let avail = ui.available_width();
@@ -581,44 +496,29 @@ impl DeckApp {
                     well_text(
                         ui,
                         &format!("Couldn't render the pairing QR code: {error}"),
-                        DANGER_TEXT,
+                        DANGER,
                     );
                 }
             }
 
-            ui.add_space(6.0);
+            ui.add_space(10.0);
             step_row(ui, 1, "Open Deck on your phone and tap Scan QR on PC.");
             step_row(ui, 2, "Scan this code, or copy and paste the pairing link below.");
             step_row(ui, 3, "Approve the pairing request that appears in this window.");
 
-            ui.add_space(6.0);
+            ui.add_space(10.0);
             well_text_selectable(ui, &uri, BODY);
-            ui.add_space(8.0);
+            ui.add_space(10.0);
             ui.horizontal(|ui| {
                 let label = if copied { "Copied" } else { "Copy link" };
-                let text_color = if copied { SUCCESS } else { TEXT };
-                let response = styled_button(
-                    ui,
-                    label,
-                    text_color,
-                    RAISED,
-                    RAISED_HOVER,
-                    RAISED_PRESSED,
-                    Stroke::new(1.0, BORDER),
-                    vec2(124.0, 38.0),
-                    13.5,
-                );
-                if response.clicked() {
+                if pill_button(ui, label, Tone::Primary, vec2(136.0, 40.0)).clicked() {
                     copy_clicked = true;
                 }
                 if copied {
-                    ui.label(
-                        RichText::new("Pairing link copied to clipboard")
-                            .size(12.0)
-                            .color(MUTED),
-                    );
+                    ui.label(RichText::new("Pairing link copied to clipboard").size(12.5).color(MUTED));
                 }
             });
+            ui.add_space(4.0);
             muted_wrapped(
                 ui,
                 &format!(
@@ -657,18 +557,14 @@ impl DeckApp {
                     egui::Label::new(
                         RichText::new(format!("Couldn't read paired devices: {error}"))
                             .size(12.5)
-                            .color(DANGER_TEXT),
+                            .color(DANGER),
                     )
                     .wrap(),
                 );
             }
             if devices.devices.is_empty() {
                 if devices.error.is_none() {
-                    ui.label(
-                        RichText::new("No phones paired yet.")
-                            .size(13.5)
-                            .color(MUTED),
-                    );
+                    muted_wrapped(ui, "No phones paired yet.");
                 }
             } else {
                 for device in &devices.devices {
@@ -681,60 +577,33 @@ impl DeckApp {
     fn render_error(&mut self, ui: &mut egui::Ui, message: &str, ctx: &egui::Context) {
         let mut restart = false;
         let mut quit = false;
-        card()
-            .fill(SURFACE)
-            .stroke(Stroke::new(1.0, Color32::from_rgb(0x4A, 0x24, 0x29)))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    status_dot(ui, DANGER, 4.5);
-                    ui.label(
-                        RichText::new("Couldn't start Deck Host")
-                            .size(22.0)
-                            .color(TEXT),
-                    );
-                });
-                muted_wrapped(
-                    ui,
-                    "Deck Host is not running. Fix the problem below, then choose Retry.",
+        card().stroke(Stroke::new(1.0, DANGER_EDGE)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                status_dot(ui, DANGER, 4.5);
+                ui.label(
+                    RichText::new("Couldn't start Deck Host")
+                        .font(display(22.0))
+                        .color(CREAM),
                 );
-                ui.add_space(2.0);
-                well_text_selectable(ui, message, DANGER_TEXT);
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 10.0;
-                    if styled_button(
-                        ui,
-                        "Retry",
-                        TEAL_INK,
-                        TEAL,
-                        TEAL_HOVER,
-                        TEAL_PRESSED,
-                        Stroke::NONE,
-                        vec2(128.0, 44.0),
-                        14.5,
-                    )
-                    .clicked()
-                    {
-                        restart = true;
-                    }
-                    if styled_button(
-                        ui,
-                        "Quit",
-                        TEXT,
-                        RAISED,
-                        RAISED_HOVER,
-                        RAISED_PRESSED,
-                        Stroke::new(1.0, BORDER),
-                        vec2(104.0, 44.0),
-                        14.5,
-                    )
-                    .clicked()
-                    {
-                        quit = true;
-                    }
-                });
             });
+            muted_wrapped(
+                ui,
+                "Deck Host is not running. Fix the problem below, then choose Retry.",
+            );
+            ui.add_space(4.0);
+            well_text_selectable(ui, message, DANGER);
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                if pill_button(ui, "Retry", Tone::Primary, vec2(128.0, 44.0)).clicked() {
+                    restart = true;
+                }
+                if pill_button(ui, "Quit", Tone::Quiet, vec2(104.0, 44.0)).clicked() {
+                    quit = true;
+                }
+            });
+        });
         if restart {
             self.restart_host();
         }
@@ -754,8 +623,8 @@ impl eframe::App for DeckApp {
         ctx.request_repaint_after(REPAINT_INTERVAL);
 
         let panel_frame = egui::Frame::NONE
-            .fill(BG)
-            .inner_margin(Margin::symmetric(22, 18));
+            .fill(INK)
+            .inner_margin(Margin::same(OUTER_MARGIN));
         egui::CentralPanel::default()
             .frame(panel_frame)
             .show(ui, |ui| {
@@ -765,16 +634,16 @@ impl eframe::App for DeckApp {
                         egui::containers::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
                     )
                     .show(ui, |ui| {
-                        let avail = ui.available_width();
-                        let content_w = avail.min(680.0);
-                        let offset = ((avail - content_w) * 0.5).max(0.0);
-                        ui.horizontal_top(|ui| {
-                            ui.spacing_mut().item_spacing.x = 0.0;
-                            ui.add_space(offset);
-                            ui.vertical(|ui| {
-                                ui.set_width(content_w);
-                                self.render_content(ui, &ctx);
-                            });
+                        let content_w = ui.available_width().min(CONTENT_MAX_WIDTH);
+                        ui.with_layout(Layout::top_down(Align::Center), |ui| {
+                            ui.allocate_ui_with_layout(
+                                vec2(content_w, 0.0),
+                                Layout::top_down(Align::LEFT),
+                                |ui| {
+                                    ui.set_width(content_w);
+                                    self.render_content(ui, &ctx);
+                                },
+                            );
                         });
                     });
             });
@@ -806,7 +675,7 @@ fn approval_card(
 ) -> (Option<bool>, Rect) {
     let mut decision = None;
     let response = egui::Frame::NONE
-        .fill(Color32::from_rgb(0x16, 0x21, 0x2A))
+        .fill(AMBER_WASH)
         .stroke(Stroke::new(1.5, AMBER))
         .corner_radius(CornerRadius::same(18))
         .inner_margin(Margin::same(20))
@@ -814,32 +683,19 @@ fn approval_card(
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 status_dot(ui, AMBER, 4.0);
-                ui.label(
-                    RichText::new("PAIRING REQUEST")
-                        .size(11.5)
-                        .color(AMBER)
-                        .extra_letter_spacing(1.8),
-                );
+                micro_label(ui, "PAIRING REQUEST", AMBER);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(
-                        RichText::new("Waiting for your decision")
-                            .size(12.0)
-                            .color(AMBER),
-                    );
+                    ui.label(RichText::new("Waiting for your decision").size(12.5).color(AMBER));
                 });
             });
-            ui.add_space(2.0);
-            ui.add(egui::Label::new(RichText::new("Pairing request").size(21.0).color(TEXT)).wrap());
-            ui.add_space(2.0);
+            ui.add_space(4.0);
+            ui.add(egui::Label::new(RichText::new("Pairing request").font(display(22.0)).color(CREAM)).wrap());
+            ui.add_space(8.0);
 
             detail_row(ui, "Device", |ui| {
                 ui.add(
-                    egui::Label::new(
-                        RichText::new(&approval.device_name)
-                            .size(14.0)
-                            .color(TEXT),
-                    )
-                    .wrap(),
+                    egui::Label::new(RichText::new(&approval.device_name).size(14.0).color(CREAM))
+                        .wrap(),
                 );
             });
             detail_row(ui, "Address", |ui| {
@@ -848,33 +704,36 @@ fn approval_card(
                         RichText::new(&approval.address)
                             .monospace()
                             .size(12.5)
-                            .color(TEXT),
+                            .color(CREAM),
                     )
                     .wrap(),
                 );
             });
             detail_row(ui, "Access", |ui| {
-                ui.spacing_mut().item_spacing.y = 3.0;
+                ui.spacing_mut().item_spacing.y = 4.0;
                 for label in access_labels(&approval.scopes) {
                     ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        status_dot(ui, TEAL, 3.0);
-                        ui.label(RichText::new(label).size(13.5).color(TEXT));
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        status_dot(ui, BODY, 3.0);
+                        ui.label(RichText::new(label).size(13.5).color(CREAM));
                     });
                 }
             });
 
-            ui.add_space(8.0);
+            ui.add_space(12.0);
             egui::Frame::NONE
-                .fill(Color32::from_rgb(0x20, 0x1D, 0x13))
-                .stroke(Stroke::new(1.0, Color32::from_rgb(0x4E, 0x40, 0x18)))
-                .corner_radius(CornerRadius::same(10))
+                .fill(WELL)
+                .stroke(Stroke::new(1.0, AMBER_EDGE))
+                .corner_radius(CornerRadius::same(12))
                 .inner_margin(Margin::same(12))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
-                        status_dot(ui, AMBER, 3.5);
+                        ui.spacing_mut().item_spacing.x = 10.0;
+                        ui.vertical(|ui| {
+                            ui.add_space(5.0);
+                            status_dot(ui, AMBER, 3.5);
+                        });
                         remaining_column(ui, |ui| {
                             ui.add(
                                 egui::Label::new(
@@ -882,7 +741,7 @@ fn approval_card(
                                         "Only approve if you just scanned or pasted a pairing code from this PC.",
                                     )
                                     .size(13.0)
-                                    .color(TEXT),
+                                    .color(CREAM),
                                 )
                                 .wrap(),
                             );
@@ -890,41 +749,17 @@ fn approval_card(
                     });
                 });
 
-            ui.add_space(10.0);
+            ui.add_space(12.0);
             let avail = ui.available_width();
             let gap = 10.0;
             let button_w = ((avail - gap) * 0.5).max(110.0);
             let button_size = vec2(button_w, 46.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
-                if styled_button(
-                    ui,
-                    "Approve",
-                    TEAL_INK,
-                    TEAL,
-                    TEAL_HOVER,
-                    TEAL_PRESSED,
-                    Stroke::NONE,
-                    button_size,
-                    15.0,
-                )
-                .clicked()
-                {
+                if pill_button(ui, "Approve", Tone::Primary, button_size).clicked() {
                     decision = Some(true);
                 }
-                if styled_button(
-                    ui,
-                    "Deny",
-                    DANGER_TEXT,
-                    DANGER_BG,
-                    DANGER_HOVER,
-                    DANGER_PRESSED,
-                    Stroke::new(1.0, DANGER_BORDER),
-                    button_size,
-                    15.0,
-                )
-                .clicked()
-                {
+                if pill_button(ui, "Deny", Tone::Danger, button_size).clicked() {
                     decision = Some(false);
                 }
             });
@@ -934,7 +769,8 @@ fn approval_card(
                 } else {
                     format!("{more_waiting} more requests are waiting.")
                 };
-                ui.label(RichText::new(label).size(12.0).color(MUTED));
+                ui.add_space(4.0);
+                ui.label(RichText::new(label).size(12.5).color(MUTED));
             }
         });
     (decision, response.response.rect)
@@ -960,218 +796,10 @@ fn paint_qr(painter: &egui::Painter, rect: Rect, matrix: &QrMatrix, layout: &QrL
     }
 }
 
-fn card() -> egui::Frame {
-    egui::Frame::NONE
-        .fill(SURFACE)
-        .stroke(Stroke::new(1.0, BORDER_SOFT))
-        .corner_radius(CornerRadius::same(18))
-        .inner_margin(Margin::same(20))
-}
-
-fn brand_mark(ui: &mut egui::Ui) {
-    let side = 40.0;
-    let (rect, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
-    let painter = ui.painter();
-    let tile = Rect::from_min_size(rect.min, vec2(side, side));
-    painter.rect_filled(
-        tile,
-        CornerRadius::same(12),
-        Color32::from_rgb(0x10, 0x1D, 0x27),
-    );
-    painter.rect_stroke(
-        tile,
-        CornerRadius::same(12),
-        Stroke::new(1.0, Color32::from_rgba_unmultiplied(0x5E, 0xEA, 0xD4, 96)),
-        StrokeKind::Inside,
-    );
-    for (offset_y, width, alpha) in [
-        (10.0_f32, 20.0_f32, 255_u8),
-        (17.0, 20.0, 190),
-        (24.0, 12.0, 130),
-    ] {
-        let bar = Rect::from_min_size(rect.min + vec2(10.0, offset_y), vec2(width, 4.5));
-        let color = Color32::from_rgba_unmultiplied(0x5E, 0xEA, 0xD4, alpha);
-        painter.rect_filled(bar, CornerRadius::same(2), color);
-    }
-}
-
-fn status_dot(ui: &mut egui::Ui, color: Color32, radius: f32) {
-    let extent = radius * 2.0 + 4.0;
-    let (rect, _) = ui.allocate_exact_size(vec2(extent, extent), Sense::hover());
-    ui.painter().circle_filled(rect.center(), radius, color);
-}
-
-fn status_pill(ui: &mut egui::Ui, label: &str, dot: Color32, text: Color32) {
-    egui::Frame::NONE
-        .fill(RAISED)
-        .stroke(Stroke::new(1.0, BORDER))
-        .corner_radius(CornerRadius::same(14))
-        .inner_margin(Margin::symmetric(10, 4))
-        .show(ui, |ui| {
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 3.0;
-                status_dot(ui, dot, 3.5);
-                ui.label(RichText::new(label).size(12.5).color(text));
-            });
-        });
-}
-
-fn mode_chip(ui: &mut egui::Ui, text: &str, dev: bool) {
-    egui::Frame::NONE
-        .fill(Color32::from_rgb(0x0F, 0x17, 0x1F))
-        .stroke(Stroke::new(1.0, BORDER_SOFT))
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::symmetric(10, 5))
-        .show(ui, |ui| {
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 5.0;
-                status_dot(ui, if dev { AMBER } else { TEAL }, 3.0);
-                ui.label(RichText::new(text).size(12.0).color(BODY));
-            });
-        });
-}
-
-fn section_title(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).size(18.0).color(TEXT));
-}
-
-fn count_badge(ui: &mut egui::Ui, count: usize) {
-    egui::Frame::NONE
-        .fill(RAISED)
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::symmetric(7, 2))
-        .show(ui, |ui| {
-            ui.label(RichText::new(count.to_string()).size(11.5).color(MUTED));
-        });
-}
-
-fn muted_wrapped(ui: &mut egui::Ui, text: &str) {
-    ui.add(egui::Label::new(RichText::new(text).size(13.0).color(MUTED)).wrap());
-}
-
-/// Fill the remaining width of a horizontal row with top-aligned, wrapping
-/// content.
-fn remaining_column<R>(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    let width = ui.available_width().max(80.0);
-    ui.allocate_ui_with_layout(vec2(width, 0.0), Layout::top_down(Align::LEFT), |ui| {
-        ui.set_max_width(width);
-        add_contents(ui)
-    })
-    .inner
-}
-
-fn detail_row(ui: &mut egui::Ui, label: &str, add_value: impl FnOnce(&mut egui::Ui)) {
-    ui.horizontal_top(|ui| {
-        ui.allocate_ui_with_layout(vec2(62.0, 0.0), Layout::top_down(Align::LEFT), |ui| {
-            ui.add_space(1.0);
-            ui.label(RichText::new(label).size(12.0).color(MUTED));
-        });
-        remaining_column(ui, add_value);
-    });
-}
-
-fn step_row(ui: &mut egui::Ui, number: u32, text: &str) {
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 10.0;
-        let side = 20.0;
-        let (rect, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
-        {
-            let painter = ui.painter();
-            painter.circle_filled(
-                rect.center(),
-                side * 0.5,
-                Color32::from_rgba_unmultiplied(0x5E, 0xEA, 0xD4, 28),
-            );
-            painter.circle_stroke(
-                rect.center(),
-                side * 0.5 - 0.5,
-                Stroke::new(1.0, Color32::from_rgba_unmultiplied(0x5E, 0xEA, 0xD4, 96)),
-            );
-            painter.text(
-                rect.center() + vec2(0.0, 0.5),
-                Align2::CENTER_CENTER,
-                number.to_string(),
-                FontId::new(11.0, FontFamily::Proportional),
-                TEAL,
-            );
-        }
-        remaining_column(ui, |ui| {
-            ui.add_space(1.0);
-            ui.add(egui::Label::new(RichText::new(text).size(13.5).color(BODY)).wrap());
-        });
-    });
-}
-
-fn loopback_banner(ui: &mut egui::Ui) {
-    egui::Frame::NONE
-        .fill(Color32::from_rgb(0x22, 0x1D, 0x11))
-        .stroke(Stroke::new(1.0, Color32::from_rgb(0x58, 0x45, 0x17)))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::symmetric(12, 10))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                status_dot(ui, AMBER, 3.5);
-                remaining_column(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 3.0;
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new("Loopback only — real phones can't reach this PC.")
-                                .size(13.0)
-                                .color(AMBER),
-                        )
-                        .wrap(),
-                    );
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(
-                                "Set bind = \"0.0.0.0:47653\" in config.toml (or launch with --bind 0.0.0.0:47653), then restart Deck Host.",
-                            )
-                            .size(12.5)
-                            .color(Color32::from_rgb(0xD9, 0xCB, 0xA6)),
-                        )
-                        .wrap(),
-                    );
-                });
-            });
-        });
-}
-
-/// Darker "well" for selectable monospace text such as the pairing link or an
-/// error message.
-fn well_text_selectable(ui: &mut egui::Ui, text: &str, color: Color32) {
-    egui::Frame::NONE
-        .fill(WELL)
-        .stroke(Stroke::new(1.0, BORDER_SOFT))
-        .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::same(11))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.add(
-                egui::Label::new(RichText::new(text).monospace().size(11.5).color(color))
-                    .selectable(true)
-                    .wrap(),
-            );
-        });
-}
-
-fn well_text(ui: &mut egui::Ui, text: &str, color: Color32) {
-    egui::Frame::NONE
-        .fill(WELL)
-        .stroke(Stroke::new(1.0, BORDER_SOFT))
-        .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::same(11))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.add(egui::Label::new(RichText::new(text).size(12.5).color(color)).wrap());
-        });
-}
-
 fn device_row(ui: &mut egui::Ui, device: &PairedDevice) {
     ui.horizontal(|ui| {
         status_dot(ui, SUCCESS, 3.5);
-        ui.add(egui::Label::new(RichText::new(&device.name).size(14.0).color(TEXT)).truncate());
+        ui.add(egui::Label::new(RichText::new(&device.name).size(14.0).color(CREAM)).truncate());
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if let Some(date) = format_paired_date(device.paired_at_ms) {
                 ui.label(
@@ -1183,41 +811,4 @@ fn device_row(ui: &mut egui::Ui, device: &PairedDevice) {
             }
         });
     });
-}
-
-/// Deck-styled button. Colors are applied to the scoped widget states so
-/// egui's built-in hover/press feedback still applies (an explicit
-/// `Button::fill` would disable it).
-#[allow(clippy::too_many_arguments)]
-fn styled_button(
-    ui: &mut egui::Ui,
-    label: &str,
-    text_color: Color32,
-    fill: Color32,
-    hover: Color32,
-    pressed: Color32,
-    stroke: Stroke,
-    min_size: Vec2,
-    text_size: f32,
-) -> egui::Response {
-    ui.scope(|ui| {
-        let widgets = &mut ui.visuals_mut().widgets;
-        for (state, background) in [
-            (&mut widgets.inactive, fill),
-            (&mut widgets.hovered, hover),
-            (&mut widgets.active, pressed),
-        ] {
-            state.bg_fill = background;
-            state.weak_bg_fill = background;
-            state.bg_stroke = stroke;
-            state.corner_radius = CornerRadius::same(12);
-            state.expansion = 0.0;
-        }
-        ui.add(
-            egui::Button::new(RichText::new(label).size(text_size).color(text_color))
-                .min_size(min_size),
-        )
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-    })
-    .inner
 }

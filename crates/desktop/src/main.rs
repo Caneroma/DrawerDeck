@@ -3,8 +3,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod checks;
 mod helpers;
 mod host;
+mod theme;
+mod widgets;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -119,64 +122,45 @@ fn init_logging(data_dir: &Path) {
         .try_init();
 }
 
-/// Window/taskbar icon drawn in code: dark rounded tile with three teal bars.
+/// Window and taskbar icon drawn in code: the Deck key mark on an ink tile,
+/// supersampled 4 by 4 for smooth edges.
 fn make_icon() -> egui::IconData {
-    let size = 64usize;
-    let mut rgba = vec![0u8; size * size * 4];
-    let bars = [
-        (14.0_f32, 24.0_f32, 18.0_f32, 50.0_f32),
-        (28.0, 36.0, 14.0, 50.0),
-        (42.0, 50.0, 14.0, 38.0),
-    ];
-    for y in 0..size {
-        for x in 0..size {
-            let px = x as f32 + 0.5;
-            let py = y as f32 + 0.5;
-            let in_tile = rounded_rect_contains(px, py, 2.0, 2.0, 60.0, 60.0, 14.0);
-            if !in_tile {
-                continue;
-            }
-            let mut color = [15_u8, 27, 36, 255];
-            let on_border = !rounded_rect_contains(px, py, 4.0, 4.0, 56.0, 56.0, 12.0);
-            if on_border {
-                color = [36, 92, 90, 255];
-            }
-            for (y0, y1, x0, x1) in bars {
-                if px >= x0 && px <= x1 && py >= y0 && py <= y1 {
-                    let edge = rounded_rect_contains(px, py, x0, y0, x1, y1, 4.0);
-                    if edge {
-                        color = [94, 234, 212, 255];
+    const SIZE: usize = 256;
+    const SAMPLES: usize = 4;
+    let scale = theme::MARK_UNITS / SIZE as f32;
+    let total = (SAMPLES * SAMPLES) as u32;
+    let mut rgba = vec![0u8; SIZE * SIZE * 4];
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let mut sum = [0u32; 3];
+            let mut inside = 0u32;
+            for sy in 0..SAMPLES {
+                for sx in 0..SAMPLES {
+                    let ux = (x as f32 + (sx as f32 + 0.5) / SAMPLES as f32) * scale;
+                    let uy = (y as f32 + (sy as f32 + 0.5) / SAMPLES as f32) * scale;
+                    if let Some(color) = theme::mark_color_at(ux, uy) {
+                        inside += 1;
+                        sum[0] += u32::from(color.r());
+                        sum[1] += u32::from(color.g());
+                        sum[2] += u32::from(color.b());
                     }
                 }
             }
-            let index = (y * size + x) * 4;
-            rgba[index..index + 4].copy_from_slice(&color);
+            if inside == 0 {
+                continue;
+            }
+            let index = (y * SIZE + x) * 4;
+            for channel in 0..3 {
+                rgba[index + channel] = ((sum[channel] + inside / 2) / inside) as u8;
+            }
+            rgba[index + 3] = ((inside * 255 + total / 2) / total) as u8;
         }
     }
     egui::IconData {
         rgba,
-        width: size as u32,
-        height: size as u32,
+        width: SIZE as u32,
+        height: SIZE as u32,
     }
-}
-
-fn rounded_rect_contains(
-    px: f32,
-    py: f32,
-    x0: f32,
-    y0: f32,
-    x1: f32,
-    y1: f32,
-    radius: f32,
-) -> bool {
-    if px < x0 || px > x1 || py < y0 || py > y1 {
-        return false;
-    }
-    let cx = px.clamp(x0 + radius, x1 - radius);
-    let cy = py.clamp(y0 + radius, y1 - radius);
-    let dx = px - cx;
-    let dy = py - cy;
-    dx * dx + dy * dy <= radius * radius
 }
 
 fn main() {
@@ -226,6 +210,23 @@ mod tests {
 
     fn parse(args: &[&str]) -> Result<ParsedArgs, String> {
         parse_args(args.iter().map(|arg| (*arg).to_string()))
+    }
+
+    #[test]
+    fn icon_is_256_square_with_transparent_corners_and_a_lime_top_right_key() {
+        let icon = make_icon();
+        assert_eq!(icon.width, 256);
+        assert_eq!(icon.height, 256);
+        assert_eq!(icon.rgba.len(), 256 * 256 * 4);
+        assert_eq!(icon.rgba[3], 0, "top-left corner pixel is outside the tile");
+        let pixel = |x: usize, y: usize| {
+            let index = (y * 256 + x) * 4;
+            &icon.rgba[index..index + 4]
+        };
+        // Centre of the top-right key: 71 of 108 units on both axes.
+        let centre = pixel(168, 68);
+        assert_eq!(&centre[..3], &[0xDA, 0xFA, 0x9C]);
+        assert_eq!(centre[3], 255);
     }
 
     #[test]

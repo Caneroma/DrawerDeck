@@ -7,6 +7,7 @@
 
 use std::fs::OpenOptions;
 use std::io::Write;
+use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, SyncSender, sync_channel};
@@ -79,6 +80,7 @@ pub struct HostInfo {
     pub ttl_secs: u64,
     pub refresh_secs: u64,
     pub initial_uri: String,
+    pub bind: SocketAddr,
     pub bind_is_loopback: bool,
     pub port: u16,
     pub dev: bool,
@@ -322,6 +324,7 @@ async fn run_host(
         ttl_secs,
         refresh_secs: interval.as_secs(),
         initial_uri,
+        bind: local_addr,
         bind_is_loopback,
         port,
         dev,

@@ -108,9 +108,9 @@ pub fn display_address(raw: Option<&str>) -> String {
 /// Mode chip text, matching the CLI panel wording.
 pub fn mode_label(dev: bool) -> &'static str {
     if dev {
-        "Development — simulated usage, sensors, and input"
+        "Development: simulated usage, sensors, and input"
     } else {
-        "Live — real providers and PC sensors"
+        "Live: real providers and PC sensors"
     }
 }
 
@@ -442,10 +442,10 @@ mod tests {
 
     #[test]
     fn mode_labels_distinguish_live_and_development() {
-        assert_eq!(mode_label(false), "Live — real providers and PC sensors");
+        assert_eq!(mode_label(false), "Live: real providers and PC sensors");
         assert_eq!(
             mode_label(true),
-            "Development — simulated usage, sensors, and input"
+            "Development: simulated usage, sensors, and input"
         );
     }
 
