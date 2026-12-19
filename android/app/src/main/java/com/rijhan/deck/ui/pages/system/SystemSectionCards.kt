@@ -27,17 +27,23 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.rijhan.deck.ui.components.DeckCard
 import com.rijhan.deck.ui.components.DeckMicroLabel
 import com.rijhan.deck.ui.components.Meter
 import com.rijhan.deck.ui.theme.DeckDanger
+import com.rijhan.deck.ui.theme.DeckFaintMuted
 import com.rijhan.deck.ui.theme.DeckHairline
 import com.rijhan.deck.ui.theme.DeckMonoNumeric
 import com.rijhan.deck.ui.theme.DeckMonoSmall
 import com.rijhan.deck.ui.theme.DeckMuted
+import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckText
 import com.rijhan.deck.ui.theme.DeckWarning
@@ -148,7 +154,14 @@ private fun SectionRowItem(row: SectionRow) {
             horizontalArrangement = Arrangement.spacedBy(DeckSpacing.md),
         ) {
             Text(
-                text = row.label,
+                text = row.note?.let { note ->
+                    buildAnnotatedString {
+                        append(row.label)
+                        withStyle(SpanStyle(color = DeckFaintMuted)) {
+                            append(" $note")
+                        }
+                    }
+                } ?: AnnotatedString(row.label),
                 style = MaterialTheme.typography.bodyMedium,
                 color = DeckMuted,
                 maxLines = 2,
@@ -168,9 +181,16 @@ private fun SectionRowItem(row: SectionRow) {
             Meter(
                 usedPercent = percent,
                 modifier = Modifier.fillMaxWidth(),
+                colorOverride = row.meterLevel?.let { meterLevelColor(it) },
             )
         }
     }
+}
+
+internal fun meterLevelColor(level: MeterLevel): Color = when (level) {
+    MeterLevel.NORMAL -> DeckPrimary
+    MeterLevel.WARM -> DeckWarning
+    MeterLevel.HOT -> DeckDanger
 }
 
 /**
@@ -219,7 +239,7 @@ internal fun OtherSensorsCard(
         if (expanded) {
             groups.forEach { group ->
                 DeckMicroLabel(
-                    text = group.section.title(),
+                    text = group.title,
                     modifier = Modifier.padding(top = DeckSpacing.sm),
                 )
                 SectionRowList(rows = group.rows)

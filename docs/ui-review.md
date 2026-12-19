@@ -136,6 +136,11 @@ Macros are a grid of square keys, sized by `macroGridSpec`:
 - Essentials come first: CPU (load with the sparkline, and the package or Tctl temperature), GPU
   (only when the host reports GPU data), Memory, Storage (one meter per volume, and the hottest drive
   temperature) and Network (down and up rates). The footer shows host name, OS and uptime.
+- Storage tidies the mounts: pseudo and transient mounts (`/tmp`, `/run`, `/snap`, `/dev`, `/sys`,
+  `/proc`, docker and container stores, AppImage `/.mount_` paths) and volumes under 1 GiB are hidden.
+  Volumes with the same total and used bytes are one filesystem and show once, under the shortest
+  mount path, with a `+N more mounts` note. Hidden and merged mounts are listed under Other volumes.
+  Storage meters are lime, amber from 85 percent and red from 95 percent.
 - Each sensor is assigned to a hardware section by `classifySensor`, which reads the lower-cased
   group and label text. Fans go to CPU or GPU when their label says so, and to Cooling otherwise.
 - Every other sensor sits in one collapsed "Other sensors" card with its count. Expanded, it lists the

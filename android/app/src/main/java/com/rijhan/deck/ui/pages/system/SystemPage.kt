@@ -221,6 +221,12 @@ private fun CpuCard(
                 maxLines = 1,
             )
         }
+        CpuSparkline(
+            history = history,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (isLandscape) SparklineHeightLandscape else SparklineHeightPortrait),
+        )
         if (!hasTemperatureSensors) {
             Text(
                 text = "No temperature or fan sensors reported. " +
@@ -229,12 +235,6 @@ private fun CpuCard(
                 color = DeckMuted,
             )
         }
-        CpuSparkline(
-            history = history,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(if (isLandscape) SparklineHeightLandscape else SparklineHeightPortrait),
-        )
     }
 }
 

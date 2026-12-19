@@ -294,7 +294,8 @@ class SystemSectionsTest {
         assertEquals(sensors.map { it.id }.sorted(), sensorIds.sorted())
         assertEquals(sensorIds.size, sensorIds.toSet().size)
 
-        val diskRows = view.primary.flatMap { it.rows }.count { it.source is RowSource.Disk }
+        val diskRows = (view.primary.flatMap { it.rows } + view.other.flatMap { it.rows })
+            .count { it.source is RowSource.Disk }
         assertEquals(m, diskRows)
 
         val derivedRows = view.primary.flatMap { it.rows }.count { it.source == RowSource.Derived }
@@ -388,6 +389,190 @@ class SystemSectionsTest {
         assertEquals("Up 1m", buildFooter("", "  ", 60L).text)
         assertEquals("deck · Up 1h", buildFooter(" deck ", "", 3_600L).text)
         assertEquals("Windows 11 · Up 0m", buildFooter("", "Windows 11", 0L).text)
+    }
+
+    private fun gibBytes(value: Double): Long = (value * gib).toLong()
+
+    private fun mountOf(mount: String, usedBytes: Long, totalBytes: Long): DiskUsage =
+        DiskUsage.newBuilder()
+            .setMount(mount)
+            .setUsedBytes(usedBytes)
+            .setTotalBytes(totalBytes)
+            .build()
+
+    /** The disk list a real Linux host reported: btrfs subvolumes, a boot partition and two AppImage mounts. */
+    private fun realHostDisks(): List<DiskUsage> {
+        val btrfsUsed = gibBytes(218.6)
+        val btrfsTotal = gibBytes(476.4)
+        val subvolumes = listOf("/", "/srv", "/root", "/home", "/var/cache", "/var/tmp", "/var/log")
+            .map { mountOf(it, btrfsUsed, btrfsTotal) }
+        return subvolumes + listOf(
+            mountOf("/boot/efi", usedBytes = 0L, totalBytes = gibBytes(0.5)),
+            mountOf("/tmp/.mount_deckAb12Xy/", usedBytes = gibBytes(2.0), totalBytes = gibBytes(2.0)),
+            mountOf("/tmp/.mount_deckCd34Zq/", usedBytes = gibBytes(1.2), totalBytes = gibBytes(1.2)),
+        )
+    }
+
+    @Test
+    fun realHostMountsCollapseToOneRootVolumeWithTheRestHidden() {
+        val disks = realHostDisks()
+        val view = classifyVolumes(disks)
+
+        assertEquals(listOf("/"), view.primary.map { it.volume.value.mount })
+        assertEquals(6, view.primary.single().mergedCount)
+        assertEquals(
+            listOf(
+                "/srv",
+                "/root",
+                "/home",
+                "/var/cache",
+                "/var/tmp",
+                "/var/log",
+                "/boot/efi",
+                "/tmp/.mount_deckAb12Xy/",
+                "/tmp/.mount_deckCd34Zq/",
+            ),
+            view.hidden.map { it.value.mount },
+        )
+        assertEquals(disks.size, view.primary.size + view.hidden.size)
+    }
+
+    @Test
+    fun realHostSnapshotShowsOneStorageRowWithNoteAndOtherVolumesGroup() {
+        val view = buildSections(snapshot(disks = realHostDisks()))
+
+        val storage = view.primary.single { it.section == HardwareSection.STORAGE }
+        val row = storage.rows.single()
+        assertEquals("/", row.label)
+        assertEquals("+6 more mounts", row.note)
+        assertEquals("218.6 GiB of 476.4 GiB", row.value)
+        assertEquals(MeterLevel.NORMAL, row.meterLevel)
+        assertEquals(46.0, row.usedPercent ?: -1.0, 0.0)
+
+        val group = view.other.single { it.title == "Other volumes" }
+        assertEquals(HardwareSection.STORAGE, group.section)
+        assertEquals(9, group.rows.size)
+        assertTrue(group.rows.all { it.usedPercent == null && it.meterLevel == null })
+        assertEquals("/boot/efi", group.rows[6].label)
+        assertEquals("0.0 GiB of 0.5 GiB", group.rows[6].value)
+    }
+
+    @Test
+    fun everyDiskAppearsExactlyOnceAcrossPrimaryAndOtherVolumes() {
+        val disks = realHostDisks()
+        val view = buildSections(snapshot(disks = disks))
+
+        val indexes = (view.primary.flatMap { it.rows } + view.other.flatMap { it.rows })
+            .mapNotNull { (it.source as? RowSource.Disk)?.index }
+        assertEquals(disks.indices.toList(), indexes.sorted())
+    }
+
+    @Test
+    fun pseudoAndTransientMountsAreHiddenWholePathSegmentsOnly() {
+        val hiddenMounts = listOf(
+            "/tmp",
+            "/tmp/.mount_x/",
+            "/run/user/1000",
+            "/snap/core22/1",
+            "/var/lib/docker/overlay2",
+            "/var/lib/containers/storage",
+            "/dev/shm",
+            "/sys/fs/cgroup",
+            "/proc",
+            "/home/user/.mount_app",
+        )
+        hiddenMounts.forEach { mount ->
+            val view = classifyVolumes(listOf(mountOf(mount, gibBytes(10.0), gibBytes(20.0))))
+            assertTrue(mount, view.primary.isEmpty())
+            assertEquals(mount, listOf(mount), view.hidden.map { it.value.mount })
+        }
+
+        val keptMounts = listOf("/", "/home", "/developer", "/devdata", "/system", "/var/lib/dockerfiles")
+        keptMounts.forEach { mount ->
+            val view = classifyVolumes(listOf(mountOf(mount, gibBytes(10.0), gibBytes(20.0))))
+            assertEquals(mount, listOf(mount), view.primary.map { it.volume.value.mount })
+            assertTrue(mount, view.hidden.isEmpty())
+        }
+    }
+
+    @Test
+    fun volumesUnderOneGibAreHiddenIncludingReadOnlyImages() {
+        val cases = listOf(
+            Triple("/boot", gibBytes(0.5), gibBytes(0.2)),
+            Triple("/snap-like-image", gibBytes(0.9), gibBytes(0.9)),
+            Triple("/empty", 0L, 0L),
+        )
+        cases.forEach { (mount, total, used) ->
+            val view = classifyVolumes(listOf(mountOf(mount, used, total)))
+            assertTrue(mount, view.primary.isEmpty())
+            assertEquals(listOf(mount), view.hidden.map { it.value.mount })
+        }
+
+        val exactlyOneGib = classifyVolumes(listOf(mountOf("/exact", gibBytes(0.5), gibBytes(1.0))))
+        assertEquals(listOf("/exact"), exactlyOneGib.primary.map { it.volume.value.mount })
+    }
+
+    @Test
+    fun identicalVolumesMergeUnderTheShortestMountAndNoteTheCount() {
+        val view = classifyVolumes(
+            listOf(
+                mountOf("/data/long", gibBytes(100.0), gibBytes(200.0)),
+                mountOf("/a", gibBytes(100.0), gibBytes(200.0)),
+                mountOf("/abc", gibBytes(100.0), gibBytes(200.0)),
+                mountOf("/x", gibBytes(1.0), gibBytes(2.0)),
+            ),
+        )
+        assertEquals(listOf("/a", "/x"), view.primary.map { it.volume.value.mount })
+        assertEquals(listOf(2, 0), view.primary.map { it.mergedCount })
+        assertEquals(listOf("/data/long", "/abc"), view.hidden.map { it.value.mount })
+
+        val single = buildSections(
+            snapshot(
+                disks = listOf(
+                    mountOf("/a", gibBytes(100.0), gibBytes(200.0)),
+                    mountOf("/abc", gibBytes(100.0), gibBytes(200.0)),
+                ),
+            ),
+        ).primary.single { it.section == HardwareSection.STORAGE }.rows.single()
+        assertEquals("+1 more mount", single.note)
+    }
+
+    @Test
+    fun primaryVolumesAreLargestFirst() {
+        val view = classifyVolumes(
+            listOf(
+                mountOf("/small", gibBytes(99.0), gibBytes(100.0)),
+                mountOf("/big", gibBytes(10.0), gibBytes(300.0)),
+                mountOf("/mid", gibBytes(10.0), gibBytes(200.0)),
+            ),
+        )
+        assertEquals(listOf("/big", "/mid", "/small"), view.primary.map { it.volume.value.mount })
+    }
+
+    @Test
+    fun volumeMeterLevelUsesThe85And95Thresholds() {
+        assertEquals(MeterLevel.NORMAL, volumeMeterLevel(84.9))
+        assertEquals(MeterLevel.WARM, volumeMeterLevel(85.0))
+        assertEquals(MeterLevel.WARM, volumeMeterLevel(94.9))
+        assertEquals(MeterLevel.HOT, volumeMeterLevel(95.0))
+        assertEquals(MeterLevel.NORMAL, volumeMeterLevel(Double.NaN))
+    }
+
+    @Test
+    fun hotVolumeGetsAHotMeterLevelWhileHiddenVolumesNeverHaveMeters() {
+        val view = buildSections(
+            snapshot(
+                disks = listOf(
+                    mountOf("/", gibBytes(96.0), gibBytes(100.0)),
+                    mountOf("/tmp/.mount_app/", gibBytes(1.0), gibBytes(1.0)),
+                ),
+            ),
+        )
+        val row = view.primary.single { it.section == HardwareSection.STORAGE }.rows.single()
+        assertEquals(MeterLevel.HOT, row.meterLevel)
+        val hidden = view.other.single { it.title == "Other volumes" }.rows.single()
+        assertNull(hidden.usedPercent)
+        assertNull(hidden.meterLevel)
     }
 
     private fun primaryTemperature(section: HardwareSection, sensors: List<HardwareSensor>): HardwareSensor? =
