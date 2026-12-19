@@ -267,10 +267,16 @@ QR; there is no re-pair flow without Forget.
   waits without an artificial timeout after `PairPending` while the PC user decides.
 - **Windows protection relies on user-profile ACLs.** DPAPI/CNG protection for the host key
   and Authenticode code signing are future hardening, not present.
-- **Windows input limits.** `SendInput` cannot inject into the secure desktop (UAC/lock
-  screen), elevated windows (UIPI), or some games/protected apps. There are no anti-cheat or
-  game input guarantees. Only Windows has a real input backend; non-Windows real mode uses
-  an unsupported sink (dev mode records mock input).
+- **Input backend limits.** On Windows, `SendInput` cannot inject into the secure desktop
+  (UAC/lock screen), elevated windows (UIPI), or some games/protected apps. On Linux real
+  mode creates `/dev/uinput` virtual mouse and keyboard devices; this requires write access
+  to `/dev/uinput` (for example a udev ACL or the `input` group) and otherwise falls back to
+  an unsupported sink. No root is required with that access. Virtual uinput devices work
+  system-wide under KDE Wayland and X11 at the compositor level (locked sessions or
+  exclusive grabs may still block). `--dev` records mock input and never opens uinput.
+  Linux text input supports printable ASCII plus newline/tab only (uinput has no Unicode
+  codepoint event); non-ASCII text is rejected. There are no anti-cheat or game input
+  guarantees.
 - **Touchpad drag-lock release is not guaranteed on disconnect.** Leaving the Touchpad page
   or switching tabs while still connected sends a left-button-up, but if the connection drops
   or the app is killed mid-drag, inputs are no longer accepted by the controller/transport and
@@ -308,5 +314,7 @@ QR; there is no re-pair flow without Forget.
   Android device behavior (camera/ML Kit, Keystore, foreground service, DataStore), real
   provider endpoints, and Windows LHM have not been smoke-tested in this environment. Linux
   native `/sys/class/hwmon` and `nvidia-smi` parsing are covered by fake-sysfs/fixture tests
-  only; live laptop sensor display is not verified by the automated suite. See
+  only; live laptop sensor display is not verified by the automated suite. Linux
+  `/dev/uinput` input is covered by pure mapping/ASCII-encoder unit tests only; live
+  virtual-device injection is not verified by the automated suite. See
   [smoke-test.md](smoke-test.md).

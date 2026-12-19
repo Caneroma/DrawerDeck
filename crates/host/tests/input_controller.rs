@@ -1,8 +1,10 @@
 use std::sync::Arc;
 
+#[cfg(not(any(windows, target_os = "linux")))]
+use deck_host::input::platform_sink;
 use deck_host::input::{
     InputCall, InputController, InputError, InputSink, MockInputSink, UnsupportedInputSink,
-    platform_sink, validate_key, validate_text,
+    validate_key, validate_text,
 };
 use deck_protocol::{
     InputEvent, KeyChord, Modifier, MouseButton, PointerButton, PointerMove, PointerScroll,
@@ -321,9 +323,9 @@ fn validate_text_checks_utf8_byte_length() {
     ));
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 #[test]
-fn platform_sink_is_unsupported_on_non_windows() {
+fn platform_sink_is_unsupported_on_other_platforms() {
     let sink = platform_sink();
     assert_unsupported_sink(sink.as_ref());
 }
@@ -356,7 +358,7 @@ fn assert_unsupported_sink(sink: &dyn InputSink) {
     ));
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 #[test]
 fn controller_with_platform_sink_returns_unsupported_after_validation() {
     let controller = InputController::new(platform_sink());

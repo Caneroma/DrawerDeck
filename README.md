@@ -41,8 +41,13 @@ Windows, or on Linux read-only `/sys/class/hwmon` plus best-effort local `nvidia
   limitation: the host has no release-on-disconnect state). After reconnecting, tap **Left**
   once to send a left down+up and clear a stuck held button.
 - **Keyboard page:** local text buffer with Send/Backspace, special-key grid, and common
-  shortcuts. On Windows the host injects input with `SendInput`; Linux builds use an
-  unsupported sink outside `--dev`.
+  shortcuts. On Windows the host injects input with `SendInput`; on Linux it creates
+  `/dev/uinput` virtual mouse and keyboard devices (requires write access to
+  `/dev/uinput`, e.g. via a udev ACL or the `input` group; works under KDE Wayland and
+  X11). Linux text input supports printable ASCII plus newline/tab only (uinput has no
+  Unicode codepoint event), while special keys, shortcuts, and pointer input work; other
+  platforms or missing `/dev/uinput` access fall back to an unsupported sink. `--dev` uses
+  mock input.
 - **Configurable pages:** each phone stores its own tab layout (show/hide, reorder, add macro
   group pages, remove, reset; at least one page stays visible) in Android DataStore.
 - **Foreground service:** while paired, a low-importance notification keeps the connection
@@ -161,7 +166,9 @@ Not verified here:
   MSVC Build Tools), firewall, `SendInput`, live Claude/OpenCode/Antigravity endpoints, and
   LibreHardwareMonitor on Windows hardware. The GNU target type-check is not a Windows
   runtime test. Linux native sensor parsing is covered with fake sysfs and `nvidia-smi`
-  output fixtures; live sensor display was not re-tested by that automated suite.
+  output fixtures; live sensor display was not re-tested by that automated suite. Linux
+  `/dev/uinput` input is covered by pure mapping/ASCII-encoder unit tests only; live
+  virtual-device injection still needs manual smoke verification.
 - Broader Android device testing. An initial USB smoke baseline passed on a OnePlus CPH2649
   (Android 16, SDK 36) with the debug APK and Linux `deck-host --dev` over `adb reverse`:
   install/cold launch, paste-link pairing with host approval, notification permission, live

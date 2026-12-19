@@ -174,22 +174,25 @@ all fixed in the follow-up commit:
 
 ## Verification evidence
 
-- Final full `./scripts/check.sh` after native Linux hardware sensor collection and docs
-  updates: **PASSED** (exit 0). Rust fmt/clippy pass; Rust workspace tests: 142 passed
-  (7 new tests: 6 unit tests for fake-sysfs hwmon parsing/labeling/limits and NVIDIA
-  CSV/command failure/timeout, plus 1 Linux integration test for `NativeSystemSource`
-  attaching fake hwmon sensors; the prior 135 include the 8 OpenCode Go credential
-  auto-discovery tests); Windows GNU host target check
+- Final full `./scripts/check.sh` after adding the Linux `/dev/uinput` input backend and
+  docs updates: **PASSED** (exit 0). Rust fmt/clippy pass; Rust workspace tests: 152 passed
+  (10 net new: 12 pure unit tests in `input/linux.rs` for key/modifier/button mapping,
+  scroll direction, chord ordering, and US-layout ASCII text encoding/rejection, while the
+  two non-Windows platform-sink tests are now gated to non-Windows/non-Linux platforms so
+  tests never open `/dev/uinput`; the prior 142 included the hwmon/nvidia-smi sensor tests,
+  and 8 OpenCode Go credential auto-discovery tests); Windows GNU host target check
   (`cargo check -p deck-host --target x86_64-pc-windows-gnu`, mingw 16.2.0, including
-  bundled SQLite via `rusqlite`): passed; Android JVM tests (`:app:testDebugUnitTest`): 130
-  passed (unchanged); Android debug APK (`:app:assembleDebug`): built at
-  `android/app/build/outputs/apk/debug/app-debug.apk` (36,128,916 bytes, SHA-256
+  bundled SQLite via `rusqlite`; `evdev` is target-Linux only and cfg-excluded): passed;
+  Android JVM tests (`:app:testDebugUnitTest`): 130 passed (unchanged); Android debug APK
+  (`:app:assembleDebug`): built at `android/app/build/outputs/apk/debug/app-debug.apk`
+  (36,128,916 bytes, SHA-256
   `2cb6c31890e05a82d474b637bfef3bc8da2c22df2037d08b86f2a9b441a17aef`, unchanged). The full
   check log was captured and the script exited 0. No on-device, Windows-runtime, Windows
-  LHM/hardware, or live laptop sensor-display verification was part of that automated wave;
-  the caveats below still apply. Linux hwmon/nvidia-smi behavior is covered by fake sysfs
-  and fixture command tests only, and real OpenCode Go payload validation still depends on
-  the user's credentials and network.
+  LHM/hardware, live laptop sensor-display, or live Linux `/dev/uinput` virtual-device
+  injection verification was part of that automated wave; the caveats below still apply.
+  Linux hwmon/nvidia-smi behavior is covered by fake sysfs and fixture command tests only,
+  Linux uinput behavior by pure mapping/encoder tests only, and real OpenCode Go payload
+  validation still depends on the user's credentials and network.
 - CLI smoke: `cargo run -q -p deck-host -- --help`; dev loopback smoke (plain and with
   `--advertise`) confirms panel output, raw QR/link, and the loopback warning; exit 124 from
   `timeout` is expected. Unit tests cover wrapping, wide Unicode, long values, mode labels,
@@ -221,7 +224,8 @@ state:
 
 Not covered by that smoke run: camera/ML Kit QR scanning (pairing used the paste-link flow),
 same-LAN pairing (USB `adb reverse` was used), actual touchpad/keyboard effect on the PC
-(`--dev` uses a mock input sink and Linux uses the unsupported sink), reconnect after host
+(that run used `--dev` mock input; Linux real mode now injects via `/dev/uinput` when
+writable and still needs live smoke verification), reconnect after host
 loss/restart, rotation/large-font/landscape visual checks, real provider/LHM/Keystore-verified
 credentials, and any Windows runtime/terminal behavior. Those remain hardware checks below.
 
@@ -237,6 +241,8 @@ credentials, and any Windows runtime/terminal behavior. Those remain hardware ch
   interaction, and the 240s refreshed-code panel are not smoke-tested end-to-end. Raw QR blocks
   and pairing URIs naturally exceed 80 columns.
 - **Native Windows MSVC build/runtime** and real provider/LHM/SendInput/hardware behavior
-  remain unverified; the Windows GNU target check is a type-check, not a runtime test.
+  remain unverified; the Windows GNU target check is a type-check, not a runtime test. Live
+  Linux `/dev/uinput` virtual-device input is covered by pure mapping/encoder unit tests
+  only and needs on-device smoke verification.
 - Manual hardware steps are listed in [smoke-test.md](smoke-test.md), including the Task 16
   visual checklist.

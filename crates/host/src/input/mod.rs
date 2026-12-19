@@ -1,11 +1,15 @@
 //! Input event validation, dispatch, and platform input injection.
 
+#[cfg(target_os = "linux")]
+mod linux;
 mod mock;
 #[cfg(windows)]
 mod windows;
 
 use std::sync::Arc;
 
+#[cfg(target_os = "linux")]
+pub use linux::LinuxUinputSink;
 pub use mock::{InputCall, MockInputSink};
 #[cfg(windows)]
 pub use windows::WindowsInputSink;
@@ -160,7 +164,7 @@ pub struct UnsupportedInputSink;
 impl UnsupportedInputSink {
     fn unsupported<T>() -> Result<T, InputError> {
         Err(InputError::Unsupported(
-            "system input is only implemented on Windows".to_string(),
+            "system input requires Windows SendInput or Linux /dev/uinput access".to_string(),
         ))
     }
 }
@@ -194,7 +198,16 @@ pub fn platform_sink() -> Arc<dyn InputSink> {
 }
 
 /// Returns the native input sink for the current platform.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub fn platform_sink() -> Arc<dyn InputSink> {
+    match LinuxUinputSink::new() {
+        Ok(sink) => Arc::new(sink),
+        Err(_) => Arc::new(UnsupportedInputSink),
+    }
+}
+
+/// Returns the native input sink for the current platform.
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn platform_sink() -> Arc<dyn InputSink> {
     Arc::new(UnsupportedInputSink)
 }

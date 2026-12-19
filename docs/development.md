@@ -86,8 +86,11 @@ The script never installs toolchains or modifies SDKs. Passing the GNU target **
 is not a native Windows build or runtime test: the MSVC release build/run, Windows Firewall,
 `SendInput` behavior, real provider endpoints, Windows LHM, and Android hardware remain
 unverified here. Linux native hwmon/nvidia-smi collection is covered by fake-sysfs and
-fixture tests, not by live laptop sensor display in the automated suite. On Windows with
-MSVC, build natively with `cargo build -p deck-host --release`.
+fixture tests, not by live laptop sensor display in the automated suite. The `evdev`
+dependency is target-Linux only, so it is cfg-excluded from that Windows check; Linux
+`/dev/uinput` input mapping/encoder is covered by pure unit tests, while live virtual-device
+injection needs manual smoke verification. On Windows with MSVC, build natively with
+`cargo build -p deck-host --release`.
 
 `scripts/check.sh`:
 
@@ -136,7 +139,11 @@ MSVC, build natively with `cargo build -p deck-host --release`.
     process-tree kill, output tail bounds/UTF-8, recent-run truncation, ordered watch
     transitions.
   - `input_controller.rs`: dispatch of all input kinds/in order, boundary validation,
-    non-echoing errors, unsupported sink, platform sink behavior.
+    non-echoing errors, unsupported sink, and platform-sink behavior on platforms with no
+    native backend (Linux tests avoid opening `/dev/uinput`). Unit tests in `input/linux.rs`
+    cover pure Linux uinput mappings: logical keys, modifiers, buttons, scroll direction,
+    chord ordering, and US-layout ASCII text encoding/rejection; they never create virtual
+    devices or emit events.
   - `config_examples.rs`: parses `examples/config.example.toml` through `HostConfig` and loads
     `examples/macros.example.toml` through `MacroRegistry`, asserting example values and
     defaults.
@@ -163,16 +170,19 @@ type-checked by `assembleDebug` but not instrumented on-device here.
 
 **Dev mode and fakes:** `--dev` wires `MockUsageAdapter` (deterministic, clearly labeled
 simulated), `MockSystemSource` (simulated sensors), and `MockInputSink`, so the full host
-works on Linux without Windows or real credentials. Without `--dev` on Linux, the host
-reads real `/sys/class/hwmon` sensors and best-effort local `nvidia-smi`; system tests
-inject a fake hwmon root / disable `nvidia-smi` so they never depend on host sensors. Host
-integration tests use real TLS on loopback with generated device keys and temp data
-directories.
+works on Linux without Windows/UInput access or real credentials. Without `--dev` on Linux,
+the host reads real `/sys/class/hwmon` sensors, runs best-effort local `nvidia-smi`, and
+creates `/dev/uinput` virtual mouse/keyboard devices when `/dev/uinput` is writable
+(otherwise it falls back to `UnsupportedInputSink`). System tests inject a fake hwmon root /
+disable `nvidia-smi` so they never depend on host sensors; input tests are pure mappings
+and never open uinput. Host integration tests use real TLS on loopback with generated
+device keys and temp data directories.
 
 **Unverified on hardware:** real device/emulator UI, camera/ML Kit scanning, Android
 Keystore signing, DataStore, foreground service behavior, Windows MSVC build/run, firewall,
-`SendInput`, real provider endpoints, Windows LHM, and live Linux sensor display on real
-hardware (covered by fake sysfs/CSV fixtures only). See [smoke-test.md](smoke-test.md).
+`SendInput`, real provider endpoints, Windows LHM, live Linux sensor display, and live Linux
+`/dev/uinput` virtual-device input on real hardware (Linux mappings/encoder are covered by
+pure unit tests only). See [smoke-test.md](smoke-test.md).
 
 ## Architecture summary and key decisions
 
@@ -212,8 +222,13 @@ hardware (covered by fake sysfs/CSV fixtures only). See [smoke-test.md](smoke-te
   process trees on timeout (Unix process group SIGKILL; Windows `taskkill /T /F`), and keeps
   20 recent runs ordered newest-first.
 - **Input:** validated `InputEvent` messages; `InputSink` abstraction with `MockInputSink`
-  (dev/tests), `UnsupportedInputSink` (non-Windows real), and `WindowsInputSink` (`SendInput`
-  for pointer buttons/move/scroll, key chords, and UTF-16 text). Fire-and-forget, unlogged.
+  (dev/tests), `UnsupportedInputSink` (fallback/other platforms), `WindowsInputSink`
+  (`SendInput` for pointer buttons/move/scroll, key chords, and UTF-16 text), and Linux
+  `LinuxUinputSink` (`/dev/uinput` virtual relative mouse + keyboard: pointer
+  buttons/move/scroll, key chords, and US-layout printable ASCII/newline/tab text via a
+  background worker; SYN_REPORT-terminated batches; non-ASCII text rejected). Fire-and-forget,
+  unlogged (typed text and keys are never logged). The `evdev` crate is a target-Linux
+  dependency only.
 - **Android:** native Compose app. `DeckApplication` owns `DeckController`, page store, and
   notification channel. `DeckConnection` (OkHttp WebSocket, pinned TLS, reconnect with full
   jitter backoff 500 ms..10 s, address rotation) emits state/events; `DeckController` is a

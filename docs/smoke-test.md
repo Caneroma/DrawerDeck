@@ -189,8 +189,16 @@ from its output).
 - [ ] Multiple phones (if available) watching pages independently receive events without
       cross-talk; one device's requested scopes gate what it can request.
 
-## 10. Touchpad gestures and input (Windows)
+## 10. Touchpad gestures and input (Windows SendInput / Linux uinput)
 
+- [ ] **Linux real mode:** confirm `[ -w /dev/uinput ]` succeeds (udev ACL or `input` group;
+      no root needed) before starting `deck-host` without `--dev`. After pairing, confirm
+      `/proc/bus/input/devices` lists `Deck Virtual Mouse` and `Deck Virtual Keyboard`; the
+      virtual devices disappear when the host exits. If `/dev/uinput` is not writable, the
+      host still starts and input is a no-op/unsupported without crashing.
+- [ ] **Linux:** pointer move/click/scroll/drag works under KDE Wayland (and X11) at the
+      compositor level; confirm scroll direction matches logical semantics (two-finger drag
+      down scrolls down/up as expected) and elevated/locked sessions may still block input.
 - [ ] One-finger drag moves the PC pointer with correct direction/relative scaling.
 - [ ] One-finger tap clicks left; two-finger tap clicks right; Left/Right buttons work.
 - [ ] Two-finger drag scrolls vertically/horizontally with expected direction; a gesture
@@ -208,8 +216,11 @@ from its output).
 
 ## 11. Keyboard input
 
-- [ ] Typing in the text field and tapping **Send** injects the whole buffer as Unicode text
-      into the focused PC app and clears the buffer; IME Send action does the same.
+- [ ] Typing in the text field and tapping **Send** injects the whole buffer as text into
+      the focused PC app and clears the buffer; IME Send action does the same. On Windows
+      this supports Unicode/UTF-16; on Linux it supports printable ASCII plus newline/tab
+      only (US layout, with Shift for uppercase/symbols) and rejects non-ASCII characters
+      such as accents/emoji without partial input.
 - [ ] **Backspace** edits the local buffer while non-empty; when empty it sends a host
       backspace. Emoji/multi-byte characters delete as whole code points in the buffer.
 - [ ] Empty buffer cannot Send; oversized text (>4096 UTF-8 bytes) is rejected/does not
@@ -217,9 +228,12 @@ from its output).
 - [ ] Special keys grid (Esc, Tab, Enter, Backspace, Delete, Home, End, PgUp, PgDn, arrows)
       work in a desktop text editor/browser.
 - [ ] Shortcut row (Copy, Paste, Cut, Undo, Redo, Select All, Save, Find, Alt+Tab) performs
-      the expected actions on ordinary desktop apps (with Ctrl on Windows).
-- [ ] Verify known UIPI limits: input does not target elevated windows or UAC/secure desktop
-      (expected limitation; document actual behavior, do not treat as a bug unless different).
+      the expected actions on ordinary desktop apps (with Ctrl on Windows and Linux; Linux
+      also maps Meta shortcuts). Verify Linux multi-character text sends arrive in order
+      and fast typing is not dropped (background worker paces keys).
+- [ ] Verify known UIPI limits on Windows (input does not target elevated windows or
+      UAC/secure desktop) and Linux compositor/locked-session limits (expected limitations;
+      document actual behavior, do not treat as a bug unless different).
 
 ## 12. Pages sheet and layout persistence
 

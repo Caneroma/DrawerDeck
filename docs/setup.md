@@ -10,9 +10,11 @@ the security model and limitations see [security.md](security.md).
 > `scripts/check.sh`. The native Windows MSVC release build and runtime, real provider
 > endpoints, LibreHardwareMonitor, Windows Firewall/SendInput, and real Android device
 > behavior have **not** been verified on Windows/Android hardware there. The Linux dev host,
-> Linux native hwmon/nvidia-smi collection (via fake sysfs/fixture tests), Rust tests,
-> Android JVM tests, and debug APK build are verified. Treat the steps below as the intended
-> procedure and record results in [smoke-test.md](smoke-test.md).
+> Linux native hwmon/nvidia-smi collection (via fake sysfs/fixture tests) and Linux
+> `/dev/uinput` input mapping/encoder unit tests, Rust tests, Android JVM tests, and debug
+> APK build are verified. Live Linux `/dev/uinput` virtual-device input still needs manual
+> smoke verification. Treat the steps below as the intended procedure and record results in
+> [smoke-test.md](smoke-test.md).
 >
 > Phone↔PC traffic stays on the LAN with no Deck relay or account service; the PC host makes
 > outbound HTTPS requests to the configured Claude/OpenCode provider APIs (plus optional
@@ -108,7 +110,11 @@ Behavior notes:
   non-loopback IPv4 interface addresses on the bound port; uses real
   Claude/OpenCode/Antigravity adapters, native system telemetry (plus optional LHM on any
   platform, native Linux `/sys/class/hwmon` + best-effort `nvidia-smi` sensors on Linux), and
-  the platform input sink (Windows `SendInput`; other platforms unsupported).
+  the platform input sink: Windows `SendInput`; Linux `/dev/uinput` virtual mouse and
+  keyboard devices when the user has write access to `/dev/uinput` (otherwise an unsupported
+  no-op sink), working system-wide under KDE Wayland and X11; other platforms unsupported.
+  Linux text input supports printable ASCII plus newline/tab only (uinput has no Unicode
+  codepoint event), while special keys, shortcuts, and pointer input work.
 - **`--dev` (or `host.dev = true` in config):** forces simulated usage, system telemetry
   (including mock sensor values), and `MockInputSink`; if no `--bind` is given and the config bind is still the default
   `0.0.0.0:47653`, it binds `127.0.0.1:47653`. A loopback bind advertises only the loopback
@@ -450,8 +456,16 @@ loopback or adb reverse; for a physical phone use `--bind 0.0.0.0:47653` (and
   reported."
 - **Input does nothing on Windows:** clicks/keys only work on ordinary desktop windows; UIPI
   blocks elevated windows, and the secure desktop (UAC/lock screen) is not reachable. Confirm
-  the device was granted `input control` at pairing. Non-Windows real mode has no input
-  backend.
+  the device was granted `input control` at pairing.
+- **Input does nothing on Linux:** real mode (without `--dev`) needs write access to
+  `/dev/uinput` for the user running `deck-host` (`[ -w /dev/uinput ]` should succeed; grant
+  it with a udev ACL or `input` group membership, then restart the host). Without access the
+  host falls back to an unsupported no-op sink. Check `/proc/bus/input/devices` for
+  `Deck Virtual Mouse` and `Deck Virtual Keyboard` after startup, and confirm the paired
+  device has `input control` scope. `--dev` always uses mock input. Linux text input is
+  printable ASCII plus newline/tab only; non-ASCII characters are rejected (special keys
+  and shortcuts still work). Virtual uinput devices work under KDE Wayland and X11 at the
+  compositor level; secure/locked sessions or exclusive grabs may still block input.
 - **Camera scanner unavailable:** grant camera permission in Android settings, or use **Paste
   pairing link** as a fallback.
 - **Notification missing on Android 13+:** allow notifications for Deck; the foreground
