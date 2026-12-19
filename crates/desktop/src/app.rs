@@ -10,46 +10,42 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, Layout, Margin, Rect, RichText, Sense, Stroke, pos2, vec2,
+    self, Align, Color32, CornerRadius, Key, KeyboardShortcut, Layout, Margin, Modifiers, Rect,
+    RichText, Sense, Stroke, ViewportCommand, pos2, vec2,
 };
 
 use crate::checks::ChecksCard;
+use crate::devices_card::{self, DeviceAction, DevicesState, RemovalState};
 use crate::helpers::{
-    PairedDevice, QrLayout, QrMatrix, access_labels, format_paired_date, load_paired_devices,
-    mode_label, plan_qr_layout,
+    QrLayout, QrMatrix, access_labels, load_paired_devices, mode_label, plan_qr_layout,
 };
 use crate::host::{HostEvent, HostInfo, HostRuntime, LaunchConfig, UiApproval};
+use crate::settings_card::SettingsCard;
 use crate::theme::{
-    self, AMBER, AMBER_EDGE, AMBER_WASH, BODY, CREAM, DANGER, DANGER_EDGE, INK, LIME, MUTED,
-    SUCCESS, WELL, display,
+    self, AMBER, AMBER_EDGE, AMBER_WASH, BODY, CREAM, DANGER, DANGER_EDGE, INK, LIME, MUTED, WELL,
+    display,
 };
 use crate::widgets::{
-    Tone, brand_mark, card, count_badge, detail_row, loopback_banner, micro_label, mode_chip,
-    muted_wrapped, pill_button, remaining_column, section_title, status_dot, status_pill, step_row,
-    well_text, well_text_selectable,
+    Tone, brand_mark, card, detail_row, loopback_banner, micro_label, mode_chip, muted_wrapped,
+    pill_button, remaining_column, section_title, status_dot, status_pill, step_row, well_text,
+    well_text_selectable,
 };
 
 const REPAINT_INTERVAL: Duration = Duration::from_millis(150);
 const DEVICE_POLL_INTERVAL: Duration = Duration::from_secs(1);
 const COPIED_FEEDBACK_DURATION: Duration = Duration::from_secs(2);
 const PAIRED_FEEDBACK_DURATION: Duration = Duration::from_secs(6);
+const REMOVED_FEEDBACK_DURATION: Duration = Duration::from_secs(4);
 const CONTENT_MAX_WIDTH: f32 = 680.0;
 const OUTER_MARGIN: i8 = 16;
+const BACKGROUND_NOTE: &str =
+    "Deck Host keeps running in the background. Quit from here to stop it.";
+const STOPS_ON_CLOSE_NOTE: &str = "Closing this window stops the host.";
 
 enum Screen {
     Starting,
     Running(HostInfo),
     Error { message: String },
-}
-
-#[derive(Default)]
-struct DevicesState {
-    devices: Vec<PairedDevice>,
-    error: Option<String>,
-    last_loaded: Option<Instant>,
-    refresh_at: Option<Instant>,
-    known_ids: Vec<String>,
-    loaded_once: bool,
 }
 
 pub struct DeckApp {
@@ -66,11 +62,21 @@ pub struct DeckApp {
     copied_at: Option<Instant>,
     scroll_to_approval: bool,
     checks: ChecksCard,
+    settings: SettingsCard,
+    removal: RemovalState,
+    /// Set by Quit so the window is allowed to close instead of minimising.
+    quitting: bool,
+    /// Set after the first minimise; the footer then explains the background run.
+    background_note_shown: bool,
+    /// `--minimized` asks for the window to start minimised; sent on the first frame.
+    minimize_on_first_frame: bool,
 }
 
 impl DeckApp {
     pub fn new(cc: &eframe::CreationContext<'_>, launch: LaunchConfig) -> Self {
         theme::install(&cc.egui_ctx);
+        let settings = SettingsCard::load(&launch.data_dir);
+        let minimized = launch.minimized;
         let mut app = Self {
             launch,
             screen: Screen::Starting,
@@ -85,6 +91,11 @@ impl DeckApp {
             copied_at: None,
             scroll_to_approval: false,
             checks: ChecksCard::new(),
+            settings,
+            removal: RemovalState::default(),
+            quitting: false,
+            background_note_shown: false,
+            minimize_on_first_frame: minimized,
         };
         app.restart_host();
         app
@@ -116,6 +127,7 @@ impl DeckApp {
         self.just_paired = None;
         self.copied_at = None;
         self.scroll_to_approval = false;
+        self.removal = RemovalState::default();
 
         let (events_tx, events_rx) = channel::<HostEvent>();
         let (approvals_tx, approvals_rx) = channel::<UiApproval>();
@@ -193,6 +205,22 @@ impl DeckApp {
         {
             self.just_paired = None;
         }
+        if self
+            .removal
+            .notice
+            .as_ref()
+            .is_some_and(|(_, at)| now.duration_since(*at) >= REMOVED_FEEDBACK_DURATION)
+        {
+            self.removal.notice = None;
+        }
+        if self
+            .removal
+            .pending
+            .as_ref()
+            .is_some_and(|id| !self.devices.devices.iter().any(|device| &device.id == id))
+        {
+            self.removal.pending = None;
+        }
 
         let info = match &self.screen {
             Screen::Running(info) => Some(info),
@@ -227,6 +255,55 @@ impl DeckApp {
                     self.qr_cache = None;
                     self.screen = Screen::Error { message };
                 }
+            }
+        }
+    }
+
+    /// Ctrl+Q quits. Closing the window is cancelled and minimises it when the
+    /// keep-running setting is on; with it off, the window closes as before.
+    fn handle_window_events(&mut self, ctx: &egui::Context) {
+        if std::mem::take(&mut self.minimize_on_first_frame) {
+            ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+        }
+        let quit_shortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Q);
+        if ctx.input_mut(|input| input.consume_shortcut(&quit_shortcut)) {
+            self.request_quit(ctx);
+        }
+        let close_requested = ctx.input(|input| input.viewport().close_requested());
+        if close_requested && !self.quitting && self.settings.keep_running_on_close() {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+            self.background_note_shown = true;
+        }
+    }
+
+    fn request_quit(&mut self, ctx: &egui::Context) {
+        self.quitting = true;
+        ctx.send_viewport_cmd(ViewportCommand::Close);
+    }
+
+    fn remove_device(&mut self, device_id: &str) {
+        let name = self
+            .devices
+            .devices
+            .iter()
+            .find(|device| device.id == device_id)
+            .map(|device| device.name.clone())
+            .unwrap_or_else(|| "this phone".to_string());
+        self.removal.pending = None;
+        let result = match &self.host {
+            Some(host) => host.revoke_device(device_id),
+            None => Err("Deck Host is not running.".to_string()),
+        };
+        match result {
+            Ok(_) => {
+                self.removal.error = None;
+                self.removal.notice = Some((name, Instant::now()));
+                self.refresh_devices(false);
+            }
+            Err(error) => {
+                self.removal.notice = None;
+                self.removal.error = Some(format!("Couldn't remove {name}: {error}"));
             }
         }
     }
@@ -382,14 +459,31 @@ impl DeckApp {
             }
         }
         ui.add_space(10.0);
-        ui.vertical_centered(|ui| {
-            ui.label(
-                RichText::new("Closing this window stops the host.")
-                    .size(12.0)
-                    .color(MUTED),
-            );
-        });
+        self.footer(ui, ctx);
         ui.add_space(4.0);
+    }
+
+    fn footer(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let note = if !self.settings.keep_running_on_close() {
+            Some(STOPS_ON_CLOSE_NOTE)
+        } else if self.background_note_shown {
+            Some(BACKGROUND_NOTE)
+        } else {
+            None
+        };
+        let mut quit = false;
+        ui.vertical_centered(|ui| {
+            if pill_button(ui, "Quit Deck Host", Tone::Quiet, vec2(184.0, 40.0)).clicked() {
+                quit = true;
+            }
+            if let Some(note) = note {
+                ui.add_space(6.0);
+                ui.label(RichText::new(note).size(12.0).color(MUTED));
+            }
+        });
+        if quit {
+            self.request_quit(ctx);
+        }
     }
 
     fn render_starting(&self, ui: &mut egui::Ui) {
@@ -437,7 +531,8 @@ impl DeckApp {
         }
         self.checks.show(ui, true);
         self.pairing_card(ui, info, ctx);
-        self.devices_card(ui, info);
+        self.devices_card(ui);
+        self.settings.show(ui);
     }
 
     fn pairing_card(&mut self, ui: &mut egui::Ui, info: &HostInfo, ctx: &egui::Context) {
@@ -534,44 +629,18 @@ impl DeckApp {
         }
     }
 
-    fn devices_card(&mut self, ui: &mut egui::Ui, _info: &HostInfo) {
-        let devices = &self.devices;
-        let just_paired = self.just_paired.as_ref().map(|(name, _)| name.clone());
-        card().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                section_title(ui, "Paired devices");
-                if !devices.devices.is_empty() {
-                    count_badge(ui, devices.devices.len());
-                }
-            });
-            if let Some(name) = &just_paired {
-                ui.label(
-                    RichText::new(format!("Paired {name}"))
-                        .size(13.0)
-                        .color(SUCCESS),
-                );
+    fn devices_card(&mut self, ui: &mut egui::Ui) {
+        let just_paired = self.just_paired.as_ref().map(|(name, _)| name.as_str());
+        let action = devices_card::show(ui, &self.devices, &self.removal, just_paired);
+        match action {
+            DeviceAction::None => {}
+            DeviceAction::Ask(id) => {
+                self.removal.pending = Some(id);
+                self.removal.error = None;
             }
-            if let Some(error) = &devices.error {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(format!("Couldn't read paired devices: {error}"))
-                            .size(12.5)
-                            .color(DANGER),
-                    )
-                    .wrap(),
-                );
-            }
-            if devices.devices.is_empty() {
-                if devices.error.is_none() {
-                    muted_wrapped(ui, "No phones paired yet.");
-                }
-            } else {
-                for device in &devices.devices {
-                    device_row(ui, device);
-                }
-            }
-        });
+            DeviceAction::Cancel => self.removal.pending = None,
+            DeviceAction::Remove(id) => self.remove_device(&id),
+        }
     }
 
     fn render_error(&mut self, ui: &mut egui::Ui, message: &str, ctx: &egui::Context) {
@@ -608,7 +677,7 @@ impl DeckApp {
             self.restart_host();
         }
         if quit {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            self.request_quit(ctx);
         }
     }
 }
@@ -617,6 +686,7 @@ impl eframe::App for DeckApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.poll(&ctx);
+        self.handle_window_events(&ctx);
         // Poll timers a few times per second so refreshed QR codes, approval
         // requests, and the paired-device list show up promptly without a
         // busy loop.
@@ -794,21 +864,4 @@ fn paint_qr(painter: &egui::Painter, rect: Rect, matrix: &QrMatrix, layout: &QrL
         let rect = Rect::from_min_size(min, vec2(run.len as f32 * cell, cell));
         painter.rect_filled(rect, CornerRadius::ZERO, Color32::BLACK);
     }
-}
-
-fn device_row(ui: &mut egui::Ui, device: &PairedDevice) {
-    ui.horizontal(|ui| {
-        status_dot(ui, SUCCESS, 3.5);
-        ui.add(egui::Label::new(RichText::new(&device.name).size(14.0).color(CREAM)).truncate());
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if let Some(date) = format_paired_date(device.paired_at_ms) {
-                ui.label(
-                    RichText::new(format!("Paired {date}"))
-                        .monospace()
-                        .size(11.0)
-                        .color(MUTED),
-                );
-            }
-        });
-    });
 }

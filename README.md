@@ -81,7 +81,7 @@ This builds the portable Linux release inside Debian 11 via Docker, packages an 
 1. Launch **Deck Host**. It binds `0.0.0.0:47653`, creates its config/macros/identity in the standard data directory (`~/.local/share/deck` on Linux, `%LOCALAPPDATA%\deck` on Windows), and shows a pairing QR plus copyable `deck://pair?...` link.
 2. Allow **TCP 47653** on private networks if prompted (on Linux with UFW: `sudo ufw allow in on wlan0 to any port 47653 proto tcp`).
 3. Open the Deck Android app on the same Wi-Fi, scan the QR (or paste the link), and click **Approve** on the pairing-request card in the Deck Host window.
-4. Closing the window stops the host. Reopening it lets an already-paired phone reconnect automatically.
+4. Closing the window hides it and keeps the host running, so an already-paired phone can keep connecting. Use **Quit Deck Host** to stop it. Settings can turn background running off and start Deck Host when you sign in.
 
 Advanced/testing flags for the desktop binary: `--data-dir <PATH>`, `--bind <ADDR>`, and `--dev`. The original terminal CLI (`deck-host`) remains available for development and scripted workflows.
 

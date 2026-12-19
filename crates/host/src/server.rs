@@ -1,7 +1,7 @@
 //! TLS WebSocket server, connection handshake, pairing/authentication, and
 //! authenticated session plumbing.
 
-use std::sync::Arc;
+use std::sync::{Arc, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use deck_protocol::{
@@ -12,7 +12,7 @@ use futures_util::{SinkExt, StreamExt};
 use prost::Message as _;
 use rand::RngCore;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{Mutex, mpsc};
+use tokio::sync::{Mutex, broadcast, mpsc};
 use tokio_rustls::TlsAcceptor;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
@@ -37,6 +37,8 @@ const WS_UPGRADE_TIMEOUT: Duration = Duration::from_secs(5);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_WEBSOCKET_SIZE: usize = 128 * 1024;
 const OUTBOUND_CAPACITY: usize = 128;
+const REVOCATION_CAPACITY: usize = 32;
+const WRITER_FLUSH_TIMEOUT: Duration = Duration::from_millis(250);
 
 /// Services and persistent state the server needs. `Server::new` takes
 /// ownership and shares what connection tasks need.
@@ -51,10 +53,32 @@ pub struct ServerDeps {
     pub input: InputController,
 }
 
+/// Handle for managing paired devices while the server runs. Removing a
+/// device takes it out of the shared store, so it can no longer authenticate,
+/// and every live connection that belongs to it is closed.
+#[derive(Clone)]
+pub struct DeviceAdmin {
+    devices: Arc<std::sync::Mutex<DeviceStore>>,
+    revoked: broadcast::Sender<String>,
+}
+
+impl DeviceAdmin {
+    /// Remove a paired device. Returns `Ok(false)` when no device has that id.
+    pub fn remove_device(&self, device_id: &str) -> Result<bool, HostError> {
+        let removed = lock_devices(&self.devices).remove(device_id)?;
+        if removed {
+            // With no connection open there is no receiver, which is fine.
+            let _ = self.revoked.send(device_id.to_string());
+        }
+        Ok(removed)
+    }
+}
+
 /// Deck TLS WebSocket server.
 pub struct Server {
     identity: HostIdentity,
-    devices: Mutex<DeviceStore>,
+    devices: Arc<std::sync::Mutex<DeviceStore>>,
+    revoked: broadcast::Sender<String>,
     pairing: Arc<PairingManager>,
     approver: Arc<dyn PairingApprover>,
     usage: UsageService,
@@ -68,9 +92,11 @@ pub struct Server {
 
 impl Server {
     pub fn new(deps: ServerDeps) -> Self {
+        let (revoked, _) = broadcast::channel(REVOCATION_CAPACITY);
         Self {
             identity: deps.identity,
-            devices: Mutex::new(deps.devices),
+            devices: Arc::new(std::sync::Mutex::new(deps.devices)),
+            revoked,
             pairing: Arc::new(deps.pairing),
             approver: deps.approver,
             usage: deps.usage,
@@ -84,6 +110,18 @@ impl Server {
     /// Shared pairing manager for printing and rotating QR tokens.
     pub fn pairing(&self) -> Arc<PairingManager> {
         Arc::clone(&self.pairing)
+    }
+
+    /// Handle for removing paired devices. Take it before `serve` consumes the server.
+    pub fn device_admin(&self) -> DeviceAdmin {
+        DeviceAdmin {
+            devices: Arc::clone(&self.devices),
+            revoked: self.revoked.clone(),
+        }
+    }
+
+    fn device_exists(&self, device_id: &str) -> bool {
+        lock_devices(&self.devices).get(device_id).is_some()
     }
 
     /// Build the TLS acceptor for the host identity.
@@ -121,6 +159,10 @@ pub fn ensure_crypto_provider() {
         let provider = rustls::crypto::ring::default_provider();
         let _ = provider.install_default();
     });
+}
+
+fn lock_devices(devices: &std::sync::Mutex<DeviceStore>) -> MutexGuard<'_, DeviceStore> {
+    devices.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 pub(crate) fn encode_message(envelope: &Envelope) -> Message {
@@ -199,12 +241,26 @@ async fn handle_connection(
             Ok(())
         }
         Some(envelope::Body::ClientAuth(auth)) => {
+            // Subscribe before the store check so a removal that lands after
+            // the check is still seen by this connection.
+            let revoked = server.revoked.subscribe();
+            let device_id = auth.device_id.clone();
             let Some(scopes) = handle_auth(&server, &mut ws_sink, auth, &server_nonce).await?
             else {
                 let _ = ws_sink.close().await;
                 return Ok(());
             };
-            run_authenticated(server, ws_sink, ws_stream, scopes).await
+            run_authenticated(
+                server,
+                ws_sink,
+                ws_stream,
+                scopes,
+                Revocation {
+                    device_id,
+                    events: revoked,
+                },
+            )
+            .await
         }
         _ => {
             let _ = ws_sink.close().await;
@@ -304,23 +360,21 @@ async fn handle_pair(
         return Ok(());
     }
 
-    let record = {
-        let mut devices = server.devices.lock().await;
-        match devices.add(
-            verified.device_name.clone(),
-            verified.public_key_der.clone(),
-            &verified.scopes,
-        ) {
-            Ok(record) => record,
-            Err(error) => {
-                tracing::error!(
-                    device_name = ?verified.device_name,
-                    error = %error,
-                    "failed to persist paired device"
-                );
-                send_pair_decision(sink, false, "", Vec::new(), "Pairing failed").await?;
-                return Ok(());
-            }
+    let added = lock_devices(&server.devices).add(
+        verified.device_name.clone(),
+        verified.public_key_der.clone(),
+        &verified.scopes,
+    );
+    let record = match added {
+        Ok(record) => record,
+        Err(error) => {
+            tracing::error!(
+                device_name = ?verified.device_name,
+                error = %error,
+                "failed to persist paired device"
+            );
+            send_pair_decision(sink, false, "", Vec::new(), "Pairing failed").await?;
+            return Ok(());
         }
     };
 
@@ -366,7 +420,7 @@ async fn handle_auth(
     auth: ClientAuth,
     server_nonce: &[u8; 32],
 ) -> Result<Option<Vec<i32>>, ServerError> {
-    let record = { server.devices.lock().await.get(&auth.device_id).cloned() };
+    let record = { lock_devices(&server.devices).get(&auth.device_id).cloned() };
     let Some(record) = record else {
         tracing::warn!(device_id = ?auth.device_id, reason = "unknown device", "authentication failed");
         send_auth_failure(sink).await?;
@@ -420,15 +474,23 @@ async fn send_auth_failure(sink: &mut Sink) -> Result<(), ServerError> {
     send_envelope_sink(sink, &result).await
 }
 
+/// The device an authenticated connection belongs to, and the stream of
+/// device removals it listens to.
+struct Revocation {
+    device_id: String,
+    events: broadcast::Receiver<String>,
+}
+
 async fn run_authenticated(
     server: Arc<Server>,
     ws_sink: Sink,
     mut ws_stream: Stream,
     scopes: Vec<i32>,
+    mut revocation: Revocation,
 ) -> Result<(), ServerError> {
     let (out_tx, mut out_rx) = mpsc::channel::<Message>(OUTBOUND_CAPACITY);
     let mut ws_sink = ws_sink;
-    let writer = tokio::spawn(async move {
+    let mut writer = tokio::spawn(async move {
         while let Some(message) = out_rx.recv().await {
             if ws_sink.send(message).await.is_err() {
                 break;
@@ -447,7 +509,15 @@ async fn run_authenticated(
     );
 
     let result = loop {
-        let message = match ws_stream.next().await {
+        let next = tokio::select! {
+            () = wait_for_revocation(&server, &mut revocation) => None,
+            next = ws_stream.next() => Some(next),
+        };
+        let Some(next) = next else {
+            tracing::info!(device_id = ?revocation.device_id, "paired device removed; closing connection");
+            break Ok(());
+        };
+        let message = match next {
             None => break Ok(()),
             Some(Err(error)) => break Err(ServerError::WebSocket(error.to_string())),
             Some(Ok(message)) => message,
@@ -481,9 +551,35 @@ async fn run_authenticated(
 
     drop(router);
     drop(out_tx);
-    writer.abort();
+    // Give the writer a moment to send a close frame, then stop it.
+    if tokio::time::timeout(WRITER_FLUSH_TIMEOUT, &mut writer)
+        .await
+        .is_err()
+    {
+        writer.abort();
+    }
     let _ = writer.await;
     result
+}
+
+/// Completes once this connection's device has been removed. Lagged
+/// notifications re-check the store, so a dropped message cannot leave a
+/// removed device connected.
+async fn wait_for_revocation(server: &Server, revocation: &mut Revocation) {
+    loop {
+        match revocation.events.recv().await {
+            Ok(removed) if removed == revocation.device_id => return,
+            Ok(_) => {}
+            Err(broadcast::error::RecvError::Lagged(_)) => {
+                if !server.device_exists(&revocation.device_id) {
+                    return;
+                }
+            }
+            Err(broadcast::error::RecvError::Closed) => {
+                std::future::pending::<()>().await;
+            }
+        }
+    }
 }
 
 fn now_ms() -> u64 {

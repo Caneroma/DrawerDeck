@@ -1,0 +1,62 @@
+mod common;
+
+use std::time::Duration;
+
+use common::{HostOptions, all_scopes, authenticate_client, pair_and_authenticate, start_harness};
+use deck_protocol::{PingRequest, request};
+
+#[tokio::test]
+async fn removed_device_is_disconnected_and_cannot_authenticate_again() {
+    let harness = start_harness(HostOptions::default()).await;
+    let (mut client, creds, device_id) =
+        pair_and_authenticate(&harness, "Pixel Phone", &all_scopes()).await;
+
+    let ping = client
+        .send_request(
+            1,
+            request::Body::Ping(PingRequest {
+                client_time_ms: 1234,
+            }),
+        )
+        .await;
+    assert!(ping.ok, "live connection answers before removal");
+
+    assert!(harness.remove_device(&device_id), "device existed");
+    assert!(harness.devices().is_empty(), "removal persisted to disk");
+
+    client.expect_closed_within(Duration::from_secs(1)).await;
+
+    let mut retry = harness.connect().await;
+    let auth = authenticate_client(&mut retry, &creds, &device_id).await;
+    assert!(!auth.ok, "removed device must not authenticate");
+    assert_eq!(auth.reason, "Authentication failed");
+    assert!(auth.granted_scopes.is_empty());
+    retry.expect_closed().await;
+
+    assert!(
+        !harness.remove_device(&device_id),
+        "second removal reports nothing removed"
+    );
+}
+
+#[tokio::test]
+async fn removing_one_device_leaves_other_live_connections_working() {
+    let harness = start_harness(HostOptions::default()).await;
+    let (mut removed, _, removed_id) =
+        pair_and_authenticate(&harness, "Pixel Phone", &all_scopes()).await;
+    let (mut kept, _, _) = pair_and_authenticate(&harness, "Old Tablet", &all_scopes()).await;
+
+    assert!(harness.remove_device(&removed_id));
+    removed.expect_closed_within(Duration::from_secs(1)).await;
+
+    let ping = kept
+        .send_request(
+            2,
+            request::Body::Ping(PingRequest {
+                client_time_ms: 5678,
+            }),
+        )
+        .await;
+    assert!(ping.ok, "the other device stays connected");
+    assert_eq!(harness.devices().len(), 1);
+}

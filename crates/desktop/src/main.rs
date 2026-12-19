@@ -3,9 +3,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod autostart;
 mod checks;
+mod devices_card;
 mod helpers;
 mod host;
+mod settings;
+mod settings_card;
 mod theme;
 mod widgets;
 
@@ -26,12 +30,15 @@ Usage: deck-desktop [OPTIONS]
 
 Launching with no arguments starts Deck Host in live mode with your normal
 data directory (`~/.local/share/deck` on Linux, `%LOCALAPPDATA%\\deck` on
-Windows). The window shows a pairing QR code; closing it stops the host.
+Windows). The window shows a pairing QR code. Closing the window keeps the
+host running in the background unless that is turned off in Settings. Quit
+Deck Host stops it.
 
 Options:
   --data-dir <PATH>  Use another data directory (config, macros, identity, devices, cache)
   --dev              Development only: simulated usage, sensors, and input; loopback default bind
   --bind <ADDR>      Listen address override, e.g. 0.0.0.0:47653 or 127.0.0.1:47653
+  --minimized        Start the window minimised
   -h, --help         Show this help
 ";
 
@@ -49,11 +56,13 @@ where
     let mut bind: Option<String> = None;
     let mut dev = false;
     let mut help = false;
+    let mut minimized = false;
     let mut iter = args.into_iter();
 
     while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--dev" => dev = true,
+            "--minimized" => minimized = true,
             "-h" | "--help" => help = true,
             "--data-dir" => {
                 let value = iter.next().ok_or("--data-dir needs a path")?;
@@ -94,6 +103,7 @@ where
             data_dir: data_dir.unwrap_or_else(default_data_dir),
             dev,
             bind,
+            minimized,
         },
         help,
     })
@@ -234,6 +244,7 @@ mod tests {
         let parsed = parse(&[]).expect("parses");
         assert!(!parsed.help);
         assert!(!parsed.launch.dev);
+        assert!(!parsed.launch.minimized);
         assert_eq!(parsed.launch.bind, None);
         assert_eq!(parsed.launch.data_dir, default_data_dir());
         assert!(parsed.launch.data_dir.ends_with("deck"));
@@ -257,6 +268,25 @@ mod tests {
         assert!(!parsed.launch.dev);
         assert_eq!(parsed.launch.data_dir, PathBuf::from("/tmp/x"));
         assert_eq!(parsed.launch.bind.as_deref(), Some("0.0.0.0:47653"));
+    }
+
+    #[test]
+    fn minimized_flag_is_a_bare_switch_and_combines_with_other_options() {
+        let parsed = parse(&["--minimized"]).expect("parses");
+        assert!(parsed.launch.minimized);
+        assert!(!parsed.launch.dev);
+
+        let parsed = parse(&["--dev", "--minimized", "--data-dir=/tmp/x"]).expect("parses");
+        assert!(parsed.launch.minimized);
+        assert!(parsed.launch.dev);
+        assert_eq!(parsed.launch.data_dir, PathBuf::from("/tmp/x"));
+        assert!(parse(&["--minimized=yes"]).is_err());
+    }
+
+    #[test]
+    fn usage_documents_the_minimized_flag() {
+        assert!(USAGE.contains("--minimized"));
+        assert!(USAGE.contains("Quit"));
     }
 
     #[test]

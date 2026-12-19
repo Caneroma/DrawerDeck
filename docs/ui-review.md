@@ -325,7 +325,9 @@ Android, protocol, core server, or CLI behavior changes). Look and feel follows 
 - **Error card:** red `Stopped` pill, "Not running", red-tinted card "Couldn't start Deck
   Host", subtitle "Deck Host is not running. Fix the problem below, then choose Retry.",
   selectable exact error text in a dark well, and **Retry** (teal) / **Quit** buttons.
-- **Footer:** "Closing this window stops the host." Always visible beneath the cards.
+- **Footer:** **Quit Deck Host** button under the cards. Closing the window minimises it and
+  shows "Deck Host keeps running in the background. Quit from here to stop it." once per run;
+  with background running turned off in Settings, the footer says closing stops the host.
 
 Local visual verification (KDE Wayland, 125%/1.2 scale, temporary data dirs and loopback
 ports only; screenshots kept out of the repo):

@@ -526,7 +526,7 @@ class DeckConnection(
                     )
                     signature = signer.sign(message)
                 } catch (_: Exception) {
-                    failPairedLocked("Authentication failed.")
+                    failPairedLocked("Could not sign in on this phone.")
                     return
                 }
                 val auth = ClientAuth.newBuilder()

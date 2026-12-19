@@ -487,6 +487,7 @@ pub struct Harness {
     pub input_sink: Arc<MockInputSink>,
     pub data_dir: tempfile::TempDir,
     pub pre_paired: Option<deck_host::devices::DeviceRecord>,
+    pub admin: deck_host::server::DeviceAdmin,
     task: JoinHandle<()>,
 }
 
@@ -509,6 +510,14 @@ impl Harness {
         DeviceStore::load(self.data_dir.path())
             .expect("load devices")
             .list()
+    }
+
+    /// Remove a paired device the way the desktop window does. Returns whether
+    /// a device with that id existed.
+    pub fn remove_device(&self, device_id: &str) -> bool {
+        self.admin
+            .remove_device(device_id)
+            .expect("remove paired device")
     }
 }
 
@@ -550,6 +559,7 @@ pub async fn start_harness(options: HostOptions) -> Harness {
         input,
     });
     let pairing = server.pairing();
+    let admin = server.device_admin();
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind test server");
@@ -568,6 +578,7 @@ pub async fn start_harness(options: HostOptions) -> Harness {
         input_sink,
         data_dir,
         pre_paired,
+        admin,
         task,
     }
 }

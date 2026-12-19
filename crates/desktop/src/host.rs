@@ -9,8 +9,8 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::net::SocketAddr;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::mpsc::{Sender, SyncSender, sync_channel};
+use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime};
 
@@ -21,7 +21,7 @@ use deck_host::input::{InputController, InputSink, MockInputSink, platform_sink}
 use deck_host::macros::{MacroRegistry, MacroService, MacroSettings};
 use deck_host::pairing::{ApprovalRequest, PairingApprover, PairingManager};
 use deck_host::qr::encode_pairing_uri;
-use deck_host::server::{Server, ServerDeps, ensure_crypto_provider};
+use deck_host::server::{DeviceAdmin, Server, ServerDeps, ensure_crypto_provider};
 use deck_host::system::{MockSystemSource, NativeSystemSource, SystemService, SystemSource};
 use deck_host::usage::{UsageConfig, UsageService, UsageSettings};
 use deck_protocol::Scope;
@@ -65,6 +65,8 @@ pub struct LaunchConfig {
     pub data_dir: std::path::PathBuf,
     pub dev: bool,
     pub bind: Option<String>,
+    /// Start the window minimised (used by the sign-in entry).
+    pub minimized: bool,
 }
 
 /// Snapshot sent to the GUI once the listener is bound and the first pairing
@@ -136,6 +138,8 @@ impl PairingApprover for GuiApprover {
 pub struct HostRuntime {
     shutdown: Option<oneshot::Sender<()>>,
     join: Option<JoinHandle<()>>,
+    /// Filled in by the host thread once the server exists.
+    admin: Arc<OnceLock<DeviceAdmin>>,
 }
 
 impl HostRuntime {
@@ -148,6 +152,8 @@ impl HostRuntime {
         approvals_tx: Sender<UiApproval>,
     ) -> Result<Self, String> {
         let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
+        let admin = Arc::new(OnceLock::new());
+        let admin_slot = Arc::clone(&admin);
         let join = std::thread::Builder::new()
             .name("deck-host-runtime".to_string())
             .spawn(move || {
@@ -169,6 +175,7 @@ impl HostRuntime {
                     events_tx.clone(),
                     approvals_tx,
                     shutdown_rx,
+                    admin_slot,
                 ));
                 if let Err(message) = result {
                     let _ = events_tx.send(HostEvent::Fatal(message));
@@ -180,7 +187,20 @@ impl HostRuntime {
         Ok(Self {
             shutdown: Some(shutdown_tx),
             join: Some(join),
+            admin,
         })
+    }
+
+    /// Remove a paired phone. Its live connection is closed and it can no longer
+    /// authenticate. Returns whether a device with that id existed.
+    pub fn revoke_device(&self, device_id: &str) -> Result<bool, String> {
+        let admin = self
+            .admin
+            .get()
+            .ok_or_else(|| "Deck Host is not running.".to_string())?;
+        admin
+            .remove_device(device_id)
+            .map_err(|error| format!("could not update devices.json: {error}"))
     }
 
     /// Ask the host to stop and wait for the thread to finish. Any pending
@@ -210,6 +230,7 @@ async fn run_host(
     events_tx: Sender<HostEvent>,
     approvals_tx: Sender<UiApproval>,
     mut shutdown_rx: oneshot::Receiver<()>,
+    admin_slot: Arc<OnceLock<DeviceAdmin>>,
 ) -> Result<(), String> {
     ensure_crypto_provider();
 
@@ -289,6 +310,7 @@ async fn run_host(
     };
     let server = Server::new(deps);
     let pairing = server.pairing();
+    let _ = admin_slot.set(server.device_admin());
 
     let listener = TcpListener::bind(&bind)
         .await
@@ -519,6 +541,7 @@ mod tests {
             data_dir: dir.path().to_path_buf(),
             dev: true,
             bind: Some(addr.to_string()),
+            minimized: false,
         };
 
         let (events_tx, events_rx) = std::sync::mpsc::channel();
@@ -574,6 +597,39 @@ mod tests {
         runtime.stop();
         let rebind = std::net::TcpListener::bind(addr).expect("port released after stop");
         drop(rebind);
+    }
+
+    #[test]
+    fn revoke_device_removes_a_paired_phone_from_the_running_host() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut store = DeviceStore::load(dir.path()).expect("load store");
+        let record = store
+            .add("Pixel 9".into(), vec![1, 2, 3], &[Scope::UsageRead])
+            .expect("add device");
+        let launch = LaunchConfig {
+            data_dir: dir.path().to_path_buf(),
+            dev: true,
+            bind: Some("127.0.0.1:0".to_string()),
+            minimized: false,
+        };
+
+        let (events_tx, events_rx) = std::sync::mpsc::channel();
+        let (approvals_tx, _approvals_rx) = std::sync::mpsc::channel();
+        let runtime = HostRuntime::spawn(launch, events_tx, approvals_tx).expect("spawn");
+        match events_rx
+            .recv_timeout(Duration::from_secs(30))
+            .expect("ready event within timeout")
+        {
+            HostEvent::Ready(_) => {}
+            other => panic!("expected Ready, got {other:?}"),
+        }
+
+        assert_eq!(runtime.revoke_device("missing"), Ok(false));
+        assert_eq!(runtime.revoke_device(&record.device_id), Ok(true));
+        assert_eq!(runtime.revoke_device(&record.device_id), Ok(false));
+        let saved = DeviceStore::load(dir.path()).expect("reload store");
+        assert!(saved.list().is_empty(), "removal is persisted");
+        runtime.stop();
     }
 
     #[test]

@@ -106,8 +106,9 @@ pairing code from this PC." Click **Approve** to admit the phone or **Deny** to 
 nothing is approved automatically. After approval the card disappears, a brief "Paired
 <name>" note appears, and the **Paired devices** card lists the phone from `devices.json`.
 The QR and link rotate automatically every `max(pairing_ttl_secs - 60, 30)` seconds (240 s
-default); each code is single-use. Closing the window stops the host, releases TCP 47653, and
-denies any pending request.
+default); each code is single-use. Closing the window minimises it and keeps the host running
+(turn this off in **Settings**, and closing then stops the host, releases TCP 47653, and denies
+any pending request). **Quit Deck Host** always stops the host and releases TCP 47653.
 
 **Loopback-only notice:** if the host is bound to loopback (for example when started with
 `--dev`, whose default bind is `127.0.0.1:47653`), an amber banner in the window says real
@@ -118,7 +119,7 @@ launch with `--bind 0.0.0.0:47653`) and restart. The GUI has no `--advertise` fl
 **If startup fails** (for example another process already uses TCP 47653, `config.toml` or
 `macros.toml` is invalid, or the data directory is not writable), the window shows "Couldn't
 start Deck Host" with the exact error text and **Retry** / **Quit** buttons. Fix the problem
-and click Retry to try again without relaunching; Quit (or closing the window) exits. A fatal
+and click Retry to try again without relaunching; Quit exits. A fatal
 error after startup is shown in the same error card.
 
 **Advanced/testing flags** (optional; end users do not need them):

@@ -118,6 +118,27 @@ impl DeviceStore {
         Ok(record)
     }
 
+    /// Remove a paired device, persisting the updated store atomically. Returns
+    /// `false` when no device has that id, in which case nothing is written.
+    pub fn remove(&mut self, device_id: &str) -> Result<bool, HostError> {
+        if !self
+            .records
+            .iter()
+            .any(|record| record.device_id == device_id)
+        {
+            return Ok(false);
+        }
+        let updated: Vec<DeviceRecord> = self
+            .records
+            .iter()
+            .filter(|record| record.device_id != device_id)
+            .cloned()
+            .collect();
+        self.persist(&updated)?;
+        self.records = updated;
+        Ok(true)
+    }
+
     pub fn get(&self, device_id: &str) -> Option<&DeviceRecord> {
         self.records
             .iter()
@@ -180,4 +201,62 @@ fn now_unix_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_millis() as u64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remove_drops_only_the_named_device_and_persists_across_reload() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut store = DeviceStore::load(dir.path()).expect("load empty");
+        let keep = store
+            .add("Pixel 9".into(), vec![1, 2, 3], &[Scope::UsageRead])
+            .expect("add keep");
+        let gone = store
+            .add("Old Tablet".into(), vec![4, 5, 6], &[Scope::SystemRead])
+            .expect("add gone");
+
+        assert!(store.remove(&gone.device_id).expect("remove present"));
+        assert!(store.get(&gone.device_id).is_none());
+        assert_eq!(store.list(), vec![keep.clone()]);
+
+        let reloaded = DeviceStore::load(dir.path()).expect("reload");
+        assert_eq!(reloaded.list(), vec![keep]);
+    }
+
+    #[test]
+    fn remove_of_absent_device_returns_false_and_leaves_file_untouched() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut store = DeviceStore::load(dir.path()).expect("load empty");
+        assert!(!store.remove("missing").expect("remove absent"));
+        assert!(!dir.path().join("devices.json").exists());
+
+        let record = store
+            .add("Pixel 9".into(), vec![1], &[Scope::UsageRead])
+            .expect("add");
+        let before = std::fs::read_to_string(dir.path().join("devices.json")).expect("read");
+        assert!(!store.remove("missing").expect("remove absent"));
+        let after = std::fs::read_to_string(dir.path().join("devices.json")).expect("read");
+        assert_eq!(before, after);
+        assert!(store.get(&record.device_id).is_some());
+    }
+
+    #[test]
+    fn removing_the_last_device_leaves_an_empty_store_on_disk() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut store = DeviceStore::load(dir.path()).expect("load empty");
+        let record = store
+            .add("Pixel 9".into(), vec![1], &[Scope::UsageRead])
+            .expect("add");
+        assert!(store.remove(&record.device_id).expect("remove"));
+        assert!(
+            DeviceStore::load(dir.path())
+                .expect("reload")
+                .list()
+                .is_empty()
+        );
+        assert!(!store.remove(&record.device_id).expect("second remove"));
+    }
 }

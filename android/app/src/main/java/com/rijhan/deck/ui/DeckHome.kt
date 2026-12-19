@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.AlertDialog
@@ -29,12 +30,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rijhan.deck.DeckApplication
 import com.rijhan.deck.core.control.DeckController
 import com.rijhan.deck.core.control.DeckState
+import com.rijhan.deck.core.control.pairedFailureMessage
 import com.rijhan.deck.core.pages.PageConfig
 import com.rijhan.deck.core.pages.PageConfigOps
 import com.rijhan.deck.core.pages.PageType
 import com.rijhan.deck.proto.Stream
+import com.rijhan.deck.ui.components.DeckInfoBanner
 import com.rijhan.deck.ui.components.DeckPrimaryButton
 import com.rijhan.deck.ui.components.DeckQuietButton
+import com.rijhan.deck.ui.components.DeckSecondaryButton
 import com.rijhan.deck.ui.components.EmptyState
 import com.rijhan.deck.ui.pages.input.KeyboardPage
 import com.rijhan.deck.ui.pages.input.TouchpadPage
@@ -180,6 +184,27 @@ fun DeckHomeScreen(
                         connection = state.connection,
                         onInput = controller::sendInput,
                         modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            val pairedFailure = pairedFailureMessage(state.connection, state.pairedHost)
+            if (pairedFailure != null) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(DeckSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
+                ) {
+                    DeckInfoBanner(
+                        text = pairedFailure,
+                        color = DeckDanger,
+                        title = "Sign-in refused",
+                    )
+                    DeckSecondaryButton(
+                        text = "Forget this PC",
+                        onClick = { showForgetDialog = true },
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
