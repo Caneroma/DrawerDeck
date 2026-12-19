@@ -43,6 +43,8 @@ import com.rijhan.deck.core.control.DeckState
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.proto.Stream
 import com.rijhan.deck.ui.components.ConnectionPill
+import com.rijhan.deck.ui.pages.input.KeyboardPage
+import com.rijhan.deck.ui.pages.input.TouchpadPage
 import com.rijhan.deck.ui.pages.macros.MacrosPage
 import com.rijhan.deck.ui.pages.system.SystemPage
 import com.rijhan.deck.ui.pages.usage.UsagePage
@@ -58,6 +60,8 @@ private enum class HomeTab(val label: String) {
     USAGE("Usage"),
     MACROS("Macros"),
     SYSTEM("System"),
+    TOUCHPAD("Touchpad"),
+    KEYBOARD("Keyboard"),
 }
 
 @Composable
@@ -81,6 +85,7 @@ fun DeckHomeScreen(
             HomeTab.USAGE -> setOf(Stream.STREAM_USAGE)
             HomeTab.MACROS -> setOf(Stream.STREAM_MACROS)
             HomeTab.SYSTEM -> setOf(Stream.STREAM_SYSTEM)
+            HomeTab.TOUCHPAD, HomeTab.KEYBOARD -> emptySet()
         }
         controller.watch(streams)
     }
@@ -122,6 +127,16 @@ fun DeckHomeScreen(
                     HomeTab.SYSTEM -> SystemPage(
                         system = state.system,
                         connection = state.connection,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    HomeTab.TOUCHPAD -> TouchpadPage(
+                        connection = state.connection,
+                        onInput = controller::sendInput,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    HomeTab.KEYBOARD -> KeyboardPage(
+                        connection = state.connection,
+                        onInput = controller::sendInput,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
