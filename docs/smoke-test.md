@@ -1,4 +1,4 @@
-# Deck manual smoke-test checklist (real hardware)
+# Open Deck manual smoke-test checklist (real hardware)
 
 **Status: IN PROGRESS.** Host and Android JVM tests, the debug APK build, the Windows GNU target
 type-check, the Linux artifact matrix and the Wine checks are run by the scripts named in
@@ -6,14 +6,17 @@ type-check, the Linux artifact matrix and the Wine checks are run by the scripts
 on a OnePlus CPH2649 (Android 16, SDK 36) with Linux `deck-host --dev` over `adb reverse`:
 install and cold launch, paste-link pairing with host approval, the notification prompt, the
 Usage, System, Macros, Touchpad and Keyboard pages, the foreground service, one dev macro run,
-and Forget and unpair. That baseline predates the polish pass. Section 18 lists the checks from
-the polish pass that have not been run. Section 17 covers the desktop app. Nothing has run on
-Windows hardware, with real provider credentials, or with LibreHardwareMonitor installed. The
-checklist boxes remain unchecked unless you verify each item yourself. Record the date, the OS
-and phone versions, the build hash, and any failures beside the checklist when you run it.
+and Forget and unpair. That baseline predates the polish pass. Parts of the polish pass were checked
+on the same phone (see [ui-review.md](ui-review.md)). Sections 18 and 20 list the checks that have not
+been run. Section 17 covers the desktop app. Section 19 covers Windows media. Nothing has run on Windows
+hardware, with real provider credentials, or with LibreHardwareMonitor installed. The checklist boxes remain
+unchecked unless you verify each item yourself. Record the date, the OS and phone versions, the build hash, and
+any failures beside the checklist when you run it.
 
-Use a build from the current commit (`scripts/check.sh` passes; note APK path/size/SHA-256
-from its output).
+Use a build from the current commit (`scripts/check.sh` passes; note APK path, size and SHA-256 from its output).
+
+Names: the phone app is **Open Deck**, and the PC app is **Open Deck Host**. Executable, archive and
+identifier names (`DeckHost.exe`, `DeckHost-x86_64.AppImage`, `deck-host`, `deck://pair`) are unchanged.
 
 ## 1. Windows host build and startup
 
@@ -52,9 +55,9 @@ from its output).
 ## 3. Real providers and manual refresh
 
 - [ ] Claude: after Claude Code login, Usage shows real 5-hour/Weekly (and any
-      `seven_day_*`) windows with reset times; after a poll or **Refresh** the update time and
-      data change. Expired login shows `Sign in needed` with the refresh instruction, and
-      refreshing Claude Code login recovers on the next poll/Refresh.
+      `seven_day_*`) windows with reset times; after a poll or the refresh icon the data changes.
+      Expired login shows `Sign in needed` with the refresh instruction, and refreshing Claude Code
+      login recovers on the next poll or refresh.
 - [ ] OpenCode Go: after signing in to OpenCode Go on the PC, the host reads the active
       `opencode-go` credential read-only from OpenCode's local store, and Usage shows
       rolling/weekly/monthly windows and plan if present. If an env key is set
@@ -65,9 +68,9 @@ from its output).
 - [ ] Antigravity: with CLI 1.5.22+ and a quota-supporting login, `agy usage --json` works
       and the Usage page shows the groups/windows and reset times. API-key-only login does
       not supply quotas (expected error/unavailable state), and a missing `agy` shows
-      `Unavailable` with install guidance.
-- [ ] Manual **Refresh** per provider updates state; tapping again immediately is rejected
-      with the rate-limit notice (5 s cooldown). **Refresh all** behaves as expected.
+      `Unavailable` with install guidance. CLI 1.4.0 shows `Not available` with the update hint.
+- [ ] Manual refresh per provider updates state; tapping the icon again right away is refused with the
+      rate-limit notice (60 s manual cooldown). **Refresh all** behaves as expected.
 - [ ] Stop/disable a provider or simulate failure (for example temporarily unset the key):
       previous windows stay visible marked `Stale`, not empty or fabricated.
 - [ ] Host restart reloads cached usage as `Stale` and then refreshes (`cache\usage.bin`).
@@ -79,9 +82,9 @@ from its output).
 - [ ] **Linux:** in live mode (`deck-host` without `--dev`), System shows real CPU temp from
       `/sys/class/hwmon` (for example `CPU Tctl`), GPU temp (`GPU edge` from `amdgpu` or
       `GPU Core` from `nvidia-smi`), storage temps (`NVMe Composite`/`NVMe Sensor 1`), and
-      fans (`CPU fan`/`GPU fan`, including a real 0 RPM reading) in the grouped hardware
-      list; no root is required.
-- [ ] **Linux:** with `nvidia-smi` installed, the GPU tile shows GPU utilization (and
+      fans (`CPU fan`/`GPU fan`, including a real 0 RPM reading) in the Other sensors card and
+      the section cards; no root is required.
+- [ ] **Linux:** with `nvidia-smi` installed, the GPU card shows GPU utilization (and
       memory when present) plus `GPU Core` temp; when `nvidia-smi` is missing or fails,
       NVIDIA fields are simply omitted and the rest of the System page still updates.
 - [ ] **Linux:** on a machine with no readable sysfs sensors, live mode honestly shows the
@@ -147,12 +150,12 @@ from its output).
 ## 7. Foreground notification and service
 
 - [ ] On Android 13+, notification permission is requested after pairing; granting shows the
-      ongoing low-importance notification ("Deck is keeping your PC connection ready"); denying
+      ongoing low-importance notification ("Open Deck is keeping your PC connection ready"); denying
       still allows the connection behavior as implemented.
 - [ ] Notification persists while app is backgrounded; tapping it returns to the app.
 - [ ] While paired, swiping the app away (where applicable) does not immediately drop the
       foreground service/notification.
-- [ ] **Pages → Forget this PC** stops the foreground service and removes the notification.
+- [ ] **Settings (gear) → Forget this PC** stops the foreground service and removes the notification.
 
 ## 8. Reconnect behavior
 
@@ -163,10 +166,10 @@ from its output).
 - [ ] Change to an unreachable host address (e.g. PC off Wi-Fi): phone shows reconnecting/
       failed state with backoff, not a crash.
 - [ ] Removed device while host restarted: phone cannot authenticate and shows the generic
-      authentication failure; **Pages → Forget this PC** + fresh QR pairing is required.
+      authentication failure; **Settings → Forget this PC** and a fresh QR pairing are required.
 - [ ] Host identity/certificate regeneration: the phone fails the TLS pin before opening a
       socket and keeps failing/reconnecting (not a handshake authentication-failure screen);
-      it recovers only after **Pages → Forget this PC** and pairing with a fresh QR.
+      it recovers only after **Forget this PC** and pairing with a fresh QR.
 - [ ] Stall a connection attempt (for example blackhole the host/port or drop Wi-Fi
       mid-handshake): the phone leaves Connecting/Authenticating/Reconnecting within roughly
       10 s, cancels the attempt, and rotates address or backs off rather than hanging
@@ -182,9 +185,11 @@ from its output).
       with host debug logs or a local proxy if desired, no packet capture required).
 - [ ] System page streams ~1 Hz updates; leaving System stops background system pushes;
       returning shows a fresh current snapshot immediately after Ack.
+- [ ] Media page streams once per second while open; leaving it stops the media samples. Returning shows the
+      current track straight away.
 - [ ] Macros page receives catalog and live run state; leaving and returning still shows the
       current catalog and recent runs (Watch sends current state first).
-- [ ] Touchpad/Keyboard watch no streams (no usage/system/macros events while active).
+- [ ] Touchpad/Keyboard watch no streams (no usage/system/macros/media events while active).
 - [ ] Multiple phones (if available) watching pages independently receive events without
       cross-talk; one device's requested scopes gate what it can request.
 
@@ -234,24 +239,23 @@ from its output).
       UAC/secure desktop) and Linux compositor/locked-session limits (expected limitations;
       document actual behavior, do not treat as a bug unless different).
 
-## 12. Pages sheet and layout persistence
+## 12. Settings sheet, page order and layout persistence
 
-- [ ] Defaults are Usage, Macros, System, Touchpad, Keyboard, all visible, in that order.
-- [ ] Up/Down reorder tiles and tab bar immediately; disabled at list ends.
-- [ ] Hide/show toggles visibility; hiding the last visible page is refused/disabled with
-      the "At least one page stays visible" explanation. Hiding the active page falls back to
-      the first visible page.
-- [ ] Add macro page: blank title falls back to group name or "Macros"; optional title
-      trimmed/capped; group filter "All macros" or a specific group lists only that group's
-      macros; empty group shows a clear empty state.
-- [ ] Remove a macro page works; built-in pages cannot be removed. Removing the active macro
-      page selects a remaining visible page.
-- [ ] Reset pages asks for confirmation, restores defaults, removes custom macro pages.
-- [ ] Rotate device with the Pages sheet open, and background/restore the process while it is
-      open: layout edits are preserved, the sheet does not overwrite persisted custom layout
-      with defaults, and the draft does not revert from async DataStore writes.
-- [ ] Kill/relaunch the app: page layout persists in DataStore while pairing persists.
-- [ ] Forget this PC asks for confirmation, clears the paired-host record, stops the service,
+The Pages sheet of the prototype was replaced by the Settings sheet, opened from the gear in the header.
+The page layout has no add or remove options.
+
+- [ ] Defaults are Usage, Macros, Media, System, Touchpad and Keyboard, all visible, in that order.
+- [ ] The header shows the title of the active page on the left and the connection status and the gear on
+      the right. The host name is not in the header.
+- [ ] Drag a page row by its handle; the row lifts, the others slide, and the new order applies on release.
+      Long press on a row works too. The tab bar and the rail follow the new order.
+- [ ] Hide and show a page with its switch. Hiding the last visible page is refused. Hiding the active page
+      falls back to the first visible page.
+- [ ] **Reset layout** asks for confirmation and restores the default order and visibility.
+- [ ] Rotate the device with the Settings sheet open, and background and restore the process while it is
+      open: layout edits are preserved, and the sheet does not overwrite a persisted layout with defaults.
+- [ ] Kill and relaunch the app: page layout persists in DataStore while pairing persists.
+- [ ] **Forget this PC** asks for confirmation, clears the paired-host record, stops the service,
       and returns to onboarding; layout remains stored for the next pairing.
 
 ## 13. Pairing lifecycle / host device removal
@@ -275,7 +279,7 @@ from its output).
 - [ ] Removed device cannot authenticate (`Authentication failed`).
 - [ ] Device with limited scopes (edit `devices.json` scope_numbers with host stopped, e.g.
       only `1` = usage) can watch usage but gets `PERMISSION_DENIED` RPC errors for
-      system/macro/refresh requests and no system/macro stream events. Input events are
+      system/macro/refresh/media requests and no system/macro/media stream events. Input events are
       different: there is no `PERMISSION_DENIED` RPC response for input. The host logs a
       permission denial and drops the input (verify via custom client or UI disabled state;
       host tests cover enforcement).
@@ -290,65 +294,48 @@ from its output).
 ## 15. Orientation and small-screen checks
 
 - [ ] Portrait and landscape on a small/large phone: no clipped primary controls; text
-      fields/buttons remain usable; scroll works on Usage, System, Macros, Keyboard, Pages,
-      Pairing and QR scanner.
+      fields/buttons remain usable; scroll works on Usage, System, Macros, Media, Keyboard, the
+      Settings sheet, Pairing and the QR scanner.
 - [ ] Safe-area/edge-to-edge handling around status/navigation bars and camera cutouts.
 - [ ] Touch targets remain reasonably large (48dp+) and tab rail scrolls horizontally.
 
-## 16. Final UI polish items (prototype, verify on hardware)
+## 16. Final UI polish items (verify on hardware)
 
-The presentation-only Apple-design polish is complete and reviewed; see
-[ui-review.md](ui-review.md). No real Android device, emulator, or Windows terminal visual
-verification exists here. On hardware, verify:
+The presentation work is recorded in [ui-review.md](ui-review.md). No emulator or Windows terminal visual
+verification exists. On hardware, verify:
 
-- [ ] Android visual system: complete dark Material roles (no default purple/pink fallbacks),
-      tracked display/title type, tabular numerators, 20dp gutters, 22dp cards / 16dp wells
-      and controls / 12dp keycaps; no clipped text at 360dp or large font scale.
-- [ ] DeckHome header/tabs/snackbar: host name ellipsis, status dot + label + RTT fit on one
-      line at 360dp; tonal `Pages` control and animated selected tab; no full-width divider;
-      snackbar styling readable.
-- [ ] Usage: plan eyebrow/provider hierarchy, status dot/label, freshness + Refresh target,
-      semantic banners, right-aligned large percentages, 8dp animated meters, limit-reached
-      danger state, stale data retained while reconnecting.
-- [ ] System: CPU hero tile with smoothed 60-sample sparkline and **no backward hook near the
-      newest sample/end dot**; equal-height Memory/GPU tiles; CPU temp row; Network inset;
-      grouped hardware inset rows with hairline dividers and right-aligned mono values;
-      honest empty-sensors copy; storage meters; single host/OS/uptime footer.
-- [ ] Macros: tonal tiles with accent glyph well, press scale starting on touch-down, running
-      spinner + disabled/running clarity; confirm dialog; latest-run card sizes naturally
-      with both an error and terminal output (including large font) and only the output well
-      scrolls; no stale output while running; `LATEST RUN`/`No output.` copy intact.
-- [ ] Touchpad: guidance + offline banner; 28dp trackpad plane; active drag lock shows
-      primary 1.5dp edge, soft wash, and "Drag lock active"; segmented Left/Right/Drag tray
-      with 56dp segments, pressed/highlighted states, and unchanged gesture/release behavior.
-- [ ] Keyboard: "Keyboard" heading; 16dp input well, IME Send still works; 3-column keycaps
-      with "Backspace"/"Select All" fully visible at 320-360dp; all keys/shortcuts 48dp+,
-      offline banner + disabled sends, same text/backspace semantics.
-- [ ] Pairing/QR: custom brand mark, `PAIR YOUR PHONE` hero, busy/error/status insets, 56dp
-      Scan QR CTA, paste toggle with 16dp well; scanner corner brackets and scrimmed
-      hint/error/action remain readable over bright/dark camera scenes and scroll in
-      landscape/short viewports; permission screens and exact error strings intact.
-- [ ] Pages sheet: 28dp top sheet, grouped inset page list with hairline dividers, primary
-      switches, 48dp Up/Down/Remove targets, last-visible caption, fixed `Page title` +
-      `Optional` field, grouped radio semantics with TalkBack, quiet Forget + confirm, 52dp
-      Done, restore sheet after rotation still uses persisted pages, hiding the active page
-      falls back and switches watch streams.
-- [ ] Motion/accessibility: press feedback starts on touch-down for tiles/keys/buttons/tabs/
-      scanner actions/drag segments; no bounce/infinite loops; reduced-motion/animator scale
-      turns animations off or down; TalkBack roles/content descriptions and contrast pass;
-      48dp+ targets everywhere.
-- [ ] Rust PC CLI in a real terminal/Windows Terminal: `--help` copy/examples; startup
-      panel hierarchy; long paths/host names/CJK/emoji wrap within 80 display columns while
-      raw QR and `Pairing link:` stay single-line; refreshed `NEW PAIRING CODE` panel; dev
-      loopback bind lists only loopback (+ explicit `--advertise`) and still warns about
-      `--bind 0.0.0.0:47653`; non-loopback bind omits the loopback warning; live LAN/firewall
-      note; approval `PAIRING REQUEST` block lists device/address/human scopes with
-      scanned-or-pasted trust cue and `Approve this phone? [y/N] ` default-deny; device names
-      with control/newline characters cannot add prompt lines; logs go to stderr compactly
-      with ANSI only on a TTY; templates/comment wording readable.
-- [ ] Native Windows MSVC build/run, Windows terminal QR scan reliability, and all earlier
-      hardware checklist sections still pass.
-
+- [ ] Android visual system: dark Material roles (no default purple or pink fallbacks), tracked display
+      and title type, tabular numerals, 20dp gutters, 22dp cards, 16dp wells and controls, 12dp keycaps; no
+      clipped text at 360dp or large font scale.
+- [ ] Header: the page title fits on one line, the status label and the gear fit at 360dp, and the round-trip
+      time shows when there is room.
+- [ ] Usage: plan label and provider hierarchy, status badge, refresh icon, semantic banners, right-aligned large
+      percentages, 8dp animated meters, limit-reached danger state, stale data retained while reconnecting.
+- [ ] System: CPU hero tile with its sparkline and no backward hook near the newest sample, the Disk space
+      card with its Volumes drop-down, the Other sensors card, the temperature colours, honest empty copy, the
+      footer.
+- [ ] Macros: key grid, glyph and label on each key, confirm dot, running spinner and disabled state, run strip
+      sizes naturally with both an error and terminal output (including large font); no stale output while running.
+- [ ] Touchpad: guidance and offline banner; the pad surface; active drag lock shows its edge and the tray with
+      Left, Right and Drag; gesture and release behavior unchanged.
+- [ ] Keyboard: the text field first, the input well, IME Send still works; keycaps with `Backspace` and
+      `Select All` fully visible at 320-360dp; all keys and shortcuts 48dp+; offline banner and disabled sends.
+- [ ] Pairing and QR: the brand lockup, the Scan QR action, busy and error insets, the paste toggle; scanner
+      corner brackets and scrimmed hint, error and action remain readable over bright and dark camera scenes;
+      permission screens and exact error strings intact.
+- [ ] Settings sheet: see section 12 and section 20.
+- [ ] Motion and accessibility: press feedback starts on touch-down for tiles, keys, buttons, tabs, scanner
+      actions and drag segments; no bounce and no infinite loops; reduced motion or animator scale 0 turns
+      animations off or down; TalkBack roles and content descriptions; 48dp+ targets everywhere.
+- [ ] Rust PC host in a real terminal or Windows Terminal: `--help` text; startup panel hierarchy; long paths,
+      host names, CJK and emoji wrap within 80 display columns while the raw QR and `Pairing link:` stay on one
+      line; refreshed `NEW PAIRING CODE` panel; dev loopback bind lists only loopback (plus explicit
+      `--advertise`) and still warns about `--bind 0.0.0.0:47653`; a non-loopback bind omits the loopback warning;
+      approval `PAIRING REQUEST` block lists device, address and human scopes with the trust cue and
+      `Approve this phone? [y/N] ` default deny; device names with control or newline characters cannot add
+      prompt lines; logs go to stderr compactly with ANSI only on a TTY.
+- [ ] Native Windows MSVC build and run, Windows terminal QR scan reliability, and all earlier hardware checklist
+      sections still pass.
 
 ## 17. Desktop app: Linux and Windows
 
@@ -357,7 +344,7 @@ Pass `--linux-only` to skip Windows. The outputs are gitignored under `dist/`. V
 before this pass: the Linux artifacts started on the distribution images, the Windows executable is
 a PE32+ GUI-subsystem binary with resources, and the Wine round trip passed. Not verified: any
 item below on Windows, a real phone scanning the window's QR code, and clicking Approve, Deny, Copy
-link, Retry or the window close button with a mouse on a real desktop session.
+link, Retry, Remove, Remove all, Fix or the window close button with a mouse on a real desktop session.
 
 **Linux artifacts (run on the desktop, not in a container)**
 
@@ -365,19 +352,19 @@ link, Retry or the window close button with a mouse on a real desktop session.
       `dist/linux/deck-host`, `dist/linux/DeckHost-x86_64.AppImage`,
       `dist/linux/deck-host_0.1.0_amd64.deb`, `dist/linux/deck-host-0.1.0-linux-x86_64.tar.gz`,
       `dist/windows/DeckHost.exe` and `dist/windows/DeckHost-Setup.exe`.
-- [ ] Double-click the AppImage (or `chmod +x` it and run it). The Deck Host window opens with no
+- [ ] Double-click the AppImage (or `chmod +x` it and run it). The Open Deck Host window opens with no
       terminal. Without FUSE, `APPIMAGE_EXTRACT_AND_RUN=1 ./DeckHost-x86_64.AppImage` also starts it.
-- [ ] A dark Deck Host window opens at 560x840 (resizable, minimum 460x660), the content scrolls, and
-      the lime key mark, the host name, the Running status and the mode chip
-      `Live: real providers and PC sensors` are visible.
+- [ ] The Open Deck Host window opens at 1120x700 (resizable, minimum 880x560). Two columns show at this width,
+      and the content scrolls in each column. The Open Deck mark, the `OPEN DECK HOST` label, the Running status
+      and the mode chip `Live: real providers and PC sensors` are visible.
 - [ ] `~/.local/share/deck` (or `$XDG_DATA_HOME/deck`) gets `config.toml` (mode 0600,
       `bind = "0.0.0.0:47653"`), `macros.toml` (0600) with the six media hotkeys, `identity/host.json`
       (0600 in a 0700 directory), `desktop.json` and `deck-desktop.log`. `.deck-dev` is not used.
 - [ ] No amber loopback banner appears with the default bind. With `--dev` or
       `--bind 127.0.0.1:47653` the banner appears, and it says phones cannot reach this PC.
 - [ ] `sudo apt install ./dist/linux/deck-host_0.1.0_amd64.deb` on a Debian or Ubuntu system installs
-      the binary, the menu entry, the icons, the udev rule and the modules-load file. The menu entry
-      starts the app. `sudo apt remove deck-host` removes them.
+      the binary, the menu entry (named Open Deck Host), the icons, the udev rule and the modules-load file. The
+      menu entry starts the app. `sudo apt remove deck-host` removes them.
 - [ ] `./install.sh` from the unpacked tarball installs into `~/.local` without a password prompt,
       the menu entry starts the app, and `./uninstall.sh` removes the files it installed.
 
@@ -392,7 +379,7 @@ link, Retry or the window close button with a mouse on a real desktop session.
 
 **Pairing from the window**
 
-- [ ] The QR is black on white with a quiet zone, and it scans from the screen with the Deck phone
+- [ ] The QR is black on white with a quiet zone, and it scans from the screen with the Open Deck phone
       camera. A long link fits its card.
 - [ ] The `deck://pair?...` link can be selected, and **Copy link** copies it so it pastes into the
       phone's pairing screen.
@@ -404,27 +391,28 @@ link, Retry or the window close button with a mouse on a real desktop session.
 
 **Close, background and errors**
 
-- [ ] With "Keep running in the background when the window closes" on (the default), the close
+- [ ] With "Keep running when I close the window" on (the default), the close
       button minimises the window. The host still listens on TCP 47653 (`ss -ltn | grep 47653`), and
       a paired phone can still connect.
 - [ ] With that setting off, the close button stops the host, and TCP 47653 is released.
-- [ ] Quit Deck Host and Ctrl+Q stop the host and release TCP 47653, with the setting on or off.
-- [ ] With another process on TCP 47653, the window shows "Couldn't start Deck Host" with the exact
+- [ ] Quit Open Deck Host and Ctrl+Q stop the host and release TCP 47653, with the setting on or off.
+- [ ] With another process on TCP 47653, the window shows "Couldn't start Open Deck Host" with the exact
       error, and Retry works once the port is free.
 - [ ] A broken `macros.toml` shows the exact error on the card, and Retry works after the file is fixed.
 
 **Windows executable and installer (Windows 10 and 11, x64)**
 
 - [ ] `DeckHost-Setup.exe` runs as a normal user without a UAC prompt, installs to
-      `%LOCALAPPDATA%\Programs\Deck Host`, and the Start Menu shortcut starts the app.
-- [ ] The "Start Deck Host when I sign in" option is unchecked by default. When checked, the
+      `%LOCALAPPDATA%\Programs\Deck Host`, and the Start Menu shortcut `Open Deck Host` starts the app.
+- [ ] The "Start Open Deck Host when I sign in" option is unchecked by default. When checked, the
       `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value `Deck Host` is written.
 - [ ] Uninstall from Settings, Apps removes the files, the shortcut and the Run value, and keeps
       `%LOCALAPPDATA%\deck`.
 - [ ] Silent install and uninstall (`DeckHost-Setup.exe /S`, then `Uninstall.exe /S`) work.
-- [ ] Run the installer while `Deck Host` is open. Record what happens. The installer does not check
+- [ ] Run the installer while `Open Deck Host` is open. Record what happens. The installer does not check
       for a running copy, so a locked file may make the copy fail.
-- [ ] `DeckHost.exe` opens without a console window and shows the Deck Host icon in Explorer.
+- [ ] `DeckHost.exe` opens without a console window and shows the Open Deck mark in Explorer. The file
+      properties show the product name Open Deck and the description Open Deck Host.
 - [ ] The window renders correctly at 100, 125 and 150 percent scaling.
 - [ ] The Windows Firewall rule for TCP 47653 on the Private profile lets a phone on the same Wi-Fi
       connect (see section 4).
@@ -436,9 +424,9 @@ a real desktop session or real Windows.
 
 **Phone: every page in both orientations**
 
-- [ ] Usage, Macros, System, Touchpad and Keyboard in portrait and landscape on a phone about 360 dp
-      wide. Tab bar and rail labels fit, nothing clips, and the status strip shows the host name, the
-      connection pill and the round-trip time.
+- [ ] Usage, Macros, Media, System, Touchpad and Keyboard in portrait and landscape on a phone about 360 dp
+      wide. Tab bar and rail icons fit, nothing clips, and the status strip shows the page title, the connection
+      status and the gear.
 - [ ] Landscape on a short phone (height below 480 dp): the status strip is shorter and the content
       still scrolls.
 - [ ] Font scale 1.3 on Touchpad and Keyboard: the hint line and key labels do not overlap. The tab
@@ -465,14 +453,14 @@ a real desktop session or real Windows.
 
 **Settings sheet**
 
-- [ ] Open **Pages** and the settings are below the page list. The pointer speed slider runs from
+- [ ] Open the gear. The settings are below the page list. The **Mouse pointer speed** slider runs from
       0.5x to 2.5x and its value label updates while you drag.
 - [ ] After you release the slider, close the app fully and open it again. The speed is kept.
 - [ ] At 2.0x a 100 dp movement on the phone moves the PC pointer about twice as far as at 1.0x.
 - [ ] Natural scroll on (the default): a two-finger move down scrolls the page content down on the
       PC, on Linux and on Windows. With it off, the direction reverses.
 - [ ] Haptics on: ticks on keyboard keys, macro taps and drag-lock toggles. Haptics off: no ticks.
-- [ ] Keep screen on: the screen stays awake while the Deck home screen is open. After leaving Deck,
+- [ ] Keep screen on: the screen stays awake while the home screen is open. After leaving Open Deck,
       the phone's normal screen timeout applies.
 
 **Media keys on Linux and Windows**
@@ -539,13 +527,14 @@ a real desktop session or real Windows.
 **Usage: not-available rows and the refresh lock**
 
 - [ ] With no Antigravity CLI and no OpenCode sign-in, those providers show a compact "Not available"
-      row with the host's reason. The rows sort after providers with data.
-- [ ] **Check again** on a not-available row works once, then shows `Wait Ns` for 30 seconds.
+      row with the host's reason. The rows sort after providers with data and show no empty meters.
+- [ ] **Check again** on a not-available row works once, then is disabled with a countdown for the
+      cooldown.
 - [ ] **Refresh all** does not call not-available providers. The host log shows which providers were
       asked.
-- [ ] When a live provider answers "too many requests", the refresh button shows the host's wait,
-      and the snackbar reads "Checked recently. Try again in Ns.".
-- [ ] "Next check in" appears under the update time of a provider with data.
+- [ ] When a live provider answers "too many requests", the refresh icon is locked, its name reads the
+      host's wait, and the snackbar reads "Checked recently. Try again in Ns.".
+- [ ] No "Updated ... ago" or "Next check in" line appears on the cards.
 
 **Linux installers and the missing-library message**
 
@@ -557,9 +546,9 @@ a real desktop session or real Windows.
 
 ## 19. Windows media control (not run on Windows)
 
-The Windows media backend has been type-checked for the Windows GNU target and its pure logic is
-unit tested on Linux. Nothing below has run on a Windows PC. Run these on a Windows 10 or 11 PC
-with the desktop host open and a phone on the Media page.
+The Windows media backend has been type-checked for the Windows GNU target and its pure logic is unit
+tested on Linux. Nothing below has run on a Windows PC. Run these on a Windows 10 or 11 PC with the desktop
+host open and a phone on the Media page.
 
 - [ ] Spotify playing a track: the title, artist and artwork match Spotify. The player is named
       "Spotify" in the player list.
@@ -579,3 +568,96 @@ with the desktop host open and a phone on the Media page.
       again brings the player back without restarting the host.
 - [ ] With the Core Audio path unavailable (for example, no default output device), the volume and
       mute controls press the media keys. Record how far each press moves the level.
+
+## 20. Checks for the final build
+
+These are the remaining manual checks for the final build. Items that are already listed above are
+referenced, not repeated.
+
+**Phone, every page in both orientations**
+
+- [ ] Usage, Macros, Media, System, Touchpad and Keyboard in portrait and landscape at about 360 dp wide
+      (section 18 has the details).
+- [ ] Each page opens from its tab, and the selected tab shows its icon and title. The Media page is the
+      third tab by default.
+
+**Header at 320 dp**
+
+- [ ] At 320 dp width, with a page that has an action (Usage shows the refresh-all icon), the header shows
+      the page title, the status label and the gear without overlap. The round-trip time is hidden when there
+      is no room. Record the title you used.
+
+**Settings sheet with TalkBack**
+
+- [ ] With TalkBack on, open the gear. The sheet title, the PAGES list, the CONTROLS switches, the APPEARANCE
+      list and the THIS PC section are read in order.
+- [ ] Focus a page row. The drag handle is announced as `Reorder <page title>`. The row offers `Move up` and
+      `Move down`. Using them moves the page one place, and TalkBack announces the new position.
+- [ ] The switch of each page is labelled with the page title. The switch of the last visible page cannot be
+      turned off.
+- [ ] Drag reorder by touch (section 12) still works with the sheet open.
+
+**Theme switching on the phone**
+
+- [ ] Open the gear, then Appearance. Pick each of the ten themes in turn. The screen restyles as each one is
+      picked, with no restart.
+- [ ] The selected card shows a check and is announced as selected. The theme name is readable on each card.
+- [ ] Close the app fully and open it again. The last chosen theme is still applied on the first frame.
+
+**Theme switching on the PC**
+
+- [ ] Open the Theme dropdown in the Settings card and pick each theme. The window restyles without a restart.
+- [ ] After a pick, `desktop.json` holds the new `theme_id`. Restarting the app keeps that theme.
+- [ ] The Quiet buttons (Remove, Cancel, Retry and Copy link where they are secondary) remain readable in
+      each theme.
+
+**Media page against Spotify, YouTube and Netflix**
+
+- [ ] Linux (KDE Wayland): Spotify, a YouTube tab in Firefox or Chromium, and a Netflix tab in a browser. For each:
+      title, artist or site name, artwork, play and pause, seek, next and previous. Record the result per app and
+      whether seek works in Netflix.
+- [ ] Windows: Spotify, a YouTube tab in Chrome, and a Netflix tab in Edge (section 19 has the details).
+- [ ] Volume and mute on both systems. Record whether the volume slider or the volume keys are used, and how
+      far each key press moves the level.
+
+**Media keys and macros of each kind**
+
+- [ ] The Keyboard page MEDIA group on Linux and Windows (section 18).
+- [ ] Each macro kind (section 18): command, hotkey and url, with the run strip result.
+
+**Checks card Fix and start at login**
+
+- [ ] Linux: the Fix button on an account without `/dev/uinput` access, and the outcome message for a cancelled
+      prompt (section 18).
+- [ ] Start at login on Linux and on Windows (section 18). Record whether the window flashes.
+
+**Remove one and remove all phones**
+
+- [ ] With one paired phone, Remove and Remove again removes it. The card shows "Removed <name>".
+- [ ] With two or more paired phones, the header of Paired devices shows **Remove all**. Pressing it turns into
+      `Remove all N phones?` with a Remove all button and a Cancel button. Escape cancels.
+- [ ] Confirming removes every phone. The card shows `Removed N phones` for a few seconds. Every phone's next
+      sign-in fails, and each shows the Forget this PC message.
+- [ ] Opening the row Remove confirm cancels a pending Remove all confirm, and the other way round.
+
+**mDNS after an IP change**
+
+- [ ] Section 18 has the steps. Record the time from the address change to the new address appearing in the
+      browser, and whether the paired phone reconnects without pairing again.
+
+**Windows installer and uninstaller**
+
+- [ ] Section 17 has the steps. Also check that the uninstaller removes the `Open Deck Host` Start Menu shortcut,
+      the uninstall entry, and the `Deck Host` Run value when start at login was on.
+
+**Usage Not available rows and the refresh lock**
+
+- [ ] Section 18 has the steps. Record how long the refresh icon stays disabled after a rate-limited response.
+
+**Desktop window at the minimum size**
+
+- [ ] Resize the Open Deck Host window to 880 by 560. The two columns stay side by side, nothing is cut off, and
+      the header label `OPEN DECK HOST` does not overlap the Running pill. Record the widths where it becomes
+      crowded.
+- [ ] Resize back to 1120 by 700. The columns regain their widths, and the QR code stays the largest element on
+      the right.

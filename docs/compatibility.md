@@ -14,6 +14,14 @@ driver, and no session services. A PASS below means the binary started, listened
 its window in that environment. It does not mean the app works on that distribution's
 desktop.
 
+## Not yet re-run after the final build
+
+The Linux and Windows artifacts recorded below come from earlier builds, the Task 16 recheck included.
+The final rebuild with the Open Deck name, the brand assets, the media backends and the themes, and the
+matrix re-run on the rebuilt artifacts, are not recorded in this file yet. The next step fills them in from a
+real run. The Wine results below were also taken on an earlier build. Until that step is done, treat each
+result here as a result for the build named in its section.
+
 ## Current artifacts: recheck (Task 16)
 
 Date of the run: 2026-12-19. The Linux artifacts were rebuilt with `./scripts/build-desktop.sh --no-smoke`

@@ -1,8 +1,10 @@
-# Deck
+# Open Deck
 
-**Your phone, in command of your PC.**
+<p align="center">
+  <img src="docs/brand/open-deck-lockup-on-ink.png" alt="Open Deck" width="600">
+</p>
 
-Deck is a private controller for your computer. An Android phone pairs with a small desktop host on the same Wi-Fi network and can show live Claude, OpenCode Go and Antigravity usage limits, show CPU and GPU readings, run macros that you define on the PC, and act as a touchpad and keyboard. Pairing uses a QR code and an approval on the PC. There is no cloud account and no relay.
+Open Deck is a private controller for your PC. An Android phone pairs with the desktop app, Open Deck Host, on the same local network. The phone shows usage limits for Claude, OpenCode Go and Antigravity, shows CPU, GPU, memory, disk and network readings, runs macros that you define on the PC, shows what the PC is playing and controls it, and works as a touchpad and keyboard. Pairing uses a QR code and an approval on the PC. There is no cloud account and no relay.
 
 <p>
   <img alt="Platform" src="https://img.shields.io/badge/platform-Android%208%2B%20%C2%B7%20Linux%20x86__64%20%C2%B7%20Windows%20x64-0B0C0A?style=flat-square">
@@ -10,11 +12,15 @@ Deck is a private controller for your computer. An Android phone pairs with a sm
   <img alt="Status" src="https://img.shields.io/badge/status-private%20prototype-DAFA9C?style=flat-square">
 </p>
 
-> **Private prototype.** The core flows are implemented and tested. The phone app has been checked on one OnePlus phone for its first set of screens. The Linux artifacts have been started in headless containers on distribution images: the current build on Ubuntu 22.04, Debian 12 and Fedora, and an earlier build on eight images. The Windows executable has not been run on Windows. See [Verification](#verification) and [Known limitations](#known-limitations).
+> **Private prototype.** The phone app was run on one OnePlus phone for parts of its screens, in portrait and landscape. The Linux artifacts were started in headless containers on distribution images. The Windows executable has run only under Wine, which is not Windows. See [Verification](#verification) and [Known limitations](#known-limitations).
+
+Names: the phone app is **Open Deck**. The PC app is **Open Deck Host**. File names, commands, paths and identifiers keep their earlier names (for example `DeckHost-x86_64.AppImage`, `deck-host`, `deck://pair` and `~/.local/share/deck`).
 
 ## Screenshots
 
-The images below are from the first prototype, which used a teal palette. They do not show the current interface. New captures are pending a run on a device and a desktop session.
+### First prototype screenshots (old design)
+
+New captures of the current design are pending a run on a device and a desktop session.
 
 <table>
 <tr>
@@ -33,37 +39,39 @@ The first-prototype captures were taken on a OnePlus CPH2649 (Android 16). The U
 
 ## Features
 
-- **Usage limits.** Claude, OpenCode Go and Antigravity limits are shown as used-percent windows with reset times. The host asks providers only while a phone is on the Usage page. Providers that are not installed or not signed in show a compact "Not available" row with the reason. See [Usage polling](docs/setup.md#usage-polling-rate-limits-and-missing-providers).
-- **System readings.** CPU, memory, GPU, network, disks, uptime and CPU temperature. Linux reads `/sys/class/hwmon` and `nvidia-smi`. Windows reads LibreHardwareMonitor when it is running with its web server enabled.
-- **Macros.** Each macro is defined in `macros.toml` on the PC. A macro has one of three kinds: `command` runs a program with fixed arguments, `hotkey` presses a key chord, and `url` opens an http or https link. The phone receives only a name, an icon, a colour and a state. It never receives the command, the keys or the link. The phone shows macros as a key grid with a run strip.
-- **Touchpad and keyboard.** Relative pointer movement, left and right click, two-finger scroll, drag lock, a text field that sends typed text, special keys, shortcuts and a media keys group (previous, play or pause, next, volume up, volume down and mute). Windows uses `SendInput`. Linux creates virtual `/dev/uinput` mouse and keyboard devices.
-- **Phone settings.** Pointer speed (0.5x to 2.5x), natural scroll, haptic ticks, and keep screen on. The settings sit in the Pages and settings sheet.
-- **Pages.** Each phone chooses which tabs appear and in what order. Macro groups can have their own pages. The layout is stored on the phone.
-- **Landscape and compact layouts.** Phones use a bottom tab bar in portrait and a side rail in landscape. The touchpad and keyboard have their own landscape arrangements.
-- **Pairing.** Scan the QR code or paste the `deck://pair?...` link. The PC must approve each request. Each phone has its own key, and every request checks the scopes granted to that phone. See [docs/security.md](docs/security.md).
-- **Removing a phone.** The desktop window lists paired phones. Removing one closes its live connection and stops it from signing in again. The phone shows "Forget this PC" when the PC no longer recognises it.
+- **Usage limits.** Claude, OpenCode Go and Antigravity limits are shown as used-percent windows with reset times. The host asks providers only while a phone is on the Usage page. A provider that is not installed or not signed in shows a compact **Not available** row with the reason. Each card has a refresh icon. Manual refresh of one provider is allowed once per 60 seconds. See [Usage polling](docs/setup.md#usage-polling-rate-limits-and-missing-providers).
+- **System readings.** Essentials come first: CPU load with a sparkline and its temperature, GPU (only when the host reports GPU data), memory, a Disk space card with a Volumes drop-down, network rates, and a footer with the host name, operating system and uptime. Other sensors (individual cores, fans, clocks, power, voltages) are grouped by hardware in one collapsed card. Linux reads `/sys/class/hwmon` and `nvidia-smi`. Windows reads LibreHardwareMonitor when it runs with its web server enabled.
+- **Macros.** Each macro is defined in `macros.toml` on the PC. A macro has one of three kinds: `command` runs a program with fixed arguments, `hotkey` presses a key chord, and `url` opens an http or https link. The first live run creates a starter file with six media hotkeys. The phone shows macros as a key grid with a run strip. It receives only a name, an icon, a colour and a state.
+- **Media.** Shows the title, artist, album, artwork, position and the player that is active. It has play and pause, next and previous, seek, shuffle, repeat, volume and mute, and it can switch between players. It reads the desktop's media session: MPRIS on Linux and media sessions on Windows. See [Media control](docs/setup.md#linux-media-control).
+- **Touchpad and keyboard.** Relative pointer movement, left and right click, two-finger scroll and drag lock. The keyboard page has a text field, special keys, shortcuts and a Media group. Windows uses `SendInput`. Linux creates virtual `/dev/uinput` mouse and keyboard devices.
+- **Header and icon tabs.** Bottom tabs in portrait and a side rail in landscape, each page with its own icon. The header shows the active page name, the connection state and a settings gear.
+- **Settings.** One Settings sheet holds the page order (drag to reorder, show or hide a page), mouse pointer speed (0.5x to 2.5x), natural scroll, haptic feedback, keep screen on, the colour theme, and Forget this PC.
+- **Colour themes.** Ten dark themes on the phone and on the PC: Deck (the default), GitHub Dark, GitHub Dark Dimmed, Catppuccin Mocha, Dracula, Nord, Tokyo Night, Gruvbox Dark, Rosé Pine and One Dark. Each device keeps its own choice.
+- **Pairing.** Scan the QR code or paste the `deck://pair?...` link on the phone. The PC must approve each request. Each phone has its own key, and every request checks the scopes granted to that phone. See [docs/security.md](docs/security.md).
+- **Removing phones.** The desktop window lists paired phones. Remove one phone, or **Remove all** when two or more are paired. Removed phones lose their live connection and cannot sign in again.
 - **Discovery on the local network.** The host advertises itself with mDNS (`_deck._tcp.local.`). A paired phone that cannot reach its saved address looks for the PC by its host id and tries the addresses it finds. Certificate pinning still applies. See [Discovery and its limits](docs/setup.md#discovery-and-its-limits).
-- **Desktop app.** One window starts the host, shows the pairing QR code, handles approvals, lists paired phones and shows a Checks card. Closing the window keeps the host running in the background when that setting is on. Start at login is off by default.
+- **Desktop app.** One window starts the host, shows the pairing QR code, handles approvals, shows a Checks card, lists paired phones and holds the settings. Wide windows use two columns. Closing the window keeps the host running when that setting is on. Start at login is off by default.
 
 ## How it works
 
 ```text
-Android app (Kotlin / Jetpack Compose)
-        │  TLS 1.3 + protobuf over one LAN WebSocket (pairing, events, input)
+Open Deck (Android, Kotlin / Jetpack Compose)
+        │  TLS 1.3 + protobuf over one LAN WebSocket (pairing, events, input, media)
         │  mDNS (_deck._tcp) finds the PC when its address changes
         ▼
 deck-host core (Rust)  ──  Claude / OpenCode Go / Antigravity adapters
         │              ──  native sensors (hwmon + nvidia-smi / LHM) and disks
+        │              ──  media service (MPRIS, Windows media sessions, volume)
         │              ──  macro runner, uinput / SendInput
         ▼
-Deck Host desktop window (Rust + eframe/egui): QR, approvals, paired phones, checks
+Open Deck Host desktop window (Rust + eframe/egui): QR, approvals, paired phones, checks, settings
 ```
 
 The phone pins the host certificate fingerprint from the QR code. It registers a non-exportable Android Keystore P-256 key and signs a fresh challenge on every connection. Provider credentials stay on the PC. See [docs/security.md](docs/security.md) and [docs/protocol.md](docs/protocol.md).
 
 ## Run it
 
-### Desktop app
+### Desktop app (Open Deck Host)
 
 Build the desktop artifacts from the repository root:
 
@@ -73,35 +81,37 @@ Build the desktop artifacts from the repository root:
 
 The Linux binaries are built inside a Debian 11 container through Docker, so they run on older glibc versions. The Windows executable is cross-built with `x86_64-w64-mingw32-gcc`, and the Windows installer is built in a Debian 12 container with NSIS. Use `--linux-only` to skip Windows. The outputs go to `dist/`, which is not committed. The script prints each file name, size and SHA-256 at the end.
 
+The files keep the names below. Only the text inside the apps says Open Deck.
+
 | Platform | File | How to use it |
 |---|---|---|
 | Linux x86_64 | `dist/linux/DeckHost-x86_64.AppImage` | One file. Make it executable (`chmod +x`) and run it. If FUSE is not available, run `APPIMAGE_EXTRACT_AND_RUN=1 ./DeckHost-x86_64.AppImage`. The launcher checks for the desktop libraries first and explains what is missing. |
-| Linux (Debian, Ubuntu, Mint) | `dist/linux/deck-host_0.1.0_amd64.deb` | Install with `sudo apt install ./deck-host_0.1.0_amd64.deb`. The package declares its library dependencies. It adds a menu entry and the udev rule for input access. |
-| Linux (any distribution, no root) | `dist/linux/deck-host-0.1.0-linux-x86_64.tar.gz` | Unpack it and run `./install.sh`. It installs into `~/.local` and does not use sudo. `./uninstall.sh` removes the files. The installer does not check for desktop libraries. |
-| Linux | `dist/linux/deck-host` | The plain binary. It needs the desktop libraries already installed. Run it from a terminal or from a file manager. |
-| Windows 10 and 11 (x64) | `dist/windows/DeckHost-Setup.exe` | Per-user installer. It needs no administrator rights. It installs into `%LOCALAPPDATA%\Programs\Deck Host`, adds a Start Menu shortcut, and has an optional start at sign-in. |
+| Linux (Debian, Ubuntu, Mint) | `dist/linux/deck-host_0.1.0_amd64.deb` | Install with `sudo apt install ./deck-host_0.1.0_amd64.deb`. The package declares its library dependencies, adds a menu entry, and installs the udev rule and the modules-load file for input access. |
+| Linux (any distribution, no root) | `dist/linux/deck-host-0.1.0-linux-x86_64.tar.gz` | Unpack it and run `./install.sh`. It installs into `~/.local` and does not use sudo. `./uninstall.sh` removes the files. The installer does not check for desktop libraries and does not install the udev rule. |
+| Linux | `dist/linux/deck-host` | The plain binary. It needs the desktop libraries already installed and does not check for them. |
+| Windows 10 and 11 (x64) | `dist/windows/DeckHost-Setup.exe` | Per-user installer. It needs no administrator rights. It installs into `%LOCALAPPDATA%\Programs\Deck Host`, adds an Open Deck Host Start Menu shortcut, and has an optional start at sign-in. |
 | Windows 10 and 11 (x64) | `dist/windows/DeckHost.exe` | Portable copy. It has no installer step. It is a GUI program, so no console window opens. |
 
-Each artifact has a SHA-256 checksum next to it. The AppImage, the Windows executable and the Windows installer have `.sha256` sidecar files.
-
-`./scripts/build-linux-portable.sh` rebuilds only the Linux artifacts. If Docker is not available, `./scripts/build-desktop.sh --host-linux-build` builds a binary on the host. That binary links the host's newer glibc and will not start on older distributions. It also produces no AppImage, `.deb` or tarball.
+The AppImage and the Windows files have `.sha256` sidecar files. `./scripts/build-linux-portable.sh` rebuilds only the Linux artifacts. If Docker is not available, `./scripts/build-desktop.sh --host-linux-build` builds a binary on the host. That binary links the host's newer glibc and will not start on older distributions. It also produces no AppImage, `.deb` or tarball.
 
 #### First run
 
-1. Start **Deck Host**. It listens on `0.0.0.0:47653`, creates its settings and files in the standard data directory (`~/.local/share/deck` on Linux, `%LOCALAPPDATA%\deck` on Windows), and shows a pairing QR code and a copyable `deck://pair?...` link.
+1. Start **Open Deck Host**. It listens on `0.0.0.0:47653`, creates its settings and files in the data directory (`~/.local/share/deck` on Linux, `%LOCALAPPDATA%\deck` on Windows), and shows a pairing QR code and a copyable `deck://pair?...` link.
 2. Read the **Checks** card. It has three rows:
    - **Phone connection.** Warns when the host is bound to loopback only, so phones cannot reach it.
-   - **Mouse and keyboard control.** On Linux, a row with a **Fix** button appears when `/dev/uinput` is missing or not writable. Click **Fix**, approve the system prompt, and the window restarts the host. The button runs a short fixed script through `pkexec`. The manual steps are in [docs/setup.md](docs/setup.md).
-   - **Firewall.** Warns when `firewalld` or `ufw` is running and TCP 47653 is not open.
+   - **Mouse and keyboard control.** On Linux, a row with a **Fix** button appears when `/dev/uinput` is missing or not writable. Click **Fix** and approve the system prompt. The window runs a short fixed script through `pkexec`, then restarts the host. The script and what it grants are in [docs/setup.md](docs/setup.md#linux-the-fix-button-input-access) and [docs/security.md](docs/security.md#linux-input-helper-pkexec).
+   - **Firewall.** Warns when `firewalld` or `ufw` is running and TCP 47653 is not open. The row shows the command to open the port.
+
+   When every row is fine, the card shows only **Ready to pair**.
 3. Allow TCP 47653 on private networks if the firewall asks. Allow UDP 5353 as well if you want phones to find the PC automatically.
-4. Open the Deck app on the phone on the same Wi-Fi. Scan the QR code or paste the link, then click **Approve** on the pairing request in the window.
+4. Open Open Deck on the phone on the same Wi-Fi. Scan the QR code or paste the link, then click **Approve** on the pairing request in the window.
 
 #### Background and start at login
 
 - Closing the window minimises it. The host keeps running, so a paired phone can still connect. This is the default. Turn it off in **Settings** if closing should stop the host.
-- **Quit Deck Host** and Ctrl+Q always stop the host and release TCP 47653.
-- **Start at login** is off by default. On Linux it writes `~/.config/autostart/deck-host.desktop`. On Windows it writes a value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Both start the app with `--minimized`. The app minimises its window on the first frame, so the window may flash for a moment.
-- Desktop settings are stored in `desktop.json` in the data directory.
+- **Quit Open Deck Host** and Ctrl+Q always stop the host and release TCP 47653.
+- **Start at login** is off by default. On Linux it writes `~/.config/autostart/deck-host.desktop`. On Windows it writes a value named `Deck Host` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Both start the app with `--minimized`. The app minimises its window on the first frame, so the window may flash for a moment.
+- Desktop settings are stored in `desktop.json` in the data directory. Its keys are `keep_running_on_close`, `start_at_login` and `theme_id`.
 
 Advanced flags for the desktop binary: `--data-dir <PATH>`, `--bind <ADDR>`, `--minimized` and `--dev`. The terminal host (`deck-host`) remains available for scripted use.
 
@@ -128,12 +138,14 @@ cargo run -p deck-host -- --dev --data-dir .deck-dev --bind 127.0.0.1:47653
 
 ## Compatibility
 
+Only what [docs/compatibility.md](docs/compatibility.md) records is listed here.
+
 | Platform | Status | Notes |
 |---|---|---|
-| **Android 8.0 and later** | Built. Phone checked on one device for the first screens only. | `minSdk 26`, `compileSdk` and `targetSdk` 36. JVM tests run in the check script. A OnePlus CPH2649 (Android 16) was checked for the shell and the first screens: the tab bar and System tiles in portrait, and the shell, Usage, System and Keyboard layouts in landscape. The later features (settings sheet, media keys, macro kinds, usage not-available rows, discovery) have not been run on a device. |
-| **Linux x86_64** | Started in headless containers | The current build (rebuilt for this pass) was started on Ubuntu 22.04, Debian 12 and Fedora latest: portable binary, AppImage, tarball, and `.deb` on the two Debian-family images. An earlier build was started on Ubuntu 20.04, 22.04 and 24.04, Debian 11 and 12, Fedora latest, openSUSE Leap 15.6 and Arch Linux latest. Each run used a virtual display with software OpenGL. A PASS does not mean the app works on that distribution's desktop. See [docs/compatibility.md](docs/compatibility.md). |
-| **Linux desktop sessions** | Not tested on a session | No KDE, GNOME, XFCE or other session was run for the current build. An earlier prototype was started on the author's own KDE Wayland desktop. |
-| **Windows 10 and 11 (x64)** | Cross-built. Not run on Windows. | `DeckHost.exe` and `DeckHost-Setup.exe` are built and checked for their resources. Under Wine 11 (not Windows), the executable started and the installer's silent install and uninstall worked. Wine 8.0 and Wine 10.0 in Debian containers could not run the executable. Nothing has run on real Windows. |
+| Linux x86_64 artifacts | Started in headless containers | The Task 16 build was started on Ubuntu 22.04, Debian 12 and Fedora latest: portable binary, AppImage, tarball, and `.deb` on the two Debian-family images. An earlier build was started on Ubuntu 20.04, 22.04 and 24.04, Debian 11 and 12, Fedora latest, openSUSE Leap 15.6 and Arch Linux latest. Each run used a virtual display with software OpenGL. A PASS does not mean the app works on that distribution's desktop. A rerun for the final build is pending. |
+| Linux desktop sessions | Not tested | The container results were produced on the author's CachyOS KDE Wayland machine. No desktop session was exercised: no window manager, panel, tray, notifications or desktop-entry integration. |
+| Windows 10 and 11 (x64) | Cross-built. Run under Wine only. | Under Wine 11.23 on Arch Linux, `DeckHost.exe` started and the installer's silent install and uninstall worked. Wine 8.0 and Wine 10.0 in Debian containers could not run the executable. Not re-run after the final build. Nothing has run on real Windows. |
+| Android phone app | Built and unit tested | `minSdk 26`, `compileSdk` and `targetSdk` 36. Device checks are recorded in [docs/ui-review.md](docs/ui-review.md) and listed in [docs/smoke-test.md](docs/smoke-test.md). |
 
 ## Verification
 
@@ -143,61 +155,76 @@ cargo run -p deck-host -- --dev --data-dir .deck-dev --bind 127.0.0.1:47653
 
 The check script runs Rust formatting, Clippy with warnings treated as errors, the Rust workspace tests, the Windows GNU target checks, the Android JVM tests, and the debug APK build. It exits 0 only when every step passes. Its summary names each step and prints the APK path, size and SHA-256.
 
-At the last full run for this pass: 296 Rust tests passed (`cargo test --workspace`), and 225 Android JVM tests passed in 25 suites (`testDebugUnitTest`, run with `--rerun`). The Linux and Windows runs are recorded in [docs/compatibility.md](docs/compatibility.md).
+Test counts and artifact sizes: see docs/compatibility.md
 
 What has been run, and where the record is:
 
-- Host integration tests use real TLS WebSocket connections for pairing, authentication, watch streams, usage refresh, macros, input and device revocation.
-- The Linux artifacts were started in unprivileged containers with Xvfb and software OpenGL. The current build was checked on three images (12 rows pass, one row skipped), and an earlier build on eight. The results and the commands are in [docs/compatibility.md](docs/compatibility.md).
+- Host integration tests use real TLS WebSocket connections on loopback for pairing, authentication, watch streams, usage refresh, macros, input, media and device revocation.
+- The Linux media backend was run once against a fake MPRIS player on a private session bus in a Debian 12 container (`packaging/verify/run-mpris-check.sh`). Real players, browsers and volume tools were not tested.
+- The Windows media backend and the Windows executable were type-checked for the Windows target. Nothing media-related has run on Windows.
+- The Linux artifacts were started in unprivileged containers with Xvfb and software OpenGL. The results and the commands are in [docs/compatibility.md](docs/compatibility.md).
 - The Windows executable was started and its installer was run silently under Wine 11.23 on Arch Linux. Wine is not Windows.
-- The phone app was installed on one OnePlus phone and checked for the early layout work (see the Compatibility table for the exact screens). The record is in [docs/ui-review.md](docs/ui-review.md).
-- The desktop window and its Checks card were screenshotted under Xvfb in a container. Nothing was clicked on a real desktop.
+- The phone app was installed on the owner's OnePlus CPH2649 and checked in portrait and landscape for parts of the interface. The record, including what was not seen on the device, is in [docs/ui-review.md](docs/ui-review.md).
+- The desktop window was captured under Xvfb in a container, including the two-column layout and the colour themes. Nothing was clicked on a real desktop.
 
 See [docs/ui-review.md](docs/ui-review.md) and [docs/smoke-test.md](docs/smoke-test.md) for the design record and the manual checklist that remains.
 
 ## Known limitations
 
-- **Prototype, not a release.** There is no auto-update and no code signing. The installer does not check for a running copy of the app.
-- **Windows is unverified on Windows.** Neither the executable nor the installer has run on a real Windows machine. Firewall prompts, the Run value, media keys and `SendInput` are unverified there.
-- **The binary panics when a desktop library is missing.** The AppImage launcher checks for the libraries first and explains what is missing. The `.deb` declares its dependencies, so apt installs them. The plain binary and the tarball installer do not check, and a missing library makes the program panic instead of showing a message.
-- **Linux input access needs a one-time permission.** The **Fix** button writes a udev rule and a module file, and it grants the active local user access to `/dev/uinput` through `pkexec`. The steps are in [docs/security.md](docs/security.md). Without the fix, the phone can still pair and read data, but it cannot move the mouse or press keys.
+- **Prototype, not a release.** There is no auto-update and no code signing. The Windows installer does not check whether a copy of the app is already running.
+- **Windows is unverified on Windows.** Neither the executable nor the installer has run on a real Windows machine. Firewall prompts, the Run value, media sessions, media keys and `SendInput` are unverified there.
+- **Linux desktops.** Only the author's own machine was used, and only for container runs. The Fix button's polkit prompt has not been run on a desktop session.
+- **The plain binary panics when a desktop library is missing.** The AppImage launcher checks for the libraries first and explains what is missing. The `.deb` declares its dependencies, so apt installs them. The plain binary and the tarball installer do not check, and a missing library makes the program panic instead of showing a message.
+- **Linux input access needs a one-time permission.** The **Fix** button writes a udev rule and a module file, and it grants the active local user access to `/dev/uinput` through `pkexec`. Without the fix, the phone can still pair and read data, but it cannot move the mouse or press keys.
+- **Media depends on what the desktop publishes.** Title, artwork and controls come from each player or browser tab. Netflix may refuse seeking. Volume and mute use `wpctl` or `pactl` on Linux and Core Audio on Windows. Without them, the host presses the volume keys, and it assumes each press changes the level by 5 percent. The real step depends on the desktop.
 - **Discovery is best effort.** Client isolation on the router, blocked UDP 5353 or filtered multicast stop it from working silently. The saved addresses still work. See [Discovery and its limits](docs/setup.md#discovery-and-its-limits).
 - **Touchpad drag lock.** If the connection drops or the app is killed mid-drag, the left button release cannot be sent. After reconnecting, tap **Left** once to clear a held button.
 - **Linux keyboard text.** Typed text sent to Linux is limited to US-layout printable ASCII plus newline and tab, because uinput has no Unicode event. Special keys, shortcuts, media keys and the touchpad work through the same path.
-- **Usage sources can change.** Claude's usage endpoint is an OAuth interface found by the community. OpenCode and Antigravity output can change too. An adapter that fails shows `STALE`, `ERROR`, `AUTH_REQUIRED` or `UNAVAILABLE`. It never shows invented numbers.
+- **Usage sources can change.** Claude's usage endpoint is an OAuth interface found by the community. OpenCode and Antigravity output can change too. An adapter that fails shows `STALE`, `ERROR`, `AUTH_REQUIRED` or `UNAVAILABLE`. It never shows invented numbers. Antigravity CLI 1.5.22 or newer is needed for usage.
 - **Hotkey macros need only the macro scope.** A paired phone with the macro run scope can trigger any hotkey macro defined in `macros.toml`, without the mouse and keyboard scope. The PC owner writes those macros. See [docs/security.md](docs/security.md).
 - **Hardware sensors need setup.** Linux temperatures come from hwmon, and NVIDIA data needs `nvidia-smi`. Windows temperatures and fans need LibreHardwareMonitor with its web server enabled.
-- **Phone layouts after the early screens are unchecked on a device.** The settings sheet, the macro key grid, the usage not-available rows and the discovery label have only been tested with unit tests and compilation.
+- **Phone screens not yet checked on a device.** The Media page, the Keyboard page with the keyboard open in landscape, rotation with drag lock held, font scale 1.3, and phones narrower than 360 dp are not checked on a device. The list is in [docs/smoke-test.md](docs/smoke-test.md).
+- **The desktop window with the new brand is not checked on a real desktop.** The brand assets are generated and the window draws them in the container runs. The final rebuild is recorded in [docs/compatibility.md](docs/compatibility.md).
 
 ## Repository layout
 
 ```text
 protocol/deck/v1/deck.proto        Shared protobuf wire contract
 crates/protocol/                   deck-protocol Rust crate (prost types)
-crates/host/                       deck-host library, terminal host, adapters, discovery, tests
-crates/desktop/                    deck-desktop eframe/egui host window, settings, Checks card
-android/                           Kotlin + Jetpack Compose app
+crates/host/                       deck-host library and terminal host: pairing, TLS server, usage,
+                                   system, media, macros, input, health checks, discovery, tests
+crates/desktop/                    deck-desktop (Open Deck Host) eframe/egui window, settings, themes,
+                                   Checks card, paired phones
+android/                           Kotlin + Jetpack Compose app (Open Deck)
+docs/                              Protocol, setup, security, development, UI review, smoke test,
+                                   compatibility, brand
+docs/brand/                        Brand image for this README
 docs/screenshots/                  First-prototype screenshots (teal design)
-docs/                              Protocol, setup, security, development, UI review, smoke test, compatibility
 examples/                          Example config.toml and macros.toml
-packaging/linux/                   AppRun launcher, .deb build, tarball installer, udev rule, desktop entry, icon
+packaging/brand/                   Processed Open Deck mark and lockup, size ladder, icon files, Android assets
+packaging/linux/                   AppRun launcher, .deb build, tarball installer, udev rule, desktop entry, Dockerfile
 packaging/windows/                 Resource file, manifest and NSIS installer script
-packaging/verify/                  Container runners for the distro matrix and the Wine checks
-packaging/icons/, packaging/fonts/ Generated icons and the bundled fonts with their licences
+packaging/verify/                  Container runners for the distro matrix, the Wine checks and the media check
+packaging/fonts/                   Bundled fonts, OFL texts, and static font instances for the desktop
 scripts/check.sh                   Full Rust and Android verification
 scripts/build-desktop.sh           All desktop artifacts (Linux, Windows exe, Windows installer)
 scripts/build-linux-portable.sh    Debian 11 Linux binary, AppImage, .deb and tarball
 scripts/verify-linux-matrix.sh     Starts the Linux artifacts on distribution images
 scripts/verify-windows-wine.sh     Runs the Windows exe and installer under Wine
-scripts/gen-icons.py               Regenerates the PNG and ICO icons
+scripts/process-brand.py           Builds the brand assets from the owner's logo files
+scripts/gen-static-fonts.py        Static font weights for the desktop window
+scripts/gen-gear-icon.py           Android settings gear icon
+scripts/gen-refresh-icon.py        Android refresh icon
+scripts/gen-media-icons.py         Android Media page icons
 ```
 
 ## Documentation
 
-- [docs/setup.md](docs/setup.md): desktop app, first run, provider setup, firewall, discovery, Android install, pairing, troubleshooting.
-- [docs/security.md](docs/security.md): threat model, pairing and authentication, scopes, credentials, the Linux input helper, removing phones, limitations.
-- [docs/protocol.md](docs/protocol.md): wire envelope, handshake, transcripts, streams, errors.
+- [docs/setup.md](docs/setup.md): desktop app, first run, Checks card and the Linux input fix, provider setup, media, themes, firewall, discovery, Android install, pairing, troubleshooting.
+- [docs/security.md](docs/security.md): threat model, pairing and authentication, scopes, credentials, media scopes and artwork rules, the Linux input helper, removing phones, limitations.
+- [docs/protocol.md](docs/protocol.md): wire envelope, handshake, transcripts, streams (including media), errors, key names.
 - [docs/development.md](docs/development.md): toolchains, commands, build pipeline, dependencies, architecture, follow-ups.
 - [docs/compatibility.md](docs/compatibility.md): distribution matrix, Wine results, what was not tested.
-- [docs/ui-review.md](docs/ui-review.md): design record for the current pass and the previous prototype pass.
+- [docs/ui-review.md](docs/ui-review.md): the current design, and the earlier passes under "Previous passes".
 - [docs/smoke-test.md](docs/smoke-test.md): manual checks that have not been run yet.
+- [docs/brand.md](docs/brand.md): where the Open Deck brand files came from and how they are processed.

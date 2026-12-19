@@ -1,4 +1,4 @@
-# Deck wire protocol (version 1)
+# Open Deck wire protocol (version 1)
 
 **Authority:** `protocol/deck/v1/deck.proto` is the source of truth for message names, field
 numbers, and enum numeric values. This document records the semantics the schema cannot
@@ -224,13 +224,20 @@ Details:
     Missing/unusable key or 401/403 → `AUTH_REQUIRED`; 429 → rate-limited; other
     failures/parse errors → transient.
   - **Antigravity** runs `<usage.antigravity.command> usage --json` (default `agy`), 15 s
-    timeout, bounded 1 MiB stdout, stdin null, stderr discarded. Requires top-level
+    timeout, bounded 1 MiB stdout, stdin null, and a bounded 4 KiB prefix of stderr and stdout that is
+    read only to classify a failure (never returned). Requires top-level
     `status == "SUCCESS"`, `command.name == "usage"`, and `command.data.groups[]` buckets.
     Buckets with numeric `remaining_fraction` and not `disabled` become windows:
     `used = (1 - remaining_fraction) * 100`; window `"5h"` → `FIVE_HOUR` label `5-hour`,
     `"weekly"` → `WEEKLY` label `Weekly`, otherwise `OTHER` with the raw window label;
-    `reset_time` is RFC 3339; remaining 0 → `LIMIT_REACHED`. Missing binary → `UNAVAILABLE`;
-    non-zero exit/timeout/bad JSON/oversized output → transient.
+    `reset_time` is RFC 3339; remaining 0 → `LIMIT_REACHED`. Missing binary → `UNAVAILABLE`.
+    A CLI that has no `usage` command (its failure text says `unexpected argument "usage"`,
+    `unrecognized subcommand`, `unknown command` or `unknown subcommand`) → `UNAVAILABLE` with
+    `Antigravity CLI <version> cannot report usage. Update it to 1.5.22 or newer.` (the version
+    comes from `agy --version`, and the message omits it when that cannot be read). A sign-in hint
+    (`login`, `sign in`, `not authenticated`, `authenticate`) → `AUTH_REQUIRED`. Other non-zero
+    exit codes → transient, with the message `Antigravity CLI could not read usage (exit code N).`
+    Timeouts, bad JSON and oversized output are transient too.
   - **`--dev`** uses deterministic mock adapters for all three providers with display/group
     labels or plan text marking them as simulated (`Dev mock (simulated)`, `(simulated)`).
     Real mode never mixes mocks into real providers.
@@ -291,8 +298,12 @@ Events are latest-value: a stale sample never replaces a newer one.
 
 - `timestamp_ms`: host wall-clock time of the sample.
 - `available` and `unavailable_reason`: when `available` is false, the phone shows the reason
-  and the other fields are not meaningful. A host without a platform media backend reports
-  `Media control is not set up on this PC yet.`.
+  and the other fields are not meaningful. The reasons the host sends are:
+  - Linux, no session bus reachable: `Media control needs a desktop session. Start Open Deck Host from your desktop.`
+  - Windows, media manager not created: `Windows media sessions are not available on this PC.`
+  - A platform without a media backend (not Linux or Windows): `Media control is not set up on this PC yet.`
+
+  With `available` true and no player running, `players` is empty and the title is empty.
 - `players[]` (`MediaPlayer { id, name, state }`) and `active_player_id`: the operating
   system's media sessions. Controls with `player_id` address one of these ids.
 - `title`, `artist`, `album`, and `artwork_id`. `artwork_id` is a 16-character lower-case hex

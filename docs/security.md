@@ -1,4 +1,4 @@
-# Deck security model
+# Open Deck security model
 
 This document describes what the prototype protects against, what it deliberately does not,
 and the exact operator procedures for the current code. It complements the contract in
@@ -174,7 +174,9 @@ state messages.
   it; env rejections say to update it), while fixed/test keys use generic configured-key
   wording.
 - **Antigravity:** the host executes the configured `agy` (default `agy` from PATH) with
-  arguments `usage --json`, stdin null, stderr discarded, 15 s timeout, and 1 MiB output cap.
+  arguments `usage --json`, stdin null, a 15 s timeout, and a 1 MiB output cap. On failure, only a
+  4 KiB prefix of stderr and stdout is read, to recognise an unsupported CLI or a sign-in prompt. That
+  text is never returned or logged.
   Output is parsed for quota windows only; raw output is never returned or logged. Parse or
   exit failures produce generic transient messages.
 - **HTTP clients:** provider requests and the optional LibreHardwareMonitor fetch use
@@ -222,8 +224,8 @@ identity/host.json   host id, name, self-signed cert PEM, private key PEM (0600;
 devices.json         paired device records: device_id, name, public_key_der (base64),
                      scope_numbers, paired_at_ms (0600 on Unix; atomic temp+rename)
 cache/usage.bin      protobuf usage snapshot cache (normalized data, no secrets)
-desktop.json         desktop window settings: keep_running_on_close, start_at_login
-                     (0600 on Unix)
+desktop.json         desktop window settings: keep_running_on_close, start_at_login,
+                     theme_id (0600 on Unix)
 deck-desktop.log     desktop-app diagnostics only (append-only; no tokens, keys, or text)
 ```
 
@@ -281,8 +283,8 @@ If you suspect the host identity file leaked, stop the host, delete
 `<data-dir>/identity/host.json`, restart (new host_id/certificate/fingerprint), and re-pair
 every phone. Old QR links and old pins stop working. On a phone that was already paired, a
 changed host certificate fails the TLS pin before the socket opens, so the phone keeps
-reconnecting/failing until the user taps **Pages → Forget this PC** and pairs with a fresh
-QR; there is no re-pair flow without Forget.
+reconnecting/failing until the user opens the Settings sheet from the gear and taps **Forget this PC**,
+then pairs with a fresh QR; there is no re-pair flow without Forget.
 
 ## Linux input helper (pkexec)
 
@@ -311,7 +313,8 @@ What it grants:
   the user who is logged in on the active local seat. Other local users get no access.
 - The modules-load file loads the `uinput` module at boot. The helper does not add a sudoers rule,
   does not start a service, and does not change other devices.
-- The administrator password is requested by polkit, not by Deck.
+- The administrator password is requested by polkit, not by Open Deck Host.
+- The same steps can be run by hand with `sudo`. The commands are in [setup.md](setup.md#linux-the-fix-button-input-access).
 
 Limits and what was not tested: the script has never been run through a real polkit prompt in this
 project. The tests check the script text, the argument list and the exit-code messages with a fake
@@ -343,6 +346,45 @@ address only if the certificate there matches the fingerprint saved at pairing. 
 advertises the right id but presents another certificate is rejected. Such a device can be saved as a
 candidate address for one attempt, until the eight-address cap pushes it out.
 
+## Media scopes and artwork
+
+The Media page uses the scopes that already exist. No new scope was added, so phones paired before
+the media work keep their scopes and do not need to pair again.
+
+- `SCOPE_SYSTEM_READ` lets a phone watch the media stream and fetch artwork. Watching shows the
+  title, artist, album, the active player, the playback state and the position. Artwork is requested
+  by id with `GetMediaArtwork`, so the phone never sends a URL.
+- `SCOPE_INPUT_CONTROL` lets a phone send media controls: play, pause, stop, next, previous, seek,
+  shuffle, repeat, volume and mute. Controls are the same kind of input as the keyboard and pointer
+  events, and the media keys in the keyboard page already need this scope.
+
+A phone without the scope gets `PERMISSION_DENIED` for the stream, the artwork or a control. Controls
+are also rate limited to 20 per second per connection (a burst of 20, refilled at 20 a second). A control
+above the limit is refused with `RATE_LIMITED` and is not applied.
+
+Artwork. The host fetches artwork itself only when a local player supplies an image URL in its metadata.
+On Linux that is the MPRIS `mpris:artUrl` value. On Windows the session supplies the image bytes, and no
+URL is fetched. The rules for a URL are these:
+
+- `file://` URLs are read only when the canonical path (after resolving `..` and symlinks) lies under one
+  of these roots: the system temporary directory, `$XDG_CACHE_HOME` or `~/.cache`, `~/.local/share`, and
+  `$XDG_RUNTIME_DIR`. Roots that do not exist are ignored.
+- `https://` URLs are fetched with the shared HTTP client. `http://`, `data:` and any other scheme are refused.
+- Redirects are not followed. The request has a 5 second timeout and asks for `image/*`.
+- The response must be `image/png`, `image/jpeg`, `image/webp` or `image/gif`. The type is then sniffed
+  from the first bytes, and a mismatch with the declared type is refused. Empty data is refused.
+- The body is read in chunks and refused above 1 MiB (1,048,576 bytes). Oversized data is never sent
+  to a phone.
+- The artwork id is the first 16 hex characters of the SHA-256 of the source string. It is not a secret
+  and only names the cache entry. The host keeps the eight most recently used images.
+
+The host fetches a URL that a player on the PC supplied. A player that publishes a `file://` or `https://`
+artwork URL therefore decides what the host reads or requests, within the rules above. The phone cannot
+choose a URL.
+
+Media state is read from the operating system session only while a phone watches the stream. The host does
+not use a provider login for media.
+
 ## Macro kinds and the scopes they need
 
 | Kind | Scope to run | What the host does | What the phone and logs see |
@@ -358,7 +400,7 @@ any paired phone with the macro run scope can take.
 
 ## Known limitations
 
-- **No remote access or VPN built in.** Phone↔PC control traffic is LAN-only with no Deck
+- **No remote access or VPN built in.** Phone and PC control traffic is LAN-only with no
   relay or account service; do not port-forward TCP 47653 to the internet. The PC host still
   makes outbound requests to the configured Claude/OpenCode APIs (and optional local `agy`
   CLI / optional local LibreHardwareMonitor server); see the credential section above. Use a
@@ -423,10 +465,10 @@ any paired phone with the macro run scope can take.
 - **Generic errors.** Protocol and auth errors are intentionally non-enumerating and short;
   detailed failure reasons stay in host logs (without secrets). Some diagnostics are
   therefore coarse.
-- **Device and desktop visual checks are pending.** The phone's later screens (the Pages and
-  settings sheet, the macro key grid, usage not-available rows and the discovery label) and the
-  desktop Checks card have not been checked on a device or on a real desktop session. The record
-  is in [ui-review.md](ui-review.md).
+- **Device and desktop visual checks are partial.** Some phone screens were checked on the owner's
+  phone. The Media page, the usage not-available rows, the discovery label and the desktop Checks card
+  have not been checked on a device or on a real desktop session. The record is in
+  [ui-review.md](ui-review.md).
 - **Hardware verification pending.** The host's Windows GNU target type-check passes with
   mingw (`x86_64-w64-mingw32-gcc`) and runs in `scripts/check.sh`, but native Windows
   MSVC compilation/runtime, Windows Firewall, `SendInput`, Windows hardware behavior, real

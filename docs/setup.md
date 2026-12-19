@@ -1,29 +1,33 @@
-# Deck setup guide
+# Open Deck setup guide
 
-This guide covers building and running the desktop host on Linux and Windows, the Linux
-input fix, discovery, provider setup, building and installing the Android app, pairing, and
-troubleshooting. For the security model and limitations see [security.md](security.md). For
-what was run on which system see [compatibility.md](compatibility.md).
+This guide covers building and running the desktop app, Open Deck Host, on Linux and Windows,
+the Linux input fix, the Checks card, media control, colour themes, discovery, provider setup,
+building and installing the Android app (Open Deck), pairing, and troubleshooting. For the
+security model and limitations see [security.md](security.md). For what was run on which system
+see [compatibility.md](compatibility.md).
 
 > **Verification status:** the Linux artifacts were started in headless containers on eight
 > distribution images (see [compatibility.md](compatibility.md)). The Windows executable and
 > installer were run under Wine 11 only, which is not Windows. Nothing has run on a real
 > Windows PC, and the Linux desktop sessions were not tested except for the author's own
-> machine in an earlier prototype. Real provider endpoints, LibreHardwareMonitor, Windows
-> Firewall, `SendInput`, and the phone's later screens have not been verified on hardware.
+> machine, where the container runs were made. The Linux media backend was run once against a
+> fake MPRIS player in a container. Real players, browsers, volume tools, real provider
+> endpoints, LibreHardwareMonitor, Windows Firewall, `SendInput`, Windows media sessions, and the
+> phone's later screens have not been verified on hardware.
 > Treat the steps below as the intended procedure and record results in
 > [smoke-test.md](smoke-test.md).
 >
-> Phone and PC traffic stays on the LAN with no Deck relay or account service. The PC host makes
+> Phone and PC traffic stays on the LAN with no relay or account service. The PC host makes
 > outbound HTTPS requests to the configured Claude and OpenCode provider APIs, and it runs the
 > optional local `agy` CLI and the optional LibreHardwareMonitor web server. The PC needs outbound
 > network access for those providers.
 
 ## 0. Desktop app
 
-The desktop app is the way to run the host on Linux and Windows. It opens the **Deck Host**
+The desktop app is the way to run the host on Linux and Windows. It opens the **Open Deck Host**
 window, starts the host, shows the pairing QR code, and handles approval requests. It does not
-need a terminal, flags, or a separate `deck-host` process.
+need a terminal, flags, or a separate `deck-host` process. Its file names keep the `DeckHost` and
+`deck-host` names, and its Windows install folder is still `%LOCALAPPDATA%\Programs\Deck Host`.
 
 ### Build the artifacts
 
@@ -68,7 +72,7 @@ SHA-256 at the end.
 | Linux, Debian and Ubuntu family | `dist/linux/deck-host_0.1.0_amd64.deb` | `sudo apt install ./deck-host_0.1.0_amd64.deb`. Installs the binary, menu entry, icons, the udev rule and the modules-load file. The package declares its library dependencies, so apt installs them. Remove it with `sudo apt remove deck-host`. |
 | Linux, any distribution | `dist/linux/deck-host-0.1.0-linux-x86_64.tar.gz` | Unpack it, then run `./install.sh`. It installs into `~/.local` (or `--prefix DIR`) without root. `./uninstall.sh` removes the same files. The installer does not check for desktop libraries. |
 | Linux | `dist/linux/deck-host` | The plain stripped binary. It needs the desktop libraries already installed, and it does not check for them. Use it only when you know the libraries are present. |
-| Windows 10 and 11 (x64) | `dist/windows/DeckHost-Setup.exe` (+ `.sha256`) | Per-user installer. No administrator rights are needed. It installs to `%LOCALAPPDATA%\Programs\Deck Host`, adds a Start Menu shortcut, and has an unchecked option "Start Deck Host when I sign in". Uninstall from Windows Settings, Apps, or run `Uninstall.exe` in the install folder. The uninstaller keeps your data in `%LOCALAPPDATA%\deck`. Silent install: `DeckHost-Setup.exe /S`. |
+| Windows 10 and 11 (x64) | `dist/windows/DeckHost-Setup.exe` (+ `.sha256`) | Per-user installer. No administrator rights are needed. It installs to `%LOCALAPPDATA%\Programs\Deck Host`, adds an Open Deck Host Start Menu shortcut, and has an unchecked option "Start Open Deck Host when I sign in". Uninstall from Windows Settings, Apps, or run `Uninstall.exe` in the install folder. The uninstaller keeps your data in `%LOCALAPPDATA%\deck`. Silent install: `DeckHost-Setup.exe /S`. The installer does not check whether the app is already running. |
 | Windows 10 and 11 (x64) | `dist/windows/DeckHost.exe` (+ `.sha256`) | Portable copy with no installer. It is a GUI-subsystem executable, so no console window opens. It embeds the app icon, version information and a per-monitor DPI manifest. |
 
 The Windows resource version is `0.1.0.0`. It is written by hand in
@@ -92,7 +96,7 @@ distribution:
 Deck Host cannot start because a required system library is missing:
   keyboard support (libxkbcommon.so.0)
 
-Install the packages for your distribution, then start Deck Host again.
+Install the packages for your distribution, then start Open Deck Host again.
 Debian/Ubuntu: libxkbcommon0 libxkbcommon-x11-0 libgl1 libegl1 libwayland-client0 libx11-6 libx11-xcb1 libxcursor1 libxi6
 Fedora: libxkbcommon libxkbcommon-x11 mesa-libGL mesa-libEGL libwayland-client libX11 libX11-xcb libXcursor libXi
 Arch: libxkbcommon libxkbcommon-x11 mesa libglvnd wayland libx11 libxcursor libxi
@@ -103,6 +107,10 @@ Known gap: the plain binary, and the binary inside the tarball, do not check. Wh
 missing, the Rust program panics from inside its windowing dependency instead of showing this
 message. The `.deb` declares the same libraries, so apt installs them. Running the AppImage is
 the path that gives the explained message.
+
+Package files: the `.deb` installs the menu entry with `Name=Open Deck Host`, the icon ladder
+(16 to 512 px PNG files) under `/usr/share/icons/hicolor`, the udev rule and the modules-load
+file. The AppImage uses the 256 px icon as its `.DirIcon`.
 
 The `.deb` installs the udev rule (`/usr/lib/udev/rules.d/70-deck-uinput.rules`) and the
 modules-load file (`/usr/lib/modules-load.d/deck-uinput.conf`). The tarball contains the same two
@@ -158,34 +166,44 @@ sudo udevadm control --reload-rules
 sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput
 ```
 
-Then start Deck Host again and check that the row is gone.
+Then start Open Deck Host again and check that the row is gone.
 
 ### Linux: media control
 
-The Media page reads what the desktop session plays. Start Deck Host from your desktop (the app
+The Media page reads what the desktop session plays. Start Open Deck Host from your desktop (the app
 menu or the autostart entry), not from an SSH session or a root shell. The host connects to the
 session bus named by `DBUS_SESSION_BUS_ADDRESS`, or to `$XDG_RUNTIME_DIR/bus` when that is unset.
-Without a session bus the phone shows "Media control needs a desktop session".
+Without a session bus the phone shows "Media control needs a desktop session. Start Open Deck Host
+from your desktop."
 
-- **Players.** Any player that publishes MPRIS works: Spotify, Firefox and Chromium or Chrome
-  (YouTube and Netflix tabs), VLC, mpv with its MPRIS script, and most other media apps. The title
-  and artwork shown for a browser tab are the ones the browser publishes.
-- **Volume and mute.** Volume needs PipeWire (`wpctl`) or PulseAudio (`pactl`). Without either, the
-  phone shows no volume level. The volume and mute controls then press the media keys, and each
-  press changes the level by about 5 percent.
-- **Verification.** The backend was checked against a fake MPRIS player in a Debian 12 container
-  with a private session bus. Real desktop players and real volume tools have not been tested on
-  hardware.
+- **Players.** Any player that publishes MPRIS (the standard media interface on Linux) can show up:
+  Spotify, Firefox and Chromium or Chrome (YouTube and Netflix tabs), VLC, mpv with its MPRIS script,
+  and most other media apps. The title and artwork shown for a browser tab are the ones the browser
+  publishes. Players that do not publish a field leave that field empty on the phone.
+- **Active player.** The player chosen on the phone is used while it still exists. Otherwise the
+  host uses a player that is playing, then the most recently active one, then the first by name.
+- **Volume and mute.** Volume needs PipeWire (`wpctl`) or PulseAudio (`pactl`). The host calls them
+  with fixed arguments and no shell. Without either, the phone shows no volume level. The volume
+  and mute controls then press the media keys. The host assumes each press changes the level by
+  5 percent, and the real step depends on the desktop.
+- **Verification.** The backend was run once against a fake MPRIS player in a Debian 12 container
+  with a private session bus (`packaging/verify/run-mpris-check.sh`). Real desktop players, browsers
+  and volume tools have not been tested on hardware.
+
+Dependency: the Linux backend uses the `zbus` crate (pure Rust D-Bus, tokio runtime, default
+features off). No system D-Bus library is linked.
 
 ### Windows: media control
 
 The Media page shows whatever appears in the Windows media overlay (the volume flyout's
 "now playing" card): Spotify, Media Player, VLC, and browser tabs such as YouTube in Chrome or
 Netflix in Edge. The host reads the title, artist, artwork and timeline, and sends play, pause,
-seek, next, previous, shuffle and repeat to the active session. Volume and mute use the default
-output device through Core Audio. If that fails, the volume and mute controls press the media keys,
-and each press changes the level by about 5 percent. A PC where the media manager is missing or
-blocked by policy shows "Windows media sessions are not available on this PC."
+seek, next, previous, shuffle and repeat to the active session. The player names come from the
+app id, and known apps such as `Spotify.exe`, `chrome.exe` and `msedge.exe` get their display names.
+Volume and mute use the default output device through Core Audio. If that fails, the volume and
+mute controls press the media keys, and the host assumes each press changes the level by 5 percent.
+A PC where the media manager is missing or blocked by policy shows "Windows media sessions are not
+available on this PC."
 
 This code has been type-checked for the Windows target and its pure logic is unit tested on Linux.
 It has not been run on a Windows PC. See `smoke-test.md`, section 19, for the checks to run there.
@@ -195,17 +213,45 @@ It has not been run on a Windows PC. See `smoke-test.md`, section 19, for the ch
 - **Closing the window** minimises it. The host keeps running, so a paired phone can still
   connect. This is the default. Turn it off in **Settings** and closing the window stops the host
   and releases TCP 47653 instead.
-- **Quit Deck Host** in the window footer, the Quit button on an error card, and Ctrl+Q always stop
-  the host.
+- **Quit Open Deck Host** in the window footer, the Quit button on an error card, and Ctrl+Q always
+  stop the host.
 - **Start at login** is off by default. Turn it on in **Settings** and the window applies it
   immediately. On Linux it writes `~/.config/autostart/deck-host.desktop`, with an `Exec` line that
   points at the AppImage when `$APPIMAGE` is set. On Windows it writes a value named `Deck Host`
-  under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Both start the program with
-  `--minimized`.
+  under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. The value keeps its old name so that
+  existing installs are not orphaned. Both start the program with `--minimized`.
 - Settings are stored in `desktop.json` in the data directory. The keys are `keep_running_on_close`
-  (default `true`) and `start_at_login` (default `false`). The file is written owner-only on Unix.
+  (default `true`), `start_at_login` (default `false`) and `theme_id` (default `deck`). An unknown
+  theme id loads as the Deck theme. Each key falls back on its own, and an unreadable file gives the
+  defaults. The file is written owner-only on Unix.
 - `--minimized` is applied by sending a minimise command on the first frame. The window may flash
   for a moment before it minimises. Not tested on Windows.
+
+### Colour themes
+
+Open Deck has ten dark themes. There is no light mode. Each theme is a full palette: background,
+surfaces, text, and an accent colour that marks the controls you act on and the live state.
+
+| Id | Name |
+|---|---|
+| `deck` | Deck (default) |
+| `github-dark` | GitHub Dark |
+| `github-dimmed` | GitHub Dark Dimmed |
+| `catppuccin-mocha` | Catppuccin Mocha |
+| `dracula` | Dracula |
+| `nord` | Nord |
+| `tokyo-night` | Tokyo Night |
+| `gruvbox-dark` | Gruvbox Dark |
+| `rose-pine` | Rosé Pine |
+| `one-dark` | One Dark |
+
+- **On the phone:** open the gear in the header, then pick a theme in the **Appearance** section of
+  the Settings sheet. The theme applies at once and is saved on the phone.
+- **On the PC:** open the **Theme** row in the Settings card and pick a name from the list. Each entry
+  shows three colour swatches. The choice is saved as `theme_id` in `desktop.json`.
+
+The phone and the PC use the same ids, names and colour values. Each theme passes the same contrast
+rules in the tests, which are described in [ui-review.md](ui-review.md#colour-themes).
 
 ### Checks card
 
@@ -220,7 +266,7 @@ Retry, after a fix, and every 30 seconds. When every check passes, the card coll
   be controlled. In development mode it reports that input is simulated.
 - **Firewall.** Warns when `firewalld` is running (with a command that opens TCP `<port>`) or when
   `ufw` is enabled (with `sudo ufw allow <port>/tcp`). On Windows, the row is OK and reminds you to
-  allow Deck on Private networks.
+  allow Open Deck Host on Private networks.
 
 The network check does not read `advertised_addrs` from `config.toml`. It uses the detected LAN
 addresses only.
@@ -304,7 +350,7 @@ discovery picks the wrong network interface.
 
 **If startup fails** (for example another process already uses TCP 47653, `config.toml` or
 `macros.toml` is invalid, or the data directory is not writable), the window shows "Couldn't start
-Deck Host" with the error text and **Retry** and **Quit** buttons. Fix the problem and click Retry.
+Open Deck Host" with the error text and **Retry** and **Quit** buttons. Fix the problem and click Retry.
 
 ## 1. Windows host prerequisites
 
@@ -504,7 +550,7 @@ Hotkey macros (`kind = "hotkey"`):
   `play_pause`, `next_track`, `prev_track`, `stop_media`.
 - `["volume_up"]` and `["ctrl", "shift", "escape"]` are valid. `["ctrl"]` alone is not, and
   neither is a modifier listed twice.
-- Hotkeys need mouse-and-keyboard access on the PC. On Linux, the Checks card in the Deck
+- Hotkeys need mouse-and-keyboard access on the PC. On Linux, the Checks card in the Open Deck Host
   window offers a fix for `/dev/uinput` access. On Windows, keys reach ordinary desktop
   windows only (see troubleshooting).
 - A paired phone with the Macros (run) scope can run hotkey macros. The Mouse & keyboard
@@ -547,7 +593,7 @@ no credentials are sent to the phone.
      `$HOME/.claude/.credentials.json`).
 2. If the login is expired or missing, the Usage page shows `Sign in needed` with "Claude
    login expired. Open Claude Code to refresh." / credentials not found. Open Claude Code on
-   the PC to refresh the login, then tap **Refresh** (or wait for the next poll).
+   the PC to refresh the login, then tap the refresh icon (or wait for the next poll).
 3. The host calls `https://api.anthropic.com/api/oauth/usage` with the bearer token and
    `anthropic-beta: oauth-2025-04-20`. This endpoint is **undocumented by Anthropic** and is
    a community-verified contract as of December 2026, not an official API guarantee. It may
@@ -629,8 +675,13 @@ watching, there are no provider requests and no `agy` runs.
   windows, is checked again after `idle_retry_secs` (default 600), not after every poll
   interval. It is shown on the phone as a compact "Not available" row with the host's reason,
   and "Check again" works once per cooldown.
-- **Phone buttons:** Refresh and Refresh all lock for 30 s after a tap. When the host
-  rate-limits a refresh, the button stays locked for the wait the host gives.
+- **Phone buttons:** the refresh icons lock for 30 s after a tap. When the host rate-limits a
+  refresh, the icon stays locked for the wait the host gives, and its accessible name reads the
+  remaining time. The rate-limit message is "Refresh rate limited; try again in Ns." and it carries
+  the seconds in its text, so the phone reads the wait from there.
+- **Cards:** the cards show a state badge (`Live`, `Stale`, `Sign in needed` and so on) and a warning
+  banner when a provider has a problem. They do not show update times or a countdown to the next
+  check.
 
 Check the values in `config.toml` if a provider still returns rate limits. Raising
 `poll_secs` and `max_backoff_secs` reduces requests further.
@@ -759,7 +810,7 @@ timeout.
 ### Pairing steps on the phone
 
 1. Build and install the Android app (section 6), connect the phone to the **same LAN/Wi-Fi
-   as the PC** (guest/AP isolation can block this), and open **Deck**.
+   as the PC** (guest/AP isolation can block this), and open **Open Deck**.
 2. Tap **Scan QR on PC**. The first time, grant camera permission. Point the camera at the
    terminal QR code. Alternatively tap **Paste pairing link**, paste the raw `deck://pair?...`
    line from the host terminal, and tap **Pair**.
@@ -810,21 +861,32 @@ loopback or adb reverse; for a physical phone use `--bind 0.0.0.0:47653` (and
 
 ### Phone pages and settings
 
-Tap **Pages** in the header (or in the side rail in landscape) to open the Pages and settings
-sheet. It holds the tab order and visibility, and below them the settings:
+Tap the **gear** at the top right of the header to open the Settings sheet. The header shows the
+name of the active page on the left. The sheet has these sections, in this order:
 
-- **Pointer speed** from 0.5x to 2.5x. It scales touchpad movement on the phone before the
-  pointer is sent to the PC. Stored on the phone only.
-- **Natural scroll**, on by default. Two-finger scrolling moves the content with your fingers.
-  Turn it off to reverse the direction.
-- **Haptics**, on by default. Short ticks on keyboard keys, macro taps and drag-lock toggles.
-- **Keep screen on**, off by default. The screen stays awake while the Deck home screen is open.
+- **Title.** `Settings`, then the PC name and the connection state.
+- **Pages.** One list of pages. Drag a row by its handle, or press and hold the row, to change the
+  order. Each row has a switch that shows or hides the page. The last visible page cannot be hidden.
+  **Reset layout** restores the default order and visibility after a confirmation. The app has six
+  pages (Usage, Macros, Media, System, Touchpad and Keyboard). Pages cannot be added or removed.
+- **Controls.**
+  - **Mouse pointer speed** from 0.5x to 2.5x. It scales touchpad movement on the phone before the
+    pointer is sent to the PC. Stored on the phone only.
+  - **Natural scroll**, on by default. Two-finger scrolling moves the content with your fingers.
+    Turn it off to reverse the direction.
+  - **Haptic feedback**, on by default. Short ticks on keyboard keys, macro taps, drag-lock toggles and
+    page reordering.
+  - **Keep screen on while the app is open**, off by default. The screen stays awake while the home
+    screen is open.
+- **Appearance.** The colour theme (see [Colour themes](#colour-themes)).
+- **This PC.** The PC name and **Forget this PC**, which asks first.
+- A footer with the app name and version.
 
 These settings are stored in a separate DataStore file on the phone and are not sent to the PC.
 
 ## 7. Troubleshooting
 
-- **Desktop window says "Couldn't start Deck Host":** the card shows the exact error. For
+- **Desktop window says "Couldn't start Open Deck Host":** the card shows the exact error. For
   `Couldn't listen on 0.0.0.0:47653: Address already in use`, another host/process owns TCP
   47653. Close it (or set another `bind` in `config.toml`) and click **Retry**. For config or
   macros errors, fix the named file and click **Retry**; no relaunch is needed. Diagnostics
@@ -833,7 +895,7 @@ These settings are stored in a separate DataStore file on the phone and are not 
   `127.0.0.1`, so phones cannot connect. Edit `bind = "0.0.0.0:47653"` in `config.toml` (or
   launch with `--bind 0.0.0.0:47653`), then close and reopen the window (or use **Retry** only
   when the host is in the error state). `--dev` intentionally defaults to loopback.
-- **Desktop pairing request never appears / phone waits:** keep the Deck Host window open
+- **Desktop pairing request never appears / phone waits:** keep the Open Deck Host window open
   and check its **Pairing request** card; the approval gate serializes requests, so answer
   Approve or Deny on the current card first. Closing the window denies a pending request.
 - **Windows shows a warning before `DeckHost-Setup.exe` or `DeckHost.exe` runs:** the files are not
@@ -862,7 +924,7 @@ These settings are stored in a separate DataStore file on the phone and are not 
   from `devices.json` or the stored key no longer matches, the host returns authentication
   failure. If the host identity/certificate was deleted/regenerated, the phone fails the TLS
   pin before opening the socket and keeps reconnecting; there is no separate re-pair flow
-  without Forget. In either case on the phone use **Pages → Forget this PC**, then pair again
+  without Forget. In either case on the phone open the gear, then use **Forget this PC**, then pair again
   with a fresh QR. On the host, verify `devices.json` and `identity/host.json` were not
   unintentionally deleted/regenerated.
 - **Provider shows "Sign in needed" / stale:** for Claude, sign in/refresh in Claude Code and
@@ -911,14 +973,14 @@ These settings are stored in a separate DataStore file on the phone and are not 
   `/dev/uinput` for the user running `deck-host` (`[ -w /dev/uinput ]` should succeed; grant
   it with a udev ACL or `input` group membership, then restart the host). Without access the
   host falls back to an unsupported no-op sink. Check `/proc/bus/input/devices` for
-  `Deck Virtual Mouse` and `Deck Virtual Keyboard` after startup, and confirm the paired
+  `Deck Virtual Mouse` and `Deck Virtual Keyboard` after startup (these are the device names the host creates), and confirm the paired
   device has `input control` scope. `--dev` always uses mock input. Linux text input is
   printable ASCII plus newline/tab only; non-ASCII characters are rejected (special keys
   and shortcuts still work). Virtual uinput devices work under KDE Wayland and X11 at the
   compositor level; secure/locked sessions or exclusive grabs may still block input.
 - **Camera scanner unavailable:** grant camera permission in Android settings, or use **Paste
   pairing link** as a fallback.
-- **Notification missing on Android 13+:** allow notifications for Deck; the foreground
+- **Notification missing on Android 13+:** allow notifications for Open Deck; the foreground
   service notification may be hidden by system settings, but the service still keeps the
   process alive.
 - **A pinned version/toolchain fails to resolve or build:** stop and ask the user before
