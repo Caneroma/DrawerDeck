@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the portable x86_64 Linux Deck Host artifacts. The version is read from
+# Build the portable x86_64 Linux Open Deck Host artifacts. The version is read from
 # crates/desktop/Cargo.toml.
 #
 #   dist/linux/deck-host                                 portable GUI binary (stripped), built in Debian 11 (glibc 2.31)
@@ -14,7 +14,7 @@
 # Docker caches live in the named volumes deck-portable-registry and
 # deck-portable-target (not in the repo). appimagetool is downloaded and
 # extracted under ${XDG_CACHE_HOME:-$HOME/.cache}/deck-build/, never in the repo.
-# Packaging inputs are in packaging/linux and packaging/icons; the staged payload
+# Packaging inputs are in packaging/linux and packaging/brand (the icon ladder); the staged payload
 # is written to target/linux-package/ (gitignored).
 #
 # Usage: ./scripts/build-linux-portable.sh [--no-appimage] [--appimage-only]
@@ -47,9 +47,9 @@ DEB_PATH="$DIST_LINUX/$DEB_NAME"
 TARBALL_PATH="$DIST_LINUX/$TARBALL_NAME"
 PACKAGE_WORK="$ROOT_DIR/target/linux-package"
 PAYLOAD_DIR="$PACKAGE_WORK/payload"
-ICON_SVG="$ROOT_DIR/packaging/linux/deck-host.svg"
 DESKTOP_TEMPLATE="$ROOT_DIR/packaging/linux/deck-host.desktop"
 ICON_SIZES="16 32 48 64 128 256 512"
+BRAND_DIR="$ROOT_DIR/packaging/brand"
 
 APPIMAGE_NAME="DeckHost-x86_64.AppImage"
 APPIMAGE_PATH="$DIST_LINUX/$APPIMAGE_NAME"
@@ -271,13 +271,12 @@ ensure_appimagetool() {
 
 build_appdir() {
     rm -rf "$APPDIR"
-    mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/icons/hicolor/scalable/apps"
+    mkdir -p "$APPDIR/usr/bin"
     install -m 0755 "$BIN" "$APPDIR/usr/bin/deck-host"
     install -m 0755 "$ROOT_DIR/packaging/linux/AppRun" "$APPDIR/AppRun"
-    # appimagetool needs a PNG for .DirIcon; the SVG goes in the hicolor tree.
-    install -m 0644 "$ROOT_DIR/packaging/icons/deck-512.png" "$APPDIR/deck-host.png"
+    # The 256 px mark is the AppDir icon and .DirIcon; the hicolor tree gets the full ladder.
+    install -m 0644 "$BRAND_DIR/open-deck-256.png" "$APPDIR/deck-host.png"
     cp "$APPDIR/deck-host.png" "$APPDIR/.DirIcon"
-    install -m 0644 "$ICON_SVG" "$APPDIR/usr/share/icons/hicolor/scalable/apps/deck-host.svg"
     install -m 0644 "$DESKTOP_TEMPLATE" "$APPDIR/deck-host.desktop"
 
     if command -v desktop-file-validate >/dev/null 2>&1; then
@@ -292,16 +291,14 @@ build_payload() {
     rm -rf "$PACKAGE_WORK"
     mkdir -p "$PAYLOAD_DIR/usr/bin" \
         "$PAYLOAD_DIR/usr/share/applications" \
-        "$PAYLOAD_DIR/usr/share/icons/hicolor/scalable/apps" \
         "$PAYLOAD_DIR/usr/lib/udev/rules.d" \
         "$PAYLOAD_DIR/usr/lib/modules-load.d"
     install -m 0755 "$BIN" "$PAYLOAD_DIR/usr/bin/deck-host"
     install -m 0644 "$DESKTOP_TEMPLATE" "$PAYLOAD_DIR/usr/share/applications/deck-host.desktop"
-    install -m 0644 "$ICON_SVG" "$PAYLOAD_DIR/usr/share/icons/hicolor/scalable/apps/deck-host.svg"
     local size
     for size in $ICON_SIZES; do
         mkdir -p "$PAYLOAD_DIR/usr/share/icons/hicolor/${size}x${size}/apps"
-        install -m 0644 "$ROOT_DIR/packaging/icons/deck-$size.png" \
+        install -m 0644 "$BRAND_DIR/open-deck-$size.png" \
             "$PAYLOAD_DIR/usr/share/icons/hicolor/${size}x${size}/apps/deck-host.png"
     done
     install -m 0644 "$ROOT_DIR/packaging/linux/70-deck-uinput.rules" \
@@ -348,8 +345,8 @@ validate_deb() {
     fi
     local rel
     for rel in usr/bin/deck-host usr/share/applications/deck-host.desktop \
+        usr/share/icons/hicolor/256x256/apps/deck-host.png \
         usr/share/icons/hicolor/512x512/apps/deck-host.png \
-        usr/share/icons/hicolor/scalable/apps/deck-host.svg \
         usr/lib/udev/rules.d/70-deck-uinput.rules usr/lib/modules-load.d/deck-uinput.conf; do
         if [[ ! -e "$tmp/$rel" ]]; then
             echo "ERROR: $DEB_NAME is missing $rel" >&2
@@ -414,8 +411,7 @@ validate_appimage() {
         rm -rf "$tmp"
         return 1
     fi
-    for rel in AppRun .DirIcon deck-host.desktop deck-host.png usr/bin/deck-host \
-        usr/share/icons/hicolor/scalable/apps/deck-host.svg; do
+    for rel in AppRun .DirIcon deck-host.desktop deck-host.png usr/bin/deck-host; do
         if [[ ! -e "$tmp/squashfs-root/$rel" ]]; then
             echo "ERROR: extracted AppImage is missing $rel" >&2
             rm -rf "$tmp"
@@ -583,7 +579,7 @@ maybe_run_launch_smoke() {
 }
 
 START=$SECONDS
-echo "==> Portable Linux Deck Host build (version $DECK_VERSION, Debian 11 / glibc $MAX_GLIBC ceiling)"
+echo "==> Portable Linux Open Deck Host build (version $DECK_VERSION, Debian 11 / glibc $MAX_GLIBC ceiling)"
 
 if [[ "$APPIMAGE_ONLY" -eq 0 ]]; then
     build_portable_binary

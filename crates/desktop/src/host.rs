@@ -176,7 +176,7 @@ impl HostRuntime {
         let admin = self
             .admin
             .get()
-            .ok_or_else(|| "Deck Host is not running.".to_string())?;
+            .ok_or_else(|| "Open Deck Host is not running.".to_string())?;
         admin
             .remove_device(device_id)
             .map_err(|error| format!("could not update devices.json: {error}"))
@@ -188,7 +188,7 @@ impl HostRuntime {
         let admin = self
             .admin
             .get()
-            .ok_or_else(|| "Deck Host is not running.".to_string())?;
+            .ok_or_else(|| "Open Deck Host is not running.".to_string())?;
         admin
             .remove_all_devices()
             .map_err(|error| format!("could not update devices.json: {error}"))
@@ -385,7 +385,7 @@ async fn run_host(
     let result = tokio::select! {
         _ = &mut shutdown_rx => Ok(()),
         result = server.serve(listener) => result
-            .map_err(|error| format!("The Deck Host server stopped unexpectedly: {error}")),
+            .map_err(|error| format!("The Open Deck Host server stopped unexpectedly: {error}")),
     };
     refresh.abort();
     result

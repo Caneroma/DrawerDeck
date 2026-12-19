@@ -1,4 +1,4 @@
-//! egui/eframe front end for Deck Host.
+//! egui/eframe front end for Open Deck Host.
 //!
 //! The GUI only polls `std::sync::mpsc` channels and paints; all host work
 //! happens on the background runtime thread owned by `HostRuntime`. Health
@@ -28,8 +28,8 @@ use crate::settings;
 use crate::settings_card::SettingsCard;
 use crate::theme::{self, accent, bg, body, danger, danger_edge, display, muted};
 use crate::widgets::{
-    Tone, card, detail_row, muted_wrapped, pill_button, remaining_column, section_title,
-    status_dot, well_text_selectable,
+    Tone, card, detail_row, load_brand_mark, muted_wrapped, pill_button, remaining_column,
+    section_title, status_dot, well_text_selectable,
 };
 
 const REPAINT_INTERVAL: Duration = Duration::from_millis(150);
@@ -44,7 +44,7 @@ const WIDE_OUTER_MARGIN: i8 = 20;
 /// Widest starting or error card in the wide window.
 const WIDE_CENTRED_MAX_WIDTH: f32 = 640.0;
 const BACKGROUND_NOTE: &str =
-    "Deck Host keeps running in the background. Quit from here to stop it.";
+    "Open Deck Host keeps running in the background. Quit from here to stop it.";
 const STOPS_ON_CLOSE_NOTE: &str = "Closing this window stops the host.";
 
 pub(crate) enum Screen {
@@ -55,6 +55,8 @@ pub(crate) enum Screen {
 
 pub struct DeckApp {
     launch: LaunchConfig,
+    /// The Open Deck mark as an egui texture, uploaded once at start-up.
+    brand: egui::TextureHandle,
     screen: Screen,
     host: Option<HostRuntime>,
     events_rx: Option<Receiver<HostEvent>>,
@@ -83,8 +85,10 @@ impl DeckApp {
         theme::install(&cc.egui_ctx, &theme_id);
         let settings = SettingsCard::load(&launch.data_dir);
         let minimized = launch.minimized;
+        let brand = load_brand_mark(&cc.egui_ctx);
         let mut app = Self {
             launch,
+            brand,
             screen: Screen::Starting,
             host: None,
             events_rx: None,
@@ -300,7 +304,7 @@ impl DeckApp {
         self.removal.pending = None;
         let result = match &self.host {
             Some(host) => host.revoke_device(device_id),
-            None => Err("Deck Host is not running.".to_string()),
+            None => Err("Open Deck Host is not running.".to_string()),
         };
         match result {
             Ok(_) => {
@@ -317,7 +321,7 @@ impl DeckApp {
     fn remove_all_devices(&mut self) {
         let result = match &self.host {
             Some(host) => host.revoke_all_devices(),
-            None => Err("Deck Host is not running.".to_string()),
+            None => Err("Open Deck Host is not running.".to_string()),
         };
         match result {
             Ok(count) => {
@@ -446,7 +450,7 @@ impl DeckApp {
     /// narrow order, or the error card.
     fn render_screen(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.spacing_mut().item_spacing.x = 8.0;
-        left_column::header(ui, &self.screen, self.launch.dev);
+        left_column::header(ui, &self.screen, self.launch.dev, &self.brand);
         ui.add_space(14.0);
         match &self.screen {
             Screen::Starting => {
@@ -477,7 +481,7 @@ impl DeckApp {
         let note = self.footer_note();
         let mut quit = false;
         ui.vertical_centered(|ui| {
-            if pill_button(ui, "Quit Deck Host", Tone::Quiet, vec2(184.0, 40.0)).clicked() {
+            if pill_button(ui, "Quit Open Deck Host", Tone::Quiet, vec2(184.0, 40.0)).clicked() {
                 quit = true;
             }
             if let Some(note) = note {
@@ -499,7 +503,8 @@ impl DeckApp {
                 ui.label(RichText::new(note).size(12.0).color(muted()));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if pill_button(ui, "Quit Deck Host", Tone::Quiet, vec2(184.0, 40.0)).clicked() {
+                if pill_button(ui, "Quit Open Deck Host", Tone::Quiet, vec2(184.0, 40.0)).clicked()
+                {
                     quit = true;
                 }
             });
@@ -516,7 +521,7 @@ impl DeckApp {
                 ui.add(egui::Spinner::new().size(24.0).color(accent()));
                 ui.add_space(2.0);
                 remaining_column(ui, |ui| {
-                    section_title(ui, "Starting Deck Host…");
+                    section_title(ui, "Starting Open Deck Host…");
                     muted_wrapped(ui, "Opening the pairing service and PC sensors.");
                 });
             });
@@ -567,14 +572,14 @@ impl DeckApp {
                 ui.horizontal(|ui| {
                     status_dot(ui, danger(), 4.5);
                     ui.label(
-                        RichText::new("Couldn't start Deck Host")
+                        RichText::new("Couldn't start Open Deck Host")
                             .font(display(22.0))
                             .color(theme::text()),
                     );
                 });
                 muted_wrapped(
                     ui,
-                    "Deck Host is not running. Fix the problem below, then choose Retry.",
+                    "Open Deck Host is not running. Fix the problem below, then choose Retry.",
                 );
                 ui.add_space(4.0);
                 well_text_selectable(ui, message, danger());
@@ -695,6 +700,7 @@ impl DeckApp {
                         devices: &self.devices,
                         removal: &self.removal,
                         just_paired,
+                        brand: &self.brand,
                     },
                 )
             })

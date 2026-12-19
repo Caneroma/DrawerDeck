@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build one-click Deck Host desktop artifacts for Linux (and Windows via mingw).
+# Build one-click Open Deck Host desktop artifacts for Linux (and Windows via mingw).
 #
 # Linux defaults to the portable pipeline (./scripts/build-linux-portable.sh):
 # the binary is compiled inside Debian 11 (glibc 2.31) with Docker, verified to
@@ -134,7 +134,7 @@ build_windows_installer() {
             apt-get update >/dev/null
             apt-get install -y --no-install-recommends nsis >/dev/null
             makensis -V2 -DVERSION="$DECK_VERSION" -DSTAGE_EXE=/out/DeckHost.exe \
-                -DOUT_FILE=/out/.DeckHost-Setup.exe.part -DICON_FILE=/pkg/icons/deck-host.ico \
+                -DOUT_FILE=/out/.DeckHost-Setup.exe.part -DICON_FILE=/pkg/brand/open-deck.ico \
                 /pkg/windows/installer.nsi
             chown "$HOST_UID:$HOST_GID" /out/.DeckHost-Setup.exe.part'
     if [[ ! -s "$part" ]]; then

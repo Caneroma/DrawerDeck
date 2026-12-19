@@ -11,7 +11,7 @@ usage() {
     cat <<USAGE
 Usage: ./uninstall.sh [--prefix DIR]
 
-Removes Deck Host installed by install.sh. Default prefix: \$HOME/.local
+Removes Open Deck Host installed by install.sh. Default prefix: \$HOME/.local
 USAGE
 }
 
@@ -56,7 +56,6 @@ rm -f "$BIN_DIR/deck-host" "$APPS_DIR/deck-host.desktop"
 for size in 16 32 48 64 128 256 512; do
     rm -f "$ICON_ROOT/${size}x${size}/apps/deck-host.png"
 done
-rm -f "$ICON_ROOT/scalable/apps/deck-host.svg"
 
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
@@ -65,5 +64,5 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -q -t -f "$ICON_ROOT" >/dev/null 2>&1 || true
 fi
 
-echo "Removed Deck Host from $PREFIX."
+echo "Removed Open Deck Host from $PREFIX."
 echo "Settings and pairings were kept in ${XDG_DATA_HOME:-$HOME/.local/share}/deck."

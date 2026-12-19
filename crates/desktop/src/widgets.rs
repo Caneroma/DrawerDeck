@@ -6,10 +6,10 @@ use eframe::egui::{
 };
 
 use crate::theme::{
-    self, CARD_RADIUS, MARK_KEY_RADIUS, MARK_KEY_SIZE, MARK_KEYS, MARK_TILE_RADIUS, MARK_UNITS,
-    WELL_RADIUS, accent, accent_hover, accent_pressed, amber_edge, amber_wash, body, danger,
-    danger_edge, danger_wash, danger_wash_hover, display_medium, highest, line, line_strong,
-    mono_medium, muted, on_accent, outline, pressed_fill, raised, surface, warning, well,
+    self, BRAND_MARK_RGBA, BRAND_MARK_SIZE, CARD_RADIUS, WELL_RADIUS, accent, accent_hover,
+    accent_pressed, amber_edge, amber_wash, body, danger, danger_edge, danger_wash,
+    danger_wash_hover, display_medium, highest, line, line_strong, mono_medium, muted, on_accent,
+    outline, pressed_fill, raised, surface, warning, well,
 };
 
 /// Card surface with a hairline border, used for every section of the window.
@@ -190,7 +190,7 @@ pub fn loopback_banner(ui: &mut egui::Ui) {
                     ui.add(
                         egui::Label::new(
                             RichText::new(
-                                "Set bind = \"0.0.0.0:47653\" in config.toml (or launch with --bind 0.0.0.0:47653), then restart Deck Host.",
+                                "Set bind = \"0.0.0.0:47653\" in config.toml (or launch with --bind 0.0.0.0:47653), then restart Open Deck Host.",
                             )
                             .size(12.5)
                             .color(body()),
@@ -231,32 +231,17 @@ pub fn well_text(ui: &mut egui::Ui, text: &str, color: Color32) {
         });
 }
 
-/// Draws the Deck key mark on a small tile, matching the window icon.
-pub fn brand_mark(ui: &mut egui::Ui) {
-    let side = 40.0;
-    let (rect, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
-    let scale = side / MARK_UNITS;
-    let painter = ui.painter();
-    painter.rect_filled(
-        rect,
-        CornerRadius::same((MARK_TILE_RADIUS * scale).round() as u8),
-        surface(),
-    );
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same((MARK_TILE_RADIUS * scale).round() as u8),
-        Stroke::new(1.0, line()),
-        StrokeKind::Inside,
-    );
-    for (x, y, color) in MARK_KEYS {
-        let min = rect.min + vec2(x * scale, y * scale);
-        let key = Rect::from_min_size(min, vec2(MARK_KEY_SIZE * scale, MARK_KEY_SIZE * scale));
-        painter.rect_filled(
-            key,
-            CornerRadius::same((MARK_KEY_RADIUS * scale).round() as u8),
-            color,
-        );
-    }
+/// Uploads the Open Deck mark once as an egui texture for the header.
+pub fn load_brand_mark(ctx: &egui::Context) -> egui::TextureHandle {
+    let size = BRAND_MARK_SIZE as usize;
+    let image = egui::ColorImage::from_rgba_unmultiplied([size, size], BRAND_MARK_RGBA);
+    ctx.load_texture("open-deck-mark", image, egui::TextureOptions::LINEAR)
+}
+
+/// Draws the Open Deck mark at header size. The mark is its own tile, so it
+/// has no card behind it and keeps its colours in every theme.
+pub fn brand_mark(ui: &mut egui::Ui, mark: &egui::TextureHandle) {
+    ui.add(egui::Image::new(mark).fit_to_exact_size(vec2(40.0, 40.0)));
 }
 
 /// Visual weight of a pill button.

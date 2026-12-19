@@ -1,5 +1,5 @@
 #!/bin/sh
-# AppRun for the Deck Host AppImage. Checks that the desktop libraries the
+# AppRun for the Open Deck Host AppImage. Checks that the desktop libraries the
 # binary needs are installed, then starts deck-host with the arguments given.
 set -eu
 
@@ -68,16 +68,16 @@ if [ -n "$MISSING" ]; then
   Arch: libxkbcommon libxkbcommon-x11 mesa libglvnd wayland libx11 libxcursor libxi
   openSUSE: libxkbcommon0 libxkbcommon-x11-0 Mesa-libGL1 Mesa-libEGL1 libwayland-client0 libX11-6 libX11-xcb1 libXcursor1 libXi6" ;;
     esac
-    MESSAGE="Deck Host cannot start because a required system library is missing:$MISSING
+    MESSAGE="Open Deck Host cannot start because a required system library is missing:$MISSING
 
-Install the packages for your distribution, then start Deck Host again.
+Install the packages for your distribution, then start Open Deck Host again.
 $PACKAGES"
     printf '%s\n' "$MESSAGE" >&2
     if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
         if command -v zenity >/dev/null 2>&1; then
-            zenity --error --no-wrap --title="Deck Host" --text="$MESSAGE" >/dev/null 2>&1 || true
+            zenity --error --no-wrap --title="Open Deck Host" --text="$MESSAGE" >/dev/null 2>&1 || true
         elif command -v kdialog >/dev/null 2>&1; then
-            kdialog --title "Deck Host" --error "$MESSAGE" >/dev/null 2>&1 || true
+            kdialog --title "Open Deck Host" --error "$MESSAGE" >/dev/null 2>&1 || true
         fi
     fi
     exit 1

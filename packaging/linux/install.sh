@@ -1,20 +1,19 @@
 #!/bin/sh
-# Install Deck Host for the current user. Needs no root access and never uses sudo.
+# Install Open Deck Host for the current user. Needs no root access and never uses sudo.
 #
 #   ./install.sh [--prefix DIR]
 #
 # The default prefix is ~/.local. Files go to:
 #   DIR/bin/deck-host                                   the program
 #   DIR/share/applications/deck-host.desktop            menu entry (absolute Exec path)
-#   DIR/share/icons/hicolor/<size>/apps/deck-host.png   icons
-#   DIR/share/icons/hicolor/scalable/apps/deck-host.svg
+#   DIR/share/icons/hicolor/<size>/apps/deck-host.png   icons (16, 32, 48, 64, 128, 256, 512)
 set -eu
 
 usage() {
     cat <<USAGE
 Usage: ./install.sh [--prefix DIR]
 
-Installs Deck Host for the current user. Default prefix: \$HOME/.local
+Installs Open Deck Host for the current user. Default prefix: \$HOME/.local
 USAGE
 }
 
@@ -81,9 +80,6 @@ for size in 16 32 48 64 128 256 512; do
     install -m 0644 "$PAYLOAD/share/icons/hicolor/${size}x${size}/apps/deck-host.png" \
         "$ICON_ROOT/${size}x${size}/apps/deck-host.png"
 done
-install -d "$ICON_ROOT/scalable/apps"
-install -m 0644 "$PAYLOAD/share/icons/hicolor/scalable/apps/deck-host.svg" \
-    "$ICON_ROOT/scalable/apps/deck-host.svg"
 
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
@@ -92,11 +88,11 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -q -t -f "$ICON_ROOT" >/dev/null 2>&1 || true
 fi
 
-echo "Installed Deck Host to $BIN_DIR/deck-host"
+echo "Installed Open Deck Host to $BIN_DIR/deck-host"
 echo "Menu entry: $APPS_DIR/deck-host.desktop"
 case ":$PATH:" in
     *":$BIN_DIR:"*) ;;
-    *) echo "Note: $BIN_DIR is not on your PATH. Start Deck Host from the application menu." ;;
+    *) echo "Note: $BIN_DIR is not on your PATH. Start Open Deck Host from the application menu." ;;
 esac
-echo "One more step for mouse and keyboard control: open Deck Host and use the button"
+echo "One more step for mouse and keyboard control: open Open Deck Host and use the button"
 echo "that sets up input access. Pairing and the phone app work without it."

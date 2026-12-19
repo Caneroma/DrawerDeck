@@ -28,15 +28,15 @@ use crate::helpers::default_data_dir;
 use crate::host::LaunchConfig;
 
 const USAGE: &str = "\
-Deck Host: one-click desktop host for the Deck Android app
+Open Deck Host: one-click desktop host for the Deck Android app
 
 Usage: deck-desktop [OPTIONS]
 
-Launching with no arguments starts Deck Host in live mode with your normal
+Launching with no arguments starts Open Deck Host in live mode with your normal
 data directory (`~/.local/share/deck` on Linux, `%LOCALAPPDATA%\\deck` on
 Windows). The window shows a pairing QR code. Closing the window keeps the
 host running in the background unless that is turned off in Settings. Quit
-Deck Host stops it.
+Open Deck Host stops it.
 
 Options:
   --data-dir <PATH>  Use another data directory (config, macros, identity, devices, cache)
@@ -136,44 +136,12 @@ fn init_logging(data_dir: &Path) {
         .try_init();
 }
 
-/// Window and taskbar icon drawn in code: the Deck key mark on an ink tile,
-/// supersampled 4 by 4 for smooth edges.
-fn make_icon() -> egui::IconData {
-    const SIZE: usize = 256;
-    const SAMPLES: usize = 4;
-    let scale = theme::MARK_UNITS / SIZE as f32;
-    let total = (SAMPLES * SAMPLES) as u32;
-    let mut rgba = vec![0u8; SIZE * SIZE * 4];
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let mut sum = [0u32; 3];
-            let mut inside = 0u32;
-            for sy in 0..SAMPLES {
-                for sx in 0..SAMPLES {
-                    let ux = (x as f32 + (sx as f32 + 0.5) / SAMPLES as f32) * scale;
-                    let uy = (y as f32 + (sy as f32 + 0.5) / SAMPLES as f32) * scale;
-                    if let Some(color) = theme::mark_color_at(ux, uy) {
-                        inside += 1;
-                        sum[0] += u32::from(color.r());
-                        sum[1] += u32::from(color.g());
-                        sum[2] += u32::from(color.b());
-                    }
-                }
-            }
-            if inside == 0 {
-                continue;
-            }
-            let index = (y * SIZE + x) * 4;
-            for channel in 0..3 {
-                rgba[index + channel] = ((sum[channel] + inside / 2) / inside) as u8;
-            }
-            rgba[index + 3] = ((inside * 255 + total / 2) / total) as u8;
-        }
-    }
+/// Window and taskbar icon: the Open Deck mark, the same bytes as the header.
+fn window_icon() -> egui::IconData {
     egui::IconData {
-        rgba,
-        width: SIZE as u32,
-        height: SIZE as u32,
+        rgba: theme::BRAND_MARK_RGBA.to_vec(),
+        width: theme::BRAND_MARK_SIZE,
+        height: theme::BRAND_MARK_SIZE,
     }
 }
 
@@ -195,24 +163,24 @@ fn main() {
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Deck Host")
+            .with_title("Open Deck Host")
             .with_app_id("deck-host")
             .with_inner_size([1120.0, 700.0])
             .with_min_inner_size([880.0, 560.0])
             .with_resizable(true)
-            .with_icon(Arc::new(make_icon())),
+            .with_icon(Arc::new(window_icon())),
         centered: true,
         ..Default::default()
     };
     let app_launch = launch.clone();
     let result = eframe::run_native(
-        "Deck Host",
+        "Open Deck Host",
         options,
         Box::new(move |cc| Ok(Box::new(DeckApp::new(cc, app_launch)))),
     );
     if let Err(error) = result {
-        tracing::error!(%error, "could not open the Deck Host window");
-        eprintln!("deck-desktop: couldn't open the Deck Host window: {error}");
+        tracing::error!(%error, "could not open the Open Deck Host window");
+        eprintln!("deck-desktop: couldn't open the Open Deck Host window: {error}");
         std::process::exit(1);
     }
     tracing::info!("deck desktop window closed; host stopped");
@@ -227,20 +195,12 @@ mod tests {
     }
 
     #[test]
-    fn icon_is_256_square_with_transparent_corners_and_a_lime_top_right_key() {
-        let icon = make_icon();
+    fn window_icon_uses_the_brand_mark_bytes() {
+        let icon = window_icon();
         assert_eq!(icon.width, 256);
         assert_eq!(icon.height, 256);
         assert_eq!(icon.rgba.len(), 256 * 256 * 4);
-        assert_eq!(icon.rgba[3], 0, "top-left corner pixel is outside the tile");
-        let pixel = |x: usize, y: usize| {
-            let index = (y * 256 + x) * 4;
-            &icon.rgba[index..index + 4]
-        };
-        // Centre of the top-right key: 71 of 108 units on both axes.
-        let centre = pixel(168, 68);
-        assert_eq!(&centre[..3], &[0xDA, 0xFA, 0x9C]);
-        assert_eq!(centre[3], 255);
+        assert_eq!(icon.rgba.as_slice(), theme::BRAND_MARK_RGBA);
     }
 
     #[test]

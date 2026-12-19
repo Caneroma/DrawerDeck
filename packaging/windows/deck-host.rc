@@ -1,6 +1,6 @@
 #include <winver.h>
 
-1 ICON "../icons/deck-host.ico"
+1 ICON "../brand/open-deck.ico"
 
 1 RT_MANIFEST "deck-host.manifest"
 
@@ -17,8 +17,8 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "FileDescription",  "Deck Host"
-            VALUE "ProductName",      "Deck"
+            VALUE "FileDescription",  "Open Deck Host"
+            VALUE "ProductName",      "Open Deck"
             VALUE "FileVersion",      "0.1.0.0"
             VALUE "ProductVersion",   "0.1.0.0"
             VALUE "OriginalFilename", "Deck Host.exe"

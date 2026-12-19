@@ -1,4 +1,4 @@
-# Portable Linux desktop build image for Deck Host (deck-desktop).
+# Portable Linux desktop build image for Open Deck Host (deck-desktop).
 #
 # Debian 11 "bullseye" provides glibc 2.31, so the release binary links only
 # GLIBC_2.2.5..GLIBC_2.31 symbols and runs on mainstream x86_64 distros that are

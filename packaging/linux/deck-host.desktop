@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=Deck Host
+Name=Open Deck Host
 GenericName=Phone Companion Host
-Comment=Connect the Deck Android app on your phone to this PC over the local network
+Comment=Connect the Open Deck app on your phone to this PC over the local network
 Exec=deck-host
 Icon=deck-host
 Terminal=false

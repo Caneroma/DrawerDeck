@@ -18,7 +18,7 @@ use crate::theme::{self, accent, bg, line_strong, muted, raised, warning};
 use crate::widgets::{card, section_title};
 
 pub const KEEP_RUNNING_LABEL: &str = "Keep running when I close the window";
-pub const START_AT_LOGIN_LABEL: &str = "Start Deck Host when I sign in";
+pub const START_AT_LOGIN_LABEL: &str = "Start Open Deck Host when I sign in";
 
 const SWITCH_WIDTH: f32 = 46.0;
 const SWITCH_HEIGHT: f32 = 26.0;
@@ -65,7 +65,7 @@ impl SettingsCard {
             if switch_row(
                 ui,
                 KEEP_RUNNING_LABEL,
-                "Closing the window hides it and keeps the phone connection. Quit Deck Host stops it.",
+                "Closing the window hides it and keeps the phone connection. Quit Open Deck Host stops it.",
                 &mut keep_running,
             ) {
                 self.set_keep_running(keep_running);
@@ -76,7 +76,7 @@ impl SettingsCard {
             if switch_row(
                 ui,
                 START_AT_LOGIN_LABEL,
-                "Deck Host opens minimised when you sign in.",
+                "Open Deck Host opens minimised when you sign in.",
                 &mut start_at_login,
             ) {
                 self.set_start_at_login(start_at_login);
@@ -303,6 +303,6 @@ mod tests {
     #[test]
     fn switch_labels_are_the_plain_copy() {
         assert_eq!(KEEP_RUNNING_LABEL, "Keep running when I close the window");
-        assert_eq!(START_AT_LOGIN_LABEL, "Start Deck Host when I sign in");
+        assert_eq!(START_AT_LOGIN_LABEL, "Start Open Deck Host when I sign in");
     }
 }

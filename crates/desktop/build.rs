@@ -5,7 +5,7 @@ const RESOURCE_SCRIPT: &str = "../../packaging/windows/deck-host.rc";
 fn main() {
     println!("cargo:rerun-if-changed=../../packaging/windows/deck-host.rc");
     println!("cargo:rerun-if-changed=../../packaging/windows/deck-host.manifest");
-    println!("cargo:rerun-if-changed=../../packaging/icons/deck-host.ico");
+    println!("cargo:rerun-if-changed=../../packaging/brand/open-deck.ico");
 
     // Cargo's [target.'cfg(windows)'.build-dependencies] follows the host, not the
     // target, so the target OS is read here. Cross builds from Linux need this too.

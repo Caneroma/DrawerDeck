@@ -1,7 +1,7 @@
-; Per-user installer for Deck Host (no administrator rights).
+; Per-user installer for Open Deck Host (no administrator rights).
 ; Built by scripts/build-desktop.sh inside a Debian 12 container with the nsis package:
 ;   makensis -DVERSION=0.1.0 -DSTAGE_EXE=/out/DeckHost.exe -DOUT_FILE=/out/DeckHost-Setup.exe \
-;            -DICON_FILE=/pkg/icons/deck-host.ico installer.nsi
+;            -DICON_FILE=/pkg/brand/open-deck.ico installer.nsi
 ; Silent install with defaults: DeckHost-Setup.exe /S
 ; The user's data directory (%LOCALAPPDATA%\deck) is never removed by the uninstaller.
 
@@ -17,15 +17,17 @@ Unicode true
   !error "OUT_FILE must name the installer output path"
 !endif
 !ifndef ICON_FILE
-  !error "ICON_FILE must name deck-host.ico"
+  !error "ICON_FILE must name open-deck.ico"
 !endif
 
-!define APP_NAME "Deck Host"
+!define APP_NAME "Open Deck Host"
 !define APP_EXE "DeckHost.exe"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\DeckHost"
 !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
 !define RUN_VALUE "Deck Host"
-!define START_MENU_DIR "$SMPROGRAMS\Deck Host"
+!define START_MENU_DIR "$SMPROGRAMS\Open Deck Host"
+; The Start Menu folder of earlier versions; removed on install and uninstall.
+!define LEGACY_START_MENU_DIR "$SMPROGRAMS\Deck Host"
 
 !include "MUI2.nsh"
 
@@ -36,20 +38,20 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey "ProductName" "Deck Host"
-VIAddVersionKey "FileDescription" "Deck Host installer"
+VIAddVersionKey "ProductName" "Open Deck"
+VIAddVersionKey "FileDescription" "Open Deck Host installer"
 VIAddVersionKey "FileVersion" "${VERSION}.0"
 
 !define MUI_ICON "${ICON_FILE}"
 !define MUI_UNICON "${ICON_FILE}"
 !define MUI_ABORTWARNING
 
-!define MUI_WELCOMEPAGE_TITLE "Install Deck Host"
-!define MUI_WELCOMEPAGE_TEXT "This installs Deck Host for your Windows account only. Administrator rights are not needed.$\r$\n$\r$\nClick Next to continue."
-!define MUI_FINISHPAGE_TITLE "Deck Host is installed"
-!define MUI_FINISHPAGE_TEXT "Deck Host is in your Start Menu. Your pairing data and settings stay in your user profile, in the deck folder, when you uninstall."
+!define MUI_WELCOMEPAGE_TITLE "Install Open Deck Host"
+!define MUI_WELCOMEPAGE_TEXT "This installs Open Deck Host for your Windows account only. Administrator rights are not needed.$\r$\n$\r$\nClick Next to continue."
+!define MUI_FINISHPAGE_TITLE "Open Deck Host is installed"
+!define MUI_FINISHPAGE_TEXT "Open Deck Host is in your Start Menu. Your pairing data and settings stay in your user profile, in the deck folder, when you uninstall."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXE}"
-!define MUI_FINISHPAGE_RUN_TEXT "Run Deck Host"
+!define MUI_FINISHPAGE_RUN_TEXT "Run Open Deck Host"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_COMPONENTS
@@ -69,22 +71,26 @@ Function un.onInit
     SetShellVarContext current
 FunctionEnd
 
-Section "Deck Host" SecMain
+Section "Open Deck Host" SecMain
     SectionIn RO
     SetOutPath "$INSTDIR"
     SetOverwrite on
     File "/oname=${APP_EXE}" "${STAGE_EXE}"
     WriteUninstaller "$INSTDIR\Uninstall.exe"
 
+    ; Earlier versions made "Deck Host" in the Start Menu; that shortcut is replaced.
+    Delete "${LEGACY_START_MENU_DIR}\Deck Host.lnk"
+    RMDir "${LEGACY_START_MENU_DIR}"
+
     CreateDirectory "${START_MENU_DIR}"
-    CreateShortCut "${START_MENU_DIR}\Deck Host.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
+    CreateShortCut "${START_MENU_DIR}\Open Deck Host.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
 
     ; Start-at-login is decided on every install: reinstalling without the box clears it.
     DeleteRegValue HKCU "${RUN_KEY}" "${RUN_VALUE}"
 
     WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${APP_NAME}"
     WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
-    WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "Deck"
+    WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "Open Deck"
     WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
     WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\${APP_EXE}"
     WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
@@ -92,12 +98,12 @@ Section "Deck Host" SecMain
     WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
 SectionEnd
 
-Section /o "Start Deck Host when I sign in" SecStartAtLogin
+Section /o "Start Open Deck Host when I sign in" SecStartAtLogin
     WriteRegStr HKCU "${RUN_KEY}" "${RUN_VALUE}" '"$INSTDIR\${APP_EXE}" --minimized'
 SectionEnd
 
-LangString DESC_SecMain ${LANG_ENGLISH} "The Deck Host program, a Start Menu shortcut and an uninstaller."
-LangString DESC_SecStartAtLogin ${LANG_ENGLISH} "Starts Deck Host in the background when you sign in to Windows. Unchecked by default."
+LangString DESC_SecMain ${LANG_ENGLISH} "The Open Deck Host program, a Start Menu shortcut and an uninstaller."
+LangString DESC_SecStartAtLogin ${LANG_ENGLISH} "Starts Open Deck Host in the background when you sign in to Windows. Unchecked by default."
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
     !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} $(DESC_SecMain)
@@ -111,8 +117,10 @@ Section "Uninstall"
     Delete "$INSTDIR\Uninstall.exe"
     RMDir "$INSTDIR"
 
-    Delete "${START_MENU_DIR}\Deck Host.lnk"
+    Delete "${START_MENU_DIR}\Open Deck Host.lnk"
     RMDir "${START_MENU_DIR}"
+    Delete "${LEGACY_START_MENU_DIR}\Deck Host.lnk"
+    RMDir "${LEGACY_START_MENU_DIR}"
 
     DeleteRegValue HKCU "${RUN_KEY}" "${RUN_VALUE}"
     DeleteRegKey HKCU "${UNINST_KEY}"

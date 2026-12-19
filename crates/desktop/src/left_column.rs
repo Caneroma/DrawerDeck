@@ -21,12 +21,13 @@ pub struct LeftColumn<'a> {
     pub devices: &'a DevicesState,
     pub removal: &'a RemovalState,
     pub just_paired: Option<&'a str>,
+    pub brand: &'a egui::TextureHandle,
 }
 
 /// Draws the wide left column body. Returns the paired-devices request, which
 /// the caller applies.
 pub fn show(ui: &mut egui::Ui, column: LeftColumn<'_>) -> DeviceAction {
-    header(ui, column.screen, column.launch_dev);
+    header(ui, column.screen, column.launch_dev, column.brand);
     ui.add_space(14.0);
     column.checks.show(ui, true);
     column.settings.show(ui);
@@ -34,7 +35,7 @@ pub fn show(ui: &mut egui::Ui, column: LeftColumn<'_>) -> DeviceAction {
 }
 
 /// Brand row, host name, status row and mode chip.
-pub fn header(ui: &mut egui::Ui, screen: &Screen, launch_dev: bool) {
+pub fn header(ui: &mut egui::Ui, screen: &Screen, launch_dev: bool, brand: &egui::TextureHandle) {
     let (pill_label, pill_dot, status_word, status_word_color) = match screen {
         Screen::Starting => ("Starting", warning(), "Starting…", warning()),
         Screen::Running(_) => ("Running", accent(), "Running", theme::text()),
@@ -46,12 +47,12 @@ pub fn header(ui: &mut egui::Ui, screen: &Screen, launch_dev: bool) {
     };
 
     ui.horizontal(|ui| {
-        brand_mark(ui);
+        brand_mark(ui, brand);
         ui.add_space(2.0);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
             ui.add_space(3.0);
-            let brand_label = micro_label(ui, "DECK HOST", muted());
+            let brand_label = micro_label(ui, "OPEN DECK HOST", muted());
             if let Screen::Running(info) = screen {
                 brand_label.on_hover_text(format!(
                     "Host id: {}\nSHA-256 fingerprint: {}",

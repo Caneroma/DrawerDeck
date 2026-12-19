@@ -1,4 +1,4 @@
-//! Start Deck Host when the user signs in.
+//! Start Open Deck Host when the user signs in.
 //!
 //! Pure builders produce the desktop entry text and the `reg.exe` argument
 //! lists. The appliers at the bottom do the file and process I/O. Tests only
@@ -10,8 +10,13 @@ use std::path::{Path, PathBuf};
 #[cfg(any(not(windows), test))]
 use std::fs;
 
-/// Name of the sign-in entry on Windows and the `Name=` key on Linux.
+/// Name of the Windows sign-in value. Kept as "Deck Host" so existing installs
+/// keep their entry.
+#[cfg(any(windows, test))]
 pub const ENTRY_NAME: &str = "Deck Host";
+/// `Name=` of the Linux autostart entry written by this version.
+#[cfg(any(not(windows), test))]
+pub const LINUX_DISPLAY_NAME: &str = "Open Deck Host";
 /// Autostart file name under `<config dir>/autostart`.
 #[cfg(any(not(windows), test))]
 pub const LINUX_FILE_NAME: &str = "deck-host.desktop";
@@ -60,7 +65,7 @@ pub fn desktop_entry(exec_path: &Path) -> String {
     format!(
         "[Desktop Entry]\n\
          Type=Application\n\
-         Name={ENTRY_NAME}\n\
+         Name={LINUX_DISPLAY_NAME}\n\
          Exec={exec}\n\
          Icon=deck-host\n\
          Terminal=false\n\
@@ -120,7 +125,7 @@ fn config_dir() -> Result<PathBuf, String> {
 
 fn current_launch_path() -> Result<PathBuf, String> {
     let current = std::env::current_exe()
-        .map_err(|error| format!("couldn't find the Deck Host program: {error}"))?;
+        .map_err(|error| format!("couldn't find the Open Deck Host program: {error}"))?;
     Ok(launch_path(
         std::env::var("APPIMAGE").ok().as_deref(),
         &current,
@@ -249,7 +254,7 @@ mod tests {
             text,
             "[Desktop Entry]\n\
              Type=Application\n\
-             Name=Deck Host\n\
+             Name=Open Deck Host\n\
              Exec=\"/opt/Deck Host/deck.AppImage\" --minimized\n\
              Icon=deck-host\n\
              Terminal=false\n\
