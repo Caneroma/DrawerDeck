@@ -38,9 +38,14 @@ if ! have_lib libGL.so.1 && ! have_lib libEGL.so.1; then
     MISSING="$MISSING
   OpenGL (libGL.so.1 or libEGL.so.1)"
 fi
-if ! have_lib libwayland-client.so.0 && ! have_lib libX11.so.6; then
+# winit and xkbcommon load these X11 companions at startup on the X11 backend.
+x11_ok() {
+    have_lib libX11.so.6 && have_lib libX11-xcb.so.1 && have_lib libXcursor.so.1 \
+        && have_lib libXi.so.6 && have_lib libxkbcommon-x11.so.0
+}
+if ! have_lib libwayland-client.so.0 && ! x11_ok; then
     MISSING="$MISSING
-  a display system (libwayland-client.so.0 or libX11.so.6)"
+  a display system (libwayland-client.so.0, or libX11.so.6 with libX11-xcb.so.1, libXcursor.so.1, libXi.so.6 and libxkbcommon-x11.so.0)"
 fi
 
 if [ -n "$MISSING" ]; then
@@ -50,18 +55,18 @@ if [ -n "$MISSING" ]; then
     fi
     case " $DISTRO_IDS " in
         *" debian "*|*" ubuntu "*)
-            PACKAGES="Debian/Ubuntu: libxkbcommon0 libgl1 libegl1 libwayland-client0 libx11-6" ;;
+            PACKAGES="Debian/Ubuntu: libxkbcommon0 libxkbcommon-x11-0 libgl1 libegl1 libwayland-client0 libx11-6 libx11-xcb1 libxcursor1 libxi6" ;;
         *" fedora "*|*" rhel "*)
-            PACKAGES="Fedora: libxkbcommon mesa-libGL mesa-libEGL libwayland-client libX11" ;;
+            PACKAGES="Fedora: libxkbcommon libxkbcommon-x11 mesa-libGL mesa-libEGL libwayland-client libX11 libX11-xcb libXcursor libXi" ;;
         *" arch "*|*" cachyos "*|*" manjaro "*|*" endeavouros "*)
-            PACKAGES="Arch: libxkbcommon mesa libglvnd wayland libx11" ;;
+            PACKAGES="Arch: libxkbcommon libxkbcommon-x11 mesa libglvnd wayland libx11 libxcursor libxi" ;;
         *" opensuse"*|*" suse "*|*" sles "*)
-            PACKAGES="openSUSE: libxkbcommon0 Mesa-libGL1 Mesa-libEGL1 libwayland-client0 libX11-6" ;;
+            PACKAGES="openSUSE: libxkbcommon0 libxkbcommon-x11-0 Mesa-libGL1 Mesa-libEGL1 libwayland-client0 libX11-6 libX11-xcb1 libXcursor1 libXi6" ;;
         *)
-            PACKAGES="Debian/Ubuntu: libxkbcommon0 libgl1 libegl1 libwayland-client0 libx11-6
-  Fedora: libxkbcommon mesa-libGL mesa-libEGL libwayland-client libX11
-  Arch: libxkbcommon mesa libglvnd wayland libx11
-  openSUSE: libxkbcommon0 Mesa-libGL1 Mesa-libEGL1 libwayland-client0 libX11-6" ;;
+            PACKAGES="Debian/Ubuntu: libxkbcommon0 libxkbcommon-x11-0 libgl1 libegl1 libwayland-client0 libx11-6 libx11-xcb1 libxcursor1 libxi6
+  Fedora: libxkbcommon libxkbcommon-x11 mesa-libGL mesa-libEGL libwayland-client libX11 libX11-xcb libXcursor libXi
+  Arch: libxkbcommon libxkbcommon-x11 mesa libglvnd wayland libx11 libxcursor libxi
+  openSUSE: libxkbcommon0 libxkbcommon-x11-0 Mesa-libGL1 Mesa-libEGL1 libwayland-client0 libX11-6 libX11-xcb1 libXcursor1 libXi6" ;;
     esac
     MESSAGE="Deck Host cannot start because a required system library is missing:$MISSING
 

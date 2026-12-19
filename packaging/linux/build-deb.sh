@@ -38,7 +38,7 @@ Priority: optional
 Architecture: amd64
 Maintainer: Deck <noreply@localhost>
 Installed-Size: $INSTALLED_KIB
-Depends: libc6 (>= 2.31), libxkbcommon0, libgl1 | libegl1, libwayland-client0 | libx11-6
+Depends: libc6 (>= 2.31), libxkbcommon0, libxkbcommon-x11-0, libgl1 | libegl1, libwayland-client0 | libx11-6, libx11-xcb1, libxcursor1, libxi6
 Description: Phone companion host for the Deck Android app
  Deck Host runs on this PC and lets the Deck Android app on your phone reach
  it over the local network. Pair a phone by scanning the QR code shown in the
