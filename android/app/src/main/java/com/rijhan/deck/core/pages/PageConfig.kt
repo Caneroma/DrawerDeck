@@ -7,6 +7,7 @@ import kotlinx.serialization.Serializable
 enum class PageType {
     USAGE,
     MACROS,
+    MEDIA,
     SYSTEM,
     TOUCHPAD,
     KEYBOARD,

@@ -8,7 +8,9 @@ import com.rijhan.deck.core.net.PairedHost
 import com.rijhan.deck.core.net.PairingPayload
 import com.rijhan.deck.core.storage.PairedHostStore
 import com.rijhan.deck.proto.Envelope
+import com.rijhan.deck.proto.GetMediaArtworkRequest
 import com.rijhan.deck.proto.InputEvent
+import com.rijhan.deck.proto.MediaControlRequest
 import com.rijhan.deck.proto.PingRequest
 import com.rijhan.deck.proto.RefreshUsageRequest
 import com.rijhan.deck.proto.Request
@@ -19,6 +21,7 @@ import com.rijhan.deck.proto.UnwatchRequest
 import com.rijhan.deck.proto.WatchRequest
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -32,6 +35,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Application-wide connection state machine.
@@ -55,13 +59,16 @@ class DeckController(
     private val deviceName: String = "Android phone",
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
-    private enum class PendingKind { REFRESH_USAGE, RUN_MACRO, PING }
+    private enum class PendingKind { REFRESH_USAGE, RUN_MACRO, PING, MEDIA_CONTROL, MEDIA_ARTWORK }
 
     private data class PendingRequest(
         val kind: PendingKind,
         val clientTimeMs: Long = 0L,
         /** Refresh lock target for REFRESH_USAGE requests. */
         val lockKey: String = "",
+        /** Artwork id and the waiter for MEDIA_ARTWORK requests. */
+        val artworkId: String = "",
+        val artwork: CompletableDeferred<ByteArray?>? = null,
     )
 
     private val lock = Any()
@@ -74,6 +81,12 @@ class DeckController(
 
     private val nextRequestId = AtomicLong(0L)
     private val pending = mutableMapOf<Long, PendingRequest>()
+
+    /** Artwork bytes by id, least recently used first. Ids are content hashes, so entries never go stale. */
+    private val artworkCache = LinkedHashMap<String, ByteArray>(MEDIA_ARTWORK_CACHE_SIZE * 2, 0.75f, true)
+
+    /** Artwork requests on the wire, so concurrent callers for one id share one request. */
+    private val inFlightArtwork = mutableMapOf<String, CompletableDeferred<ByteArray?>>()
 
     private var started = false
     private var discoveryTimer: Job? = null
@@ -115,7 +128,7 @@ class DeckController(
         synchronized(lock) {
             subscribedStreams = emptySet()
             readyHandled = false
-            pending.clear()
+            clearPendingLocked()
             _state.update {
                 it.copy(
                     connection = ConnectionState.Disconnected,
@@ -126,6 +139,7 @@ class DeckController(
     }
 
     fun unpair() {
+        synchronized(lock) { artworkCache.clear() }
         transport.stop()
         synchronized(lock) { stopDiscoveryLocked() }
         scope.launch {
@@ -141,7 +155,7 @@ class DeckController(
             desiredStreams = emptySet()
             subscribedStreams = emptySet()
             readyHandled = false
-            pending.clear()
+            clearPendingLocked()
             _state.value = DeckState(connection = ConnectionState.Disconnected)
         }
     }
@@ -251,6 +265,68 @@ class DeckController(
         }
     }
 
+    /**
+     * Sends one media control. Fire-and-forget: success is visible in the next media snapshot.
+     * A blank [MediaControlRequest.player_id] is filled with the active player from the latest
+     * snapshot, so every control addresses the player the phone is showing.
+     */
+    fun mediaControl(request: MediaControlRequest) {
+        synchronized(lock) {
+            if (!isTransportReady()) {
+                _notices.tryEmit(NOT_CONNECTED_NOTICE)
+                return
+            }
+            val addressed = if (request.playerId.isEmpty()) {
+                request.toBuilder().setPlayerId(_state.value.media?.activePlayerId.orEmpty()).build()
+            } else {
+                request
+            }
+            val id = nextRequestId.incrementAndGet()
+            val envelope = Request.newBuilder()
+                .setId(id)
+                .setMediaControl(addressed)
+                .build()
+            if (transport.send(requestEnvelope(envelope))) {
+                pending[id] = PendingRequest(PendingKind.MEDIA_CONTROL)
+            } else {
+                _notices.tryEmit(NOT_CONNECTED_NOTICE)
+            }
+        }
+    }
+
+    /**
+     * Artwork bytes for [artworkId], from the cache when present. Returns null when the phone
+     * is not connected, the host refuses or fails, or no answer arrives within
+     * [MEDIA_ARTWORK_TIMEOUT_MS]. Failures are silent: the page shows its placeholder.
+     */
+    suspend fun mediaArtwork(artworkId: String): ByteArray? {
+        if (artworkId.isEmpty()) return null
+        val waiting: CompletableDeferred<ByteArray?> = synchronized(lock) {
+            artworkCache[artworkId]?.let { return it }
+            inFlightArtwork[artworkId]?.let { return@synchronized it }
+            if (!isTransportReady()) return null
+            val deferred = CompletableDeferred<ByteArray?>()
+            val id = nextRequestId.incrementAndGet()
+            val request = Request.newBuilder()
+                .setId(id)
+                .setGetMediaArtwork(GetMediaArtworkRequest.newBuilder().setArtworkId(artworkId).build())
+                .build()
+            if (!transport.send(requestEnvelope(request))) return null
+            pending[id] = PendingRequest(
+                kind = PendingKind.MEDIA_ARTWORK,
+                artworkId = artworkId,
+                artwork = deferred,
+            )
+            inFlightArtwork[artworkId] = deferred
+            deferred
+        }
+        return withTimeoutOrNull(MEDIA_ARTWORK_TIMEOUT_MS) { waiting.await() }
+            ?: run {
+                abandonArtwork(artworkId, waiting)
+                null
+            }
+    }
+
     fun sendInput(event: InputEvent) {
         synchronized(lock) {
             if (!isTransportReady()) return
@@ -323,7 +399,7 @@ class DeckController(
                 val wasReady = previous is ConnectionState.Ready
                 subscribedStreams = emptySet()
                 readyHandled = false
-                pending.clear()
+                clearPendingLocked()
                 if (wasReady) {
                     _state.update { it.copy(rttMs = null) }
                 }
@@ -460,6 +536,10 @@ class DeckController(
                 event.hasUsage() -> _state.update { it.copy(usage = event.usage) }
                 event.hasSystem() -> _state.update { it.copy(system = event.system) }
                 event.hasMacroList() -> _state.update { it.copy(macros = event.macroList) }
+                // Latest value wins. The receive time anchors the local position estimate.
+                event.hasMedia() -> _state.update {
+                    it.copy(media = event.media, mediaReceivedAtMs = nowMs())
+                }
                 else -> {
                     // Unknown event body; ignore rather than replacing state.
                 }
@@ -470,6 +550,15 @@ class DeckController(
     private fun onResponse(response: Response) {
         synchronized(lock) {
             val pendingRequest = pending.remove(response.id) ?: return
+            if (pendingRequest.kind == PendingKind.MEDIA_ARTWORK) {
+                val bytes = if (response.ok && response.hasMediaArtwork()) {
+                    response.mediaArtwork.data.toByteArray().takeIf { it.isNotEmpty() }
+                } else {
+                    null
+                }
+                completeArtworkLocked(pendingRequest, bytes)
+                return
+            }
             if (response.ok) {
                 if (pendingRequest.kind == PendingKind.PING && response.hasPong()) {
                     val pong = response.pong
@@ -501,6 +590,13 @@ class DeckController(
                 PendingKind.REFRESH_USAGE -> "Refresh failed: $message"
                 PendingKind.RUN_MACRO -> "Could not run macro: $message"
                 PendingKind.PING -> "Ping failed: $message"
+                PendingKind.MEDIA_CONTROL -> if (error.code == PERMISSION_DENIED_CODE) {
+                    MEDIA_PERMISSION_NOTICE
+                } else {
+                    "Media control failed: $message"
+                }
+                // Artwork responses are handled above; the page shows its placeholder instead.
+                PendingKind.MEDIA_ARTWORK -> return
             }
             _notices.tryEmit(notice)
         }
@@ -509,6 +605,38 @@ class DeckController(
     // ---- Locked helpers ----
 
     private fun isTransportReady(): Boolean = transport.state.value is ConnectionState.Ready
+
+    /** Drops every pending request. Artwork waiters get null so no caller is left hanging. */
+    private fun clearPendingLocked() {
+        pending.values.forEach { it.artwork?.complete(null) }
+        pending.clear()
+        inFlightArtwork.clear()
+    }
+
+    private fun completeArtworkLocked(request: PendingRequest, bytes: ByteArray?) {
+        if (inFlightArtwork[request.artworkId] === request.artwork) {
+            inFlightArtwork.remove(request.artworkId)
+        }
+        if (bytes != null) {
+            artworkCache[request.artworkId] = bytes
+            while (artworkCache.size > MEDIA_ARTWORK_CACHE_SIZE) {
+                val eldest = artworkCache.keys.iterator().next()
+                artworkCache.remove(eldest)
+            }
+        }
+        request.artwork?.complete(bytes)
+    }
+
+    /** Called when a waiter times out: forget the request so the next call asks again. */
+    private fun abandonArtwork(artworkId: String, waiting: CompletableDeferred<ByteArray?>) {
+        synchronized(lock) {
+            if (inFlightArtwork[artworkId] === waiting) inFlightArtwork.remove(artworkId)
+            pending.keys
+                .filter { pending[it]?.artwork === waiting }
+                .forEach { pending.remove(it) }
+        }
+        waiting.complete(null)
+    }
 
     private fun resubscribeOnReadyLocked() {
         subscribedStreams = emptySet()
@@ -541,6 +669,15 @@ class DeckController(
     private companion object {
         const val PROTOCOL_VERSION = 1
         const val RATE_LIMITED_CODE = "RATE_LIMITED"
+        const val PERMISSION_DENIED_CODE = "PERMISSION_DENIED"
         const val NOT_CONNECTED_NOTICE = "Not connected to the PC."
+        const val MEDIA_PERMISSION_NOTICE =
+            "This phone is not allowed to control media. Re-pair it from the PC if you need that."
+
+        /** Artwork answers are up to about 1 MiB; ten seconds covers a slow Wi-Fi link. */
+        const val MEDIA_ARTWORK_TIMEOUT_MS = 10_000L
+
+        /** Artwork bytes kept on the phone, one entry per id. */
+        const val MEDIA_ARTWORK_CACHE_SIZE = 8
     }
 }

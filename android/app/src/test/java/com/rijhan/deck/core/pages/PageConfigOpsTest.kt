@@ -15,6 +15,7 @@ class PageConfigOpsTest {
             listOf(
                 PageConfig("usage", PageType.USAGE, "Usage"),
                 PageConfig("macros", PageType.MACROS, "Macros"),
+                PageConfig("media", PageType.MEDIA, "Media"),
                 PageConfig("system", PageType.SYSTEM, "System"),
                 PageConfig("touchpad", PageType.TOUCHPAD, "Touchpad"),
                 PageConfig("keyboard", PageType.KEYBOARD, "Keyboard"),
@@ -28,16 +29,16 @@ class PageConfigOpsTest {
     fun moveDownAndUpSwapWithNeighbors() {
         val pages = PageConfigOps.defaults()
         val down = PageConfigOps.move(pages, "usage", 1)
-        assertEquals(listOf("macros", "usage", "system", "touchpad", "keyboard"), down.map { it.id })
+        assertEquals(listOf("macros", "usage", "media", "system", "touchpad", "keyboard"), down.map { it.id })
 
         val up = PageConfigOps.move(pages, "system", -1)
-        assertEquals(listOf("usage", "system", "macros", "touchpad", "keyboard"), up.map { it.id })
+        assertEquals(listOf("usage", "macros", "system", "media", "touchpad", "keyboard"), up.map { it.id })
 
         val middleDown = PageConfigOps.move(pages, "macros", 1)
-        assertEquals(listOf("usage", "system", "macros", "touchpad", "keyboard"), middleDown.map { it.id })
+        assertEquals(listOf("usage", "media", "macros", "system", "touchpad", "keyboard"), middleDown.map { it.id })
 
         val middleUp = PageConfigOps.move(pages, "touchpad", -1)
-        assertEquals(listOf("usage", "macros", "touchpad", "system", "keyboard"), middleUp.map { it.id })
+        assertEquals(listOf("usage", "macros", "media", "touchpad", "system", "keyboard"), middleUp.map { it.id })
     }
 
     @Test
@@ -50,9 +51,9 @@ class PageConfigOpsTest {
         assertSame(pages, PageConfigOps.move(pages, "missing", 1))
 
         val farDown = PageConfigOps.move(pages, "usage", 99)
-        assertEquals(listOf("macros", "system", "touchpad", "keyboard", "usage"), farDown.map { it.id })
+        assertEquals(listOf("macros", "media", "system", "touchpad", "keyboard", "usage"), farDown.map { it.id })
         val farUp = PageConfigOps.move(pages, "keyboard", -99)
-        assertEquals(listOf("keyboard", "usage", "macros", "system", "touchpad"), farUp.map { it.id })
+        assertEquals(listOf("keyboard", "usage", "macros", "media", "system", "touchpad"), farUp.map { it.id })
 
         assertEquals(snapshot, pages)
         assertEquals("usage", pages.first().id)
@@ -75,7 +76,7 @@ class PageConfigOpsTest {
     @Test
     fun setVisibleRefusesHidingLastVisiblePage() {
         var pages = PageConfigOps.defaults()
-        for (id in listOf("usage", "macros", "system", "touchpad")) {
+        for (id in listOf("usage", "macros", "media", "system", "touchpad")) {
             pages = PageConfigOps.setVisible(pages, id, false)
         }
         assertEquals(listOf("keyboard"), PageConfigOps.visible(pages).map { it.id })
@@ -93,7 +94,7 @@ class PageConfigOpsTest {
     fun visibleFiltersAndPreservesOrder() {
         val pages = PageConfigOps.defaults()
             .map { if (it.id == "system" || it.id == "touchpad") it.copy(visible = false) else it }
-        assertEquals(listOf("usage", "macros", "keyboard"), PageConfigOps.visible(pages).map { it.id })
+        assertEquals(listOf("usage", "macros", "media", "keyboard"), PageConfigOps.visible(pages).map { it.id })
     }
 
     @Test
@@ -127,7 +128,7 @@ class PageConfigOpsTest {
         val encoded = PageConfigOps.encode(pages)
         val decoded = PageConfigOps.decode(encoded)
         assertEquals(pages, decoded)
-        assertEquals("keyboard", decoded[3].id)
+        assertEquals("keyboard", decoded[4].id)
         assertFalse(decoded.first { it.id == "touchpad" }.visible)
     }
 
@@ -194,5 +195,92 @@ class PageConfigOpsTest {
         val encoded = PageConfigOps.encode(PageConfigOps.decode(raw))
         assertFalse(encoded.contains("MACRO_GROUP"))
         assertFalse(encoded.contains("group"))
+    }
+
+    // ---- Media page migration ----
+
+    private fun stored(vararg ids: Pair<String, PageType>): List<PageConfig> =
+        ids.map { (id, type) -> PageConfig(id, type, id.replaceFirstChar { it.uppercase() }) }
+
+    @Test
+    fun migrationInsertsVisibleMediaRightAfterMacros() {
+        val before = stored(
+            "usage" to PageType.USAGE,
+            "macros" to PageType.MACROS,
+            "system" to PageType.SYSTEM,
+            "touchpad" to PageType.TOUCHPAD,
+            "keyboard" to PageType.KEYBOARD,
+        )
+        val result = PageConfigOps.migrateMediaPage(before, alreadyMigrated = false)
+        assertTrue(result.migrated)
+        assertEquals(
+            listOf("usage", "macros", "media", "system", "touchpad", "keyboard"),
+            result.pages.map { it.id },
+        )
+        assertEquals(PageConfig("media", PageType.MEDIA, "Media", visible = true), result.pages[2])
+    }
+
+    @Test
+    fun migrationKeepsAnExistingMediaPageAndOnlySetsTheFlag() {
+        val pages = PageConfigOps.defaults()
+        val result = PageConfigOps.migrateMediaPage(pages, alreadyMigrated = false)
+        assertSame(pages, result.pages)
+        assertTrue(result.migrated)
+    }
+
+    @Test
+    fun migrationKeepsAHiddenMediaPageHidden() {
+        val pages = PageConfigOps.defaults().map { if (it.type == PageType.MEDIA) it.copy(visible = false) else it }
+        val result = PageConfigOps.migrateMediaPage(pages, alreadyMigrated = false)
+        assertFalse(result.pages.first { it.type == PageType.MEDIA }.visible)
+        assertEquals(pages.size, result.pages.size)
+    }
+
+    @Test
+    fun migrationDoesNothingOnceTheFlagIsSet() {
+        // A user who removed the page after the migration ran must not get it back.
+        val pages = stored("usage" to PageType.USAGE, "macros" to PageType.MACROS, "keyboard" to PageType.KEYBOARD)
+        val result = PageConfigOps.migrateMediaPage(pages, alreadyMigrated = true)
+        assertSame(pages, result.pages)
+        assertTrue(result.migrated)
+    }
+
+    @Test
+    fun migrationOnAnEmptyListAddsMediaFirst() {
+        val result = PageConfigOps.migrateMediaPage(emptyList(), alreadyMigrated = false)
+        assertEquals(listOf(PageConfig("media", PageType.MEDIA, "Media")), result.pages)
+        assertTrue(result.migrated)
+    }
+
+    @Test
+    fun migrationWithoutMacrosInsertsAfterTheFirstPage() {
+        val before = stored(
+            "keyboard" to PageType.KEYBOARD,
+            "usage" to PageType.USAGE,
+            "system" to PageType.SYSTEM,
+        )
+        val result = PageConfigOps.migrateMediaPage(before, alreadyMigrated = false)
+        assertEquals(listOf("keyboard", "media", "usage", "system"), result.pages.map { it.id })
+    }
+
+    @Test
+    fun migrationFollowsCustomOrderAndKeepsHiddenPages() {
+        val before = listOf(
+            PageConfig("system", PageType.SYSTEM, "System", visible = false),
+            PageConfig("keyboard", PageType.KEYBOARD, "Keyboard"),
+            PageConfig("macros", PageType.MACROS, "Macros", visible = false),
+        )
+        val result = PageConfigOps.migrateMediaPage(before, alreadyMigrated = false)
+        assertEquals(listOf("system", "keyboard", "macros", "media"), result.pages.map { it.id })
+        assertFalse(result.pages[0].visible)
+        assertFalse(result.pages[2].visible)
+        assertTrue(result.pages[3].visible)
+    }
+
+    @Test
+    fun migratedLayoutSurvivesAnEncodeDecodeRoundTrip() {
+        val before = stored("usage" to PageType.USAGE, "macros" to PageType.MACROS)
+        val migrated = PageConfigOps.migrateMediaPage(before, alreadyMigrated = false).pages
+        assertEquals(migrated, PageConfigOps.decode(PageConfigOps.encode(migrated)))
     }
 }

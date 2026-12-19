@@ -5,11 +5,18 @@ import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.core.net.PairedHost
 import com.rijhan.deck.core.net.PairingPayload
 import com.rijhan.deck.core.storage.PairedHostStore
+import com.google.protobuf.ByteString
 import com.rijhan.deck.proto.Envelope
 import com.rijhan.deck.proto.Event
 import com.rijhan.deck.proto.InputEvent
 import com.rijhan.deck.proto.Macro
 import com.rijhan.deck.proto.MacroList
+import com.rijhan.deck.proto.MediaAction
+import com.rijhan.deck.proto.MediaArtwork
+import com.rijhan.deck.proto.MediaControlRequest
+import com.rijhan.deck.proto.MediaPlayer
+import com.rijhan.deck.proto.MediaSnapshot
+import com.rijhan.deck.proto.PlaybackState
 import com.rijhan.deck.proto.PointerMove
 import com.rijhan.deck.proto.ProtocolError
 import com.rijhan.deck.proto.Request
@@ -26,13 +33,16 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -1145,5 +1155,298 @@ class DeckControllerTest {
         advanceUntilIdle()
         assertTrue(transport.sent.isEmpty())
         assertEquals(DeckState(), controller.state.value)
+    }
+
+    // ---- Media ----
+
+    private fun mediaSnapshot(
+        title: String,
+        activeId: String = "p1",
+        artworkId: String = "",
+        playerCount: Int = 2,
+    ): MediaSnapshot {
+        val builder = MediaSnapshot.newBuilder()
+            .setAvailable(true)
+            .setTitle(title)
+            .setActivePlayerId(activeId)
+            .setArtworkId(artworkId)
+            .setState(PlaybackState.PLAYBACK_STATE_PLAYING)
+        repeat(playerCount) { index ->
+            builder.addPlayers(
+                MediaPlayer.newBuilder()
+                    .setId("p${index + 1}")
+                    .setName("Player ${index + 1}")
+                    .setState(PlaybackState.PLAYBACK_STATE_PLAYING)
+                    .build(),
+            )
+        }
+        return builder.build()
+    }
+
+    private fun mediaEvent(media: MediaSnapshot): Event = Event.newBuilder().setMedia(media).build()
+
+    private fun mediaRequests(transport: FakeTransport): List<Request> =
+        requests(transport).filter { it.hasMediaControl() || it.hasGetMediaArtwork() }
+
+    private fun artworkRequests(transport: FakeTransport): List<Request> =
+        requests(transport).filter { it.hasGetMediaArtwork() }
+
+    private fun artworkResponse(id: Long, artworkId: String, bytes: ByteArray): Envelope =
+        responseEnvelope(id = id, ok = true) { response ->
+            response.setMediaArtwork(
+                MediaArtwork.newBuilder()
+                    .setArtworkId(artworkId)
+                    .setMimeType("image/png")
+                    .setData(ByteString.copyFrom(bytes))
+                    .build(),
+            )
+        }
+
+    /** Starts a fetch, answers it with [bytes] and returns what the controller gave back. */
+    private suspend fun TestScope.serveArtwork(
+        controller: DeckController,
+        transport: FakeTransport,
+        artworkId: String,
+        bytes: ByteArray,
+    ): ByteArray? {
+        val result = async { controller.mediaArtwork(artworkId) }
+        runCurrent()
+        val request = artworkRequests(transport).last { it.getMediaArtwork.artworkId == artworkId }
+        emitEnvelope(transport, artworkResponse(request.id, artworkId, bytes))
+        advanceUntilIdle()
+        return result.await()
+    }
+
+    @Test
+    fun mediaEventsReplaceTheSnapshotAndRecordTheReceiveTime() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport, now = { 5_000L })
+        controller.start()
+        advanceUntilIdle()
+
+        emitEvent(transport, mediaEvent(mediaSnapshot(title = "First")))
+        advanceUntilIdle()
+        emitEvent(transport, mediaEvent(mediaSnapshot(title = "Second")))
+        advanceUntilIdle()
+
+        assertEquals("Second", controller.state.value.media?.title)
+        assertEquals(5_000L, controller.state.value.mediaReceivedAtMs)
+    }
+
+    @Test
+    fun mediaControlsFillTheActivePlayerButKeepAnExplicitOne() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport)
+        controller.start()
+        advanceUntilIdle()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+        emitEvent(transport, mediaEvent(mediaSnapshot(title = "Song", activeId = "p2")))
+        advanceUntilIdle()
+
+        controller.mediaControl(MediaControlRequest.newBuilder().setAction(MediaAction.MEDIA_ACTION_PLAY).build())
+        controller.mediaControl(
+            MediaControlRequest.newBuilder()
+                .setAction(MediaAction.MEDIA_ACTION_SELECT_PLAYER)
+                .setPlayerId("p1")
+                .build(),
+        )
+        advanceUntilIdle()
+
+        val sent = requests(transport).filter { it.hasMediaControl() }.map { it.mediaControl }
+        assertEquals(listOf("p2", "p1"), sent.map { it.playerId })
+        assertEquals(MediaAction.MEDIA_ACTION_PLAY, sent[0].action)
+        assertEquals(MediaAction.MEDIA_ACTION_SELECT_PLAYER, sent[1].action)
+    }
+
+    @Test
+    fun mediaPermissionDeniedShowsTheRePairNotice() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport)
+        controller.start()
+        advanceUntilIdle()
+        val notices = subscribeNotices(controller)
+        runCurrent()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+
+        controller.mediaControl(MediaControlRequest.newBuilder().setAction(MediaAction.MEDIA_ACTION_PAUSE).build())
+        advanceUntilIdle()
+        val request = requests(transport).single { it.hasMediaControl() }
+        emitEnvelope(
+            transport,
+            responseEnvelope(id = request.id, ok = false, errorCode = "PERMISSION_DENIED", errorMessage = "Permission denied"),
+        )
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf("This phone is not allowed to control media. Re-pair it from the PC if you need that."),
+            notices,
+        )
+    }
+
+    @Test
+    fun otherMediaErrorsShowTheHostMessage() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport)
+        controller.start()
+        advanceUntilIdle()
+        val notices = subscribeNotices(controller)
+        runCurrent()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+
+        controller.mediaControl(MediaControlRequest.newBuilder().setAction(MediaAction.MEDIA_ACTION_NEXT).build())
+        advanceUntilIdle()
+        val request = requests(transport).single { it.hasMediaControl() }
+        emitEnvelope(
+            transport,
+            responseEnvelope(
+                id = request.id,
+                ok = false,
+                errorCode = "RATE_LIMITED",
+                errorMessage = "Too many media controls. Slow down.",
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals(listOf("Media control failed: Too many media controls. Slow down."), notices)
+    }
+
+    @Test
+    fun mediaControlWhileDisconnectedSendsNothingAndSaysSo() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport)
+        controller.start()
+        advanceUntilIdle()
+        val notices = subscribeNotices(controller)
+        runCurrent()
+
+        controller.mediaControl(MediaControlRequest.newBuilder().setAction(MediaAction.MEDIA_ACTION_PLAY).build())
+        advanceUntilIdle()
+
+        assertTrue(mediaRequests(transport).isEmpty())
+        assertEquals(listOf("Not connected to the PC."), notices)
+    }
+
+    @Test
+    fun artworkIsFetchedOnceThenServedFromTheCache() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport)
+        controller.start()
+        advanceUntilIdle()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+        val bytes = byteArrayOf(1, 2, 3)
+
+        assertArrayEquals(bytes, serveArtwork(controller, transport, "abc", bytes))
+        assertArrayEquals(bytes, controller.mediaArtwork("abc"))
+
+        assertEquals(1, artworkRequests(transport).size)
+    }
+
+    @Test
+    fun failedArtworkIsNullAndAskedAgainNextTime() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport)
+        controller.start()
+        advanceUntilIdle()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+
+        val failing = async { controller.mediaArtwork("gone") }
+        runCurrent()
+        val request = artworkRequests(transport).single()
+        emitEnvelope(
+            transport,
+            responseEnvelope(id = request.id, ok = false, errorCode = "NOT_FOUND", errorMessage = "Artwork not found."),
+        )
+        advanceUntilIdle()
+        assertNull(failing.await())
+
+        val retrying = async { controller.mediaArtwork("gone") }
+        runCurrent()
+        assertEquals(2, artworkRequests(transport).size)
+        val retry = artworkRequests(transport).last()
+        emitEnvelope(
+            transport,
+            responseEnvelope(id = retry.id, ok = false, errorCode = "NOT_FOUND", errorMessage = "Artwork not found."),
+        )
+        advanceUntilIdle()
+        assertNull(retrying.await())
+    }
+
+    @Test
+    fun artworkCacheKeepsTheLastEightAndEvictsTheOldest() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport)
+        controller.start()
+        advanceUntilIdle()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+        val ids = ('a'..'i').map { it.toString() }
+        for (id in ids) {
+            serveArtwork(controller, transport, id, byteArrayOf(id.first().code.toByte()))
+        }
+        assertEquals(9, artworkRequests(transport).size)
+
+        // The newest id is still cached, so it is a hit.
+        assertArrayEquals(byteArrayOf('i'.code.toByte()), controller.mediaArtwork("i"))
+        assertEquals(9, artworkRequests(transport).size)
+
+        // The oldest id was evicted, so it is asked for again.
+        serveArtwork(controller, transport, "a", byteArrayOf('a'.code.toByte()))
+        assertEquals(10, artworkRequests(transport).size)
+    }
+
+    @Test
+    fun artworkTimesOutAfterTenSecondsAndNextCallAsksAgain() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport)
+        controller.start()
+        advanceUntilIdle()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+
+        val slow = async { controller.mediaArtwork("slow") }
+        runCurrent()
+        advanceTimeBy(10_001L)
+        runCurrent()
+        assertNull(slow.await())
+
+        val retry = async { controller.mediaArtwork("slow") }
+        runCurrent()
+        assertEquals(2, artworkRequests(transport).size)
+        advanceTimeBy(10_001L)
+        runCurrent()
+        assertNull(retry.await())
+    }
+
+    @Test
+    fun disconnectingReleasesWaitingArtworkWithNull() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport)
+        controller.start()
+        advanceUntilIdle()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+
+        val waiting = async { controller.mediaArtwork("abc") }
+        runCurrent()
+        transport.setState(ConnectionState.Disconnected)
+        advanceUntilIdle()
+
+        assertNull(waiting.await())
+    }
+
+    @Test
+    fun artworkWhileDisconnectedIsNullWithoutARequest() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport)
+        controller.start()
+        advanceUntilIdle()
+
+        assertNull(controller.mediaArtwork("abc"))
+        assertTrue(artworkRequests(transport).isEmpty())
     }
 }

@@ -304,6 +304,27 @@ so the alpha is 40 percent (3.48, 3.52 and 3.49). Labels must reach 4.5:1 on the
 - The grouping and the colour bands are covered by JVM tests. The layout has not been checked on a
   phone or an emulator.
 
+### Media page
+
+- Shows what the PC is playing: artwork (a square tile, 22 dp radius, hairline border, music glyph
+  while loading or when there is none), the title (two lines), artist and album (one line each), a
+  seek bar with the position and total in Martian Mono, and the controls. Artwork is decoded off the
+  main thread, downsampled to 512 px, and kept in an LRU of 8 bitmaps.
+- Controls: previous, a 64 dp lime play or pause (56 dp on compact screens), next; then back 10 s,
+  forward 10 s, and shuffle and repeat when the player supports them. Shuffle and repeat are lime when
+  on, and repeat cycles off, all, track. Then mute and a volume slider with the percentage, or `Vol -`
+  and `Vol +` when the PC cannot report its volume.
+- The position moves on the phone while playing: the snapshot position plus the time since the snapshot
+  arrived on the phone, capped at the duration. Duration 0 reads `Live`.
+- Drags preview the value and send on release (seek), or at most every 80 ms plus the final value
+  (volume). Play, pause and mute update at once and yield to the next snapshot.
+- Several players show a chip row above the artwork; the active chip has a lime outline.
+- States: `Looking for media on this PC` while loading, the host's reason when media is unavailable,
+  `Nothing playing` with no player, and the last track dimmed when a player is stopped.
+- Wide screens put the artwork on the left and the controls on the right. The album line is hidden
+  under 400 dp of height.
+- Visually checked only in the icon contact sheet; the layout is not verified on a phone yet.
+
 ### Desktop window
 
 - The window starts at 1120x700 and its minimum size is 880x560. From 860 px wide it uses two columns

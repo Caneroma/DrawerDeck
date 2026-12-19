@@ -26,6 +26,7 @@ object PageConfigOps {
     fun defaults(): List<PageConfig> = listOf(
         PageConfig(id = "usage", type = PageType.USAGE, title = "Usage"),
         PageConfig(id = "macros", type = PageType.MACROS, title = "Macros"),
+        PageConfig(id = "media", type = PageType.MEDIA, title = "Media"),
         PageConfig(id = "system", type = PageType.SYSTEM, title = "System"),
         PageConfig(id = "touchpad", type = PageType.TOUCHPAD, title = "Touchpad"),
         PageConfig(id = "keyboard", type = PageType.KEYBOARD, title = "Keyboard"),
@@ -55,6 +56,33 @@ object PageConfigOps {
         val selected = pages.firstOrNull { it.id == selectedId && it.visible }
         if (selected != null) return selected
         return pages.firstOrNull { it.visible }
+    }
+
+    /** Result of [migrateMediaPage]: the layout to use and whether the one-time migration is done. */
+    data class MediaPageMigration(val pages: List<PageConfig>, val migrated: Boolean)
+
+    /**
+     * One-time insert of the Media page for layouts stored before the page existed.
+     *
+     * Once [alreadyMigrated] is true nothing changes, so a user who later hides or removes
+     * the Media page is not overridden. Otherwise a visible Media page goes right after
+     * Macros, or after the first page when there is no Macros page, or first when the list
+     * is empty. A list that already has a Media page is left alone. Either way the result
+     * reports `migrated = true`, which the store persists as the migration flag.
+     */
+    fun migrateMediaPage(pages: List<PageConfig>, alreadyMigrated: Boolean): MediaPageMigration {
+        if (alreadyMigrated || pages.any { it.type == PageType.MEDIA }) {
+            return MediaPageMigration(pages, migrated = true)
+        }
+        val media = PageConfig(id = "media", type = PageType.MEDIA, title = "Media")
+        val macrosIndex = pages.indexOfFirst { it.type == PageType.MACROS }
+        val insertAt = when {
+            macrosIndex >= 0 -> macrosIndex + 1
+            pages.isNotEmpty() -> 1
+            else -> 0
+        }
+        val updated = pages.toMutableList().apply { add(insertAt, media) }
+        return MediaPageMigration(updated, migrated = true)
     }
 
     fun encode(pages: List<PageConfig>): String = json.encodeToString(pages)

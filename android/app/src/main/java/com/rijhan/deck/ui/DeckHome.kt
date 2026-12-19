@@ -47,6 +47,7 @@ import com.rijhan.deck.ui.components.EmptyState
 import com.rijhan.deck.ui.pages.input.KeyboardPage
 import com.rijhan.deck.ui.pages.input.TouchpadPage
 import com.rijhan.deck.ui.pages.macros.MacrosPage
+import com.rijhan.deck.ui.pages.media.MediaPage
 import com.rijhan.deck.ui.pages.system.SystemPage
 import com.rijhan.deck.ui.pages.usage.UsageHeaderAction
 import com.rijhan.deck.ui.pages.usage.UsagePage
@@ -65,10 +66,11 @@ import com.rijhan.deck.ui.theme.DeckText
 import com.rijhan.deck.ui.theme.DeckAccentLabel
 import kotlinx.coroutines.launch
 
-private fun streamsFor(type: PageType): Set<Stream> = when (type) {
+internal fun streamsFor(type: PageType): Set<Stream> = when (type) {
     PageType.USAGE -> setOf(Stream.STREAM_USAGE)
     PageType.SYSTEM -> setOf(Stream.STREAM_SYSTEM)
     PageType.MACROS -> setOf(Stream.STREAM_MACROS)
+    PageType.MEDIA -> setOf(Stream.STREAM_MEDIA)
     PageType.TOUCHPAD, PageType.KEYBOARD -> emptySet()
 }
 
@@ -185,6 +187,17 @@ fun DeckHomeScreen(
                         onRun = { macro, confirmed -> controller.runMacro(macro.id, confirmed) },
                         groupFilter = null,
                         haptics = settings.haptics,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+
+                    PageType.MEDIA -> MediaPage(
+                        media = state.media,
+                        receivedAtMs = state.mediaReceivedAtMs,
+                        connection = state.connection,
+                        haptics = settings.haptics,
+                        onControl = controller::mediaControl,
+                        onInput = controller::sendInput,
+                        loadArtwork = { artworkId -> controller.mediaArtwork(artworkId) },
                         modifier = Modifier.fillMaxSize(),
                     )
 

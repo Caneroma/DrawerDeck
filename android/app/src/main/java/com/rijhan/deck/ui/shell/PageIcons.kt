@@ -13,6 +13,7 @@ import com.rijhan.deck.core.pages.PageType
 fun pageIconRes(type: PageType): Int = when (type) {
     PageType.USAGE -> R.drawable.ic_tab_usage
     PageType.MACROS -> R.drawable.ic_tab_macros
+    PageType.MEDIA -> R.drawable.ic_tab_media
     PageType.SYSTEM -> R.drawable.ic_tab_system
     PageType.TOUCHPAD -> R.drawable.ic_tab_touchpad
     PageType.KEYBOARD -> R.drawable.ic_tab_keyboard
