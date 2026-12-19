@@ -14,13 +14,125 @@ driver, and no session services. A PASS below means the binary started, listened
 its window in that environment. It does not mean the app works on that distribution's
 desktop.
 
-## Not yet re-run after the final build
+## Final build and verification (2026-12-20)
 
-The Linux and Windows artifacts recorded below come from earlier builds, the Task 16 recheck included.
-The final rebuild with the Open Deck name, the brand assets, the media backends and the themes, and the
-matrix re-run on the rebuilt artifacts, are not recorded in this file yet. The next step fills them in from a
-real run. The Wine results below were also taken on an earlier build. Until that step is done, treat each
-result here as a result for the build named in its section.
+This section is the record for the final Open Deck build. The sections after it (Task 16 and the
+earlier Task 7 and Task 8 runs) describe earlier builds and are kept as history.
+
+Build under test: the working tree at commit `d6cd7cb` (CLI wording). Commit `5ad33ef` changed only
+the verification harness, not the artifacts.
+
+### Build
+
+`./scripts/build-desktop.sh --no-smoke`, run once, with Docker and mingw present. Result: PASS. The
+portable Linux binary was compiled in Debian 11 (GLIBC ceiling GLIBC_2.30, limit 2.31), and the AppImage,
+`.deb`, tarball, Windows exe and NSIS installer were all built. No build script needed a fix. The
+`--no-smoke` flag was passed, so no window was opened on the host desktop.
+
+Artifacts (bytes; SHA-256 values are in the run report, not in this file):
+
+| Artifact | Bytes |
+|---|---|
+| `dist/linux/deck-host` | 22560632 |
+| `dist/linux/deck-host_0.1.0_amd64.deb` | 6918284 |
+| `dist/linux/deck-host-0.1.0-linux-x86_64.tar.gz` | 9560390 |
+| `dist/linux/DeckHost-x86_64.AppImage` | 9730552 |
+| `dist/linux/DeckHost-x86_64.AppImage.sha256` | 91 |
+| `dist/windows/DeckHost.exe` | 17770496 |
+| `dist/windows/DeckHost.exe.sha256` | 79 |
+| `dist/windows/DeckHost-Setup.exe` | 5958643 |
+| `dist/windows/DeckHost-Setup.exe.sha256` | 85 |
+
+Build checks that ran inside the build: GLIBC ceiling, desktop-file-validate on the desktop entry, `dpkg-deb`
+payload check, AppImage extract and content check, the Windows PE is a GUI-subsystem binary with a `.rsrc`
+section, and `sha256sum -c` on each sidecar. The AppImage build printed one warning that is not an error:
+AppStream upstream metadata (`deck-host.appdata.xml`) is missing. The desktop entry validates with one hint:
+`Categories=Utility;Network;` lists more than one main category.
+
+### Checks of the artifacts (no real desktop)
+
+| Check | Result | Reason |
+|---|---|---|
+| AppImage `--appimage-extract` | PASS | Extracted; `deck-host.png` and `.DirIcon` are byte-identical, 256x256 RGBA, the Open Deck mark (checked by eye against `packaging/brand/open-deck-256.png`). |
+| AppImage `desktop-file-validate` | PASS | Exit 0; one hint about `Categories` (see above). |
+| AppImage, exe, installer `sha256sum -c` | PASS | All three sidecars report OK. |
+| `.deb` contents (Debian 12 container, `dpkg-deb --contents`) | PASS | Icons for 16, 32, 48, 64, 128, 256 and 512 px `deck-host.png` present, plus the desktop entry, udev rule and modules-load file. |
+
+### Linux matrix (`scripts/verify-linux-matrix.sh`, one run per distro)
+
+| Distro (image tag) | portable | appimage | deb | tarball | portable-wayland |
+|---|---|---|---|---|---|
+| Ubuntu 22.04 (`ubuntu:22.04`) | PASS | PASS | PASS | PASS | not run |
+| Debian 12 (`debian:12`) | PASS | PASS | PASS | PASS | not run |
+| Fedora latest (`fedora:latest`) | PASS | PASS | SKIPPED (Debian-family only) | PASS | PASS (headless weston) |
+
+The first Ubuntu 22.04 run was FAIL on all four rows: the harness looked for a window titled "Deck Host",
+and the app now titles its window "Open Deck Host". The harness was fixed in commit `5ad33ef`, and the
+Ubuntu 22.04 run was repeated and passed. The Debian 12 and Fedora runs used the fixed harness.
+
+Each PASS has the same checks as before: alive 8 s, listening on `127.0.0.1`, a window titled
+"Open Deck Host" found by `xwininfo`, and a screenshot written to `.superpowers/matrix/<distro>-<artifact>.png`
+(untracked). The Wayland rows are headless weston, not a desktop, and they do not change the exit status.
+
+Image digests (from the run):
+
+- `ubuntu:22.04` ubuntu@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
+- `debian:12` debian@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6
+- `fedora:latest` fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+
+### Windows under Wine (`scripts/verify-windows-wine.sh`, default image)
+
+Image `archlinux:latest` (archlinux@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c),
+Wine 11.23, Xvfb, software GL, throwaway prefix.
+
+| Check | Result | Reason |
+|---|---|---|
+| `DeckHost.exe --dev --data-dir <tmp> --bind 127.0.0.1:47781` | PASS | Listening and alive at 10 s; window "Open Deck Host" found (informational); screenshot `.superpowers/matrix/windows-wine-archlinux-latest.png` (untracked). |
+| `DeckHost-Setup.exe /S`, then `Uninstall.exe /S` | PASS | Installed files and the Start Menu shortcut at `Open Deck Host\Open Deck Host.lnk` were present; uninstall removed files, shortcut and uninstall key; no Run value by default; the data directory was kept. |
+
+The harness checks were updated to the Open Deck Host names (window title and Start Menu folder) in
+`5ad33ef`. The install directory `Programs\Deck Host` and the Run value `Deck Host` keep their names on purpose.
+The Debian 12 Wine fallback (Wine 8.0) was not run in this pass. Its earlier FAIL (missing
+`bcryptprimitives.dll`) stands as recorded in the earlier section.
+
+### Test counts and artifact sizes
+
+`./scripts/check.sh` (exit 0), with `ANDROID_HOME=$HOME/Android/Sdk` and `JAVA_HOME=/home/cane/.jdks/temurin-17`:
+
+- Rust fmt and clippy: passed. Rust workspace tests: 533 passed, 0 failed (summed over the test binaries of `cargo test --workspace`).
+- Windows target checks (deck-host and deck-desktop): passed.
+- Android JVM tests (`:app:testDebugUnitTest`): passed.
+- Android debug APK: `android/app/build/outputs/apk/debug/app-debug.apk`, 36465875 bytes.
+
+Forced Android run (`cleanTestDebugUnitTest :app:testDebugUnitTest :app:assembleDebug`, the test task
+executed): 360 tests, 0 failures, 0 errors, 0 skipped, from the JUnit XML under
+`android/app/build/test-results/testDebugUnitTest`. The debug APK task was up to date with the sources, so
+its size is the one `check.sh` reported.
+
+### Not tested in this pass
+
+- Real Windows of any version: no Windows runtime, no UAC or SmartScreen prompt, no Defender, no
+  per-monitor DPI, no real Start Menu or Explorer icon rendering. The Wine results do not count as Windows results.
+- The Windows media backend and the Linux media backend against real players, browsers or volume tools.
+- Any real desktop session (KDE, GNOME, XFCE and others): no window manager, panel, tray, notifications or desktop-entry integration.
+- The AppImage mounted through FUSE. All AppImage runs used `APPIMAGE_EXTRACT_AND_RUN=1`.
+- A real Wayland compositor; only headless weston. The Wayland row was not run on Ubuntu 22.04 or Debian 12.
+- The `.deb` install, upgrade and removal on a real system; the `.deb` on Fedora was SKIPPED by design.
+- The Debian 12 Wine fallback, and the other distros in the matrix (Ubuntu 20.04 and 24.04, Debian 11,
+  openSUSE Leap 15.6, Arch Linux as a Linux matrix image). They were not re-run for the final build, so their
+  rows in the earlier sections are not valid for these artifacts.
+- The NSIS installer and the exe with the autostart checkbox, and `--minimized`.
+- The phone pairing, mDNS discovery, LAN reachability, the firewall and the TLS pin.
+- uinput input injection, the udev rule's effect, and the touchpad drag-lock path.
+- Real hardware of any kind: every run was a container on a software-rendered virtual display.
+
+### Known issues found in this pass (not fixed)
+
+- The default host name in `crates/host/src/identity.rs` (`"Deck Host"`, also the discovery fallback in
+  `crates/host/src/discovery.rs` and the desktop's stopped-state label in `crates/desktop/src/left_column.rs`)
+  still says "Deck Host". The dev screenshot shows it as the host name, and the pairing link carries it as `name=Deck Host`.
+  Changing the default affects only new identities, so it needs a rebuild and a decision.
+- The AppStream metadata warning and the desktop-file `Categories` hint (see Build).
 
 ## Current artifacts: recheck (Task 16)
 
