@@ -43,6 +43,7 @@ import com.rijhan.deck.core.control.DeckState
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.proto.Stream
 import com.rijhan.deck.ui.components.ConnectionPill
+import com.rijhan.deck.ui.pages.macros.MacrosPage
 import com.rijhan.deck.ui.pages.system.SystemPage
 import com.rijhan.deck.ui.pages.usage.UsagePage
 import com.rijhan.deck.ui.theme.DeckBackground
@@ -55,6 +56,7 @@ import com.rijhan.deck.ui.theme.DeckText
 
 private enum class HomeTab(val label: String) {
     USAGE("Usage"),
+    MACROS("Macros"),
     SYSTEM("System"),
 }
 
@@ -77,6 +79,7 @@ fun DeckHomeScreen(
     LaunchedEffect(selectedTab) {
         val streams = when (selectedTab) {
             HomeTab.USAGE -> setOf(Stream.STREAM_USAGE)
+            HomeTab.MACROS -> setOf(Stream.STREAM_MACROS)
             HomeTab.SYSTEM -> setOf(Stream.STREAM_SYSTEM)
         }
         controller.watch(streams)
@@ -108,6 +111,12 @@ fun DeckHomeScreen(
                         usage = state.usage,
                         connection = state.connection,
                         onRefresh = { providerId -> controller.refreshUsage(providerId) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    HomeTab.MACROS -> MacrosPage(
+                        macros = state.macros,
+                        connection = state.connection,
+                        onRun = { macro, confirmed -> controller.runMacro(macro.id, confirmed) },
                         modifier = Modifier.fillMaxSize(),
                     )
                     HomeTab.SYSTEM -> SystemPage(
