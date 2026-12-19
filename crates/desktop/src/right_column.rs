@@ -10,7 +10,9 @@ use eframe::egui::{
 use crate::helpers::{QrLayout, QrMatrix, access_labels, plan_qr_layout, plan_qr_within};
 use crate::host::HostInfo;
 use crate::layout::{qr_beside_steps, qr_side_for};
-use crate::theme::{self, amber_edge, amber_wash, body, danger, display, muted, warning, well};
+use crate::theme::{
+    self, amber_edge, amber_wash, body, danger, display, muted, sans_medium, warning, well,
+};
 use crate::widgets::{
     Tone, card, detail_row, loopback_banner, micro_label, muted_wrapped, pill_button,
     remaining_column, section_title, status_dot, step_row, well_text, well_text_selectable,
@@ -252,7 +254,11 @@ fn approval_card(
 
             detail_row(ui, "Device", |ui| {
                 ui.add(
-                    egui::Label::new(RichText::new(&approval.device_name).size(14.0).color(theme::text()))
+                    egui::Label::new(
+                        RichText::new(&approval.device_name)
+                            .font(sans_medium(14.0))
+                            .color(theme::text()),
+                    )
                         .wrap(),
                 );
             });

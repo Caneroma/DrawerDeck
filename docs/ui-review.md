@@ -134,8 +134,15 @@ in several dark themes, the same wash the desktop already used).
 
 The three files are bundled in `packaging/fonts/` with their OFL texts. On Android they are in
 `res/font/` and set to weights 400, 500 and 600 through font variations. The Funnel Sans file
-defaults to a light weight, so the weight is always set in code. The desktop window registers the
-same families with egui's font definitions and keeps egui's own fonts as fallbacks.
+defaults to a light weight, so the weight is always set in code.
+
+The desktop window cannot select variation axes, so it embeds static instances instead.
+`scripts/gen-static-fonts.py` (fontTools) writes them to `packaging/fonts/static/` with the OFL texts
+beside them: Funnel Sans 400, 500 and 600, Funnel Display 500 and 600, and Martian Mono 400 and 500.
+Each static family keeps egui's own fonts as fallbacks. The desktop families are `Proportional`
+(Funnel Sans 400), `sans-medium`, `sans-semibold`, `display` (Funnel Display 600, host name and large
+headings), `display-medium` (card titles and button labels), `Monospace` (Martian Mono 400) and
+`mono-medium`. Re-run the script after changing a variable file.
 
 Micro labels use positive tracking. Tab labels are Martian Mono 10 sp with 0.3 sp tracking.
 

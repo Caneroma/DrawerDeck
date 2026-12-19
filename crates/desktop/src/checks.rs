@@ -15,7 +15,7 @@ use deck_host::health::{
 use eframe::egui::{self, Align, Color32, Layout, RichText};
 
 use crate::host::HostInfo;
-use crate::theme::{self, body, danger, muted, success, warning};
+use crate::theme::{self, body, danger, muted, sans_medium, success, warning};
 use crate::widgets::{
     Tone, card, micro_label, muted_wrapped, pill_button, remaining_column, section_title,
     status_dot, status_text, well_text_selectable,
@@ -287,7 +287,11 @@ fn check_row(
         });
         remaining_column(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
-            ui.label(RichText::new(&check.title).size(15.0).color(theme::text()));
+            ui.label(
+                RichText::new(&check.title)
+                    .font(sans_medium(15.0))
+                    .color(theme::text()),
+            );
             ui.add(
                 egui::Label::new(
                     RichText::new(row_detail(&check.detail))

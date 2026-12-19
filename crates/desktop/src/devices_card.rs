@@ -7,7 +7,7 @@ use std::time::Instant;
 use eframe::egui::{self, Align, Key, Layout, RichText, vec2};
 
 use crate::helpers::{PairedDevice, format_paired_date};
-use crate::theme::{self, danger, muted, success, warning};
+use crate::theme::{self, danger, muted, sans_medium, sans_semibold, success, warning};
 use crate::widgets::{
     Tone, card, count_badge, muted_wrapped, pill_button, section_title, status_dot,
 };
@@ -195,7 +195,7 @@ pub fn show(
         if let Some(name) = just_paired {
             ui.label(
                 RichText::new(format!("Paired {name}"))
-                    .size(13.0)
+                    .font(sans_semibold(13.0))
                     .color(success()),
             );
         }
@@ -296,8 +296,12 @@ fn device_row(ui: &mut egui::Ui, device: &PairedDevice, confirming: bool) -> Dev
             });
         } else {
             ui.add(
-                egui::Label::new(RichText::new(&device.name).size(14.0).color(theme::text()))
-                    .truncate(),
+                egui::Label::new(
+                    RichText::new(&device.name)
+                        .font(sans_medium(14.0))
+                        .color(theme::text()),
+                )
+                .truncate(),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if pill_button(ui, "Remove", Tone::Quiet, vec2(width, height)).clicked() {

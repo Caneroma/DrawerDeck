@@ -8,8 +8,8 @@ use eframe::egui::{
 use crate::theme::{
     self, CARD_RADIUS, MARK_KEY_RADIUS, MARK_KEY_SIZE, MARK_KEYS, MARK_TILE_RADIUS, MARK_UNITS,
     WELL_RADIUS, accent, accent_hover, accent_pressed, amber_edge, amber_wash, body, danger,
-    danger_edge, danger_wash, danger_wash_hover, display, highest, line, line_strong, muted,
-    on_accent, outline, pressed_fill, raised, surface, warning, well,
+    danger_edge, danger_wash, danger_wash_hover, display_medium, highest, line, line_strong,
+    mono_medium, muted, on_accent, outline, pressed_fill, raised, surface, warning, well,
 };
 
 /// Card surface with a hairline border, used for every section of the window.
@@ -63,7 +63,11 @@ pub fn mode_chip(ui: &mut egui::Ui, text: &str, dot: Color32) {
 }
 
 pub fn section_title(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).font(display(20.0)).color(theme::text()));
+    ui.label(
+        RichText::new(text)
+            .font(display_medium(20.0))
+            .color(theme::text()),
+    );
 }
 
 /// Small uppercase-style label in the monospace face, for metadata and tags.
@@ -82,7 +86,11 @@ pub fn count_badge(ui: &mut egui::Ui, count: usize) {
         .corner_radius(CornerRadius::same(8))
         .inner_margin(Margin::symmetric(7, 2))
         .show(ui, |ui| {
-            ui.label(mono(&count.to_string(), 11.0, muted()));
+            ui.label(
+                RichText::new(count.to_string())
+                    .font(mono_medium(11.0))
+                    .color(muted()),
+            );
         });
 }
 
@@ -319,7 +327,7 @@ pub fn pill_button(ui: &mut egui::Ui, label: &str, tone: Tone, size: Vec2) -> eg
         drawn.center(),
         Align2::CENTER_CENTER,
         label,
-        FontId::new(15.0, crate::theme::display_family()),
+        crate::theme::display_medium(15.0),
         label_color,
     );
     if response.has_focus() {
