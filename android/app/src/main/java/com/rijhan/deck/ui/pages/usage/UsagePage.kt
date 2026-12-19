@@ -2,7 +2,6 @@ package com.rijhan.deck.ui.pages.usage
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -56,7 +54,6 @@ import kotlinx.coroutines.delay
 
 private val ProviderCardMinWidthDp = 300
 private val CompactRowShape = RoundedCornerShape(16.dp)
-private val ProviderLogoSlotSize = 28.dp
 
 /** Epoch milliseconds that tick once a second while a usage snapshot is shown. */
 @Composable
@@ -264,7 +261,6 @@ private fun ProviderCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            ProviderLogoSlot()
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(DeckSpacing.xxs),
@@ -327,12 +323,6 @@ private fun ProviderCard(
             }
         }
     }
-}
-
-/** Reserved space at the start of a card header for the provider logo. Draws nothing yet. */
-@Composable
-private fun ProviderLogoSlot() {
-    Box(modifier = Modifier.size(ProviderLogoSlotSize))
 }
 
 @Composable
