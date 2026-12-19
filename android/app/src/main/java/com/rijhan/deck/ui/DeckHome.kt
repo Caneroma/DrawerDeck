@@ -81,9 +81,13 @@ fun DeckHomeScreen(
     modifier: Modifier = Modifier,
 ) {
     val app = LocalContext.current.applicationContext as DeckApplication
-    val pages by app.pageStore.pages.collectAsStateWithLifecycle(
-        initialValue = PageConfigOps.defaults(),
+    // Keep null until the page store emits its first real value so a restored
+    // Pages sheet never initializes from default pages and overwrites a
+    // persisted custom layout.
+    val storedPages by app.pageStore.pages.collectAsStateWithLifecycle(
+        initialValue = null,
     )
+    val pages = storedPages ?: PageConfigOps.defaults()
     val scope = rememberCoroutineScope()
     val savePages: (List<PageConfig>) -> Unit = { updated ->
         scope.launch { app.pageStore.save(updated) }
@@ -211,9 +215,10 @@ fun DeckHomeScreen(
         )
     }
 
-    if (showPagesSheet) {
+    val persistedPages = storedPages
+    if (showPagesSheet && persistedPages != null) {
         PagesSheet(
-            pages = pages,
+            pages = persistedPages,
             groups = groups,
             onPagesChange = savePages,
             onDismiss = { showPagesSheet = false },
