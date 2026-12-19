@@ -571,6 +571,110 @@
 
 ---
 
+### Task 25: Quiet buttons you can actually see (user request, Android)
+
+**Why:** The quiet (low emphasis) buttons and text actions (`Refresh`, `Refresh all`, `Check again`, `Cancel`, `Forget`, `Details`, `Paste pairing link`, header actions) are too faint against the dark surfaces.
+
+**Files:** `ui/components/DeckComponents.kt` (`DeckQuietButton`, `DeckMiniButton`, secondary controls, `Modifier.pressScale` unchanged), `ui/theme/Color.kt` (new `DeckOutline` token), every call site that renders a text-only action (`ui/pages/usage/UsagePage.kt`, `ui/pages/macros/*`, `ui/pairing/*`, `ui/shell/DeckShell.kt` for the current `Pages` action, `ui/DeckHome.kt` dialogs, `ui/settings/PagesSheet.kt`), `ContrastTest.kt`.
+
+**Requirements:**
+1. New token `DeckOutline` = cream (`DeckText`) at 34 percent alpha over the surface (opaque equivalent where an opaque colour is needed). Non-text contrast rule: the outline must reach at least 3:1 against `DeckBackground`, `DeckSurface` and `DeckSurfaceRaised` (add these assertions to `ContrastTest`; adjust the alpha upward if a pair fails and say so in the report).
+2. One visual language for low emphasis actions (replace the faint text-only look): minimum 44dp height and 48dp touch target, 12dp corner radius (`DeckShapes.key`), 1dp `DeckOutline` border, `DeckSurfaceRaised` fill, label in `DeckText` at labelLarge Medium weight; pressed state fills `DeckSurfaceHighest` and scales 0.97 as today. Accent variant for actions that are the natural next step (`Refresh`, `Check again`, `Open pages`-style): same shape, border and label in `DeckPrimary` (border at 55 percent alpha), label contrast at least 4.5 against the fill. Danger variant (`Forget`, `Remove`): border and label in `DeckDanger`. Disabled: label at 45 percent alpha, border at 50 percent of its normal alpha, not clickable, no press scale.
+3. Compact variant for dense rows (inside cards, rows of Up and Down, `Details` in the macro run strip): 36dp visual height with a 48dp touch target via padding or `minimumInteractiveComponentSize`, same colours.
+4. Replace every text-only action listed above with the right variant; keep their labels, semantics (`Role.Button`), enabled logic and the refresh lock countdown text (`Wait 42s` shows in the same button, label width must not jump: use a minimum width of the longest label). Do not change behaviour.
+5. `docs/ui-review.md`: one short subsection that names the variants and the contrast rule.
+
+**Verify:** Android gate.
+
+**Commit:** `android: visible quiet buttons with outline and contrast tokens`
+
+---
+
+### Task 26: Header with page name and settings gear, one Settings sheet, compact draggable page rows, no custom pages (user request, Android)
+
+**Why:** The top left shows the app and host name, which is wasted space; the top right says `Pages`; settings are split between a pages sheet and nowhere. The page rows are tall, and users can add pages, which adds complexity the user does not want for now.
+
+**Files:** `ui/shell/DeckShell.kt`, `ui/DeckHome.kt`, `ui/settings/PagesSheet.kt` (becomes `SettingsSheet.kt`; rename the file and class), new `ui/settings/PageRows.kt` (draggable list) and `ui/settings/ReorderMath.kt` (pure), `core/pages/{PageConfig,PageConfigOps,PageConfigStore}.kt`, new drawable `ic_settings.xml` and `ic_drag_handle.xml`, `ui/pages/macros/MacrosPage.kt` (remove the group-page entry points only), tests, short update of `docs/ui-review.md`.
+
+**Requirements:**
+1. Header (portrait, one row, 56dp): left, the title of the ACTIVE page (for example `System`, `Macros`) in the display style (titleLarge, one line, ellipsis), no app name and no host name. Right: the connection status (dot plus label, RTT in Mono when ready, as today but compact; the label may shorten to `Connected`, `Reconnecting`, `Offline` to fit 360dp) then the settings gear as a 48dp outlined icon button (the Task 25 quiet outline style, circular or 12dp rounded) with `contentDescription = "Settings"`. Landscape: the same content in the 36dp (28dp compact height) status strip on the content side; the rail no longer has a `Pages` item (rail keeps only the page icons).
+2. Gear icon: a recognisable 24dp outline gear (ring with 8 rounded teeth and a small centre circle, 1.75 stroke, round joins, same style as the tab icons). Generate its path data with a small Python script using `math` (so the teeth are symmetric), keep the script at `scripts/gen-gear-icon.py`, rasterise the result with ImageMagick or any available renderer to a PNG and look at it yourself with the Read tool before committing. `ic_drag_handle.xml`: a 2 by 3 grid of dots (6 dots).
+3. Settings sheet (`ModalBottomSheet`, same styling as today, scrollable) with these sections in this order, each a micro-label heading:
+   - Title row: `Settings`, then a muted line with the PC name and connection state (this is where the host name now lives).
+   - `PAGES`: compact reorderable rows (requirement 4) and a quiet `Reset layout` button at the end (restores default order and visibility).
+   - `CONTROLS`: `Mouse pointer speed` slider (rename from `Pointer speed`; keep range, step and the `1.0x` value readout), `Natural scroll`, `Haptic feedback`, `Keep screen on while Deck is open` switches, each as a compact two-line row with its caption (rows no taller than needed; caption muted bodySmall).
+   - `THIS PC`: PC name, `Forget this PC` danger quiet button with the existing confirmation dialog.
+   - A theme section is added by the next task; leave an obvious place.
+   - Footer: `Deck` and the version name in muted Mono (read `versionName` from `PackageManager`).
+4. Page rows: height 52dp. Layout: drag handle (6-dot icon, 48dp wide touch target) at the left, the page's tab icon (24dp, muted, lime when visible and selected is not needed here), page title (bodyLarge, one line), flexible space, visibility `Switch` at the right. No description text, no Up or Down buttons in the row, hairline dividers between rows inside one rounded inset (16dp radius, `DeckSurface` fill). Hidden pages show dimmed (60 percent alpha title and icon).
+   - Reordering: drag by the handle (immediate) or long press anywhere on the row; the row lifts (scale 1.03, 8dp shadow via `graphicsLayer`, `zIndex`), follows the finger vertically, the other rows slide to make room with a critically damped spring (`spring(dampingRatio = 1f, stiffness = 400f)`), and the new order is committed on release (single `PageConfigStore.save`). A light haptic tick on every slot change when haptics are enabled. Release animates to the slot. The sheet itself must not scroll while a drag is in progress (consume the drag on the handle's `pointerInput`; do not nest a lazy list in the sheet, use a plain `Column` with fixed-height rows so the maths is exact). Reduced motion (`Settings.Global.ANIMATOR_DURATION_SCALE == 0`) removes the springs and the lift scale.
+   - Accessibility: each row exposes `customActions` `Move up` and `Move down` (and announces the new position), the handle has `contentDescription = "Reorder <title>"`, the switch is labelled with the page title, and the minimum-one-visible-page rule disables the switch of the last visible page.
+   - Pure maths in `ReorderMath.kt` with tests: `moveItem(list, from, to)`, `targetIndex(startIndex, dragOffsetPx, rowHeightPx, count)` (clamped, rounds to the nearest slot), and the slot offset of every row while dragging (rows between start and target shift by one row height).
+5. Remove the custom page feature everywhere: delete the `Add macro page` form, the per-page remove button, `PageConfigOps.add/remove` and their tests, and the macro group page rendering path in `DeckHome` (`PageType.MACRO_GROUP`). Stored layouts may still contain `MACRO_GROUP` entries: drop them silently on load (the enum value may remain only if the JSON decoder needs it; add a test that a stored list containing group pages loads without them and without losing the order of the others). The Macros page keeps its group headers inside the grid (that is not the same feature).
+6. Defaults and migration unchanged otherwise (visible pages, one visible minimum, the stored layout persists).
+7. Tests: reorder maths, `moveItem`, group-page removal on load, the minimum-visible rule, header title selection (a pure function from active page to title and from connection state to the short status label), plus keeping the old `PageConfigOpsTest` cases that still apply. Update `docs/ui-review.md` (header, settings sheet, page rows) in place of the old pages sheet text.
+
+**Verify:** Android gate.
+
+**Commit:** `android: page title header, settings sheet with draggable compact page rows`
+
+---
+
+### Task 27: Colour themes on the phone (user request, Android)
+
+**Why:** Let people choose a colour theme. No light mode and no separate dark mode: all themes are dark; each theme is a full palette (background, surfaces, text, accent). Include well known themes.
+
+**Files:** `ui/theme/{Color,Theme,Palettes}.kt` (new `Palettes.kt`), `core/settings/InputSettings.kt` and its store (add `themeId`, new DataStore key `theme_id`), `ui/settings/SettingsSheet.kt` (theme picker), `DeckApplication.kt`/`MainActivity.kt` (collect the setting at the root), tests including an extended `ContrastTest`.
+
+**Design rule that keeps the change small:** keep the existing top-level token names (`DeckBackground`, `DeckPrimary`, ...) and make each a Kotlin property with a getter reading a global Compose snapshot state holding the current palette (`private val current = mutableStateOf(DeckPalettes.Deck)`; `val DeckPrimary: Color get() = current.value.primary`), so no call site changes and reads in composables, drawing code and modifiers recompose when the theme changes. `DeckTheme` builds the Material colour scheme from the current palette. The default palette must equal today's values exactly (add a test).
+
+**Palettes (all dark), ids and names; official hex values for background, text and accent, adjust only intermediate surface steps and the muted text so every pair passes the contrast tests, and say which values you adjusted:**
+- `deck` Deck (default, today's ink, cream, lime `#DAFA9C`).
+- `github-dark` GitHub Dark: background `#0D1117`, surface `#161B22`, raised `#21262D`, highest `#30363D`, text `#E6EDF3`, muted `#8B949E`, accent `#58A6FF`, success `#3FB950`, warning `#D29922`, danger `#F85149`.
+- `github-dimmed` GitHub Dark Dimmed: background `#22272E`, surface `#2D333B`, raised `#373E47`, highest `#444C56`, text `#ADBAC7`, muted `#8B98A5` (official `#768390` is too dim), accent `#539BF5`.
+- `catppuccin-mocha` Catppuccin Mocha: base `#1E1E2E`, mantle `#181825`, crust `#11111B`, surface0 `#313244`, surface1 `#45475A`, text `#CDD6F4`, subtext0 `#A6ADC8`, accent mauve `#CBA6F7`, green `#A6E3A1`, yellow `#F9E2AF`, red `#F38BA8`, blue `#89B4FA`.
+- `dracula` Dracula: background `#282A36`, current line `#44475A`, foreground `#F8F8F2`, accent purple `#BD93F9`, green `#50FA7B`, yellow `#F1FA8C`, red `#FF5555`; muted derived from the comment colour `#6272A4` lightened until it passes.
+- `nord` Nord: `#2E3440`, `#3B4252`, `#434C5E`, `#4C566A`, text `#ECEFF4`, muted from `#D8DEE9` dimmed, accent frost `#88C0D0`, green `#A3BE8C`, yellow `#EBCB8B`, red `#BF616A`.
+- `tokyo-night` Tokyo Night: background `#1A1B26`, surface `#1F2335`, raised `#292E42`, text `#C0CAF5`, accent `#7AA2F7`, green `#9ECE6A`, yellow `#E0AF68`, red `#F7768E`.
+- `gruvbox-dark` Gruvbox Dark: background `#282828`, surface `#32302F`, raised `#3C3836`, highest `#504945`, text `#EBDBB2`, muted `#A89984`, accent yellow `#FABD2F` (onPrimary `#282828`), green `#B8BB26`, red `#FB4934`.
+- `rose-pine` Rosé Pine: background `#191724`, surface `#1F1D2E`, raised `#26233A`, highest `#393552`, text `#E0DEF4`, muted `#908CAA`, accent iris `#C4A7E7`, pine/foam for success `#9CCFD8`, gold `#F6C177`, love `#EB6F92`.
+- `one-dark` One Dark: background `#21252B`, surface `#282C34`, raised `#2C313A`, highest `#3E4451`, text `#ABB2BF`, accent `#61AFEF`, green `#98C379`, yellow `#E5C07B`, red `#E06C75`.
+
+**Requirements:**
+1. `DeckPalette` data class with: background, surface, raised, highest, well, text, muted, faint, primary, primaryDim, onPrimary, success, warning, danger, info, plus derived hairline (text at 10 percent), hairlineStrong (text at 20 percent), outline (text at 34 percent) and scrims computed from the background. `DeckPalettes.all` (ordered as above) and `byId(id)` falling back to `deck`.
+2. Contrast tests iterate over EVERY palette: `text`, `muted` and `faint` at least 4.5 on background, surface and raised; `primary` at least 4.5 on background and surface; `onPrimary` at least 4.5 on `primary`; `success`, `warning`, `danger`, `info` at least 4.5 on surface; `outline` at least 3 on background, surface and raised; `highest` distinguishable from `raised` (luminance difference test, ratio at least 1.1). Fix palette values until all pass; report every adjustment.
+3. Settings sheet `APPEARANCE` section (position agreed in Task 26): a theme picker shown as a vertical list of compact rows or a 2 column grid of cards (your choice, whichever fits the sheet better at 360dp) where each item shows the theme name and a mini preview made of three small swatches (background, surface, accent) and a ring or check on the selected one. Selecting applies immediately (live) and persists; the sheet itself restyles as it applies. Each item is one `Role.RadioButton` selectable with the theme name as its description; 48dp minimum height.
+4. The system bars stay transparent over the dark theme, the window background in `themes.xml` stays the Deck ink (the first frame before Compose draws is the only place that is not themed; apply the saved theme before first draw if it can be read synchronously from a cached copy in `SharedPreferences`, otherwise accept the brief ink flash and say so in the report).
+5. Brand elements that are not themed: the launcher icon and notification icon.
+6. The lime accent meaning (`act here` or `live`) becomes the theme accent; nothing else needs to change. Check that no composable hard-codes an old palette colour literal (`Color(0x...)` in `ui/`) other than the palette definitions and the macro colours that come from the host; replace any found.
+7. `docs/ui-review.md`: add the theme list with the ids and the contrast rule; update the palette section to say tokens are theme driven.
+
+**Verify:** Android gate.
+
+**Commit:** `android: selectable colour themes`
+
+---
+
+### Task 28: Desktop themes and visible quiet buttons (user request, Rust)
+
+**Why:** The desktop window should offer the same themes and have the same visible quiet buttons.
+
+**Files:** `crates/desktop/src/{theme,widgets,settings,settings_card,app}.rs` and the cards that use quiet tones, `crates/desktop/src/palettes.rs` (new), tests.
+
+**Requirements:**
+1. `palettes.rs`: the same ten palettes with the same ids, names and values as Task 27 (copy the final, contrast-adjusted values from `android/.../Palettes.kt`; add a test that parses the Kotlin file for each id and compares the hex values so the two cannot drift, using `include_str!` of the Kotlin source path relative to the crate).
+2. `theme.rs`: colours come from the selected palette instead of constants (pass or read the current palette from a thread-safe cell; `install(ctx, palette)` re-applies visuals when the theme changes, no restart needed). Default `deck`.
+3. `DesktopSettings` gains `theme_id: String` (default `deck`, tolerant load keeps old files working). Settings card gets a `Theme` row: a compact dropdown (`egui::ComboBox`) listing the themes with a small three-swatch preview next to each name; selecting applies and saves immediately.
+4. Quiet buttons: bring `Tone::Quiet`, `QuietDanger` and the small text actions (`Copy link` secondary variants, `Cancel`, `Remove`, `Retry` secondary) to the same language as Task 25: fill `raised`, 1 px border in the theme `outline` colour (text at 34 percent), label in the text colour at medium weight, hover and press states one step lighter, danger variant with danger-coloured border and label, disabled at 45 percent alpha. Contrast rules as in Task 25 on every palette (unit-test the colour maths with a small contrast function in the crate).
+5. Screenshots in the Xvfb container harness: default theme and at least two others (for example `github-dark` and `catppuccin-mocha`) of the wide layout, looked at and described in the report.
+6. Keep every behaviour and existing test green.
+
+**Verify:** Rust gate with both Windows checks.
+
+**Commit:** `desktop: selectable colour themes and visible quiet buttons`
+
+---
+
 ### Task 16: Documentation and honesty pass
 
 **Files:** `README.md`, `docs/{setup,development,security,smoke-test,ui-review}.md`, `docs/compatibility.md` (from Task 7), `AGENTS.md` (layout and commands only), `examples/*`.
