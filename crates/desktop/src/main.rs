@@ -24,7 +24,7 @@ use crate::helpers::default_data_dir;
 use crate::host::LaunchConfig;
 
 const USAGE: &str = "\
-Deck Host — one-click desktop host for the Deck Android app
+Deck Host: one-click desktop host for the Deck Android app
 
 Usage: deck-desktop [OPTIONS]
 

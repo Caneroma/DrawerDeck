@@ -501,9 +501,9 @@ fn format_pairing_panel(data: &PairingPanelData, uri: &str, qr: &str) -> String 
     push_labeled(&mut out, "Host name", &data.host_name, PANEL_LABEL_WIDTH);
     push_labeled(&mut out, "Host id", &data.host_id, PANEL_LABEL_WIDTH);
     let mode = if data.dev {
-        "Development — simulated usage, sensors, and input"
+        "Development: simulated usage, sensors, and input"
     } else {
-        "Live — real providers and PC sensors"
+        "Live: real providers and PC sensors"
     };
     push_labeled(&mut out, "Mode", mode, PANEL_LABEL_WIDTH);
     push_addresses(&mut out, &data.addresses);
@@ -827,8 +827,8 @@ mod tests {
         assert!(panel.contains("Host name"));
         assert!(panel.contains("Studio PC"));
         assert!(panel.contains(&data.host_id));
-        assert!(panel.contains("Development — simulated usage, sensors, and input"));
-        assert!(!panel.contains("Live — real providers and PC sensors"));
+        assert!(panel.contains("Development: simulated usage, sensors, and input"));
+        assert!(!panel.contains("Live: real providers and PC sensors"));
         assert!(panel.contains("127.0.0.1:47653"));
         assert!(panel.contains("Data dir"));
         assert!(panel.contains("/var/lib/deck"));
@@ -942,8 +942,8 @@ mod tests {
         let uri = sample_uri("token");
         let panel = format_pairing_panel(&data, &uri, "QR");
 
-        assert!(panel.contains("Live — real providers and PC sensors"));
-        assert!(!panel.contains("Development — simulated usage"));
+        assert!(panel.contains("Live: real providers and PC sensors"));
+        assert!(!panel.contains("Development: simulated usage"));
         assert!(panel.contains("Use the same Wi-Fi/LAN as your phone."));
         assert!(panel.contains("Allow TCP 47653 on private"));
         assert!(!panel.contains("--bind 0.0.0.0:47653"));
