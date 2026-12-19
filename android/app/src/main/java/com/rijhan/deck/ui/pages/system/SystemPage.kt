@@ -3,15 +3,19 @@ package com.rijhan.deck.ui.pages.system
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,14 +38,18 @@ import com.rijhan.deck.proto.HardwareSensor
 import com.rijhan.deck.proto.SystemSnapshot
 import com.rijhan.deck.proto.WindowStatus
 import com.rijhan.deck.ui.components.DeckCard
+import com.rijhan.deck.ui.components.DeckInset
+import com.rijhan.deck.ui.components.DeckMicroLabel
 import com.rijhan.deck.ui.components.EmptyState
 import com.rijhan.deck.ui.components.Meter
 import com.rijhan.deck.ui.components.SectionHeader
+import com.rijhan.deck.ui.theme.DeckHairline
+import com.rijhan.deck.ui.theme.DeckHairlineStrong
+import com.rijhan.deck.ui.theme.DeckMonoHero
 import com.rijhan.deck.ui.theme.DeckMonoNumeric
 import com.rijhan.deck.ui.theme.DeckMonoSmall
 import com.rijhan.deck.ui.theme.DeckMuted
 import com.rijhan.deck.ui.theme.DeckPrimary
-import com.rijhan.deck.ui.theme.DeckSurfaceRaised
 import com.rijhan.deck.ui.theme.DeckText
 import kotlin.math.roundToInt
 
@@ -68,37 +76,23 @@ fun SystemPage(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item(key = "system-header") {
-            val subtitle = if (system != null) {
-                listOf(system.hostname.trim(), system.osName.trim())
-                    .filter { it.isNotEmpty() }
-                    .joinToString(" · ")
-            } else {
-                ""
-            }
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
                     text = "System",
                     style = MaterialTheme.typography.titleLarge,
                     color = DeckText,
                     modifier = Modifier.weight(1f),
+                    maxLines = 1,
                 )
-                if (subtitle.isNotEmpty()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = DeckMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
         }
 
@@ -139,83 +133,128 @@ fun SystemPage(
 
             item(key = "system-tiles") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
+                    DeckCard(
                         modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(18.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            DeckMicroLabel(
+                                text = "CPU",
+                                color = DeckPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "CPU load · last 60 samples",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = DeckMuted,
+                                maxLines = 1,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "${cpuPercent.roundToInt()}%",
+                                style = DeckMonoHero,
+                                color = DeckText,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                            Text(
+                                text = "Load",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = DeckMuted,
+                                modifier = Modifier.padding(bottom = 6.dp),
+                                maxLines = 1,
+                            )
+                        }
+                        CpuSparkline(
+                            history = history.toList(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(62.dp),
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        HeadlineTile(
-                            title = "CPU",
-                            value = "${cpuPercent.roundToInt()}%",
-                            caption = "Load",
-                            modifier = Modifier.weight(1f),
-                        )
-                        HeadlineTile(
+                        SecondaryTile(
                             title = "Memory",
                             value = SystemFormat.bytesGiB(system.memoryUsedBytes),
                             caption = "of ${SystemFormat.bytesGiB(system.memoryTotalBytes)} · " +
                                 "${SystemFormat.memoryPercent(system.memoryUsedBytes, system.memoryTotalBytes)}%",
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        )
+                        val gpuValue: String
+                        val gpuCaption: String
+                        if (gpuUsage != null) {
+                            gpuValue = "${gpuUsage.roundToInt()}%"
+                            gpuCaption = "Load"
+                        } else if (gpuTemp != null) {
+                            gpuValue = SystemFormat.sensorValue(gpuTemp)
+                            gpuCaption = "Temp"
+                        } else {
+                            gpuValue = "—"
+                            gpuCaption = "No GPU sensor"
+                        }
+                        SecondaryTile(
+                            title = "GPU",
+                            value = gpuValue,
+                            caption = gpuCaption,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
                         )
                     }
-                    Row(
+
+                    DeckCard(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
                     ) {
-                        if (gpuUsage != null) {
-                            HeadlineTile(
-                                title = "GPU",
-                                value = "${gpuUsage.roundToInt()}%",
-                                caption = "Load",
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(
                                 modifier = Modifier.weight(1f),
-                            )
-                        } else if (gpuTemp != null) {
-                            HeadlineTile(
-                                title = "GPU",
-                                value = SystemFormat.sensorValue(gpuTemp),
-                                caption = "Temp",
-                                modifier = Modifier.weight(1f),
-                            )
-                        } else {
-                            HeadlineTile(
-                                title = "GPU",
-                                value = "—",
-                                caption = "No GPU sensor",
-                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                DeckMicroLabel(text = "CPU temp")
+                                Text(
+                                    text = if (cpuTemp != null) "Temperature" else "No sensor",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = DeckMuted,
+                                    maxLines = 1,
+                                )
+                            }
+                            Text(
+                                text = if (cpuTemp != null) SystemFormat.sensorValue(cpuTemp) else "—",
+                                style = DeckMonoNumeric,
+                                color = DeckText,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
-                        HeadlineTile(
-                            title = "CPU temp",
-                            value = if (cpuTemp != null) SystemFormat.sensorValue(cpuTemp) else "—",
-                            caption = if (cpuTemp != null) "Temperature" else "No sensor",
-                            modifier = Modifier.weight(1f),
-                        )
                     }
-                }
-            }
-
-            item(key = "system-sparkline") {
-                DeckCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "CPU load · last 60 samples",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = DeckMuted,
-                    )
-                    CpuSparkline(
-                        history = history.toList(),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp),
-                    )
                 }
             }
 
             item(key = "system-network") {
-                DeckCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "Network",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = DeckText,
-                    )
+                DeckInset(modifier = Modifier.fillMaxWidth()) {
+                    DeckMicroLabel(text = "Network")
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -243,7 +282,7 @@ fun SystemPage(
 
             if (sensors.isEmpty()) {
                 item(key = "system-hardware-empty") {
-                    DeckCard(modifier = Modifier.fillMaxWidth()) {
+                    DeckInset(modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = "No temperature or fan sensors reported. " +
                                 "Hardware sensors are optional on the host.",
@@ -274,11 +313,11 @@ fun SystemPage(
                     key = { index, disk -> "disk-${disk.mount}-$index" },
                 ) { _, disk ->
                     val percent = SystemFormat.memoryPercent(disk.usedBytes, disk.totalBytes)
-                    DeckCard(modifier = Modifier.fillMaxWidth()) {
+                    DeckInset(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Text(
                                 text = disk.mount.ifBlank { "Disk" },
@@ -325,23 +364,20 @@ fun SystemPage(
 }
 
 @Composable
-private fun HeadlineTile(
+private fun SecondaryTile(
     title: String,
     value: String,
     caption: String,
     modifier: Modifier = Modifier,
 ) {
-    DeckCard(modifier = modifier) {
-        Text(
-            text = title.uppercase(),
-            style = MaterialTheme.typography.labelSmall,
-            letterSpacing = 0.8.sp,
-            color = DeckMuted,
-            maxLines = 1,
-        )
+    DeckCard(
+        modifier = modifier,
+        contentPadding = PaddingValues(16.dp),
+    ) {
+        DeckMicroLabel(text = title)
         Text(
             text = value,
-            style = DeckMonoNumeric.copy(fontSize = 22.sp, lineHeight = 26.sp),
+            style = DeckMonoNumeric,
             color = DeckText,
             maxLines = 1,
             softWrap = false,
@@ -351,7 +387,7 @@ private fun HeadlineTile(
             text = caption,
             style = MaterialTheme.typography.bodySmall,
             color = DeckMuted,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -390,13 +426,13 @@ private fun CpuSparkline(
     Canvas(modifier = modifier) {
         val baselineY = size.height - 1f
         drawLine(
-            color = DeckSurfaceRaised,
+            color = DeckHairlineStrong,
             start = Offset(0f, baselineY),
             end = Offset(size.width, baselineY),
             strokeWidth = 1f,
         )
         if (history.isEmpty()) return@Canvas
-        val pad = 2.dp.toPx()
+        val pad = 3.dp.toPx()
         val usableWidth = (size.width - pad * 2).coerceAtLeast(1f)
         val usableHeight = (size.height - pad * 2).coerceAtLeast(1f)
         fun yFor(value: Float): Float =
@@ -411,12 +447,24 @@ private fun CpuSparkline(
             return@Canvas
         }
 
+        val points = List(history.size) { index ->
+            val x = pad + usableWidth * index / (history.size - 1)
+            Offset(x, yFor(history[index]))
+        }
         val path = Path()
-        val lastIndex = history.size - 1
-        for (index in history.indices) {
-            val x = pad + usableWidth * index / lastIndex
-            val y = yFor(history[index])
-            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        path.moveTo(points.first().x, points.first().y)
+        for (index in 1 until points.size - 1) {
+            val control = points[index]
+            val next = points[index + 1]
+            val mid = Offset((control.x + next.x) / 2f, (control.y + next.y) / 2f)
+            path.quadraticTo(control.x, control.y, mid.x, mid.y)
+        }
+        val last = points.last()
+        if (points.size > 2) {
+            val beforeLast = points[points.size - 2]
+            path.quadraticTo(beforeLast.x, beforeLast.y, last.x, last.y)
+        } else {
+            path.lineTo(last.x, last.y)
         }
         drawPath(
             path = path,
@@ -427,6 +475,11 @@ private fun CpuSparkline(
                 join = StrokeJoin.Round,
             ),
         )
+        drawCircle(
+            color = DeckPrimary,
+            radius = 2.5.dp.toPx(),
+            center = last,
+        )
     }
 }
 
@@ -435,17 +488,25 @@ private fun HardwareGroupCard(
     group: String,
     sensors: List<HardwareSensor>,
 ) {
-    DeckCard(modifier = Modifier.fillMaxWidth()) {
-        Text(
+    DeckInset(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
+    ) {
+        DeckMicroLabel(
             text = group,
-            style = MaterialTheme.typography.labelSmall,
-            color = DeckMuted,
+            modifier = Modifier.padding(bottom = 4.dp),
         )
-        sensors.forEach { sensor ->
+        sensors.forEachIndexed { index, sensor ->
+            if (index > 0) {
+                HorizontalDivider(color = DeckHairline, thickness = 1.dp)
+            }
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 42.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
                     text = sensor.label.ifBlank { sensor.id.ifBlank { "Sensor" } },
@@ -460,6 +521,7 @@ private fun HardwareGroupCard(
                     style = DeckMonoSmall,
                     color = DeckText,
                     maxLines = 1,
+                    textAlign = TextAlign.End,
                 )
             }
         }

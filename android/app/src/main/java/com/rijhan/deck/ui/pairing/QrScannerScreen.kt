@@ -10,26 +10,34 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -40,8 +48,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -53,15 +66,19 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import com.rijhan.deck.core.net.PairingPayload
 import com.rijhan.deck.core.net.parsePairingUri
+import com.rijhan.deck.ui.components.DeckPrimaryButton
+import com.rijhan.deck.ui.components.DeckSecondaryButton
+import com.rijhan.deck.ui.components.pressScale
 import com.rijhan.deck.ui.theme.DeckDanger
 import com.rijhan.deck.ui.theme.DeckMuted
+import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckText
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val INVALID_QR_MESSAGE = "That QR code is not a Deck pairing code."
-private val ScrimColor = Color(0xCC0A0F14)
+private val ScrimColor = Color(0xCC070B10)
 
 @Composable
 fun QrScannerScreen(
@@ -112,22 +129,26 @@ fun QrScannerScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(ScrimColor, RoundedCornerShape(12.dp))
+                    .background(ScrimColor, RoundedCornerShape(16.dp))
                     .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
                     text = "Scan QR on PC",
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                    ),
                     color = DeckText,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
                 )
-                TextButton(
+                ScrimActionButton(
+                    text = "Close",
                     onClick = onClose,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text("Close", color = DeckText)
-                }
+                    contentColor = DeckText,
+                    containerColor = Color.Transparent,
+                )
             }
 
             if (hasPermission) {
@@ -137,38 +158,57 @@ fun QrScannerScreen(
                         .fillMaxWidth(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(
+                    ViewfinderBrackets(
                         modifier = Modifier
-                            .size(230.dp)
-                            .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(20.dp)),
+                            .fillMaxWidth(0.68f)
+                            .aspectRatio(1f),
                     )
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Point the camera at the QR code shown by deck-host.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = DeckText,
-                    )
+                    Surface(
+                        color = ScrimColor,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "Point the camera at the QR code shown by deck-host.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = DeckText,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
+                    }
                     qrError?.let { message ->
-                        Surface(
-                            color = ScrimColor,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, DeckDanger),
-                            modifier = Modifier.fillMaxWidth(),
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(ScrimColor)
+                                .border(1.dp, DeckDanger.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.dp)
+                                    .height(18.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(DeckDanger),
+                            )
                             Text(
                                 text = message,
-                                color = DeckDanger,
                                 style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(12.dp),
+                                color = DeckDanger,
+                                modifier = Modifier.weight(1f),
                             )
                         }
                     }
-                    TextButton(
-                        onClick = onManualEntry,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text("Enter link manually", color = MaterialTheme.colorScheme.primary)
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        ScrimActionButton(
+                            text = "Enter link manually",
+                            onClick = onManualEntry,
+                            contentColor = DeckPrimary,
+                        )
                     }
                 }
             } else {
@@ -176,6 +216,7 @@ fun QrScannerScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .padding(top = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
@@ -190,22 +231,16 @@ fun QrScannerScreen(
                             style = MaterialTheme.typography.bodyLarge,
                             color = DeckMuted,
                         )
-                        Button(
+                        DeckPrimaryButton(
+                            text = "Enter link manually",
                             onClick = onManualEntry,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp),
-                        ) {
-                            Text("Enter link manually")
-                        }
-                        OutlinedButton(
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        DeckSecondaryButton(
+                            text = "Allow camera",
                             onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp),
-                        ) {
-                            Text("Allow camera")
-                        }
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     } else {
                         Text(
                             text = "Allow camera access",
@@ -217,26 +252,98 @@ fun QrScannerScreen(
                             style = MaterialTheme.typography.bodyLarge,
                             color = DeckMuted,
                         )
-                        Button(
+                        DeckPrimaryButton(
+                            text = "Allow camera",
                             onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp),
-                        ) {
-                            Text("Allow camera")
-                        }
-                        OutlinedButton(
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        DeckSecondaryButton(
+                            text = "Enter link manually",
                             onClick = onManualEntry,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp),
-                        ) {
-                            Text("Enter link manually")
-                        }
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ScrimActionButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentColor: Color = DeckText,
+    containerColor: Color = ScrimColor,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val backgroundColor by animateColorAsState(
+        targetValue = if (pressed) Color(0xFF1B2630) else containerColor,
+        animationSpec = tween(durationMillis = 100, easing = FastOutSlowInEasing),
+        label = "scrimButtonBackground",
+    )
+    Box(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .pressScale(interaction)
+            .clip(RoundedCornerShape(14.dp))
+            .background(backgroundColor)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+            color = contentColor,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun ViewfinderBrackets(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val strokeWidth = 3.dp.toPx()
+        val shadowWidth = 5.5.dp.toPx()
+        val arm = (size.minDimension * 0.15f).coerceAtMost(32.dp.toPx())
+        val inset = strokeWidth
+        val w = size.width
+        val h = size.height
+
+        fun drawBracketSet(color: Color, width: Float, offset: Float) {
+            val s = inset + offset
+            // Top-left
+            drawLine(color, Offset(s, s), Offset(s + arm, s), width, StrokeCap.Round)
+            drawLine(color, Offset(s, s), Offset(s, s + arm), width, StrokeCap.Round)
+            // Top-right
+            drawLine(color, Offset(w - s, s), Offset(w - s - arm, s), width, StrokeCap.Round)
+            drawLine(color, Offset(w - s, s), Offset(w - s, s + arm), width, StrokeCap.Round)
+            // Bottom-left
+            drawLine(color, Offset(s, h - s), Offset(s + arm, h - s), width, StrokeCap.Round)
+            drawLine(color, Offset(s, h - s), Offset(s, h - s - arm), width, StrokeCap.Round)
+            // Bottom-right
+            drawLine(color, Offset(w - s, h - s), Offset(w - s - arm, h - s), width, StrokeCap.Round)
+            drawLine(color, Offset(w - s, h - s), Offset(w - s, h - s - arm), width, StrokeCap.Round)
+        }
+
+        drawBracketSet(
+            color = Color.Black.copy(alpha = 0.55f),
+            width = shadowWidth,
+            offset = 0f,
+        )
+        drawBracketSet(
+            color = DeckPrimary,
+            width = strokeWidth,
+            offset = 0f,
+        )
     }
 }
 

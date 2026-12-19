@@ -1,25 +1,30 @@
 package com.rijhan.deck.ui.pages.input
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -33,23 +38,37 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.proto.InputEvent
 import com.rijhan.deck.proto.MouseButton
 import com.rijhan.deck.proto.PointerButton
 import com.rijhan.deck.proto.PointerMove
 import com.rijhan.deck.proto.PointerScroll
-import com.rijhan.deck.ui.theme.DeckBackground
+import com.rijhan.deck.ui.components.DeckInfoBanner
+import com.rijhan.deck.ui.components.DeckMicroLabel
+import com.rijhan.deck.ui.components.pressScale
+import com.rijhan.deck.ui.theme.DeckFaintMuted
+import com.rijhan.deck.ui.theme.DeckHairline
 import com.rijhan.deck.ui.theme.DeckMuted
+import com.rijhan.deck.ui.theme.DeckOnPrimary
 import com.rijhan.deck.ui.theme.DeckPrimary
+import com.rijhan.deck.ui.theme.DeckShapes
 import com.rijhan.deck.ui.theme.DeckSurface
 import com.rijhan.deck.ui.theme.DeckSurfaceRaised
+import com.rijhan.deck.ui.theme.DeckSurfaceWell
+import com.rijhan.deck.ui.theme.DeckText
 import com.rijhan.deck.ui.theme.DeckWarning
 
 private const val TAP_TIMEOUT_MS = 350L
 private const val DRAG_LOCK_LABEL = "Drag on"
+private val TouchSurfaceTop = Color(0xFF17212B)
 
 private fun pointerMoveEvent(dx: Int, dy: Int): InputEvent =
     InputEvent.newBuilder()
@@ -123,53 +142,51 @@ fun TouchpadPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(16.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            text = "Drag to move · Tap to click",
-            style = MaterialTheme.typography.bodySmall,
-            color = DeckMuted,
-        )
-        Text(
-            text = "Two fingers to scroll · Two-finger tap for right click",
-            style = MaterialTheme.typography.bodySmall,
-            color = DeckMuted,
-        )
-
-        if (!ready) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = DeckWarning.copy(alpha = 0.14f),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(
-                    1.dp,
-                    DeckWarning.copy(alpha = 0.4f),
-                ),
-            ) {
-                Text(
-                    text = "Connect to use the touchpad",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = DeckWarning,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                )
-            }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = "Drag to move · Tap to click",
+                style = MaterialTheme.typography.bodySmall,
+                color = DeckMuted,
+            )
+            Text(
+                text = "Two fingers to scroll · Two-finger tap for right click",
+                style = MaterialTheme.typography.bodySmall,
+                color = DeckMuted,
+            )
         }
 
+        if (!ready) {
+            DeckInfoBanner(
+                text = "Connect to use the touchpad",
+                color = DeckWarning,
+            )
+        }
+
+        val surfaceShape = RoundedCornerShape(28.dp)
+        val washColor by animateColorAsState(
+            targetValue = if (dragLock) DeckPrimary.copy(alpha = 0.07f) else Color.Transparent,
+            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+            label = "dragLockWash",
+        )
+        val borderColor by animateColorAsState(
+            targetValue = if (dragLock) DeckPrimary else DeckHairline,
+            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+            label = "dragLockBorder",
+        )
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(DeckSurface)
+                .clip(surfaceShape)
+                .background(Brush.verticalGradient(listOf(TouchSurfaceTop, DeckSurface)))
+                .background(washColor)
                 .border(
-                    width = 1.dp,
-                    color = if (dragLock) {
-                        DeckPrimary
-                    } else {
-                        DeckSurfaceRaised
-                    },
-                    shape = RoundedCornerShape(20.dp),
+                    width = if (dragLock) 1.5.dp else 1.dp,
+                    color = borderColor,
+                    shape = surfaceShape,
                 )
                 .pointerInput(ready, dragLock) {
                     if (!ready) return@pointerInput
@@ -262,74 +279,133 @@ fun TouchpadPage(
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
+                DeckMicroLabel(
                     text = "Touch surface",
-                    style = MaterialTheme.typography.labelMedium,
                     color = DeckMuted,
                 )
                 if (dragLock) {
-                    Text(
-                        text = "Drag lock active",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = DeckPrimary,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(DeckPrimary),
+                        )
+                        Text(
+                            text = "Drag lock active",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 0.3.sp,
+                            ),
+                            color = DeckPrimary,
+                        )
+                    }
                 }
             }
         }
 
+        val trayShape = RoundedCornerShape(20.dp)
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(trayShape)
+                .background(DeckSurfaceWell)
+                .border(1.dp, DeckHairline, trayShape)
+                .padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            OutlinedButton(
+            TouchpadSegment(
+                label = "Left",
+                active = false,
+                enabled = ready,
                 onClick = { click(MouseButton.MOUSE_BUTTON_LEFT) },
+                modifier = Modifier.weight(1f),
+            )
+            SegmentSeparator()
+            TouchpadSegment(
+                label = "Right",
+                active = false,
                 enabled = ready,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 56.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-            ) {
-                Text("Left", maxLines = 1)
-            }
-            OutlinedButton(
                 onClick = { click(MouseButton.MOUSE_BUTTON_RIGHT) },
+                modifier = Modifier.weight(1f),
+            )
+            SegmentSeparator()
+            TouchpadSegment(
+                label = if (dragLock) DRAG_LOCK_LABEL else "Drag",
+                active = dragLock,
                 enabled = ready,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 56.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-            ) {
-                Text("Right", maxLines = 1)
-            }
-            if (dragLock) {
-                Button(
-                    onClick = toggleDrag,
-                    enabled = ready,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 56.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = DeckPrimary,
-                        contentColor = DeckBackground,
-                    ),
-                ) {
-                    Text(DRAG_LOCK_LABEL, maxLines = 1)
-                }
-            } else {
-                OutlinedButton(
-                    onClick = toggleDrag,
-                    enabled = ready,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 56.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                ) {
-                    Text("Drag", maxLines = 1)
-                }
-            }
+                onClick = toggleDrag,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
+}
+
+@Composable
+private fun TouchpadSegment(
+    label: String,
+    active: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val backgroundColor by animateColorAsState(
+        targetValue = when {
+            active -> DeckPrimary
+            enabled && pressed -> DeckSurfaceRaised
+            else -> Color.Transparent
+        },
+        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+        label = "segmentBackground",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = when {
+            active -> DeckOnPrimary
+            enabled -> DeckText
+            else -> DeckFaintMuted
+        },
+        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+        label = "segmentContent",
+    )
+    Box(
+        modifier = modifier
+            .heightIn(min = 56.dp)
+            .pressScale(interaction, enabled)
+            .clip(DeckShapes.segment)
+            .background(backgroundColor)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = contentColor,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun SegmentSeparator() {
+    Box(
+        modifier = Modifier
+            .width(1.dp)
+            .height(24.dp)
+            .background(DeckHairline),
+    )
 }

@@ -1,7 +1,10 @@
 package com.rijhan.deck.ui.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,23 +12,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Surface
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,18 +37,35 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rijhan.deck.core.pages.PageConfig
 import com.rijhan.deck.core.pages.PageConfigOps
 import com.rijhan.deck.core.pages.PageType
+import com.rijhan.deck.ui.components.DeckInset
+import com.rijhan.deck.ui.components.DeckMicroLabel
+import com.rijhan.deck.ui.components.DeckMiniButton
+import com.rijhan.deck.ui.components.DeckPrimaryButton
+import com.rijhan.deck.ui.components.DeckQuietButton
+import com.rijhan.deck.ui.components.DeckSecondaryButton
+import com.rijhan.deck.ui.components.deckTextFieldColors
 import com.rijhan.deck.ui.theme.DeckDanger
+import com.rijhan.deck.ui.theme.DeckShapes
+import com.rijhan.deck.ui.theme.DeckFaintMuted
+import com.rijhan.deck.ui.theme.DeckHairline
+import com.rijhan.deck.ui.theme.DeckHairlineStrong
 import com.rijhan.deck.ui.theme.DeckMuted
+import com.rijhan.deck.ui.theme.DeckOnPrimary
+import com.rijhan.deck.ui.theme.DeckPrimary
+import com.rijhan.deck.ui.theme.DeckSheetScrim
 import com.rijhan.deck.ui.theme.DeckSurface
 import com.rijhan.deck.ui.theme.DeckSurfaceRaised
+import com.rijhan.deck.ui.theme.DeckSurfaceWell
 import com.rijhan.deck.ui.theme.DeckText
 
 private fun pageHint(page: PageConfig): String = when (page.type) {
@@ -84,14 +104,33 @@ fun PagesSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        shape = DeckShapes.sheet,
         containerColor = DeckSurface,
         contentColor = DeckText,
+        tonalElevation = 0.dp,
+        scrimColor = DeckSheetScrim,
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp, bottom = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(36.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(DeckHairlineStrong),
+                )
+            }
+        },
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .padding(horizontal = 20.dp)
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -109,15 +148,18 @@ fun PagesSheet(
             Spacer(modifier = Modifier.height(2.dp))
 
             val visibleCount = PageConfigOps.visible(draft).size
-            draft.forEachIndexed { index, page ->
-                val isLastVisible = page.visible && visibleCount <= 1
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = DeckSurfaceRaised,
-                    shape = RoundedCornerShape(14.dp),
-                ) {
+            DeckInset(
+                modifier = Modifier.fillMaxWidth(),
+                color = DeckSurfaceWell,
+                contentPadding = PaddingValues(0.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
+            ) {
+                draft.forEachIndexed { index, page ->
+                    val isLastVisible = page.visible && visibleCount <= 1
                     Column(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(
@@ -131,7 +173,9 @@ fun PagesSheet(
                             ) {
                                 Text(
                                     text = page.title,
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
                                     color = DeckText,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -143,6 +187,14 @@ fun PagesSheet(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                if (isLastVisible) {
+                                    Text(
+                                        text = "At least one page stays visible",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = DeckMuted,
+                                        modifier = Modifier.padding(top = 2.dp),
+                                    )
+                                }
                             }
                             Switch(
                                 checked = page.visible,
@@ -151,74 +203,78 @@ fun PagesSheet(
                                     if (updated != draft) commit(updated)
                                 },
                                 enabled = !isLastVisible,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = DeckOnPrimary,
+                                    checkedTrackColor = DeckPrimary,
+                                    checkedBorderColor = DeckPrimary,
+                                    uncheckedThumbColor = DeckMuted,
+                                    uncheckedTrackColor = DeckSurfaceRaised,
+                                    uncheckedBorderColor = DeckHairlineStrong,
+                                    disabledCheckedThumbColor = DeckMuted,
+                                    disabledCheckedTrackColor = DeckPrimary.copy(alpha = 0.35f),
+                                    disabledCheckedBorderColor = DeckPrimary.copy(alpha = 0.25f),
+                                    disabledUncheckedThumbColor = DeckFaintMuted,
+                                    disabledUncheckedTrackColor = DeckSurfaceWell,
+                                    disabledUncheckedBorderColor = DeckHairline,
+                                ),
                                 modifier = Modifier.semantics {
                                     contentDescription = "Show ${page.title}"
                                 },
                             )
                         }
-                        if (isLastVisible) {
-                            Text(
-                                text = "At least one page stays visible",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = DeckMuted,
-                            )
-                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            TextButton(
+                            DeckMiniButton(
+                                text = "Up",
                                 onClick = {
                                     commit(PageConfigOps.move(draft, page.id, -1))
                                 },
                                 enabled = index > 0,
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .semantics {
-                                        contentDescription = "Move ${page.title} up"
-                                    },
-                            ) {
-                                Text("Up")
-                            }
-                            TextButton(
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Move ${page.title} up"
+                                },
+                            )
+                            DeckMiniButton(
+                                text = "Down",
                                 onClick = {
                                     commit(PageConfigOps.move(draft, page.id, 1))
                                 },
                                 enabled = index < draft.lastIndex,
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .semantics {
-                                        contentDescription = "Move ${page.title} down"
-                                    },
-                            ) {
-                                Text("Down")
-                            }
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Move ${page.title} down"
+                                },
+                            )
                             if (page.type == PageType.MACRO_GROUP) {
-                                TextButton(
+                                DeckMiniButton(
+                                    text = "Remove",
                                     onClick = {
                                         commit(PageConfigOps.remove(draft, page.id))
                                     },
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .semantics {
-                                            contentDescription = "Remove ${page.title}"
-                                        },
-                                ) {
-                                    Text("Remove", color = DeckDanger)
-                                }
+                                    contentColor = DeckDanger,
+                                    containerColor = DeckDanger.copy(alpha = 0.10f),
+                                    borderColor = DeckDanger.copy(alpha = 0.30f),
+                                    modifier = Modifier.semantics {
+                                        contentDescription = "Remove ${page.title}"
+                                    },
+                                )
                             }
                         }
+                    }
+                    if (index < draft.lastIndex) {
+                        HorizontalDivider(color = DeckHairline, thickness = 1.dp)
                     }
                 }
             }
 
-            HorizontalDivider(color = DeckSurfaceRaised, thickness = 1.dp)
+            HorizontalDivider(color = DeckHairline, thickness = 1.dp)
             Spacer(modifier = Modifier.height(2.dp))
 
             Text(
                 text = "Add macro page",
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = DeckText,
             )
             Text(
@@ -230,16 +286,15 @@ fun PagesSheet(
                 value = newTitle,
                 onValueChange = { newTitle = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Page title (optional)") },
-                placeholder = { Text("Page title (optional)") },
+                label = { Text("Page title") },
+                placeholder = { Text("Optional") },
                 singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = deckTextFieldColors(),
+                textStyle = MaterialTheme.typography.bodyMedium,
             )
-            Text(
-                text = "Macro group",
-                style = MaterialTheme.typography.bodySmall,
-                color = DeckMuted,
-            )
-            Column(modifier = Modifier.fillMaxWidth()) {
+            DeckMicroLabel(text = "Macro group")
+            Column(modifier = Modifier.fillMaxWidth().selectableGroup()) {
                 val options = listOf<String?>(null) + groups.map { it as String? }
                 options.forEach { option ->
                     val selected = selectedGroup == option
@@ -258,6 +313,10 @@ fun PagesSheet(
                         RadioButton(
                             selected = selected,
                             onClick = null,
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = DeckPrimary,
+                                unselectedColor = DeckMuted,
+                            ),
                         )
                         Text(
                             text = option ?: "All macros",
@@ -269,79 +328,83 @@ fun PagesSheet(
                     }
                 }
             }
-            Button(
+            DeckSecondaryButton(
+                text = "Add page",
                 onClick = {
                     val updated = PageConfigOps.addMacroPage(draft, newTitle, selectedGroup)
                     commit(updated)
                     newTitle = ""
                     selectedGroup = null
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp),
-            ) {
-                Text("Add page")
-            }
+                modifier = Modifier.fillMaxWidth(),
+            )
 
-            HorizontalDivider(color = DeckSurfaceRaised, thickness = 1.dp)
+            HorizontalDivider(color = DeckHairline, thickness = 1.dp)
 
-            OutlinedButton(
+            DeckQuietButton(
+                text = "Reset pages",
                 onClick = { showResetConfirm = true },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp),
-            ) {
-                Text("Reset pages")
-            }
+                contentColor = DeckMuted,
+                modifier = Modifier.fillMaxWidth(),
+            )
 
             if (onForgetHost != null) {
-                TextButton(
+                DeckQuietButton(
+                    text = "Forget this PC",
                     onClick = onForgetHost,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp),
-                ) {
-                    Text("Forget this PC", color = DeckDanger)
-                }
+                    contentColor = DeckDanger,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
 
-            Button(
+            DeckPrimaryButton(
+                text = "Done",
                 onClick = onDismiss,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp),
-            ) {
-                Text("Done")
-            }
-            Spacer(modifier = Modifier.height(24.dp))
+                modifier = Modifier.fillMaxWidth(),
+                minHeight = 52.dp,
+            )
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 
     if (showResetConfirm) {
         AlertDialog(
             onDismissRequest = { showResetConfirm = false },
-            title = { Text("Reset pages?") },
+            shape = DeckShapes.dialog,
+            containerColor = DeckSurfaceRaised,
+            tonalElevation = 0.dp,
+            titleContentColor = DeckText,
+            textContentColor = DeckMuted,
+            title = {
+                Text(
+                    text = "Reset pages?",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = DeckText,
+                )
+            },
             text = {
-                Text("Restore the default page order and visibility? Custom macro pages will be removed.")
+                Text(
+                    text = "Restore the default page order and visibility? Custom macro pages will be removed.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = DeckMuted,
+                )
             },
             confirmButton = {
-                TextButton(
+                DeckQuietButton(
+                    text = "Reset",
                     onClick = {
                         commit(PageConfigOps.defaults())
                         showResetConfirm = false
                     },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text("Reset", color = DeckDanger)
-                }
+                    contentColor = DeckDanger,
+                )
             },
             dismissButton = {
-                TextButton(
+                DeckQuietButton(
+                    text = "Cancel",
                     onClick = { showResetConfirm = false },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text("Cancel")
-                }
+                    contentColor = DeckMuted,
+                )
             },
         )
     }

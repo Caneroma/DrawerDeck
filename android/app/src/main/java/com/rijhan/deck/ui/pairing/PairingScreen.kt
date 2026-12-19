@@ -1,28 +1,22 @@
 package com.rijhan.deck.ui.pairing
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,17 +25,29 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rijhan.deck.core.control.DeckController
 import com.rijhan.deck.core.control.DeckState
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.core.net.parsePairingUri
+import com.rijhan.deck.ui.components.DeckCard
+import com.rijhan.deck.ui.components.DeckInset
+import com.rijhan.deck.ui.components.DeckInfoBanner
+import com.rijhan.deck.ui.components.DeckMark
+import com.rijhan.deck.ui.components.DeckMicroLabel
+import com.rijhan.deck.ui.components.DeckPrimaryButton
+import com.rijhan.deck.ui.components.DeckQuietButton
+import com.rijhan.deck.ui.components.DeckSecondaryButton
+import com.rijhan.deck.ui.components.DeckSpinner
+import com.rijhan.deck.ui.components.deckTextFieldColors
 import com.rijhan.deck.ui.theme.DeckDanger
 import com.rijhan.deck.ui.theme.DeckMonoSmall
+import com.rijhan.deck.ui.theme.DeckMuted
+import com.rijhan.deck.ui.theme.DeckPrimary
+import com.rijhan.deck.ui.theme.DeckPrimaryDim
+import com.rijhan.deck.ui.theme.DeckText
 
 private const val INVALID_LINK_MESSAGE = "That is not a valid Deck pairing link."
 
@@ -65,149 +71,98 @@ fun PairingScreen(
             .background(MaterialTheme.colorScheme.background)
             .safeDrawingPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+            .padding(horizontal = 24.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(MaterialTheme.colorScheme.primary),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "D",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                    )
-                }
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            DeckMark(size = 58.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                DeckMicroLabel(
+                    text = "PAIR YOUR PHONE",
+                    color = DeckPrimary,
+                )
                 Text(
                     text = "Deck",
                     style = MaterialTheme.typography.displaySmall,
-                    color = MaterialTheme.colorScheme.onBackground,
+                    color = DeckText,
+                )
+                Text(
+                    text = "Your PC's usage, system, and macros — controlled from your phone.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = DeckMuted,
+                    modifier = Modifier.padding(top = 4.dp),
                 )
             }
-            Text(
-                text = "PAIR YOUR PHONE",
-                style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.5.sp),
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                text = "Your PC's usage, system, and macros — controlled from your phone.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
 
         if (busy) {
             val status = pairingStatusText(state.connection) ?: ""
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            DeckCard(
                 modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(18.dp),
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    DeckSpinner(size = 20.dp)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.primary,
+                        Text(
+                            text = status,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = DeckText,
                         )
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        if (state.connection is ConnectionState.AwaitingApproval) {
                             Text(
-                                text = status,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                text = "Approve this phone in the deck-host terminal or window on your PC.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = DeckMuted,
                             )
-                            if (state.connection is ConnectionState.AwaitingApproval) {
-                                Text(
-                                    text = "Approve this phone in the deck-host terminal or window on your PC.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
                         }
                     }
-                    OutlinedButton(
-                        onClick = { controller.cancelPairing() },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp),
-                    ) {
-                        Text("Cancel")
-                    }
                 }
+                DeckSecondaryButton(
+                    text = "Cancel",
+                    onClick = { controller.cancelPairing() },
+                    modifier = Modifier.fillMaxWidth(),
+                    minHeight = 48.dp,
+                )
             }
         }
 
         if (failure != null) {
-            Surface(
-                color = DeckDanger.copy(alpha = 0.12f),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, DeckDanger.copy(alpha = 0.65f)),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = "Pairing failed",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = DeckDanger,
-                    )
-                    Text(
-                        text = failure,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = "Check that deck-host --dev is running on your PC, then try again.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            DeckInfoBanner(
+                text = failure,
+                color = DeckDanger,
+                title = "Pairing failed",
+                supporting = "Check that deck-host --dev is running on your PC, then try again.",
+            )
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DeckPrimaryButton(
+                text = "Scan QR on PC",
                 onClick = onScanQr,
                 enabled = !busy,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp),
-            ) {
-                Text(
-                    text = "Scan QR on PC",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-            }
-            OutlinedButton(
+                modifier = Modifier.fillMaxWidth(),
+                minHeight = 56.dp,
+            )
+            DeckQuietButton(
+                text = if (showPaste) "Hide pairing link" else "Paste pairing link",
                 onClick = {
                     showPaste = !showPaste
                     pasteError = null
                 },
                 enabled = !busy,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp),
-            ) {
-                Text(if (showPaste) "Hide pairing link" else "Paste pairing link")
-            }
+                contentColor = DeckPrimary,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 
         if (showPaste) {
@@ -223,6 +178,8 @@ fun PairingScreen(
                     singleLine = true,
                     enabled = !busy,
                     isError = pasteError != null,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = deckTextFieldColors(),
                     textStyle = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -233,7 +190,8 @@ fun PairingScreen(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-                Button(
+                DeckPrimaryButton(
+                    text = "Pair",
                     onClick = {
                         val payload = parsePairingUri(linkText.trim())
                         if (payload == null) {
@@ -244,51 +202,71 @@ fun PairingScreen(
                         }
                     },
                     enabled = !busy,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp),
-                ) {
-                    Text("Pair")
-                }
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
 
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        DeckInset(
             modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(16.dp),
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = "ON YOUR PC",
-                    style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.2.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
+            DeckMicroLabel(text = "ON YOUR PC")
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PcStep(
+                    number = "01",
                     text = "Run deck-host --dev",
-                    style = DeckMonoSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.primary,
+                    monospaceCommand = true,
                 )
-                Text(
+                PcStep(
+                    number = "02",
                     text = "Scan the QR it shows, then approve this phone on the PC.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    monospaceCommand = false,
                 )
             }
         }
 
         Text(
             text = "Pairing uses a one-time link over your local network.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Start,
+            style = MaterialTheme.typography.bodySmall,
+            color = DeckMuted,
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun PcStep(
+    number: String,
+    text: String,
+    monospaceCommand: Boolean,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            text = number,
+            style = DeckMonoSmall,
+            color = DeckPrimaryDim,
+            modifier = Modifier.width(20.dp),
+        )
+        Text(
+            text = text,
+            style = if (monospaceCommand) {
+                DeckMonoSmall.copy(
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = DeckPrimary,
+                )
+            } else {
+                MaterialTheme.typography.bodyMedium.copy(color = DeckMuted)
+            },
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 

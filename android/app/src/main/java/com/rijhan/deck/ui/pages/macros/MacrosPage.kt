@@ -1,7 +1,15 @@
 package com.rijhan.deck.ui.pages.macros
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,11 +27,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,19 +39,30 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.proto.Macro
 import com.rijhan.deck.proto.MacroList
 import com.rijhan.deck.proto.MacroRun
 import com.rijhan.deck.proto.MacroRunState
+import com.rijhan.deck.ui.components.DeckCard
+import com.rijhan.deck.ui.components.DeckInset
+import com.rijhan.deck.ui.components.DeckPrimaryButton
+import com.rijhan.deck.ui.components.DeckQuietButton
+import com.rijhan.deck.ui.components.DeckSpinner
 import com.rijhan.deck.ui.components.EmptyState
+import com.rijhan.deck.ui.components.StatusBadge
+import com.rijhan.deck.ui.components.pressScale
 import com.rijhan.deck.ui.theme.DeckDanger
+import com.rijhan.deck.ui.theme.DeckShapes
+import com.rijhan.deck.ui.theme.DeckHairline
+import com.rijhan.deck.ui.theme.DeckMicroLabel
 import com.rijhan.deck.ui.theme.DeckMonoSmall
 import com.rijhan.deck.ui.theme.DeckMuted
 import com.rijhan.deck.ui.theme.DeckPrimary
@@ -112,8 +128,8 @@ fun MacrosPage(
                         .weight(1f)
                         .fillMaxWidth(),
                     contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
+                        start = 20.dp,
+                        end = 20.dp,
                         top = 12.dp,
                         bottom = 12.dp,
                     ),
@@ -154,8 +170,8 @@ fun MacrosPage(
                     LatestRunCard(
                         run = latest,
                         modifier = Modifier.padding(
-                            start = 16.dp,
-                            end = 16.dp,
+                            start = 20.dp,
+                            end = 20.dp,
                             top = 2.dp,
                             bottom = 12.dp,
                         ),
@@ -203,54 +219,92 @@ private fun MacroTile(
 ) {
     val accent = MacrosFormat.parseHexColor(macro.color) ?: DeckPrimary
     val enabled = ready && !running
-    val shape = RoundedCornerShape(16.dp)
-    Surface(
+    val shape = DeckShapes.tile
+    val interaction = remember(macro.id) { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val baseBg = if (ready) lerp(DeckSurface, accent, 0.045f) else DeckSurface
+    val pressedBg = lerp(DeckSurface, accent, 0.14f)
+    val backgroundColor by animateColorAsState(
+        targetValue = when {
+            enabled && pressed -> pressedBg
+            else -> baseBg
+        },
+        animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing),
+        label = "macroTileBackground",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            ready && pressed -> accent
+            ready -> accent.copy(alpha = 0.32f)
+            else -> DeckHairline
+        },
+        animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing),
+        label = "macroTileBorder",
+    )
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (ready) 1f else 0.58f,
+        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+        label = "macroTileAlpha",
+    )
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 112.dp)
+            .heightIn(min = 118.dp)
+            .pressScale(interaction, enabled)
             .clip(shape)
+            .background(backgroundColor)
+            .border(1.dp, borderColor, shape)
             .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,
             ),
-        color = DeckSurface,
-        shape = shape,
-        border = BorderStroke(1.dp, accent.copy(alpha = if (ready) 0.45f else 0.2f)),
     ) {
         Column(
             modifier = Modifier
-                .padding(14.dp)
-                .alpha(if (ready) 1f else 0.6f),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .fillMaxWidth()
+                .padding(16.dp)
+                .alpha(contentAlpha),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = macro.icon.ifBlank { macro.label.take(1).uppercase(Locale.US) },
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    color = accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(accent.copy(alpha = if (ready) 0.16f else 0.10f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = macro.icon.ifBlank { macro.label.take(1).uppercase(Locale.US) },
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Text(
                     text = macro.group.ifBlank { " " }.uppercase(Locale.US),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = DeckMicroLabel,
                     color = DeckMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(1f),
                 )
             }
             Text(
                 text = macro.label,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = DeckText,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -269,11 +323,7 @@ private fun MacroTile(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
-                        strokeWidth = 2.dp,
-                        color = accent,
-                    )
+                    DeckSpinner(color = accent, size = 14.dp)
                     Text(
                         text = "Running...",
                         style = MaterialTheme.typography.labelSmall,
@@ -321,107 +371,92 @@ private fun LatestRunCard(
         MacroRunState.UNRECOGNIZED,
         -> DeckMuted
     }
-    Surface(
+    DeckCard(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(max = 190.dp),
-        color = DeckSurface,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, DeckSurfaceRaised),
+        contentPadding = PaddingValues(16.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "LATEST RUN",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.8.sp,
-                    color = DeckMuted,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = MacrosFormat.statusLabel(run.state),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Medium,
-                    color = statusColor,
-                    maxLines = 1,
-                )
-            }
             Text(
-                text = run.macroLabel.ifBlank { run.macroId },
-                style = MaterialTheme.typography.titleMedium,
-                color = DeckText,
+                text = "LATEST RUN",
+                style = DeckMicroLabel,
+                color = DeckMuted,
+                modifier = Modifier.weight(1f),
                 maxLines = 1,
+            )
+            StatusBadge(
+                text = MacrosFormat.statusLabel(run.state),
+                color = statusColor,
+            )
+        }
+        Text(
+            text = run.macroLabel.ifBlank { run.macroId },
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = DeckText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = MacrosFormat.runSummary(run),
+            style = DeckMonoSmall,
+            color = DeckMuted,
+        )
+        if (run.error.isNotBlank()) {
+            Text(
+                text = run.error,
+                style = MaterialTheme.typography.bodySmall,
+                color = DeckDanger,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = MacrosFormat.runSummary(run),
-                style = DeckMonoSmall,
-                color = DeckMuted,
-            )
-            if (run.error.isNotBlank()) {
-                Text(
-                    text = run.error,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = DeckDanger,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            when {
-                run.state == MacroRunState.MACRO_RUN_STATE_RUNNING -> {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 2.dp,
-                            color = DeckPrimary,
-                        )
-                        Text(
-                            text = "Running...",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = DeckPrimary,
-                            maxLines = 1,
-                        )
-                    }
-                }
-
-                run.outputTail.isBlank() -> {
+        }
+        when {
+            run.state == MacroRunState.MACRO_RUN_STATE_RUNNING -> {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    DeckSpinner(color = DeckPrimary, size = 14.dp)
                     Text(
-                        text = "No output.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = DeckMuted,
+                        text = "Running...",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DeckPrimary,
+                        maxLines = 1,
                     )
                 }
+            }
 
-                else -> {
-                    Surface(
+            run.outputTail.isBlank() -> {
+                Text(
+                    text = "No output.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = DeckMuted,
+                )
+            }
+
+            else -> {
+                DeckInset(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 84.dp),
+                    shape = DeckShapes.key,
+                    contentPadding = PaddingValues(0.dp),
+                ) {
+                    Text(
+                        text = run.outputTail,
+                        style = DeckMonoSmall,
+                        color = DeckText,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f, fill = false),
-                        color = DeckSurfaceRaised,
-                        shape = RoundedCornerShape(8.dp),
-                    ) {
-                        Text(
-                            text = run.outputTail,
-                            style = DeckMonoSmall,
-                            color = DeckText,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 84.dp)
-                                .verticalScroll(rememberScrollState())
-                                .padding(8.dp),
-                        )
-                    }
+                            .heightIn(max = 84.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(10.dp),
+                    )
                 }
             }
         }
@@ -443,10 +478,28 @@ private fun ConfirmRunDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Run ${macro.label}?") },
-        text = { Text(body) },
+        shape = DeckShapes.dialog,
+        containerColor = DeckSurfaceRaised,
+        tonalElevation = 0.dp,
+        titleContentColor = DeckText,
+        textContentColor = DeckMuted,
+        title = {
+            Text(
+                text = "Run ${macro.label}?",
+                style = MaterialTheme.typography.titleLarge,
+                color = DeckText,
+            )
+        },
+        text = {
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = DeckMuted,
+            )
+        },
         confirmButton = {
-            TextButton(
+            DeckPrimaryButton(
+                text = "Run",
                 onClick = {
                     if (ready && !submitted) {
                         submitted = true
@@ -454,21 +507,15 @@ private fun ConfirmRunDialog(
                     }
                 },
                 enabled = ready && !submitted,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(
-                    text = "Run",
-                    color = if (ready && !submitted) DeckPrimary else DeckMuted,
-                )
-            }
+                minHeight = 48.dp,
+            )
         },
         dismissButton = {
-            TextButton(
+            DeckQuietButton(
+                text = "Cancel",
                 onClick = onDismiss,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text("Cancel")
-            }
+                contentColor = DeckMuted,
+            )
         },
     )
 }

@@ -1,26 +1,20 @@
 package com.rijhan.deck.ui.pages.input
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,18 +23,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.proto.InputEvent
 import com.rijhan.deck.proto.KeyChord
 import com.rijhan.deck.proto.Modifier as KeyModifier
 import com.rijhan.deck.proto.TextInput
+import com.rijhan.deck.ui.components.DeckInfoBanner
+import com.rijhan.deck.ui.components.DeckKey
+import com.rijhan.deck.ui.components.DeckPrimaryButton
+import com.rijhan.deck.ui.components.DeckSecondaryButton
 import com.rijhan.deck.ui.components.SectionHeader
-import com.rijhan.deck.ui.theme.DeckMuted
+import com.rijhan.deck.ui.components.deckTextFieldColors
 import com.rijhan.deck.ui.theme.DeckText
 import com.rijhan.deck.ui.theme.DeckWarning
 
@@ -114,59 +111,52 @@ fun KeyboardPage(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        Text(
+            text = "Keyboard",
+            style = MaterialTheme.typography.titleLarge,
+            color = DeckText,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+
         OutlinedTextField(
             value = buffer,
             onValueChange = { buffer = it },
             modifier = Modifier.fillMaxWidth(),
             placeholder = { Text("Type here, then Send") },
             maxLines = 3,
+            shape = RoundedCornerShape(18.dp),
+            colors = deckTextFieldColors(),
+            textStyle = MaterialTheme.typography.bodyLarge,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { sendBuffer() }),
         )
 
         if (!ready) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = DeckWarning.copy(alpha = 0.14f),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, DeckWarning.copy(alpha = 0.4f)),
-            ) {
-                Text(
-                    text = "Connect to send input.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = DeckWarning,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                )
-            }
+            DeckInfoBanner(
+                text = "Connect to send input.",
+                color = DeckWarning,
+            )
         }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Button(
+            DeckPrimaryButton(
+                text = "Send",
                 onClick = sendBuffer,
                 enabled = ready && buffer.text.isNotEmpty(),
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 52.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                Text("Send", maxLines = 1)
-            }
-            OutlinedButton(
+                modifier = Modifier.weight(1f),
+            )
+            DeckSecondaryButton(
+                text = "Backspace",
                 onClick = onBackspace,
                 enabled = ready,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 52.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                Text("Backspace", maxLines = 1)
-            }
+                modifier = Modifier.weight(1f),
+            )
         }
 
         SectionHeader("Special keys")
@@ -177,25 +167,14 @@ fun KeyboardPage(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     rowKeys.forEach { (label, key) ->
-                        OutlinedButton(
+                        DeckKey(
+                            label = label,
+                            enabled = ready,
                             onClick = {
                                 if (ready) latestOnInput(keyChordEvent(emptyList(), key))
                             },
-                            enabled = ready,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (ready) DeckText else DeckMuted,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Clip,
-                            )
-                        }
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                     repeat(4 - rowKeys.size) {
                         Spacer(modifier = Modifier.weight(1f))
@@ -212,7 +191,9 @@ fun KeyboardPage(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     rowShortcuts.forEach { shortcut ->
-                        OutlinedButton(
+                        DeckKey(
+                            label = shortcut.label,
+                            enabled = ready,
                             onClick = {
                                 if (ready) {
                                     latestOnInput(
@@ -220,21 +201,8 @@ fun KeyboardPage(
                                     )
                                 }
                             },
-                            enabled = ready,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
-                        ) {
-                            Text(
-                                text = shortcut.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (ready) DeckText else DeckMuted,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Clip,
-                            )
-                        }
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                     repeat(3 - rowShortcuts.size) {
                         Spacer(modifier = Modifier.weight(1f))
@@ -243,6 +211,6 @@ fun KeyboardPage(
             }
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(8.dp))
     }
 }
