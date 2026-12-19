@@ -94,6 +94,7 @@
 2. Touchpad landscape: the pad fills the area (weight 1), with a right column about 112dp wide holding Left, Right and Drag as stacked 56dp or taller segments; the hint text collapses into a single quiet line inside the pad that fades once the first touch happens (state resets when the page is left). Portrait keeps the pad above the tray but gives the pad the full remaining height. Gesture, drag-lock and release-on-dispose logic stays byte-for-byte equivalent in behaviour; do not touch `PointerAccumulator`.
 3. Keyboard: the page scrolls vertically and works with the IME open (use `imePadding` once at the page root, not twice). Landscape uses two panes: left pane holds the text field with Send and Backspace; right pane holds special keys and shortcuts in `keyGridColumns` columns. Portrait stacks as today. Keep every key, label and event mapping the same. Keycap targets stay at least 48dp.
 4. Both pages keep their offline banner behaviour.
+5. Shell follow-up (file `ui/shell/DeckShell.kt`): `DeckHome` already applies `safeDrawingPadding`, which includes the IME inset, so the portrait bottom tab bar currently rides above the open keyboard and wastes space. Hide the bottom tab bar (and in landscape the rail's page labels may stay) while the IME is visible, using `WindowInsets.isImeVisible` (`@OptIn(ExperimentalLayoutApi::class)`), and animate nothing. Also use `DeckLayout.isCompactHeight` to drop the status strip height to 28dp when the height is under 480dp.
 
 **Verify:** Android gate.
 
