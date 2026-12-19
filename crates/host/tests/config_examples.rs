@@ -16,18 +16,21 @@ fn config_example_parses_with_expected_values_and_defaults() {
     assert!(!config.host.dev);
 
     assert!(config.usage.claude.enabled);
-    assert_eq!(config.usage.claude.poll_secs, 60);
+    assert_eq!(config.usage.claude.poll_secs, 300);
     assert_eq!(config.usage.claude.credentials_path, None);
     assert_eq!(config.usage.claude.api_url, None);
 
     assert!(config.usage.opencode.enabled);
-    assert_eq!(config.usage.opencode.poll_secs, 30);
+    assert_eq!(config.usage.opencode.poll_secs, 120);
     assert_eq!(config.usage.opencode.api_key_env, "OPENCODE_API_KEY");
     assert_eq!(config.usage.opencode.credentials_db, None);
     assert_eq!(config.usage.opencode.usage_url, None);
 
     assert!(config.usage.antigravity.enabled);
-    assert_eq!(config.usage.antigravity.poll_secs, 60);
+    assert_eq!(config.usage.antigravity.poll_secs, 180);
+    assert_eq!(config.usage.manual_cooldown_secs, 60);
+    assert_eq!(config.usage.idle_retry_secs, 600);
+    assert_eq!(config.usage.max_backoff_secs, 1800);
     assert_eq!(config.usage.antigravity.command, "agy");
 
     assert_eq!(config.system.sample_interval_ms, 1000);

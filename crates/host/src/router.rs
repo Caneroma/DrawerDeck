@@ -18,7 +18,7 @@ use crate::input::InputController;
 use crate::macros::{MacroError, MacroService};
 use crate::server::encode_message;
 use crate::system::SystemService;
-use crate::usage::{UsageError, UsageService};
+use crate::usage::{UsageError, UsageService, WatcherGuard};
 
 /// Fatal protocol violations that end an authenticated connection.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -36,6 +36,8 @@ pub struct Router {
     scopes: Vec<i32>,
     out_tx: mpsc::Sender<Message>,
     watches: HashMap<Stream, oneshot::Sender<()>>,
+    /// Held while this connection watches usage; dropping it releases the count.
+    usage_watch: Option<WatcherGuard>,
 }
 
 impl Router {
@@ -55,6 +57,7 @@ impl Router {
             scopes,
             out_tx,
             watches: HashMap::new(),
+            usage_watch: None,
         }
     }
 
@@ -114,13 +117,21 @@ impl Router {
                         Ok(()) => {
                             let _ = send_ack(&out_tx, id).await;
                         }
+                        Err(UsageError::RateLimited { retry_after_secs }) => {
+                            tracing::info!(
+                                provider = ?provider_id,
+                                "usage refresh rate limited"
+                            );
+                            let _ = send_error_with_message(
+                                &out_tx,
+                                id,
+                                "RATE_LIMITED",
+                                &rate_limited_message(retry_after_secs),
+                                true,
+                            )
+                            .await;
+                        }
                         Err(error) => {
-                            if matches!(error, UsageError::RateLimited { .. }) {
-                                tracing::info!(
-                                    provider = ?provider_id,
-                                    "usage refresh rate limited"
-                                );
-                            }
                             let _ =
                                 send_error_response(&out_tx, id, usage_error_spec(&error)).await;
                         }
@@ -179,6 +190,10 @@ impl Router {
         let out_tx = self.out_tx.clone();
         match stream {
             Stream::Usage => {
+                // Release the previous guard before taking a new one so a repeat
+                // Watch counts once per connection.
+                self.usage_watch = None;
+                self.usage_watch = Some(self.usage.watcher_guard());
                 let rx = self.usage.subscribe();
                 tokio::spawn(forward_usage(rx, cancel_rx, out_tx));
             }
@@ -211,6 +226,9 @@ impl Router {
         }
         if let Some(cancel) = self.watches.remove(&stream) {
             let _ = cancel.send(());
+        }
+        if stream == Stream::Usage {
+            self.usage_watch = None;
         }
         self.send_ack(id).await
     }
@@ -372,17 +390,32 @@ async fn send_error_response(
     id: u64,
     spec: ErrorSpec,
 ) -> Result<(), RouterError> {
+    send_error_with_message(out_tx, id, spec.code, spec.message, spec.retryable).await
+}
+
+async fn send_error_with_message(
+    out_tx: &mpsc::Sender<Message>,
+    id: u64,
+    code: &str,
+    message: &str,
+    retryable: bool,
+) -> Result<(), RouterError> {
     let response = Response {
         id,
         ok: false,
         error: Some(ProtocolError {
-            code: spec.code.to_string(),
-            message: spec.message.to_string(),
-            retryable: spec.retryable,
+            code: code.to_string(),
+            message: message.to_string(),
+            retryable,
         }),
         result: None,
     };
     send_response(out_tx, response).await
+}
+
+/// Text for a `RATE_LIMITED` refresh error. The phone reads the wait from it.
+fn rate_limited_message(retry_after_secs: u64) -> String {
+    format!("Refresh rate limited; try again in {retry_after_secs}s.")
 }
 
 async fn send_response(

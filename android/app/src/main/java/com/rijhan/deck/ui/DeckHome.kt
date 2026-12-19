@@ -163,7 +163,9 @@ fun DeckHomeScreen(
                     PageType.USAGE -> UsagePage(
                         usage = state.usage,
                         connection = state.connection,
+                        refreshLocks = state.usageRefreshLocks,
                         onRefresh = { providerId -> controller.refreshUsage(providerId) },
+                        onRefreshAll = { providerIds -> controller.refreshUsageProviders(providerIds) },
                         modifier = Modifier.fillMaxSize(),
                     )
 

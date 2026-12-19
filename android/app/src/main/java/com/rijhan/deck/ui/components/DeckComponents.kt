@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -558,6 +559,7 @@ fun DeckQuietButton(
     enabled: Boolean = true,
     contentColor: Color = DeckPrimary,
     minHeight: Dp = 48.dp,
+    labelStyle: TextStyle? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -589,7 +591,7 @@ fun DeckQuietButton(
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+            style = labelStyle ?: MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
             color = animatedContent,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

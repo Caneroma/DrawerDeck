@@ -20,4 +20,6 @@ data class DeckState(
     val rttMs: Long? = null,
     /** True while the PC is being searched for on the local network. */
     val discovering: Boolean = false,
+    /** Lock end times (epoch ms) per usage refresh target: a provider id, or [USAGE_ALL_LOCK_KEY]. */
+    val usageRefreshLocks: Map<String, Long> = emptyMap(),
 )

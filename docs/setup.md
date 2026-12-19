@@ -270,22 +270,27 @@ advertised_addrs = []          # extra addr:port entries shown in the QR
 pairing_ttl_secs = 300         # QR token lifetime; reprint interval = max(ttl - 60, 30)
 dev = false                    # same as --dev
 
+[usage]
+manual_cooldown_secs = 60      # min 30: seconds between manual refreshes of one provider
+idle_retry_secs = 600          # min 120: retry delay for providers that are not installed or signed out
+max_backoff_secs = 1800        # min 300: longest wait after rate limits or repeated errors
+
 [usage.claude]
 enabled = true
-poll_secs = 60
+poll_secs = 300                # min 120
 # credentials_path = "C:\\Users\\you\\.claude\\.credentials.json"
 # api_url = "https://api.anthropic.com/api/oauth/usage"
 
 [usage.opencode]
 enabled = true
-poll_secs = 30
+poll_secs = 120                # min 30
 api_key_env = "OPENCODE_API_KEY"
 # credentials_db = "C:\\Users\\you\\.local\\share\\opencode\\opencode.db"
 # usage_url = "https://opencode.ai/inference/go/v1/usage"
 
 [usage.antigravity]
 enabled = true
-poll_secs = 60
+poll_secs = 180                # min 60
 command = "agy"
 
 [system]
@@ -435,6 +440,37 @@ no credentials are sent to the phone.
 3. If `agy` is not on PATH for the host process, set `command` to its full path in
    `config.toml`, or ensure it is on PATH before launching `deck-host`. Missing binary shows
    `Unavailable` with "Antigravity CLI (agy) not found. Install Antigravity CLI 1.5.22+."
+
+### Usage polling, rate limits and missing providers
+
+The host only asks providers for usage while a phone is on the Usage page. With no phone
+watching, there are no provider requests and no `agy` runs.
+
+- **Poll intervals:** Claude 300 s, OpenCode Go 120 s, Antigravity 180 s by default. A
+  configured `poll_secs` below the minimum (Claude 120, OpenCode 30, Antigravity 60) is
+  raised to that minimum, so a config file cannot make the host poll faster than this.
+- **When a phone starts watching:** if the last successful reading is younger than the poll
+  interval, the host sends the cached reading and makes no request. Otherwise it fetches once.
+- **Restarts:** the cache (`cache/usage.bin`) keeps each provider's next allowed check. A
+  restart does not clear an active rate-limit wait or fetch a fresh reading that is still
+  within its poll interval.
+- **Rate limits:** after a provider answers "too many requests", the next attempt waits the
+  longer of the provider's `Retry-After` and twice the poll interval. Each further
+  consecutive rate limit doubles that wait, adds up to 10 percent random jitter, and is
+  capped by `max_backoff_secs` (default 1800). A successful fetch resets the wait. Other
+  errors back off from the poll interval, doubling up to the same cap.
+- **Manual refresh:** each provider can be refreshed once per `manual_cooldown_secs`
+  (default 60). A refresh during a backoff does not call the provider; the phone shows the
+  remaining wait instead. Refresh all skips providers that are backing off or not available.
+- **Not available:** a provider that is not installed or not signed in, and has no cached
+  windows, is checked again after `idle_retry_secs` (default 600), not after every poll
+  interval. It is shown on the phone as a compact "Not available" row with the host's reason,
+  and "Check again" works once per cooldown.
+- **Phone buttons:** Refresh and Refresh all lock for 30 s after a tap. When the host
+  rate-limits a refresh, the button stays locked for the wait the host gives.
+
+Check the values in `config.toml` if a provider still returns rate limits. Raising
+`poll_secs` and `max_backoff_secs` reduces requests further.
 
 ### Live-mode hardware sensors
 

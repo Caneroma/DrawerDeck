@@ -25,6 +25,22 @@ pub use opencode::OpenCodeAdapter;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// Default poll intervals, in seconds.
+pub const DEFAULT_CLAUDE_POLL_SECS: u64 = 300;
+pub const DEFAULT_OPENCODE_POLL_SECS: u64 = 120;
+pub const DEFAULT_ANTIGRAVITY_POLL_SECS: u64 = 180;
+/// Lowest poll intervals a config file can request; smaller values are raised to these.
+pub const CLAUDE_MIN_POLL_SECS: u64 = 120;
+pub const OPENCODE_MIN_POLL_SECS: u64 = 30;
+pub const ANTIGRAVITY_MIN_POLL_SECS: u64 = 60;
+/// Defaults and minimums for the `[usage]` timing settings, in seconds.
+pub const DEFAULT_MANUAL_COOLDOWN_SECS: u64 = 60;
+pub const MANUAL_COOLDOWN_MIN_SECS: u64 = 30;
+pub const DEFAULT_IDLE_RETRY_SECS: u64 = 600;
+pub const IDLE_RETRY_MIN_SECS: u64 = 120;
+pub const DEFAULT_MAX_BACKOFF_SECS: u64 = 1800;
+pub const MAX_BACKOFF_MIN_SECS: u64 = 300;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ClaudeConfig {
@@ -38,10 +54,17 @@ impl Default for ClaudeConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            poll_secs: 60,
+            poll_secs: DEFAULT_CLAUDE_POLL_SECS,
             credentials_path: None,
             api_url: None,
         }
+    }
+}
+
+impl ClaudeConfig {
+    /// Configured poll interval, raised to the Claude minimum.
+    pub fn poll_interval(&self) -> Duration {
+        Duration::from_secs(self.poll_secs.max(CLAUDE_MIN_POLL_SECS))
     }
 }
 
@@ -59,11 +82,18 @@ impl Default for OpenCodeConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            poll_secs: 30,
+            poll_secs: DEFAULT_OPENCODE_POLL_SECS,
             api_key_env: "OPENCODE_API_KEY".into(),
             credentials_db: None,
             usage_url: None,
         }
+    }
+}
+
+impl OpenCodeConfig {
+    /// Configured poll interval, raised to the OpenCode Go minimum.
+    pub fn poll_interval(&self) -> Duration {
+        Duration::from_secs(self.poll_secs.max(OPENCODE_MIN_POLL_SECS))
     }
 }
 
@@ -79,18 +109,44 @@ impl Default for AntigravityConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            poll_secs: 60,
+            poll_secs: DEFAULT_ANTIGRAVITY_POLL_SECS,
             command: "agy".into(),
         }
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+impl AntigravityConfig {
+    /// Configured poll interval, raised to the Antigravity minimum.
+    pub fn poll_interval(&self) -> Duration {
+        Duration::from_secs(self.poll_secs.max(ANTIGRAVITY_MIN_POLL_SECS))
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UsageConfig {
     pub claude: ClaudeConfig,
     pub opencode: OpenCodeConfig,
     pub antigravity: AntigravityConfig,
+    /// Seconds between two manual refreshes of one provider. Raised to 30 at least.
+    pub manual_cooldown_secs: u64,
+    /// Seconds before a provider that is not signed in or not installed is retried. Raised to 120 at least.
+    pub idle_retry_secs: u64,
+    /// Upper bound for rate-limit and error backoff, in seconds. Raised to 300 at least.
+    pub max_backoff_secs: u64,
+}
+
+impl Default for UsageConfig {
+    fn default() -> Self {
+        Self {
+            claude: ClaudeConfig::default(),
+            opencode: OpenCodeConfig::default(),
+            antigravity: AntigravityConfig::default(),
+            manual_cooldown_secs: DEFAULT_MANUAL_COOLDOWN_SECS,
+            idle_retry_secs: DEFAULT_IDLE_RETRY_SECS,
+            max_backoff_secs: DEFAULT_MAX_BACKOFF_SECS,
+        }
+    }
 }
 
 impl UsageConfig {
@@ -109,16 +165,28 @@ impl UsageConfig {
                 self.opencode.api_key_env.clone(),
                 self.opencode.credentials_db.clone(),
                 usage_url,
-                Duration::from_secs(self.opencode.poll_secs),
+                self.opencode.poll_interval(),
             )));
         }
         if self.antigravity.enabled {
             adapters.push(Box::new(AntigravityAdapter::new(
                 self.antigravity.command.clone(),
-                Duration::from_secs(self.antigravity.poll_secs),
+                self.antigravity.poll_interval(),
             )));
         }
         adapters
+    }
+
+    /// Scheduler settings with every timing value clamped to its minimum.
+    pub fn settings(&self) -> UsageSettings {
+        UsageSettings {
+            manual_cooldown: Duration::from_secs(
+                self.manual_cooldown_secs.max(MANUAL_COOLDOWN_MIN_SECS),
+            ),
+            idle_retry: Duration::from_secs(self.idle_retry_secs.max(IDLE_RETRY_MIN_SECS)),
+            max_backoff: Duration::from_secs(self.max_backoff_secs.max(MAX_BACKOFF_MIN_SECS)),
+            jitter: random_unit,
+        }
     }
 
     pub fn dev_adapters() -> Vec<Box<dyn UsageAdapter>> {
@@ -169,19 +237,28 @@ impl UsageFetchError {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Scheduler timing. `jitter` returns a value in 0.0..=1.0 and is injectable so tests stay deterministic.
+#[derive(Debug, Clone)]
 pub struct UsageSettings {
-    pub manual_min_interval: Duration,
+    pub manual_cooldown: Duration,
+    pub idle_retry: Duration,
     pub max_backoff: Duration,
+    pub jitter: fn() -> f64,
 }
 
 impl Default for UsageSettings {
     fn default() -> Self {
         Self {
-            manual_min_interval: Duration::from_secs(5),
-            max_backoff: Duration::from_secs(300),
+            manual_cooldown: Duration::from_secs(DEFAULT_MANUAL_COOLDOWN_SECS),
+            idle_retry: Duration::from_secs(DEFAULT_IDLE_RETRY_SECS),
+            max_backoff: Duration::from_secs(DEFAULT_MAX_BACKOFF_SECS),
+            jitter: random_unit,
         }
     }
+}
+
+fn random_unit() -> f64 {
+    rand::random::<f64>()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -201,6 +278,8 @@ pub enum UsageError {
 
 struct Shared {
     tx: watch::Sender<UsageSnapshot>,
+    /// Number of connections currently watching the usage stream.
+    watchers: watch::Sender<usize>,
     core: tokio::sync::Mutex<CoreState>,
     cache_path: Option<PathBuf>,
     settings: UsageSettings,
@@ -216,13 +295,45 @@ struct ProviderHandle {
     cmd_tx: mpsc::Sender<Command>,
 }
 
-enum Command {
-    Refresh { reply: oneshot::Sender<ManualReply> },
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RefreshScope {
+    /// One named provider: a backoff answers with the remaining time.
+    Single,
+    /// Every provider: backoff and not-available providers are skipped.
+    All,
+}
+
+struct Command {
+    scope: RefreshScope,
+    reply: oneshot::Sender<ManualReply>,
 }
 
 enum ManualReply {
     Fetched(Result<(), UsageFetchError>),
-    RateLimited { retry_after_secs: u64 },
+    Cooldown { retry_after_secs: u64 },
+    Backoff { retry_after_secs: u64 },
+    Skipped,
+}
+
+/// Consecutive error counters that drive backoff. Reset on success.
+#[derive(Debug, Default)]
+struct Penalty {
+    failures: u32,
+    rate_limits: u32,
+}
+
+/// Counts one connection watching the usage stream. Dropping it releases the count.
+#[must_use = "dropping the guard immediately stops demand-driven polling for it"]
+pub struct WatcherGuard {
+    shared: Arc<Shared>,
+}
+
+impl Drop for WatcherGuard {
+    fn drop(&mut self) {
+        self.shared
+            .watchers
+            .send_modify(|count| *count = count.saturating_sub(1));
+    }
 }
 
 struct ServiceInner {
@@ -254,45 +365,26 @@ impl UsageService {
     ) -> Self {
         let now = now_ms();
         let cached = cache_path.as_deref().and_then(load_cache);
-        let mut providers = Vec::with_capacity(adapters.len());
-        for adapter in &adapters {
-            let id = adapter.provider_id();
-            let usage = if let Some(entry) = cached
-                .as_ref()
-                .and_then(|snapshot| snapshot.providers.iter().find(|p| p.id == id))
-            {
-                ProviderUsage {
-                    id: id.to_string(),
-                    display_name: adapter.display_name().to_string(),
-                    state: UsageState::Stale as i32,
-                    message: "Cached data; refreshing".into(),
-                    groups: entry.groups.clone(),
-                    updated_at_ms: entry.updated_at_ms,
-                    next_refresh_at_ms: now,
-                    plan: entry.plan.clone(),
-                }
-            } else {
-                ProviderUsage {
-                    id: id.to_string(),
-                    display_name: adapter.display_name().to_string(),
-                    state: UsageState::Stale as i32,
-                    message: "Waiting for first refresh".into(),
-                    groups: Vec::new(),
-                    updated_at_ms: 0,
-                    next_refresh_at_ms: now,
-                    plan: String::new(),
-                }
-            };
-            providers.push(usage);
-        }
+        let providers: Vec<ProviderUsage> = adapters
+            .iter()
+            .map(|adapter| {
+                let id = adapter.provider_id();
+                let entry = cached
+                    .as_ref()
+                    .and_then(|snapshot| snapshot.providers.iter().find(|p| p.id == id));
+                initial_provider(adapter.as_ref(), entry, now)
+            })
+            .collect();
 
         let snapshot = UsageSnapshot {
             fetched_at_ms: now,
             providers: providers.clone(),
         };
         let (tx, _initial_rx) = watch::channel(snapshot);
+        let (watchers, _initial_watchers) = watch::channel(0usize);
         let shared = Arc::new(Shared {
             tx,
+            watchers,
             core: tokio::sync::Mutex::new(CoreState {
                 providers,
                 last_fetched_at_ms: now,
@@ -335,6 +427,20 @@ impl UsageService {
         self.inner.shared.tx.subscribe()
     }
 
+    /// Mark one connection as watching the usage stream. Scheduled polls run only
+    /// while at least one guard is alive.
+    pub fn watcher_guard(&self) -> WatcherGuard {
+        self.inner.shared.watchers.send_modify(|count| *count += 1);
+        WatcherGuard {
+            shared: self.inner.shared.clone(),
+        }
+    }
+
+    /// Number of live watcher guards.
+    pub fn watcher_count(&self) -> usize {
+        *self.inner.shared.watchers.borrow()
+    }
+
     pub async fn refresh(&self, provider_id: Option<&str>) -> Result<(), UsageError> {
         match provider_id {
             Some(id) => {
@@ -344,13 +450,14 @@ impl UsageService {
                     .iter()
                     .find(|handle| handle.id == id)
                     .ok_or_else(|| UsageError::ProviderNotFound(id.to_string()))?;
-                let reply = send_refresh(handle).await?;
-                match reply {
-                    ManualReply::Fetched(Ok(())) => Ok(()),
+                let receiver = send_command(handle, RefreshScope::Single).await?;
+                match receive_reply(receiver).await? {
+                    ManualReply::Fetched(Ok(())) | ManualReply::Skipped => Ok(()),
                     ManualReply::Fetched(Err(error)) => {
                         Err(UsageError::FetchFailed(error.message().to_string()))
                     }
-                    ManualReply::RateLimited { retry_after_secs } => {
+                    ManualReply::Cooldown { retry_after_secs }
+                    | ManualReply::Backoff { retry_after_secs } => {
                         Err(UsageError::RateLimited { retry_after_secs })
                     }
                 }
@@ -358,47 +465,117 @@ impl UsageService {
             None => {
                 let mut receivers = Vec::with_capacity(self.inner.handles.len());
                 for handle in &self.inner.handles {
-                    let (reply_tx, reply_rx) = oneshot::channel();
-                    handle
-                        .cmd_tx
-                        .send(Command::Refresh { reply: reply_tx })
-                        .await
-                        .map_err(|_| {
-                            UsageError::Internal("usage provider task stopped".to_string())
-                        })?;
-                    receivers.push(reply_rx);
+                    receivers.push(send_command(handle, RefreshScope::All).await?);
                 }
-                let mut rate_limited: Option<u64> = None;
+                let mut cooling_down = 0usize;
+                let mut longest_wait = 0u64;
                 for receiver in receivers {
-                    let reply = receiver.await.map_err(|_| {
-                        UsageError::Internal("usage provider task stopped".to_string())
-                    })?;
-                    if let ManualReply::RateLimited { retry_after_secs } = reply {
-                        rate_limited = Some(
-                            rate_limited
-                                .map_or(retry_after_secs, |current| current.max(retry_after_secs)),
-                        );
+                    if let ManualReply::Cooldown { retry_after_secs } =
+                        receive_reply(receiver).await?
+                    {
+                        cooling_down += 1;
+                        longest_wait = longest_wait.max(retry_after_secs);
                     }
                 }
-                match rate_limited {
-                    Some(retry_after_secs) => Err(UsageError::RateLimited { retry_after_secs }),
-                    None => Ok(()),
+                if !self.inner.handles.is_empty() && cooling_down == self.inner.handles.len() {
+                    Err(UsageError::RateLimited {
+                        retry_after_secs: longest_wait,
+                    })
+                } else {
+                    Ok(())
                 }
             }
         }
     }
 }
 
-async fn send_refresh(handle: &ProviderHandle) -> Result<ManualReply, UsageError> {
+async fn send_command(
+    handle: &ProviderHandle,
+    scope: RefreshScope,
+) -> Result<oneshot::Receiver<ManualReply>, UsageError> {
     let (reply_tx, reply_rx) = oneshot::channel();
     handle
         .cmd_tx
-        .send(Command::Refresh { reply: reply_tx })
+        .send(Command {
+            scope,
+            reply: reply_tx,
+        })
         .await
         .map_err(|_| UsageError::Internal("usage provider task stopped".to_string()))?;
-    reply_rx
+    Ok(reply_rx)
+}
+
+async fn receive_reply(
+    receiver: oneshot::Receiver<ManualReply>,
+) -> Result<ManualReply, UsageError> {
+    receiver
         .await
         .map_err(|_| UsageError::Internal("usage provider task stopped".to_string()))
+}
+
+/// Build the published state for one provider from the cache at startup.
+///
+/// The cached `next_refresh_at_ms` is honoured: a failure keeps its penalty
+/// window, and a successful reading younger than the poll interval stays fresh.
+fn initial_provider(
+    adapter: &dyn UsageAdapter,
+    cached: Option<&ProviderUsage>,
+    now: u64,
+) -> ProviderUsage {
+    let id = adapter.provider_id();
+    let display_name = adapter.display_name().to_string();
+    let Some(entry) = cached else {
+        return ProviderUsage {
+            id: id.to_string(),
+            display_name,
+            state: UsageState::Stale as i32,
+            message: "Waiting for first refresh".into(),
+            groups: Vec::new(),
+            updated_at_ms: 0,
+            next_refresh_at_ms: now,
+            plan: String::new(),
+        };
+    };
+    if entry.state == UsageState::Ok as i32 {
+        let fresh_until = if entry.updated_at_ms > 0 {
+            entry
+                .updated_at_ms
+                .saturating_add(duration_ms(adapter.poll_interval()))
+        } else {
+            0
+        };
+        let next = entry.next_refresh_at_ms.max(fresh_until);
+        let (state, message, next_refresh_at_ms) = if next > now {
+            (UsageState::Ok, String::new(), next)
+        } else {
+            (UsageState::Stale, "Cached data; refreshing".into(), now)
+        };
+        return ProviderUsage {
+            id: id.to_string(),
+            display_name,
+            state: state as i32,
+            message,
+            groups: entry.groups.clone(),
+            updated_at_ms: entry.updated_at_ms,
+            next_refresh_at_ms,
+            plan: entry.plan.clone(),
+        };
+    }
+    let state = if entry.state == UsageState::Unspecified as i32 {
+        UsageState::Stale as i32
+    } else {
+        entry.state
+    };
+    ProviderUsage {
+        id: id.to_string(),
+        display_name,
+        state,
+        message: entry.message.clone(),
+        groups: entry.groups.clone(),
+        updated_at_ms: entry.updated_at_ms,
+        next_refresh_at_ms: entry.next_refresh_at_ms,
+        plan: entry.plan.clone(),
+    }
 }
 
 async fn run_provider(
@@ -407,60 +584,111 @@ async fn run_provider(
     adapter: Box<dyn UsageAdapter>,
     mut cmd_rx: mpsc::Receiver<Command>,
 ) {
-    let mut next_attempt = Instant::now();
-    let mut consecutive_failures: u32 = 0;
+    let mut watchers = shared.watchers.subscribe();
+    let mut penalty = Penalty::default();
     let mut last_manual: Option<Instant> = None;
 
     loop {
-        tokio::select! {
-            maybe_command = cmd_rx.recv() => {
-                let Some(Command::Refresh { reply }) = maybe_command else {
-                    break;
-                };
-                if let Some(last) = last_manual {
-                    let elapsed = last.elapsed();
-                    if elapsed < shared.settings.manual_min_interval {
-                        let remaining = shared.settings.manual_min_interval.saturating_sub(elapsed);
-                        let retry_after_secs = remaining.as_secs_f64().ceil().max(1.0) as u64;
-                        let _ = reply.send(ManualReply::RateLimited { retry_after_secs });
-                        continue;
+        // Demand gate: without a watcher only manual refreshes are served.
+        if *watchers.borrow() == 0 {
+            tokio::select! {
+                maybe_command = cmd_rx.recv() => {
+                    let Some(command) = maybe_command else {
+                        break;
+                    };
+                    serve_manual(&shared, index, adapter.as_ref(), &mut penalty, &mut last_manual, command).await;
+                }
+                changed = watchers.changed() => {
+                    if changed.is_err() {
+                        break;
                     }
                 }
-                last_manual = Some(Instant::now());
-                let (result, delay) = fetch_and_apply(
-                    &shared,
-                    index,
-                    adapter.as_ref(),
-                    &mut consecutive_failures,
-                ).await;
-                next_attempt = Instant::now() + delay;
-                let _ = reply.send(ManualReply::Fetched(result));
             }
-            _ = tokio::time::sleep_until(next_attempt) => {
-                let (_result, delay) = fetch_and_apply(
-                    &shared,
-                    index,
-                    adapter.as_ref(),
-                    &mut consecutive_failures,
-                ).await;
-                next_attempt = Instant::now() + delay;
+            continue;
+        }
+
+        let due_ms = provider_usage(&shared, index).await.next_refresh_at_ms;
+        let wait = Duration::from_millis(due_ms.saturating_sub(now_ms()));
+        tokio::select! {
+            maybe_command = cmd_rx.recv() => {
+                let Some(command) = maybe_command else {
+                    break;
+                };
+                serve_manual(&shared, index, adapter.as_ref(), &mut penalty, &mut last_manual, command).await;
+            }
+            _ = tokio::time::sleep(wait) => {
+                let _ = fetch_and_apply(&shared, index, adapter.as_ref(), &mut penalty).await;
+            }
+            changed = watchers.changed() => {
+                if changed.is_err() {
+                    break;
+                }
             }
         }
     }
+}
+
+async fn serve_manual(
+    shared: &Shared,
+    index: usize,
+    adapter: &dyn UsageAdapter,
+    penalty: &mut Penalty,
+    last_manual: &mut Option<Instant>,
+    command: Command,
+) {
+    let reply = manual_refresh(shared, index, adapter, penalty, last_manual, command.scope).await;
+    let _ = command.reply.send(reply);
+}
+
+async fn manual_refresh(
+    shared: &Shared,
+    index: usize,
+    adapter: &dyn UsageAdapter,
+    penalty: &mut Penalty,
+    last_manual: &mut Option<Instant>,
+    scope: RefreshScope,
+) -> ManualReply {
+    let cooldown = shared.settings.manual_cooldown;
+    if let Some(last) = *last_manual {
+        let elapsed = last.elapsed();
+        if elapsed < cooldown {
+            return ManualReply::Cooldown {
+                retry_after_secs: ceil_secs(cooldown - elapsed),
+            };
+        }
+    }
+
+    let usage = provider_usage(shared, index).await;
+    let now = now_ms();
+    let idle = is_idle(&usage);
+    let backing_off =
+        usage.state != UsageState::Ok as i32 && usage.next_refresh_at_ms > now && !idle;
+    match scope {
+        RefreshScope::Single if backing_off => {
+            return ManualReply::Backoff {
+                retry_after_secs: ceil_secs(Duration::from_millis(usage.next_refresh_at_ms - now)),
+            };
+        }
+        RefreshScope::All if backing_off || idle => return ManualReply::Skipped,
+        _ => {}
+    }
+
+    *last_manual = Some(Instant::now());
+    ManualReply::Fetched(fetch_and_apply(shared, index, adapter, penalty).await)
 }
 
 async fn fetch_and_apply(
     shared: &Shared,
     index: usize,
     adapter: &dyn UsageAdapter,
-    consecutive_failures: &mut u32,
-) -> (Result<(), UsageFetchError>, Duration) {
+    penalty: &mut Penalty,
+) -> Result<(), UsageFetchError> {
+    let poll = adapter.poll_interval();
     match adapter.fetch().await {
         Ok(reading) => {
-            *consecutive_failures = 0;
-            let delay = adapter.poll_interval();
+            *penalty = Penalty::default();
             let updated_at_ms = now_ms();
-            let next_refresh_at_ms = updated_at_ms.saturating_add(duration_ms(delay));
+            let next_refresh_at_ms = updated_at_ms.saturating_add(duration_ms(poll));
             publish_provider(shared, index, move |usage| {
                 usage.state = UsageState::Ok as i32;
                 usage.message.clear();
@@ -470,18 +698,30 @@ async fn fetch_and_apply(
                 usage.next_refresh_at_ms = next_refresh_at_ms;
             })
             .await;
-            (Ok(()), delay)
+            Ok(())
         }
         Err(error) => {
-            *consecutive_failures = consecutive_failures.saturating_add(1);
-            let delay = compute_backoff(
-                adapter.poll_interval(),
-                &error,
-                *consecutive_failures,
-                shared.settings.max_backoff,
-            );
-            let now = now_ms();
-            let next_refresh_at_ms = now.saturating_add(duration_ms(delay));
+            penalty.failures = penalty.failures.saturating_add(1);
+            let has_windows = has_windows(&provider_usage(shared, index).await);
+            let delay = if !has_windows
+                && matches!(
+                    error,
+                    UsageFetchError::AuthRequired(_) | UsageFetchError::Unavailable(_)
+                ) {
+                shared.settings.idle_retry
+            } else if let UsageFetchError::RateLimited { retry_after, .. } = &error {
+                penalty.rate_limits = penalty.rate_limits.saturating_add(1);
+                rate_limit_backoff(
+                    poll,
+                    *retry_after,
+                    penalty.rate_limits,
+                    shared.settings.max_backoff,
+                    (shared.settings.jitter)(),
+                )
+            } else {
+                transient_backoff(poll, penalty.failures, shared.settings.max_backoff)
+            };
+            let next_refresh_at_ms = now_ms().saturating_add(duration_ms(delay));
             let message = error.message().to_string();
             let state_without_windows = match &error {
                 UsageFetchError::AuthRequired(_) => UsageState::AuthRequired,
@@ -501,29 +741,59 @@ async fn fetch_and_apply(
                 usage.next_refresh_at_ms = next_refresh_at_ms;
             })
             .await;
-            (Err(error), delay)
+            Err(error)
         }
     }
 }
 
-fn compute_backoff(
-    poll_interval: Duration,
-    error: &UsageFetchError,
-    failures: u32,
-    max_backoff: Duration,
-) -> Duration {
-    let mut doubling = poll_interval;
+/// Backoff after `failures` consecutive non-rate-limit errors: the poll
+/// interval doubled per failure, capped at `max_backoff`.
+fn transient_backoff(poll: Duration, failures: u32, max_backoff: Duration) -> Duration {
+    let mut doubling = poll;
     for _ in 0..failures.min(16) {
         doubling = doubling.saturating_mul(2);
     }
-    let mut delay = doubling.min(max_backoff);
-    if let UsageFetchError::RateLimited { retry_after, .. } = error {
-        delay = delay.max(poll_interval);
-        if let Some(retry_after) = retry_after {
-            delay = delay.max(*retry_after);
-        }
-    }
-    delay.min(max_backoff)
+    doubling.min(max_backoff)
+}
+
+/// Backoff after the `streak`-th consecutive rate limit: the larger of
+/// Retry-After and twice the poll interval, doubled per extra rate limit, with
+/// up to 10 percent jitter, capped at `max_backoff`.
+fn rate_limit_backoff(
+    poll: Duration,
+    retry_after: Option<Duration>,
+    streak: u32,
+    max_backoff: Duration,
+    jitter: f64,
+) -> Duration {
+    let floor = retry_after
+        .unwrap_or(Duration::ZERO)
+        .max(poll.saturating_mul(2));
+    let doublings = streak.saturating_sub(1).min(16);
+    let base = floor.saturating_mul(1u32 << doublings);
+    let jitter = if jitter.is_finite() {
+        jitter.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    base.mul_f64(1.0 + 0.10 * jitter).min(max_backoff)
+}
+
+/// A provider is not available when it has no windows and the host reports
+/// it as not installed or not signed in.
+fn is_idle(usage: &ProviderUsage) -> bool {
+    (usage.state == UsageState::AuthRequired as i32
+        || usage.state == UsageState::Unavailable as i32)
+        && !has_windows(usage)
+}
+
+fn has_windows(usage: &ProviderUsage) -> bool {
+    usage.groups.iter().any(|group| !group.windows.is_empty())
+}
+
+async fn provider_usage(shared: &Shared, index: usize) -> ProviderUsage {
+    let core = shared.core.lock().await;
+    core.providers.get(index).cloned().unwrap_or_default()
 }
 
 async fn publish_provider(shared: &Shared, index: usize, mutate: impl FnOnce(&mut ProviderUsage)) {
@@ -566,6 +836,11 @@ async fn persist_cache(path: &Path, snapshot: &UsageSnapshot) -> std::io::Result
 
 fn duration_ms(duration: Duration) -> u64 {
     duration.as_millis().min(u64::MAX as u128) as u64
+}
+
+/// Whole seconds, rounded up, and never less than one.
+fn ceil_secs(duration: Duration) -> u64 {
+    duration.as_secs_f64().ceil().max(1.0) as u64
 }
 
 pub(crate) fn now_ms() -> u64 {

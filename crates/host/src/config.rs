@@ -34,10 +34,19 @@ pairing_ttl_secs = 300
 # Simulated usage, sensors, and input for local testing (same as --dev).
 dev = false
 
+[usage]
+# Seconds between manual refreshes of one provider (minimum 30).
+manual_cooldown_secs = 60
+# Seconds before a provider that is not installed or not signed in is checked again (minimum 120).
+idle_retry_secs = 600
+# Longest wait after rate limits or repeated errors, in seconds (minimum 300).
+max_backoff_secs = 1800
+
 [usage.claude]
 # Read Claude Code usage limits from its local credentials file.
+# Polls only while a phone is watching usage (minimum poll_secs 120).
 enabled = true
-poll_secs = 60
+poll_secs = 300
 # Optional overrides:
 # credentials_path = "C:\\Users\\you\\.claude\\.credentials.json"
 # api_url = "https://api.anthropic.com/api/oauth/usage"
@@ -46,7 +55,7 @@ poll_secs = 60
 # Read OpenCode Go usage. The named env var takes precedence if set; otherwise
 # the host reads the active opencode-go key from OpenCode's local store (read-only).
 enabled = true
-poll_secs = 30
+poll_secs = 120
 api_key_env = "OPENCODE_API_KEY"
 # Optional path override for OpenCode's credentials database:
 # credentials_db = "C:\\Users\\you\\.local\\share\\opencode\\opencode.db"
@@ -55,7 +64,7 @@ api_key_env = "OPENCODE_API_KEY"
 [usage.antigravity]
 # Read Antigravity usage by running its CLI (1.5.22 or newer).
 enabled = true
-poll_secs = 60
+poll_secs = 180
 command = "agy"
 
 [system]
@@ -153,10 +162,13 @@ mod tests {
         assert!(config.host.advertised_addrs.is_empty());
         assert_eq!(config.host.pairing_ttl_secs, 300);
         assert!(!config.host.dev);
-        assert_eq!(config.usage.claude.poll_secs, 60);
-        assert_eq!(config.usage.opencode.poll_secs, 30);
+        assert_eq!(config.usage.claude.poll_secs, 300);
+        assert_eq!(config.usage.opencode.poll_secs, 120);
         assert_eq!(config.usage.opencode.credentials_db, None);
-        assert_eq!(config.usage.antigravity.poll_secs, 60);
+        assert_eq!(config.usage.antigravity.poll_secs, 180);
+        assert_eq!(config.usage.manual_cooldown_secs, 60);
+        assert_eq!(config.usage.idle_retry_secs, 600);
+        assert_eq!(config.usage.max_backoff_secs, 1800);
         assert_eq!(config.system.sample_interval_ms, 1000);
         assert_eq!(config.system.lhm_url, None);
 
@@ -167,6 +179,9 @@ mod tests {
         assert_eq!(parsed.system.sample_interval_ms, 1000);
         assert_eq!(parsed.usage.opencode.api_key_env, "OPENCODE_API_KEY");
         assert_eq!(parsed.usage.opencode.credentials_db, None);
+        assert_eq!(parsed.usage.manual_cooldown_secs, 60);
+        assert_eq!(parsed.usage.idle_retry_secs, 600);
+        assert_eq!(parsed.usage.max_backoff_secs, 1800);
     }
 
     #[test]
@@ -223,7 +238,8 @@ lhm_url = "http://127.0.0.1:8085/data.json"
             config.system.lhm_url.as_deref(),
             Some("http://127.0.0.1:8085/data.json")
         );
-        assert_eq!(config.usage.claude.poll_secs, 60);
+        assert_eq!(config.usage.claude.poll_secs, 300);
+        assert_eq!(config.usage.manual_cooldown_secs, 60);
     }
 
     #[test]

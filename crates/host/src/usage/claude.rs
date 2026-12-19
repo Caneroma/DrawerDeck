@@ -40,11 +40,7 @@ impl ClaudeAdapter {
             .api_url
             .clone()
             .unwrap_or_else(|| DEFAULT_API_URL.to_string());
-        Self::new(
-            credentials_path,
-            api_url,
-            Duration::from_secs(config.poll_secs),
-        )
+        Self::new(credentials_path, api_url, config.poll_interval())
     }
 }
 

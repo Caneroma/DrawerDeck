@@ -674,11 +674,11 @@ class DeckControllerTest {
             id = sentRequests[0].id,
             ok = false,
             errorCode = "RATE_LIMITED",
-            errorMessage = "Refresh is cooling down.",
+            errorMessage = "Refresh rate limited; try again in 42s.",
         )
         emitEnvelope(transport, errorEnvelope)
         advanceUntilIdle()
-        assertEquals(listOf("Refresh failed: Refresh is cooling down."), notices)
+        assertEquals(listOf("Checked recently. Try again in 42s."), notices)
 
         // Duplicate and unknown response ids are ignored.
         emitEnvelope(transport, errorEnvelope)
@@ -708,6 +708,124 @@ class DeckControllerTest {
         )
         advanceUntilIdle()
         assertEquals(1, notices.size)
+    }
+
+    @Test
+    fun refreshUsageLocksTheTargetForThirtySecondsAfterTap() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport, now = { 1_000L })
+        controller.start()
+        advanceUntilIdle()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+
+        controller.refreshUsage("claude")
+        controller.refreshUsage()
+        advanceUntilIdle()
+
+        assertEquals(
+            mapOf("claude" to 31_000L, USAGE_ALL_LOCK_KEY to 31_000L),
+            controller.state.value.usageRefreshLocks,
+        )
+    }
+
+    @Test
+    fun rateLimitedRefreshLocksUntilTheHostWaitAndSaysSo() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport, now = { 1_000L })
+        controller.start()
+        advanceUntilIdle()
+        val notices = subscribeNotices(controller)
+        runCurrent()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+
+        controller.refreshUsage("claude")
+        advanceUntilIdle()
+        val sent = requests(transport).single()
+        emitEnvelope(
+            transport,
+            responseEnvelope(
+                id = sent.id,
+                ok = false,
+                errorCode = "RATE_LIMITED",
+                errorMessage = "Refresh rate limited; try again in 42s.",
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals(listOf("Checked recently. Try again in 42s."), notices)
+        assertEquals(43_000L, controller.state.value.usageRefreshLocks["claude"])
+    }
+
+    @Test
+    fun rateLimitedRefreshWithoutAWaitFallsBackToSixtySeconds() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport, now = { 1_000L })
+        controller.start()
+        advanceUntilIdle()
+        val notices = subscribeNotices(controller)
+        runCurrent()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+
+        controller.refreshUsage("opencode")
+        advanceUntilIdle()
+        val sent = requests(transport).single()
+        emitEnvelope(
+            transport,
+            responseEnvelope(
+                id = sent.id,
+                ok = false,
+                errorCode = "RATE_LIMITED",
+                errorMessage = "Refresh is cooling down.",
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals(listOf("Checked recently. Try again in 60s."), notices)
+        assertEquals(61_000L, controller.state.value.usageRefreshLocks["opencode"])
+    }
+
+    @Test
+    fun refreshAllAsksOnlyTheListedProvidersAndLocksTheAllButton() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport, now = { 1_000L })
+        controller.start()
+        advanceUntilIdle()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+
+        controller.refreshUsageProviders(listOf("claude", "antigravity"))
+        controller.refreshUsageProviders(emptyList())
+        advanceUntilIdle()
+
+        val sentRequests = requests(transport)
+        assertEquals(
+            listOf("claude", "antigravity"),
+            sentRequests.map { it.refreshUsage.providerId },
+        )
+        assertEquals(
+            mapOf(USAGE_ALL_LOCK_KEY to 31_000L),
+            controller.state.value.usageRefreshLocks,
+        )
+    }
+
+    @Test
+    fun refreshAllWhileDisconnectedEmitsOneNotice() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport)
+        controller.start()
+        advanceUntilIdle()
+        val notices = subscribeNotices(controller)
+        runCurrent()
+
+        controller.refreshUsageProviders(listOf("claude", "opencode"))
+        advanceUntilIdle()
+
+        assertEquals(listOf("Not connected to the PC."), notices)
+        assertTrue(transport.sent.isEmpty())
+        assertEquals(emptyMap<String, Long>(), controller.state.value.usageRefreshLocks)
     }
 
     @Test

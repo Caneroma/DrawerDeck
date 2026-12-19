@@ -467,8 +467,10 @@ impl Default for HostOptions {
             ttl: Duration::from_secs(300),
             adapters: None,
             usage_settings: UsageSettings {
-                manual_min_interval: Duration::from_millis(200),
+                manual_cooldown: Duration::from_millis(200),
+                idle_retry: Duration::from_secs(2),
                 max_backoff: Duration::from_secs(2),
+                jitter: || 0.0,
             },
             macros: None,
             system_interval: Duration::from_millis(25),

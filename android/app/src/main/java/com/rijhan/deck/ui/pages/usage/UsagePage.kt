@@ -1,33 +1,39 @@
 package com.rijhan.deck.ui.pages.usage
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.rijhan.deck.core.control.USAGE_ALL_LOCK_KEY
+import com.rijhan.deck.core.control.refreshLockRemainingSeconds
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.proto.ProviderUsage
 import com.rijhan.deck.proto.UsageSnapshot
 import com.rijhan.deck.proto.UsageState
 import com.rijhan.deck.proto.UsageWindow
 import com.rijhan.deck.proto.WindowStatus
-import com.rijhan.deck.ui.layout.columnsFor
 import com.rijhan.deck.ui.components.DeckCard
 import com.rijhan.deck.ui.components.DeckInfoBanner
 import com.rijhan.deck.ui.components.DeckMicroLabel
@@ -36,23 +42,35 @@ import com.rijhan.deck.ui.components.EmptyState
 import com.rijhan.deck.ui.components.Meter
 import com.rijhan.deck.ui.components.StatusBadge
 import com.rijhan.deck.ui.components.usageLevelColor
+import com.rijhan.deck.ui.layout.columnsFor
 import com.rijhan.deck.ui.theme.DeckDanger
+import com.rijhan.deck.ui.theme.DeckFaintMuted
+import com.rijhan.deck.ui.theme.DeckHairline
 import com.rijhan.deck.ui.theme.DeckMonoNumeric
 import com.rijhan.deck.ui.theme.DeckMuted
 import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckSuccess
+import com.rijhan.deck.ui.theme.DeckSurface
 import com.rijhan.deck.ui.theme.DeckText
 import com.rijhan.deck.ui.theme.DeckWarning
 import java.util.Locale
 import kotlinx.coroutines.delay
 
 private val ProviderCardMinWidthDp = 300
+private val CompactRowShape = RoundedCornerShape(16.dp)
+private val WaitLabelStyle = DeckMonoNumeric.copy(
+    fontSize = 14.sp,
+    lineHeight = 18.sp,
+    fontWeight = FontWeight.Medium,
+)
 
 @Composable
 fun UsagePage(
     usage: UsageSnapshot?,
     connection: ConnectionState,
-    onRefresh: (String?) -> Unit,
+    refreshLocks: Map<String, Long>,
+    onRefresh: (String) -> Unit,
+    onRefreshAll: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val nowMs by produceState(System.currentTimeMillis(), usage?.fetchedAtMs) {
@@ -62,6 +80,13 @@ fun UsagePage(
         }
     }
     val ready = connection is ConnectionState.Ready
+    val providers = usage?.providersList.orEmpty()
+    val sorted = UsageFormat.sortProviders(providers)
+    val refreshAllTargets = UsageFormat.refreshAllTargets(providers)
+    val allWait = refreshLockRemainingSeconds(
+        nowMs = nowMs,
+        lockedUntilMs = refreshLocks[USAGE_ALL_LOCK_KEY] ?: 0L,
+    )
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val columns = columnsFor(
@@ -101,9 +126,10 @@ fun UsagePage(
                         overflow = TextOverflow.Ellipsis,
                     )
                     DeckQuietButton(
-                        text = "Refresh all",
-                        onClick = { onRefresh(null) },
-                        enabled = ready,
+                        text = if (allWait > 0) UsageFormat.waitLabel(allWait) else "Refresh all",
+                        onClick = { onRefreshAll(refreshAllTargets) },
+                        enabled = ready && allWait == 0 && refreshAllTargets.isNotEmpty(),
+                        labelStyle = if (allWait > 0) WaitLabelStyle else null,
                     )
                 }
             }
@@ -119,7 +145,7 @@ fun UsagePage(
                             "Usage appears as soon as the host refreshes.",
                     )
                 }
-            } else if (usage.providersList.isEmpty()) {
+            } else if (providers.isEmpty()) {
                 item(
                     key = "usage-no-providers",
                     span = { GridItemSpan(maxLineSpan) },
@@ -131,19 +157,96 @@ fun UsagePage(
                 }
             } else {
                 itemsIndexed(
-                    items = usage.providersList,
+                    items = sorted,
                     key = { index, provider ->
                         if (provider.id.isNotBlank()) provider.id else "provider-$index"
                     },
                 ) { _, provider ->
-                    ProviderCard(
-                        provider = provider,
+                    val wait = refreshLockRemainingSeconds(
                         nowMs = nowMs,
-                        ready = ready,
-                        onRefresh = onRefresh,
+                        lockedUntilMs = refreshLocks[provider.id] ?: 0L,
                     )
+                    when (UsageFormat.providerRow(provider)) {
+                        UsageFormat.ProviderRow.NOT_AVAILABLE -> NotAvailableRow(
+                            provider = provider,
+                            waitSeconds = wait,
+                            ready = ready,
+                            onCheckAgain = { onRefresh(provider.id) },
+                        )
+                        UsageFormat.ProviderRow.FULL_CARD -> ProviderCard(
+                            provider = provider,
+                            nowMs = nowMs,
+                            waitSeconds = wait,
+                            ready = ready,
+                            onRefresh = { onRefresh(provider.id) },
+                        )
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun NotAvailableRow(
+    provider: ProviderUsage,
+    waitSeconds: Int,
+    ready: Boolean,
+    onCheckAgain: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CompactRowShape,
+        color = DeckSurface,
+        border = BorderStroke(1.dp, DeckHairline),
+    ) {
+        Row(
+            modifier = Modifier.padding(
+                start = DeckSpacing.lg,
+                end = DeckSpacing.sm,
+                top = DeckSpacing.sm,
+                bottom = DeckSpacing.sm,
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(DeckSpacing.xxs),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
+                ) {
+                    Text(
+                        text = provider.displayName.ifBlank {
+                            provider.id.ifBlank { "Provider" }
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = DeckText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    StatusBadge(
+                        text = "Not available",
+                        color = DeckFaintMuted,
+                    )
+                }
+                Text(
+                    text = provider.message.ifBlank { "Not set up on this PC." },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = DeckMuted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            DeckQuietButton(
+                text = if (waitSeconds > 0) UsageFormat.waitLabel(waitSeconds) else "Check again",
+                onClick = onCheckAgain,
+                enabled = ready && waitSeconds == 0,
+                labelStyle = if (waitSeconds > 0) WaitLabelStyle else null,
+            )
         }
     }
 }
@@ -152,8 +255,9 @@ fun UsagePage(
 private fun ProviderCard(
     provider: ProviderUsage,
     nowMs: Long,
+    waitSeconds: Int,
     ready: Boolean,
-    onRefresh: (String?) -> Unit,
+    onRefresh: () -> Unit,
 ) {
     val badgeColor = when (provider.state) {
         UsageState.USAGE_STATE_OK -> DeckSuccess
@@ -171,6 +275,7 @@ private fun ProviderCard(
         nowMs = nowMs,
         stale = provider.state == UsageState.USAGE_STATE_STALE,
     )
+    val nextCheck = UsageFormat.nextCheckLabel(provider.nextRefreshAtMs, nowMs)
     val message = provider.message
     val bannerText = when {
         provider.state == UsageState.USAGE_STATE_OK -> null
@@ -225,16 +330,28 @@ private fun ProviderCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
         ) {
-            Text(
-                text = freshness,
-                style = MaterialTheme.typography.bodySmall,
-                color = DeckMuted,
+            Column(
                 modifier = Modifier.weight(1f),
-            )
+                verticalArrangement = Arrangement.spacedBy(DeckSpacing.xxs),
+            ) {
+                Text(
+                    text = freshness,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = DeckMuted,
+                )
+                if (nextCheck != null) {
+                    Text(
+                        text = nextCheck,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DeckFaintMuted,
+                    )
+                }
+            }
             DeckQuietButton(
-                text = "Refresh",
-                onClick = { onRefresh(provider.id) },
-                enabled = ready,
+                text = if (waitSeconds > 0) UsageFormat.waitLabel(waitSeconds) else "Refresh",
+                onClick = onRefresh,
+                enabled = ready && waitSeconds == 0,
+                labelStyle = if (waitSeconds > 0) WaitLabelStyle else null,
             )
         }
 

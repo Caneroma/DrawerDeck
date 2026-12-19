@@ -60,6 +60,8 @@ class DeckController(
     private data class PendingRequest(
         val kind: PendingKind,
         val clientTimeMs: Long = 0L,
+        /** Refresh lock target for REFRESH_USAGE requests. */
+        val lockKey: String = "",
     )
 
     private val lock = Any()
@@ -172,26 +174,56 @@ class DeckController(
         }
     }
 
+    /** Refreshes one provider, or every provider when [providerId] is null or empty. */
     fun refreshUsage(providerId: String? = null) {
         synchronized(lock) {
+            val target = providerId?.takeIf { it.isNotEmpty() }
+            sendRefreshUsageLocked(
+                providerId = target.orEmpty(),
+                lockKey = target ?: USAGE_ALL_LOCK_KEY,
+            )
+        }
+    }
+
+    /**
+     * Refreshes the given providers, one request each. Used by "Refresh all" so
+     * that providers which are not available are never asked for.
+     */
+    fun refreshUsageProviders(providerIds: List<String>) {
+        synchronized(lock) {
+            if (providerIds.isEmpty()) return
             if (!isTransportReady()) {
                 _notices.tryEmit(NOT_CONNECTED_NOTICE)
                 return
             }
-            val id = nextRequestId.incrementAndGet()
-            val request = Request.newBuilder()
-                .setId(id)
-                .setRefreshUsage(
-                    RefreshUsageRequest.newBuilder()
-                        .setProviderId(providerId ?: "")
-                        .build(),
-                )
-                .build()
-            if (transport.send(requestEnvelope(request))) {
-                pending[id] = PendingRequest(PendingKind.REFRESH_USAGE)
-            } else {
-                _notices.tryEmit(NOT_CONNECTED_NOTICE)
+            for (providerId in providerIds) {
+                sendRefreshUsageLocked(providerId = providerId, lockKey = USAGE_ALL_LOCK_KEY)
             }
+        }
+    }
+
+    private fun sendRefreshUsageLocked(providerId: String, lockKey: String) {
+        if (!isTransportReady()) {
+            _notices.tryEmit(NOT_CONNECTED_NOTICE)
+            return
+        }
+        val id = nextRequestId.incrementAndGet()
+        val request = Request.newBuilder()
+            .setId(id)
+            .setRefreshUsage(
+                RefreshUsageRequest.newBuilder()
+                    .setProviderId(providerId)
+                    .build(),
+            )
+            .build()
+        if (transport.send(requestEnvelope(request))) {
+            pending[id] = PendingRequest(PendingKind.REFRESH_USAGE, lockKey = lockKey)
+            val lockedUntil = lockUntilAfterTap(nowMs())
+            _state.update {
+                it.copy(usageRefreshLocks = it.usageRefreshLocks + (lockKey to lockedUntil))
+            }
+        } else {
+            _notices.tryEmit(NOT_CONNECTED_NOTICE)
         }
     }
 
@@ -452,6 +484,18 @@ class DeckController(
                 return
             }
             val error = response.error
+            if (pendingRequest.kind == PendingKind.REFRESH_USAGE && error.code == RATE_LIMITED_CODE) {
+                val seconds = (parseRetryAfterSeconds(error.message) ?: USAGE_DEFAULT_RETRY_AFTER_SECONDS)
+                    .coerceAtLeast(1)
+                val now = nowMs()
+                _state.update { state ->
+                    val current = state.usageRefreshLocks[pendingRequest.lockKey] ?: 0L
+                    val lockedUntil = lockUntilAfterRateLimit(now, seconds, current)
+                    state.copy(usageRefreshLocks = state.usageRefreshLocks + (pendingRequest.lockKey to lockedUntil))
+                }
+                _notices.tryEmit(rateLimitedNotice(seconds))
+                return
+            }
             val message = error.message.ifBlank { error.code }
             val notice = when (pendingRequest.kind) {
                 PendingKind.REFRESH_USAGE -> "Refresh failed: $message"
@@ -496,6 +540,7 @@ class DeckController(
 
     private companion object {
         const val PROTOCOL_VERSION = 1
+        const val RATE_LIMITED_CODE = "RATE_LIMITED"
         const val NOT_CONNECTED_NOTICE = "Not connected to the PC."
     }
 }

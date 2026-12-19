@@ -16,7 +16,7 @@ use deck_host::pairing::{ApprovalRequest, PairingApprover, PairingManager};
 use deck_host::qr::{encode_pairing_uri, render_terminal_qr};
 use deck_host::server::{Server, ServerDeps, ensure_crypto_provider};
 use deck_host::system::{MockSystemSource, NativeSystemSource, SystemService, SystemSource};
-use deck_host::usage::{UsageConfig, UsageService, UsageSettings};
+use deck_host::usage::{UsageConfig, UsageService};
 use deck_protocol::Scope;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
@@ -137,7 +137,7 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     let usage = UsageService::start(
         adapters,
         Some(data_dir.join("cache").join("usage.bin")),
-        UsageSettings::default(),
+        config.usage.settings(),
     )
     .await;
 

@@ -11,15 +11,23 @@ advertised_addrs = []
 pairing_ttl_secs = 300
 dev = false
 
+# Usage polling only runs while a phone is watching the usage page.
+# Values below the minimums are raised to them: poll_secs (Claude 120, OpenCode 30,
+# Antigravity 60), manual_cooldown_secs 30, idle_retry_secs 120, max_backoff_secs 300.
+[usage]
+manual_cooldown_secs = 60
+idle_retry_secs = 600
+max_backoff_secs = 1800
+
 [usage.claude]
 enabled = true
-poll_secs = 60
+poll_secs = 300
 # credentials_path = "C:\\Users\\you\\.claude\\.credentials.json"
 # api_url = "https://api.anthropic.com/api/oauth/usage"
 
 [usage.opencode]
 enabled = true
-poll_secs = 30
+poll_secs = 120
 api_key_env = "OPENCODE_API_KEY"
 # Optional path override for OpenCode's credentials database (default: OpenCode's local store):
 # credentials_db = "C:\\Users\\you\\.local\\share\\opencode\\opencode.db"
@@ -27,7 +35,7 @@ api_key_env = "OPENCODE_API_KEY"
 
 [usage.antigravity]
 enabled = true
-poll_secs = 60
+poll_secs = 180
 command = "agy"
 
 [system]

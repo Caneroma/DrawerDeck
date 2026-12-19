@@ -140,7 +140,7 @@ are protocol violations and close the connection.
 |---|---|---|---|
 | `Watch { stream }` | stream's scope: `USAGE`→`USAGE_READ`, `SYSTEM`→`SYSTEM_READ`, `MACROS`→`MACROS_READ` | `Ack` first, then current `Event` | `INVALID_ARGUMENT` (false, "Invalid stream"); `PERMISSION_DENIED` (false, "Permission denied") |
 | `Unwatch { stream }` | stream's scope (same mapping) | `Ack` | `INVALID_ARGUMENT`; `PERMISSION_DENIED` |
-| `RefreshUsage { provider_id }` | `USAGE_READ` | `Ack` after the refresh attempt | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Provider not found") for unknown id; `RATE_LIMITED` (true, "Refresh rate limited; try again shortly") during 5 s per-provider cooldown; `INTERNAL` (true, "Provider refresh failed") when a named provider fetch fails; `INTERNAL` (false, "Internal error") |
+| `RefreshUsage { provider_id }` | `USAGE_READ` | `Ack` after the refresh attempt | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Provider not found") for unknown id; `RATE_LIMITED` (true, "Refresh rate limited; try again in Ns.") during the per-provider manual cooldown (`manual_cooldown_secs`, default 60 s), or while the provider is backing off; `INTERNAL` (true, "Provider refresh failed") when a named provider fetch fails; `INTERNAL` (false, "Internal error") |
 | `RunMacro { macro_id, confirm_acknowledged }` | `MACROS_RUN` | `MacroRunAck { run_id }` once accepted | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Macro not found"); `CONFIRM_REQUIRED` (false, "Macro requires confirmation"); `BUSY` (true, "Macro is busy") for same-macro or concurrency limit; `INTERNAL` |
 | `Ping { client_time_ms }` | any non-unspecified granted scope | `Pong { client_time_ms, server_time_ms }` | `PERMISSION_DENIED` |
 
@@ -184,10 +184,11 @@ the watched stream. Events are only sent to connections that currently watch tha
 - Provider IDs/display names: `claude`/`Claude`, `opencode`/`OpenCode Go`,
   `antigravity`/`Antigravity`. Providers stay in the snapshot when unhealthy; cached windows
   remain visible with state `STALE`.
-- Scheduler defaults: Claude poll 60 s, OpenCode 30 s, Antigravity 60 s. Manual refresh
-  cooldown is 5 s per provider; requests during cooldown get a `RATE_LIMITED` error
-  (`retryable = true`) with the static message `Refresh rate limited; try again shortly`
-  (no remaining-seconds value is sent on the wire). Failures keep previous windows as
+- Scheduler defaults: Claude poll 300 s, OpenCode 120 s, Antigravity 180 s, polling only while
+  a connection watches usage. Manual refresh cooldown is 60 s per provider; requests during
+  cooldown or backoff get a `RATE_LIMITED` error (`retryable = true`) whose message ends in
+  the remaining seconds, `Refresh rate limited; try again in <N>s.` (the wait is carried in
+  the message text; the wire has no separate field). Failures keep previous windows as
   `STALE` (or `AUTH_REQUIRED`/`UNAVAILABLE`/`ERROR` if
   there are none) and back off: doubling from the poll interval, at least
   `max(poll_interval, Retry-After)` for rate limits, capped at 300 s. Normalized snapshots

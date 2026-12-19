@@ -1,7 +1,12 @@
 package com.rijhan.deck.ui.pages.usage
 
+import com.rijhan.deck.proto.ProviderUsage
+import com.rijhan.deck.proto.UsageGroup
 import com.rijhan.deck.proto.UsageState
+import com.rijhan.deck.proto.UsageWindow
+import com.rijhan.deck.proto.WindowStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class UsageFormatTest {
@@ -111,4 +116,103 @@ class UsageFormatTest {
         assertEquals("1h", UsageFormat.durationShort(3_600_000))
         assertEquals("2h", UsageFormat.durationShort(7_200_000))
     }
+
+    @Test
+    fun countdownFormatsSecondsMinutesAndHours() {
+        assertEquals("0s", UsageFormat.countdown(0))
+        assertEquals("0s", UsageFormat.countdown(-5))
+        assertEquals("42s", UsageFormat.countdown(42))
+        assertEquals("1m 00s", UsageFormat.countdown(60))
+        assertEquals("1m 05s", UsageFormat.countdown(65))
+        assertEquals("4m 12s", UsageFormat.countdown(252))
+        assertEquals("1h 00m", UsageFormat.countdown(3_600))
+        assertEquals("1h 05m", UsageFormat.countdown(3_900))
+    }
+
+    @Test
+    fun waitAndNextCheckLabelsReadPlainly() {
+        assertEquals("Wait 42s", UsageFormat.waitLabel(42))
+        assertEquals("Wait 1m 05s", UsageFormat.waitLabel(65))
+        assertEquals("Next check in 4m 12s", UsageFormat.nextCheckLabel(nextRefreshAtMs = 252_000L, nowMs = 0L))
+        assertEquals("Next check in 1s", UsageFormat.nextCheckLabel(nextRefreshAtMs = 1_001L, nowMs = 1_000L))
+        assertNull(UsageFormat.nextCheckLabel(nextRefreshAtMs = 1_000L, nowMs = 1_000L))
+        assertNull(UsageFormat.nextCheckLabel(nextRefreshAtMs = 0L, nowMs = 1_000L))
+    }
+
+    @Test
+    fun providerRowIsCompactOnlyForMissingProvidersWithoutWindows() {
+        assertEquals(
+            UsageFormat.ProviderRow.NOT_AVAILABLE,
+            UsageFormat.providerRow(provider("a", UsageState.USAGE_STATE_AUTH_REQUIRED)),
+        )
+        assertEquals(
+            UsageFormat.ProviderRow.NOT_AVAILABLE,
+            UsageFormat.providerRow(provider("b", UsageState.USAGE_STATE_UNAVAILABLE, groups = listOf(emptyGroup()))),
+        )
+        assertEquals(
+            UsageFormat.ProviderRow.FULL_CARD,
+            UsageFormat.providerRow(provider("c", UsageState.USAGE_STATE_AUTH_REQUIRED, groups = listOf(windowGroup()))),
+        )
+        assertEquals(
+            UsageFormat.ProviderRow.FULL_CARD,
+            UsageFormat.providerRow(provider("d", UsageState.USAGE_STATE_STALE, groups = listOf(windowGroup()))),
+        )
+        assertEquals(
+            UsageFormat.ProviderRow.FULL_CARD,
+            UsageFormat.providerRow(provider("e", UsageState.USAGE_STATE_ERROR)),
+        )
+        assertEquals(
+            UsageFormat.ProviderRow.FULL_CARD,
+            UsageFormat.providerRow(provider("f", UsageState.USAGE_STATE_OK)),
+        )
+    }
+
+    @Test
+    fun sortProvidersKeepsHostOrderAndMovesNotAvailableLast() {
+        val providers = listOf(
+            provider("a", UsageState.USAGE_STATE_AUTH_REQUIRED),
+            provider("b", UsageState.USAGE_STATE_OK, groups = listOf(windowGroup())),
+            provider("c", UsageState.USAGE_STATE_UNAVAILABLE),
+            provider("d", UsageState.USAGE_STATE_STALE, groups = listOf(windowGroup())),
+        )
+        assertEquals(
+            listOf("b", "d", "a", "c"),
+            UsageFormat.sortProviders(providers).map { it.id },
+        )
+    }
+
+    @Test
+    fun refreshAllAsksOnlyProvidersThatAreNotNotAvailable() {
+        val providers = listOf(
+            provider("claude", UsageState.USAGE_STATE_OK, groups = listOf(windowGroup())),
+            provider("opencode", UsageState.USAGE_STATE_AUTH_REQUIRED),
+            provider("", UsageState.USAGE_STATE_ERROR),
+            provider("antigravity", UsageState.USAGE_STATE_ERROR),
+        )
+        assertEquals(listOf("claude", "antigravity"), UsageFormat.refreshAllTargets(providers))
+    }
+
+    private fun provider(
+        id: String,
+        state: UsageState,
+        groups: List<UsageGroup> = emptyList(),
+    ): ProviderUsage = ProviderUsage.newBuilder()
+        .setId(id)
+        .setDisplayName(id)
+        .setState(state)
+        .addAllGroups(groups)
+        .build()
+
+    private fun emptyGroup(): UsageGroup = UsageGroup.newBuilder().setId("empty").build()
+
+    private fun windowGroup(): UsageGroup = UsageGroup.newBuilder()
+        .setId("g")
+        .addWindows(
+            UsageWindow.newBuilder()
+                .setId("w")
+                .setLabel("5-hour")
+                .setUsedPercent(10.0)
+                .setStatus(WindowStatus.WINDOW_STATUS_OK),
+        )
+        .build()
 }

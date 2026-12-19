@@ -209,6 +209,47 @@ async fn refresh_updates_watched_usage() {
 }
 
 #[tokio::test]
+async fn usage_watcher_count_is_exact_across_watch_unwatch_and_disconnect() {
+    let (harness, creds, device_id) = harness_with_device(&all_scopes()).await;
+    assert_eq!(harness.usage.watcher_count(), 0);
+
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+    watch(&mut client, 1, Stream::Usage).await;
+    assert_eq!(harness.usage.watcher_count(), 1);
+
+    // Watching again replaces the forwarder and must not add a second count.
+    watch(&mut client, 2, Stream::Usage).await;
+    assert_eq!(harness.usage.watcher_count(), 1);
+
+    unwatch(&mut client, 3, Stream::Usage).await;
+    assert_eq!(harness.usage.watcher_count(), 0);
+
+    watch(&mut client, 4, Stream::Usage).await;
+    assert_eq!(harness.usage.watcher_count(), 1);
+
+    let mut second = connect_authenticated(&harness, &creds, &device_id).await;
+    watch(&mut second, 1, Stream::Usage).await;
+    assert_eq!(harness.usage.watcher_count(), 2);
+
+    drop(client);
+    wait_for_watcher_count(&harness, 1).await;
+    drop(second);
+    wait_for_watcher_count(&harness, 0).await;
+}
+
+async fn wait_for_watcher_count(harness: &Harness, expected: usize) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while harness.usage.watcher_count() != expected {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "watcher count stuck at {} (expected {expected})",
+            harness.usage.watcher_count()
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test]
 async fn refresh_errors_map_to_safe_protocol_errors() {
     let (harness, creds, device_id) = harness_with_device(&all_scopes()).await;
     let mut client = connect_authenticated(&harness, &creds, &device_id).await;
@@ -233,7 +274,16 @@ async fn refresh_errors_map_to_safe_protocol_errors() {
         .await;
     let error = expect_error(response, "RATE_LIMITED");
     assert!(error.retryable);
-    assert_eq!(error.message, "Refresh rate limited; try again shortly");
+    let wait = error
+        .message
+        .strip_prefix("Refresh rate limited; try again in ")
+        .and_then(|rest| rest.strip_suffix("s."))
+        .and_then(|secs| secs.parse::<u64>().ok());
+    assert!(
+        wait.is_some_and(|secs| secs >= 1),
+        "unexpected RATE_LIMITED message {:?}",
+        error.message
+    );
 
     let response = client
         .send_request(

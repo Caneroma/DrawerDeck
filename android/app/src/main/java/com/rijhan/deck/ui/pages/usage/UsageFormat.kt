@@ -1,5 +1,6 @@
 package com.rijhan.deck.ui.pages.usage
 
+import com.rijhan.deck.proto.ProviderUsage
 import com.rijhan.deck.proto.UsageState
 import java.util.Locale
 import kotlin.math.max
@@ -57,6 +58,53 @@ object UsageFormat {
         ms < 3_600_000L -> "${ms / 60_000L}m"
         else -> "${ms / 3_600_000L}h"
     }
+
+    /** "42s", "4m 12s" or "1h 05m" for a whole number of seconds. Seconds are padded once minutes show. */
+    fun countdown(seconds: Int): String {
+        val total = max(0, seconds)
+        return when {
+            total < 60 -> "${total}s"
+            total < 3_600 -> "${total / 60}m ${(total % 60).toString().padStart(2, '0')}s"
+            else -> "${total / 3_600}h ${((total % 3_600) / 60).toString().padStart(2, '0')}m"
+        }
+    }
+
+    /** Label for a locked refresh button: "Wait 42s", "Wait 1m 05s". */
+    fun waitLabel(seconds: Int): String = "Wait ${countdown(seconds)}"
+
+    /** "Next check in 4m 12s" while the host's next scheduled check is in the future. */
+    fun nextCheckLabel(nextRefreshAtMs: Long, nowMs: Long): String? {
+        if (nextRefreshAtMs <= nowMs) return null
+        val seconds = ((nextRefreshAtMs - nowMs + 999L) / 1_000L).toInt()
+        return "Next check in ${countdown(seconds)}"
+    }
+
+    /** Layout for one provider: a full card, or a compact row for providers that are not available. */
+    enum class ProviderRow { FULL_CARD, NOT_AVAILABLE }
+
+    /**
+     * A provider is not available when the host reports it as missing or signed
+     * out and it has no windows to show.
+     */
+    fun isNotAvailable(provider: ProviderUsage): Boolean {
+        val missing = provider.state == UsageState.USAGE_STATE_UNAVAILABLE ||
+            provider.state == UsageState.USAGE_STATE_AUTH_REQUIRED
+        return missing && provider.groupsList.none { it.windowsList.isNotEmpty() }
+    }
+
+    fun providerRow(provider: ProviderUsage): ProviderRow =
+        if (isNotAvailable(provider)) ProviderRow.NOT_AVAILABLE else ProviderRow.FULL_CARD
+
+    /** Providers with data keep the host order; not-available providers move after them. */
+    fun sortProviders(providers: List<ProviderUsage>): List<ProviderUsage> =
+        providers.sortedBy { if (providerRow(it) == ProviderRow.NOT_AVAILABLE) 1 else 0 }
+
+    /** Ids for "Refresh all": every provider that is not in the not-available state. */
+    fun refreshAllTargets(providers: List<ProviderUsage>): List<String> =
+        providers
+            .filter { providerRow(it) == ProviderRow.FULL_CARD }
+            .map { it.id }
+            .filter { it.isNotBlank() }
 
     fun statusLabel(state: UsageState): String = when (state) {
         UsageState.USAGE_STATE_OK -> "Live"
