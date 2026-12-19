@@ -272,7 +272,7 @@ impl UsageService {
                 ProviderUsage {
                     id: id.to_string(),
                     display_name: adapter.display_name().to_string(),
-                    state: UsageState::Unspecified as i32,
+                    state: UsageState::Stale as i32,
                     message: "Waiting for first refresh".into(),
                     groups: Vec::new(),
                     updated_at_ms: 0,

@@ -602,9 +602,9 @@ async fn failing_adapter_preserves_windows_as_stale_and_uses_error_without_cache
     .await;
     let snapshot = wait_for(&service, |s| {
         provider(s, "claude").state == UsageState::Ok as i32
-            && s.providers[1..].iter().all(|p| {
-                p.state != UsageState::Unspecified as i32 && p.state != UsageState::Ok as i32
-            })
+            && provider(s, "opencode").state == UsageState::Error as i32
+            && provider(s, "antigravity").state == UsageState::AuthRequired as i32
+            && provider(s, "other").state == UsageState::Unavailable as i32
     })
     .await;
     let claude_before = provider(&snapshot, "claude").clone();
@@ -687,7 +687,7 @@ async fn initial_snapshot_is_published_before_first_fetch_completes() {
     let snapshot = service.snapshot();
     assert_eq!(snapshot.providers.len(), 1);
     let p = provider(&snapshot, "claude");
-    assert_eq!(p.state, UsageState::Unspecified as i32);
+    assert_eq!(p.state, UsageState::Stale as i32);
     assert_eq!(p.message, "Waiting for first refresh");
     assert!(p.groups.is_empty());
     assert!(p.next_refresh_at_ms > 0);
