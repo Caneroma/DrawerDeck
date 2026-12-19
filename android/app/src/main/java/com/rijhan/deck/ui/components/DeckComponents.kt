@@ -729,42 +729,29 @@ fun DeckKey(
     }
 }
 
-/** Small brand mark: three layered signal bars in a tonal rounded square. */
+/** Brand mark: a 2 by 2 grid of keys with the top-right key in the accent. */
 @Composable
 fun DeckMark(
     modifier: Modifier = Modifier,
     size: Dp = 56.dp,
 ) {
-    val shape = RoundedCornerShape(18.dp)
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(shape)
-            .background(DeckSurfaceRaised)
-            .border(1.dp, DeckHairlineStrong, shape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(modifier = Modifier.size(26.dp)) {
-            val barHeight = 3.5.dp.toPx()
-            val radius = androidx.compose.ui.geometry.CornerRadius(barHeight / 2f)
-            val w = this.size.width
-            val h = this.size.height
+    Canvas(modifier = modifier.size(size)) {
+        // Mark geometry lives in a 108 unit space: 28 unit keys, 6 unit gap,
+        // 8 unit corner radius, starting at 23 units on each axis.
+        val unit = this.size.width / 108f
+        val keySize = Size(28f * unit, 28f * unit)
+        val radius = androidx.compose.ui.geometry.CornerRadius(8f * unit)
+        val keys = listOf(
+            Offset(23f, 23f) to DeckText,
+            Offset(57f, 23f) to DeckPrimary,
+            Offset(23f, 57f) to DeckText,
+            Offset(57f, 57f) to DeckText,
+        )
+        keys.forEach { (origin, color) ->
             drawRoundRect(
-                color = DeckPrimary,
-                topLeft = Offset(0f, h * 0.16f),
-                size = Size(w, barHeight),
-                cornerRadius = radius,
-            )
-            drawRoundRect(
-                color = DeckPrimary.copy(alpha = 0.72f),
-                topLeft = Offset(0f, h * 0.43f),
-                size = Size(w * 0.72f, barHeight),
-                cornerRadius = radius,
-            )
-            drawRoundRect(
-                color = DeckPrimary.copy(alpha = 0.45f),
-                topLeft = Offset(0f, h * 0.70f),
-                size = Size(w * 0.44f, barHeight),
+                color = color,
+                topLeft = Offset(origin.x * unit, origin.y * unit),
+                size = keySize,
                 cornerRadius = radius,
             )
         }
