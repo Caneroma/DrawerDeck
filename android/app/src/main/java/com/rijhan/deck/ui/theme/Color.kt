@@ -3,42 +3,46 @@ package com.rijhan.deck.ui.theme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 
-// Ink canvas and layered surfaces. Depth comes from tone, not outlines.
-val DeckBackground = Color(0xFF0B0C0A)
-val DeckSurface = Color(0xFF151613)
-val DeckSurfaceRaised = Color(0xFF1C1D19)
-val DeckSurfaceHighest = Color(0xFF262721)
-/** Recessed well used for inputs, inset lists and terminal output. */
-val DeckSurfaceWell = Color(0xFF0D0E0B)
+// Every token reads the active palette (see Palettes.kt). Names and call sites are unchanged.
+// Reads happen during composition or draw, so screens recompose when the theme changes.
 
-// Hairline separation (cream at low alpha) instead of heavy borders.
-val DeckHairline = Color(0x1AF3F1E8)
-val DeckHairlineStrong = Color(0x33F3F1E8)
+// Ink canvas and layered surfaces. Depth comes from tone, not outlines.
+val DeckBackground: Color get() = DeckPaletteState.current.background
+val DeckSurface: Color get() = DeckPaletteState.current.surface
+val DeckSurfaceRaised: Color get() = DeckPaletteState.current.raised
+val DeckSurfaceHighest: Color get() = DeckPaletteState.current.highest
+
+/** Recessed well used for inputs, inset lists and terminal output. */
+val DeckSurfaceWell: Color get() = DeckPaletteState.current.well
+
+// Hairline separation (text at low alpha) instead of heavy borders.
+val DeckHairline: Color get() = DeckPaletteState.current.hairline
+val DeckHairlineStrong: Color get() = DeckPaletteState.current.hairlineStrong
 
 // Text.
-val DeckText = Color(0xFFF3F1E8)
-val DeckMuted = Color(0xFFA3A599)
-val DeckFaintMuted = Color(0xFF8A8C80)
+val DeckText: Color get() = DeckPaletteState.current.text
+val DeckMuted: Color get() = DeckPaletteState.current.muted
+val DeckFaintMuted: Color get() = DeckPaletteState.current.faint
 
 /**
- * Outline for low emphasis actions: cream text at 40 percent alpha. Derived, so a theme can recolour it.
- * 34 percent fell to 2.83:1 on the ink background, below the 3:1 non-text rule.
+ * Outline for low emphasis actions: text at 40 percent alpha. Each theme's
+ * outline is checked against the 3:1 non-text rule.
  */
-val DeckOutline: Color = DeckText.copy(alpha = 0.40f)
+val DeckOutline: Color get() = DeckPaletteState.current.outline
 
 /** Opaque equivalent of [DeckOutline] over [surface], for checks that need a solid colour. */
 fun DeckOutlineOnSurface(surface: Color): Color = DeckOutline.compositeOver(surface)
 
-// One lime accent for "act here" and "live" only, plus quiet semantic tones.
-val DeckPrimary = Color(0xFFDAFA9C)
-val DeckPrimaryDim = Color(0xFFB8D67E)
-val DeckOnPrimary = Color(0xFF0B0C0A)
+// One accent for "act here" and "live" only, plus quiet semantic tones.
+val DeckPrimary: Color get() = DeckPaletteState.current.primary
+val DeckPrimaryDim: Color get() = DeckPaletteState.current.primaryDim
+val DeckOnPrimary: Color get() = DeckPaletteState.current.onPrimary
 
-val DeckSuccess = Color(0xFF4ADE80)
-val DeckWarning = Color(0xFFFBBF24)
-val DeckDanger = Color(0xFFF87171)
-val DeckInfo = Color(0xFF60A5FA)
+val DeckSuccess: Color get() = DeckPaletteState.current.success
+val DeckWarning: Color get() = DeckPaletteState.current.warning
+val DeckDanger: Color get() = DeckPaletteState.current.danger
+val DeckInfo: Color get() = DeckPaletteState.current.info
 
-// Ink-based scrims for camera overlays and sheets.
-val DeckScrim = Color(0xCC0B0C0A)
-val DeckSheetScrim = Color(0xB30B0C0A)
+// Scrims for camera overlays and sheets, derived from the background.
+val DeckScrim: Color get() = DeckPaletteState.current.scrim
+val DeckSheetScrim: Color get() = DeckPaletteState.current.sheetScrim

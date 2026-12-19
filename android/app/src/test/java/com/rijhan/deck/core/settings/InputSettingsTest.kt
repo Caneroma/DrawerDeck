@@ -103,4 +103,20 @@ class InputSettingsTest {
     fun scrollFlipIsZeroSafe() {
         assertEquals(0f to 0f, applyScrollDirection(0f, 0f, natural = false))
     }
+
+    @Test
+    fun themeDefaultsToDeck() {
+        assertEquals("deck", InputSettings().themeId)
+    }
+
+    @Test
+    fun sanitizedKeepsKnownThemeId() {
+        assertEquals("nord", InputSettings(themeId = "nord").sanitized().themeId)
+    }
+
+    @Test
+    fun sanitizedReplacesUnknownThemeIdWithDeck() {
+        assertEquals("deck", InputSettings(themeId = "solarized-light").sanitized().themeId)
+        assertEquals("deck", InputSettings(themeId = "").sanitized().themeId)
+    }
 }

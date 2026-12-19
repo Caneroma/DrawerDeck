@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
@@ -23,6 +24,7 @@ private val POINTER_SPEED_KEY = floatPreferencesKey("pointer_speed")
 private val NATURAL_SCROLL_KEY = booleanPreferencesKey("natural_scroll_v2")
 private val HAPTICS_KEY = booleanPreferencesKey("haptics")
 private val KEEP_SCREEN_ON_KEY = booleanPreferencesKey("keep_screen_on")
+private val THEME_ID_KEY = stringPreferencesKey("theme_id")
 
 /** Persists the phone-side input preferences in DataStore Preferences. */
 class InputSettingsStore(context: Context) {
@@ -43,6 +45,7 @@ class InputSettingsStore(context: Context) {
                 naturalScroll = preferences[NATURAL_SCROLL_KEY] ?: defaults.naturalScroll,
                 haptics = preferences[HAPTICS_KEY] ?: defaults.haptics,
                 keepScreenOn = preferences[KEEP_SCREEN_ON_KEY] ?: defaults.keepScreenOn,
+                themeId = preferences[THEME_ID_KEY] ?: defaults.themeId,
             ).sanitized()
         }
         .distinctUntilChanged()
@@ -54,6 +57,9 @@ class InputSettingsStore(context: Context) {
             preferences[NATURAL_SCROLL_KEY] = clean.naturalScroll
             preferences[HAPTICS_KEY] = clean.haptics
             preferences[KEEP_SCREEN_ON_KEY] = clean.keepScreenOn
+            preferences[THEME_ID_KEY] = clean.themeId
         }
+        // Mirrors the theme id into plain preferences so the next cold start can paint the right theme before the first frame.
+        ThemeCache.write(appContext, clean.themeId)
     }
 }

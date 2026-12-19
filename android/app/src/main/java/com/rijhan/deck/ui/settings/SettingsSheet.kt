@@ -57,8 +57,8 @@ import com.rijhan.deck.ui.theme.DeckText
 private val SheetMaxWidth = 560.dp
 
 /**
- * The one settings sheet. Sections, top to bottom: PAGES, CONTROLS, the theme
- * slot, THIS PC, then the footer. [pages] and [settings] are the drafts this
+ * The one settings sheet. Sections, top to bottom: PAGES, CONTROLS, APPEARANCE,
+ * THIS PC, then the footer. [pages] and [settings] are the drafts this
  * sheet edits; each change is reported immediately through the commit callbacks.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -158,7 +158,10 @@ fun SettingsSheet(
                     onChange = commitSettings,
                 )
 
-                AppearanceSection()
+                AppearanceSection(
+                    themeId = settingsDraft.themeId,
+                    onThemeSelect = { id -> commitSettings(settingsDraft.copy(themeId = id)) },
+                )
 
                 ThisPcSection(
                     hostName = hostName,
@@ -213,14 +216,6 @@ fun SettingsSheet(
             },
         )
     }
-}
-
-/**
- * Appearance section slot. The colour theme picker is added here in a later
- * task; until then this renders nothing.
- */
-@Composable
-private fun AppearanceSection() {
 }
 
 /** THIS PC section: the paired PC name and the forget action, which confirms in the home screen. */

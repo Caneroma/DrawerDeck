@@ -8,7 +8,10 @@ under "Previous pass (prototype)" at the end of this file.
 
 ### Palette
 
-The values below are the tokens in `android/.../ui/theme/Color.kt` and `crates/desktop/src/theme.rs`.
+The values below are the Deck theme, the default. They are the tokens in
+`android/.../ui/theme/Palettes.kt` (the `Deck` palette) and `crates/desktop/src/theme.rs`. On Android
+every token is theme driven: `Color.kt` exposes each name as a getter that reads the active
+`DeckPalette`, so the other themes in "Colour themes" below change the same names without call-site changes.
 
 | Role | Hex | Desktop constant | Used for |
 |---|---|---|---|
@@ -50,6 +53,48 @@ chip is 13. They are kept as built and listed under open decisions.
 
 Press feedback. Pressed controls scale to 0.97 with a 90 ms ease-out tween and no bounce. On Android
 this is `Modifier.pressScale`. On the desktop the pill buttons scale to 0.97 while the pointer is down.
+
+### Colour themes (Android)
+
+Every theme is dark. A theme is a `DeckPalette` in `ui/theme/Palettes.kt`: background, surface, raised,
+highest, well, text, muted, faint, accent, accent dim, on-accent, the four semantic tones and the
+outline alpha. Hairline (text at 10 percent), strong hairline (20 percent), outline (text at
+`outlineAlpha`, 40 percent unless the contrast rule needs more), camera scrim (background at 80 percent)
+and sheet scrim (background at 70 percent) are derived from those fields.
+
+`DeckPaletteState.current` holds the active palette. The root in `MainActivity` writes it from the
+saved `themeId` in a `SideEffect` above `DeckTheme`. `DeckTheme` builds the Material colour scheme
+from it. The picker in the settings sheet applies a theme as soon as it is tapped and saves it through
+`InputSettingsStore`. The saved id is also copied to the `deck_theme_cache` shared preferences file, so
+the first frame after a cold start already uses the saved theme.
+
+| Id | Name |
+|---|---|
+| `deck` | Deck (default) |
+| `github-dark` | GitHub Dark |
+| `github-dimmed` | GitHub Dark Dimmed |
+| `catppuccin-mocha` | Catppuccin Mocha |
+| `dracula` | Dracula |
+| `nord` | Nord |
+| `tokyo-night` | Tokyo Night |
+| `gruvbox-dark` | Gruvbox Dark |
+| `rose-pine` | Rosé Pine |
+| `one-dark` | One Dark |
+
+Contrast rules, checked for every theme by `ContrastTest`:
+
+- Text, muted and faint reach 4.5:1 on background, surface and raised.
+- Accent reaches 4.5:1 on background and surface. On-accent reaches 4.5:1 on accent.
+- Success, warning, danger and info reach 4.5:1 on surface. Danger also reaches 4.5:1 on raised.
+- Neutral text reaches 4.5:1 on the pressed fill (highest).
+- Outline reaches 3:1 on background, surface and raised.
+- Highest is at least 1.1:1 against raised, so a pressed fill is visible.
+
+Official values for background, text and accent are kept. Where a rule failed, only muted, faint,
+surface steps and semantic tones moved, plus the outline alpha for themes where 40 percent cannot reach
+3:1. The `Deck` palette equals the values in the table above exactly, and `PalettesTest` checks this.
+The accent label on raised fills is only checked for `Deck`. Three other themes fall below 4.5:1 there
+(GitHub Dark Dimmed, Dracula and Nord), so the accent label on a raised card is weaker in those themes.
 
 ### Type
 

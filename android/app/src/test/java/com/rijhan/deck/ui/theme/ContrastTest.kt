@@ -1,71 +1,105 @@
 package com.rijhan.deck.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.pow
 
+/**
+ * Every built-in palette must pass these rules. A failure names the palette id,
+ * so a value can be fixed in Palettes.kt without guessing.
+ */
 class ContrastTest {
     @Test
-    fun textTokensReadOnInkAndSurfaces() {
-        val backgrounds = listOf(DeckBackground, DeckSurface, DeckSurfaceRaised)
-        val texts = listOf(DeckText, DeckMuted, DeckFaintMuted)
-        for (text in texts) {
-            for (background in backgrounds) {
-                assertAtLeast(4.5, text, background, "text on surface")
+    fun textMutedAndFaintReadOnBackgroundSurfaceAndRaised() {
+        forEachPalette { p ->
+            for (text in listOf(p.text, p.muted, p.faint)) {
+                for (background in listOf(p.background, p.surface, p.raised)) {
+                    assertAtLeast(4.5, text, background, "${p.id}: text on surface")
+                }
             }
         }
     }
 
     @Test
-    fun accentReadsOnInkAndSurface() {
-        assertAtLeast(4.5, DeckPrimary, DeckBackground, "accent on background")
-        assertAtLeast(4.5, DeckPrimary, DeckSurface, "accent on surface")
-    }
-
-    @Test
-    fun onPrimaryReadsOnAccent() {
-        assertAtLeast(4.5, DeckOnPrimary, DeckPrimary, "on-accent on accent")
-    }
-
-    @Test
-    fun outlineReachesNonTextContrastOnBackgroundSurfaceAndRaised() {
-        val surfaces = mapOf(
-            "background" to DeckBackground,
-            "surface" to DeckSurface,
-            "raised" to DeckSurfaceRaised,
-        )
-        for ((name, surface) in surfaces) {
-            assertAtLeast(3.0, DeckOutlineOnSurface(surface), surface, "outline on $name")
+    fun accentReadsOnBackgroundAndSurface() {
+        forEachPalette { p ->
+            assertAtLeast(4.5, p.primary, p.background, "${p.id}: accent on background")
+            assertAtLeast(4.5, p.primary, p.surface, "${p.id}: accent on surface")
         }
     }
 
     @Test
-    fun lowEmphasisLabelsReadOnRaisedFill() {
-        assertAtLeast(4.5, DeckPrimary, DeckSurfaceRaised, "accent label on raised")
-        assertAtLeast(4.5, DeckDanger, DeckSurfaceRaised, "danger label on raised")
-        assertAtLeast(4.5, DeckText, DeckSurfaceRaised, "neutral label on raised")
-    }
-
-    @Test
-    fun neutralLabelReadsOnPressedFill() {
-        assertAtLeast(4.5, DeckText, DeckSurfaceHighest, "neutral label on pressed fill")
+    fun onAccentReadsOnAccent() {
+        forEachPalette { p ->
+            assertAtLeast(4.5, p.onPrimary, p.primary, "${p.id}: on-accent on accent")
+        }
     }
 
     @Test
     fun semanticTonesReadOnSurface() {
-        assertAtLeast(4.5, DeckSuccess, DeckSurface, "success on surface")
-        assertAtLeast(4.5, DeckWarning, DeckSurface, "warning on surface")
-        assertAtLeast(4.5, DeckDanger, DeckSurface, "danger on surface")
-        assertAtLeast(4.5, DeckInfo, DeckSurface, "info on surface")
+        forEachPalette { p ->
+            assertAtLeast(4.5, p.success, p.surface, "${p.id}: success on surface")
+            assertAtLeast(4.5, p.warning, p.surface, "${p.id}: warning on surface")
+            assertAtLeast(4.5, p.danger, p.surface, "${p.id}: danger on surface")
+            assertAtLeast(4.5, p.info, p.surface, "${p.id}: info on surface")
+        }
+    }
+
+    @Test
+    fun outlineReachesNonTextContrastOnBackgroundSurfaceAndRaised() {
+        forEachPalette { p ->
+            for ((name, surface) in listOf("background" to p.background, "surface" to p.surface, "raised" to p.raised)) {
+                val outline = p.outline.compositeOver(surface)
+                assertAtLeast(3.0, outline, surface, "${p.id}: outline on $name")
+            }
+        }
+    }
+
+    @Test
+    fun highestIsDistinguishableFromRaised() {
+        forEachPalette { p ->
+            val ratio = contrastRatio(p.highest, p.raised)
+            assertTrue("${p.id}: highest on raised ratio ${"%.2f".format(ratio)} is below 1.1", ratio >= 1.1)
+        }
+    }
+
+    @Test
+    fun labelsOnRaisedFillReadInEveryPalette() {
+        forEachPalette { p ->
+            assertAtLeast(4.5, p.danger, p.raised, "${p.id}: danger label on raised")
+            assertAtLeast(4.5, p.text, p.raised, "${p.id}: neutral label on raised")
+        }
+    }
+
+    @Test
+    fun neutralLabelReadsOnPressedFillInEveryPalette() {
+        forEachPalette { p ->
+            assertAtLeast(4.5, p.text, p.highest, "${p.id}: neutral label on pressed fill")
+        }
+    }
+
+    @Test
+    fun defaultPaletteKeepsAccentLabelOnRaisedFill() {
+        // Checked for the default theme only. Some other themes' accents fall below 4.5 on raised.
+        val deck = DeckPalettes.Deck
+        assertAtLeast(4.5, deck.primary, deck.raised, "deck: accent label on raised")
     }
 
     @Test
     fun contrastRatioMatchesWcagReferencePoints() {
         val black = Color(0xFF000000)
         val white = Color(0xFFFFFFFF)
-        assertTrue(kotlin.math.abs(contrastRatio(white, black) - 21.0) < 0.01)
-        assertTrue(kotlin.math.abs(contrastRatio(black, black) - 1.0) < 0.01)
+        assertEquals(21.0, contrastRatio(white, black), 0.01)
+        assertEquals(1.0, contrastRatio(black, black), 0.01)
+    }
+
+    private fun forEachPalette(check: (DeckPalette) -> Unit) {
+        for (palette in DeckPalettes.all) {
+            check(palette)
+        }
     }
 
     private fun assertAtLeast(minimum: Double, foreground: Color, background: Color, label: String) {

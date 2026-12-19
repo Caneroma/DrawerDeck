@@ -1,54 +1,58 @@
 package com.rijhan.deck.ui.theme
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 
-private val DeckDarkColorScheme = darkColorScheme(
-    primary = DeckPrimary,
-    onPrimary = DeckOnPrimary,
-    primaryContainer = Color(0xFF2C3A1B),
-    onPrimaryContainer = Color(0xFFE6F9C4),
-    inversePrimary = Color(0xFF5C7A2E),
-    secondary = Color(0xFFD5D3C8),
-    onSecondary = DeckBackground,
-    secondaryContainer = DeckSurfaceHighest,
-    onSecondaryContainer = DeckText,
-    tertiary = DeckInfo,
-    onTertiary = DeckBackground,
-    tertiaryContainer = DeckSurfaceHighest,
-    onTertiaryContainer = DeckText,
-    background = DeckBackground,
-    onBackground = DeckText,
-    surface = DeckSurface,
-    onSurface = DeckText,
-    surfaceVariant = DeckSurfaceRaised,
-    onSurfaceVariant = DeckMuted,
-    surfaceTint = DeckPrimary,
-    inverseSurface = DeckText,
-    inverseOnSurface = DeckBackground,
-    error = DeckDanger,
-    onError = DeckBackground,
-    errorContainer = Color(0xFF3B1518),
-    onErrorContainer = Color(0xFFFFDAD6),
-    outline = Color(0xFF4A4C42),
-    outlineVariant = Color(0xFF2A2B25),
-    scrim = Color(0xFF000000),
-    surfaceBright = Color(0xFF30312A),
-    surfaceDim = DeckBackground,
-    surfaceContainerLowest = DeckSurfaceWell,
-    surfaceContainerLow = Color(0xFF11120F),
-    surfaceContainer = DeckSurface,
-    surfaceContainerHigh = Color(0xFF1A1B17),
-    surfaceContainerHighest = DeckSurfaceRaised,
+/** Builds the Material colour scheme for [palette]. Every theme is dark. */
+fun deckColorScheme(palette: DeckPalette): ColorScheme = darkColorScheme(
+    primary = palette.primary,
+    onPrimary = palette.onPrimary,
+    primaryContainer = palette.primaryContainer,
+    onPrimaryContainer = palette.onPrimaryContainer,
+    inversePrimary = palette.inversePrimary,
+    secondary = palette.secondary,
+    onSecondary = palette.background,
+    secondaryContainer = palette.highest,
+    onSecondaryContainer = palette.text,
+    tertiary = palette.info,
+    onTertiary = palette.background,
+    tertiaryContainer = palette.highest,
+    onTertiaryContainer = palette.text,
+    background = palette.background,
+    onBackground = palette.text,
+    surface = palette.surface,
+    onSurface = palette.text,
+    surfaceVariant = palette.raised,
+    onSurfaceVariant = palette.muted,
+    surfaceTint = palette.primary,
+    inverseSurface = palette.text,
+    inverseOnSurface = palette.background,
+    error = palette.danger,
+    onError = palette.background,
+    errorContainer = palette.errorContainer,
+    onErrorContainer = palette.onErrorContainer,
+    outline = palette.materialOutline,
+    outlineVariant = palette.materialOutlineVariant,
+    scrim = Color.Black,
+    surfaceBright = palette.surfaceBright,
+    surfaceDim = palette.background,
+    surfaceContainerLowest = palette.well,
+    surfaceContainerLow = palette.surfaceContainerLow,
+    surfaceContainer = palette.surface,
+    surfaceContainerHigh = palette.surfaceContainerHigh,
+    surfaceContainerHighest = palette.raised,
 )
 
 @Composable
 fun DeckTheme(content: @Composable () -> Unit) {
-    // Fixed dark instrument theme: no dynamic color.
+    // Fixed dark instrument themes: no dynamic color, no light mode.
+    val palette = DeckPaletteState.current
     MaterialTheme(
-        colorScheme = DeckDarkColorScheme,
+        colorScheme = remember(palette) { deckColorScheme(palette) },
         typography = DeckTypography,
         content = content,
     )
