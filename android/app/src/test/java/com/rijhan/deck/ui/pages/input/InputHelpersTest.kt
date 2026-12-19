@@ -103,6 +103,28 @@ class InputHelpersTest {
     }
 
     @Test
+    fun scrollRemainderDoesNotLeakIntoMove() {
+        val acc = PointerAccumulator()
+        assertEquals(0 to 0, acc.addScroll(0f, 35f, 40f))
+        assertEquals(0 to 1, acc.addMove(0f, 1f))
+        assertEquals(0 to 0, acc.addMove(0f, 0f))
+
+        val neg = PointerAccumulator()
+        assertEquals(0 to 0, neg.addScroll(0f, -35f, 40f))
+        assertEquals(2 to 0, neg.addMove(2f, 0f))
+        assertEquals(0 to 0, neg.addMove(0f, 0f))
+    }
+
+    @Test
+    fun moveRemainderDoesNotLeakIntoScroll() {
+        val acc = PointerAccumulator()
+        assertEquals(0 to 0, acc.addMove(0.5f, -0.5f))
+        assertEquals(0 to 1, acc.addScroll(0f, -40f, 40f))
+        assertEquals(0 to 0, acc.addMove(0f, 0f))
+        assertEquals(1 to -1, acc.addMove(0.5f, -0.5f))
+    }
+
+    @Test
     fun resetClearsBothAccumulators() {
         val acc = PointerAccumulator()
         acc.addMove(0.5f, -0.5f)

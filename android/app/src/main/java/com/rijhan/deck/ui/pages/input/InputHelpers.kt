@@ -10,39 +10,41 @@ import com.rijhan.deck.proto.Modifier
  * is dropped and resets the affected axis accumulator.
  */
 class PointerAccumulator {
-    private var accX = 0.0
-    private var accY = 0.0
+    private var moveX = 0.0
+    private var moveY = 0.0
+    private var scrollX = 0.0
+    private var scrollY = 0.0
 
     fun addMove(dxPx: Float, dyPx: Float): Pair<Int, Int> {
         val dx = if (dxPx.isFinite()) dxPx.toDouble() else 0.0
         val dy = if (dyPx.isFinite()) dyPx.toDouble() else 0.0
-        accX += dx
-        accY += dy
+        moveX += dx
+        moveY += dy
 
-        val rawX = accX.toInt()
+        val rawX = moveX.toInt()
         val outX: Int
         if (rawX > MAX_MOVE) {
             outX = MAX_MOVE
-            accX = 0.0
+            moveX = 0.0
         } else if (rawX < -MAX_MOVE) {
             outX = -MAX_MOVE
-            accX = 0.0
+            moveX = 0.0
         } else {
             outX = rawX
-            accX -= outX
+            moveX -= outX
         }
 
-        val rawY = accY.toInt()
+        val rawY = moveY.toInt()
         val outY: Int
         if (rawY > MAX_MOVE) {
             outY = MAX_MOVE
-            accY = 0.0
+            moveY = 0.0
         } else if (rawY < -MAX_MOVE) {
             outY = -MAX_MOVE
-            accY = 0.0
+            moveY = 0.0
         } else {
             outY = rawY
-            accY -= outY
+            moveY -= outY
         }
 
         return outX to outY
@@ -53,41 +55,43 @@ class PointerAccumulator {
             return 0 to 0
         }
         val notch = notchPx.toDouble()
-        accX += dxPx.toDouble()
-        accY += dyPx.toDouble()
+        scrollX += dxPx.toDouble()
+        scrollY += dyPx.toDouble()
 
-        val rawX = (-(accX / notch)).toInt()
+        val rawX = (-(scrollX / notch)).toInt()
         val outX: Int
         if (rawX > MAX_SCROLL) {
             outX = MAX_SCROLL
-            accX = 0.0
+            scrollX = 0.0
         } else if (rawX < -MAX_SCROLL) {
             outX = -MAX_SCROLL
-            accX = 0.0
+            scrollX = 0.0
         } else {
             outX = rawX
-            accX += outX * notch
+            scrollX += outX * notch
         }
 
-        val rawY = (-(accY / notch)).toInt()
+        val rawY = (-(scrollY / notch)).toInt()
         val outY: Int
         if (rawY > MAX_SCROLL) {
             outY = MAX_SCROLL
-            accY = 0.0
+            scrollY = 0.0
         } else if (rawY < -MAX_SCROLL) {
             outY = -MAX_SCROLL
-            accY = 0.0
+            scrollY = 0.0
         } else {
             outY = rawY
-            accY += outY * notch
+            scrollY += outY * notch
         }
 
         return outX to outY
     }
 
     fun reset() {
-        accX = 0.0
-        accY = 0.0
+        moveX = 0.0
+        moveY = 0.0
+        scrollX = 0.0
+        scrollY = 0.0
     }
 
     private companion object {
