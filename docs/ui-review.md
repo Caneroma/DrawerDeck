@@ -156,10 +156,25 @@ Macros are a grid of square keys, sized by `macroGridSpec`:
 
 ### Desktop window
 
-- One centred column, at most 680 dp wide, with 16 dp margins. The window starts at 560x840 and its
-  minimum size is 460x660.
-- Cards are 18 dp radius with a hairline border. The Checks card, the pairing request card (amber
-  edge), the paired devices card and the settings card are stacked in that order.
+- The window starts at 1120x700 and its minimum size is 880x560. From 860 px wide it uses two columns
+  (see the wide layout below). Below 860 px it falls back to one centred column, at most 680 dp wide,
+  with 16 dp margins, with the cards stacked in the order pairing request (when one is waiting),
+  Checks, pairing, paired devices and settings.
+- Cards are 18 dp radius with a hairline border.
+
+#### Wide layout (two columns)
+
+- Left column, scrolling on its own: the brand header with the status pill, host name, status row and
+  mode chip, then the Checks card, the Settings card and the paired devices card.
+- Right column, scrolling on its own: the pairing request card when one is waiting (amber edge, same
+  buttons, scrolled into view), then the Pair a phone card. The QR code is the largest element. It is
+  sized to the largest whole-module square that fits the column, at most 12 px per module, on a white
+  tile with a 4-module quiet zone. From 560 px of column width the three steps and the link well sit
+  beside the QR; below that they sit under it.
+- Footer across the full width: the closing or background note on the left and Quit Deck Host on the
+  right. The starting and error cards are centred, 640 px wide at most.
+- Column widths: the left column is 40 percent of the row, kept between 340 and 460 px, with a 20 px
+  gap and 20 px outer padding. The pure rules live in `crates/desktop/src/layout.rs` and are unit tested.
 - Pill buttons. Primary buttons are lime (Approve, Copy link, Fix and Retry). Quiet buttons are outlined.
   Danger buttons are outlined in red (Deny and the confirm step of Remove).
 - Mode chip, in the sans face so it fits in one line.
@@ -196,6 +211,9 @@ Desktop:
   now wraps and uses the sans face.
 - Not captured: the settings card and the paired devices card with Remove. The Fix flow was not run
   on a real polkit prompt.
+- Task 18 captures under Xvfb in an Arch container, dev mode with a loopback bind: 1120x700 (default),
+  880x560 (minimum), 1600x900, 560x840 (narrow fallback) and the wide error card. The pending pairing
+  request card in the wide layout was not captured; no simulated request was made.
 - Not verified: rendering on a real desktop session, DPI scaling, and Windows.
 
 Reduced motion was not reviewed in this pass. Do not claim it is handled until it is checked.

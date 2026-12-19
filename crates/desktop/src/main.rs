@@ -8,6 +8,9 @@ mod checks;
 mod devices_card;
 mod helpers;
 mod host;
+mod layout;
+mod left_column;
+mod right_column;
 mod settings;
 mod settings_card;
 mod theme;
@@ -193,8 +196,8 @@ fn main() {
         viewport: egui::ViewportBuilder::default()
             .with_title("Deck Host")
             .with_app_id("deck-host")
-            .with_inner_size([560.0, 840.0])
-            .with_min_inner_size([460.0, 660.0])
+            .with_inner_size([1120.0, 700.0])
+            .with_min_inner_size([880.0, 560.0])
             .with_resizable(true)
             .with_icon(Arc::new(make_icon())),
         centered: true,

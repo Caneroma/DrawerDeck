@@ -19,6 +19,8 @@ pub const QR_QUIET_ZONE: u32 = 4;
 pub const QR_OUTER_PAD: u32 = 8;
 /// Upper bound for the QR target size, so it stays crisp and dominant.
 pub const QR_MAX_TARGET_PX: f32 = 340.0;
+/// Largest module size in the wide window, in logical pixels per module.
+pub const QR_MAX_CELL_PX: u32 = 12;
 
 /// Human-readable label for a requested scope, matching the CLI panel wording.
 pub fn scope_label(scope: Scope) -> &'static str {
@@ -272,13 +274,24 @@ pub struct QrLayout {
 /// `available_width`, caps at `QR_MAX_TARGET_PX`, and never drops below one
 /// pixel per module while there is room.
 pub fn plan_qr_layout(matrix_modules: usize, available_width: f32) -> QrLayout {
-    let cells = matrix_modules as u32 + 2 * QR_QUIET_ZONE;
     let available = available_width.max(64.0);
     let target = available.min(QR_MAX_TARGET_PX);
+    fit_qr_layout(matrix_modules, available, target, u32::MAX)
+}
+
+/// Pick the largest integer cell size whose whole square (tile, padding and
+/// quiet zone included) is at most `max_side` pixels. Modules are capped at
+/// `QR_MAX_CELL_PX` and never drop below one pixel.
+pub fn plan_qr_within(matrix_modules: usize, max_side: f32) -> QrLayout {
+    fit_qr_layout(matrix_modules, max_side, max_side, QR_MAX_CELL_PX)
+}
+
+fn fit_qr_layout(matrix_modules: usize, limit: f32, target: f32, max_cell_px: u32) -> QrLayout {
+    let cells = matrix_modules as u32 + 2 * QR_QUIET_ZONE;
     let fit = (target - 2.0 * QR_OUTER_PAD as f32) / cells as f32;
-    let mut cell_px = (fit.floor() as i64).max(1) as u32;
+    let mut cell_px = (fit.floor() as i64).clamp(1, i64::from(max_cell_px)) as u32;
     let mut outer_px = cells * cell_px + 2 * QR_OUTER_PAD;
-    while outer_px as f32 > available && cell_px > 1 {
+    while outer_px as f32 > limit && cell_px > 1 {
         cell_px -= 1;
         outer_px = cells * cell_px + 2 * QR_OUTER_PAD;
     }

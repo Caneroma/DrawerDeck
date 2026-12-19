@@ -3,6 +3,9 @@
 //! The GUI only polls `std::sync::mpsc` channels and paints; all host work
 //! happens on the background runtime thread owned by `HostRuntime`. Health
 //! checks and the Linux fix run on their own threads through `ChecksCard`.
+//!
+//! This file owns the state and the layout choice. The cards are drawn by
+//! `left_column`, `right_column`, `checks`, `devices_card` and `settings_card`.
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -10,25 +13,22 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, Key, KeyboardShortcut, Layout, Margin, Modifiers, Rect,
-    RichText, Sense, Stroke, ViewportCommand, pos2, vec2,
+    self, Align, Key, KeyboardShortcut, Layout, Margin, Modifiers, Rect, RichText, Sense, Stroke,
+    UiBuilder, ViewportCommand, pos2, vec2,
 };
 
 use crate::checks::ChecksCard;
-use crate::devices_card::{self, DeviceAction, DevicesState, RemovalState};
-use crate::helpers::{
-    QrLayout, QrMatrix, access_labels, load_paired_devices, mode_label, plan_qr_layout,
-};
+use crate::devices_card::{DeviceAction, DevicesState, RemovalState};
+use crate::helpers::{QrMatrix, load_paired_devices};
 use crate::host::{HostEvent, HostInfo, HostRuntime, LaunchConfig, UiApproval};
+use crate::layout::{COLUMN_GAP, LayoutMode, column_widths, layout_mode};
+use crate::left_column::{self, LeftColumn};
+use crate::right_column::{self, ApprovalDisplay, PairingLayout, PairingView};
 use crate::settings_card::SettingsCard;
-use crate::theme::{
-    self, AMBER, AMBER_EDGE, AMBER_WASH, BODY, CREAM, DANGER, DANGER_EDGE, INK, LIME, MUTED, WELL,
-    display,
-};
+use crate::theme::{self, BODY, CREAM, DANGER, DANGER_EDGE, INK, LIME, MUTED, display};
 use crate::widgets::{
-    Tone, brand_mark, card, detail_row, loopback_banner, micro_label, mode_chip, muted_wrapped,
-    pill_button, remaining_column, section_title, status_dot, status_pill, step_row, well_text,
-    well_text_selectable,
+    Tone, card, detail_row, muted_wrapped, pill_button, remaining_column, section_title,
+    status_dot, well_text_selectable,
 };
 
 const REPAINT_INTERVAL: Duration = Duration::from_millis(150);
@@ -38,11 +38,15 @@ const PAIRED_FEEDBACK_DURATION: Duration = Duration::from_secs(6);
 const REMOVED_FEEDBACK_DURATION: Duration = Duration::from_secs(4);
 const CONTENT_MAX_WIDTH: f32 = 680.0;
 const OUTER_MARGIN: i8 = 16;
+/// Outer padding of the wide window, matching the gap between its columns.
+const WIDE_OUTER_MARGIN: i8 = 20;
+/// Widest starting or error card in the wide window.
+const WIDE_CENTRED_MAX_WIDTH: f32 = 640.0;
 const BACKGROUND_NOTE: &str =
     "Deck Host keeps running in the background. Quit from here to stop it.";
 const STOPS_ON_CLOSE_NOTE: &str = "Closing this window stops the host.";
 
-enum Screen {
+pub(crate) enum Screen {
     Starting,
     Running(HostInfo),
     Error { message: String },
@@ -363,86 +367,67 @@ impl DeckApp {
         }
     }
 
-    fn header(&self, ui: &mut egui::Ui) {
-        let (pill_label, pill_dot, status_word, status_word_color) = match &self.screen {
-            Screen::Starting => ("Starting", AMBER, "Starting…", AMBER),
-            Screen::Running(_) => ("Running", LIME, "Running", CREAM),
-            Screen::Error { .. } => ("Stopped", DANGER, "Not running", DANGER),
-        };
-        let host_name = match &self.screen {
-            Screen::Running(info) => info.host_name.as_str(),
-            _ => "Deck Host",
-        };
+    /// The pairing link and its QR matrix. `ensure_qr` runs first every frame,
+    /// so the cache always matches the current link.
+    fn pairing_code(&self) -> Option<(&str, &Result<QrMatrix, String>)> {
+        let uri = self.uri.as_deref()?;
+        let (cached, matrix) = self.qr_cache.as_ref()?;
+        (cached.as_str() == uri).then_some((uri, matrix))
+    }
 
-        ui.horizontal(|ui| {
-            brand_mark(ui);
-            ui.add_space(2.0);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 1.0;
-                ui.add_space(3.0);
-                let brand_label = micro_label(ui, "DECK HOST", MUTED);
-                if let Screen::Running(info) = &self.screen {
-                    brand_label.on_hover_text(format!(
-                        "Host id: {}\nSHA-256 fingerprint: {}",
-                        info.host_id, info.fingerprint
-                    ));
-                }
-                ui.label(
-                    RichText::new("Connect your phone to this PC")
-                        .size(12.5)
-                        .color(MUTED),
-                );
-            });
-            ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
-                ui.add_space(4.0);
-                status_pill(ui, pill_label, pill_dot, CREAM);
-            });
-        });
-        ui.add_space(8.0);
-        ui.add(egui::Label::new(RichText::new(host_name).font(display(30.0)).color(CREAM)).wrap());
-        ui.add_space(4.0);
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            status_dot(ui, pill_dot, 4.0);
-            ui.label(
-                RichText::new(status_word)
-                    .size(13.5)
-                    .color(status_word_color),
-            );
-            if let Screen::Running(info) = &self.screen
-                && let Some(primary) = info.addresses.first()
-            {
-                ui.label(
-                    RichText::new(primary)
-                        .font(egui::FontId::new(13.0, egui::FontFamily::Monospace))
-                        .color(CREAM),
-                );
-                if info.addresses.len() > 1 {
-                    ui.label(
-                        RichText::new(format!("+{} more", info.addresses.len() - 1))
-                            .size(12.5)
-                            .color(MUTED),
-                    );
-                }
-            }
-        });
-        let (mode, dev) = match &self.screen {
-            Screen::Running(info) => (Some(info.mode_label.as_str()), info.dev),
-            Screen::Starting if self.launch.dev => (Some(mode_label(true)), true),
-            _ => (None, self.launch.dev),
-        };
-        if let Some(mode) = mode {
-            ui.add_space(8.0);
-            mode_chip(ui, mode, if dev { AMBER } else { LIME });
+    fn copy_link(&mut self, ctx: &egui::Context) {
+        if let Some(uri) = self.uri.clone() {
+            ctx.copy_text(uri);
+            self.copied_at = Some(Instant::now());
         }
     }
 
-    fn render_content(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        // The centering wrapper zeroes horizontal item spacing only for its
-        // own layout; restore the normal gap for cards and rows inside.
+    fn footer_note(&self) -> Option<&'static str> {
+        if !self.settings.keep_running_on_close() {
+            Some(STOPS_ON_CLOSE_NOTE)
+        } else if self.background_note_shown {
+            Some(BACKGROUND_NOTE)
+        } else {
+            None
+        }
+    }
+
+    /// Draws the pairing request for the front request, if one is waiting, and
+    /// applies the decision.
+    fn approval_slot(&mut self, ui: &mut egui::Ui) {
+        let Some(front) = self.pending.front() else {
+            return;
+        };
+        let display = ApprovalDisplay {
+            device_name: front.device_name.clone(),
+            address: front.address.clone(),
+            scopes: front.scopes.clone(),
+        };
+        let more_waiting = self.pending.len().saturating_sub(1);
+        let decision =
+            right_column::approval(ui, &display, more_waiting, &mut self.scroll_to_approval);
+        if let Some(decision) = decision {
+            self.respond_approval(decision);
+        }
+    }
+
+    fn apply_device_action(&mut self, action: DeviceAction) {
+        match action {
+            DeviceAction::None => {}
+            DeviceAction::Ask(id) => {
+                self.removal.pending = Some(id);
+                self.removal.error = None;
+            }
+            DeviceAction::Cancel => self.removal.pending = None,
+            DeviceAction::Remove(id) => self.remove_device(&id),
+        }
+    }
+
+    /// Header, then the state's body: the starting card, the running cards in
+    /// narrow order, or the error card.
+    fn render_screen(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.spacing_mut().item_spacing.x = 8.0;
-        self.ensure_qr();
-        self.header(ui);
+        left_column::header(ui, &self.screen, self.launch.dev);
         ui.add_space(14.0);
         match &self.screen {
             Screen::Starting => {
@@ -458,19 +443,19 @@ impl DeckApp {
                 self.render_error(ui, &message, ctx);
             }
         }
+    }
+
+    /// Narrow window: the whole screen in one centred column.
+    fn render_content(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        self.render_screen(ui, ctx);
         ui.add_space(10.0);
         self.footer(ui, ctx);
         ui.add_space(4.0);
     }
 
+    /// Narrow footer: Quit centred, with the closing note under it.
     fn footer(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let note = if !self.settings.keep_running_on_close() {
-            Some(STOPS_ON_CLOSE_NOTE)
-        } else if self.background_note_shown {
-            Some(BACKGROUND_NOTE)
-        } else {
-            None
-        };
+        let note = self.footer_note();
         let mut quit = false;
         ui.vertical_centered(|ui| {
             if pill_button(ui, "Quit Deck Host", Tone::Quiet, vec2(184.0, 40.0)).clicked() {
@@ -480,6 +465,25 @@ impl DeckApp {
                 ui.add_space(6.0);
                 ui.label(RichText::new(note).size(12.0).color(MUTED));
             }
+        });
+        if quit {
+            self.request_quit(ctx);
+        }
+    }
+
+    /// Wide window footer: the note on the left, Quit on the right.
+    fn footer_wide(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let note = self.footer_note();
+        let mut quit = false;
+        ui.horizontal(|ui| {
+            if let Some(note) = note {
+                ui.label(RichText::new(note).size(12.0).color(MUTED));
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if pill_button(ui, "Quit Deck Host", Tone::Quiet, vec2(184.0, 40.0)).clicked() {
+                    quit = true;
+                }
+            });
         });
         if quit {
             self.request_quit(ctx);
@@ -512,135 +516,26 @@ impl DeckApp {
         });
     }
 
+    /// Narrow running body: approval, Checks, pairing, paired devices, settings.
     fn render_running(&mut self, ui: &mut egui::Ui, info: &HostInfo, ctx: &egui::Context) {
-        if let Some(front) = self.pending.front() {
-            let display = ApprovalDisplay {
-                device_name: front.device_name.clone(),
-                address: front.address.clone(),
-                scopes: front.scopes.clone(),
-            };
-            let more_waiting = self.pending.len().saturating_sub(1);
-            let (decision, card_rect) = approval_card(ui, &display, more_waiting);
-            if self.scroll_to_approval {
-                ui.scroll_to_rect(card_rect, Some(Align::TOP));
-                self.scroll_to_approval = false;
-            }
-            if let Some(decision) = decision {
-                self.respond_approval(decision);
-            }
-        }
+        self.approval_slot(ui);
         self.checks.show(ui, true);
-        self.pairing_card(ui, info, ctx);
+        let view = PairingView {
+            info,
+            code: self.pairing_code(),
+            copied: self.copied_at.is_some(),
+        };
+        if right_column::pairing_card(ui, view, PairingLayout::Stacked) {
+            self.copy_link(ctx);
+        }
         self.devices_card(ui);
         self.settings.show(ui);
     }
 
-    fn pairing_card(&mut self, ui: &mut egui::Ui, info: &HostInfo, ctx: &egui::Context) {
-        let Some(uri) = self.uri.clone() else {
-            card().show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                section_title(ui, "Pair a phone");
-                muted_wrapped(ui, "Generating a fresh pairing code…");
-            });
-            return;
-        };
-        let matrix = self
-            .qr_cache
-            .as_ref()
-            .and_then(|(cached, result)| (cached == &uri).then(|| result.clone()))
-            .unwrap_or_else(|| QrMatrix::from_uri(&uri));
-        let copied = self.copied_at.is_some();
-        let mut copy_clicked = false;
-
-        card().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                section_title(ui, "Pair a phone");
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(
-                        RichText::new(format!("Code refreshes every {}s", info.refresh_secs))
-                            .size(12.0)
-                            .color(MUTED),
-                    );
-                });
-            });
-
-            if info.bind_is_loopback {
-                loopback_banner(ui);
-            } else if !info.dev {
-                muted_wrapped(
-                    ui,
-                    &format!(
-                        "Use the same Wi-Fi/LAN as your phone. Allow TCP {} on private networks if your firewall asks.",
-                        info.port
-                    ),
-                );
-            }
-
-            ui.add_space(6.0);
-            match &matrix {
-                Ok(matrix) => {
-                    let avail = ui.available_width();
-                    let layout = plan_qr_layout(matrix.size(), avail);
-                    let side = layout.outer_px as f32;
-                    let (row_rect, _) = ui.allocate_exact_size(vec2(avail, side), Sense::hover());
-                    let qr_rect = Rect::from_center_size(row_rect.center(), vec2(side, side));
-                    paint_qr(ui.painter(), qr_rect, matrix, &layout);
-                }
-                Err(error) => {
-                    well_text(
-                        ui,
-                        &format!("Couldn't render the pairing QR code: {error}"),
-                        DANGER,
-                    );
-                }
-            }
-
-            ui.add_space(10.0);
-            step_row(ui, 1, "Open Deck on your phone and tap Scan QR on PC.");
-            step_row(ui, 2, "Scan this code, or copy and paste the pairing link below.");
-            step_row(ui, 3, "Approve the pairing request that appears in this window.");
-
-            ui.add_space(10.0);
-            well_text_selectable(ui, &uri, BODY);
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                let label = if copied { "Copied" } else { "Copy link" };
-                if pill_button(ui, label, Tone::Primary, vec2(136.0, 40.0)).clicked() {
-                    copy_clicked = true;
-                }
-                if copied {
-                    ui.label(RichText::new("Pairing link copied to clipboard").size(12.5).color(MUTED));
-                }
-            });
-            ui.add_space(4.0);
-            muted_wrapped(
-                ui,
-                &format!(
-                    "A fresh code appears automatically every {} seconds (each code is valid for {} seconds). Each code is single-use.",
-                    info.refresh_secs, info.ttl_secs
-                ),
-            );
-        });
-
-        if copy_clicked {
-            ctx.copy_text(uri);
-            self.copied_at = Some(Instant::now());
-        }
-    }
-
     fn devices_card(&mut self, ui: &mut egui::Ui) {
         let just_paired = self.just_paired.as_ref().map(|(name, _)| name.as_str());
-        let action = devices_card::show(ui, &self.devices, &self.removal, just_paired);
-        match action {
-            DeviceAction::None => {}
-            DeviceAction::Ask(id) => {
-                self.removal.pending = Some(id);
-                self.removal.error = None;
-            }
-            DeviceAction::Cancel => self.removal.pending = None,
-            DeviceAction::Remove(id) => self.remove_device(&id),
-        }
+        let action = crate::devices_card::show(ui, &self.devices, &self.removal, just_paired);
+        self.apply_device_action(action);
     }
 
     fn render_error(&mut self, ui: &mut egui::Ui, message: &str, ctx: &egui::Context) {
@@ -680,18 +575,10 @@ impl DeckApp {
             self.request_quit(ctx);
         }
     }
-}
 
-impl eframe::App for DeckApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let ctx = ui.ctx().clone();
-        self.poll(&ctx);
-        self.handle_window_events(&ctx);
-        // Poll timers a few times per second so refreshed QR codes, approval
-        // requests, and the paired-device list show up promptly without a
-        // busy loop.
-        ctx.request_repaint_after(REPAINT_INTERVAL);
-
+    /// Narrow layout: the single scrolling column that has been the window since
+    /// the first release.
+    fn show_narrow(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let panel_frame = egui::Frame::NONE
             .fill(INK)
             .inner_margin(Margin::same(OUTER_MARGIN));
@@ -704,19 +591,149 @@ impl eframe::App for DeckApp {
                         egui::containers::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
                     )
                     .show(ui, |ui| {
-                        let content_w = ui.available_width().min(CONTENT_MAX_WIDTH);
-                        ui.with_layout(Layout::top_down(Align::Center), |ui| {
-                            ui.allocate_ui_with_layout(
-                                vec2(content_w, 0.0),
-                                Layout::top_down(Align::LEFT),
-                                |ui| {
-                                    ui.set_width(content_w);
-                                    self.render_content(ui, &ctx);
-                                },
-                            );
+                        centred_column(ui, CONTENT_MAX_WIDTH, |ui| {
+                            self.render_content(ui, ctx);
                         });
                     });
             });
+    }
+
+    /// Wide layout: the footer spans the window, and the body is two columns when
+    /// the host runs, or one centred card when it is starting or has failed.
+    fn show_wide(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let footer_frame = egui::Frame::NONE
+            .fill(INK)
+            .inner_margin(Margin::symmetric(WIDE_OUTER_MARGIN, 12));
+        egui::Panel::bottom("deck_footer")
+            .frame(footer_frame)
+            .show_separator_line(false)
+            .show(ui, |ui| self.footer_wide(ui, ctx));
+
+        let panel_frame = egui::Frame::NONE
+            .fill(INK)
+            .inner_margin(Margin::same(WIDE_OUTER_MARGIN));
+        egui::CentralPanel::default()
+            .frame(panel_frame)
+            .show(ui, |ui| match &self.screen {
+                Screen::Running(info) => {
+                    let info = info.clone();
+                    self.wide_columns(ui, ctx, &info);
+                }
+                _ => self.wide_centred(ui, ctx),
+            });
+    }
+
+    /// Starting and error states in the wide window: one card column, centred.
+    fn wide_centred(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .scroll_bar_visibility(
+                egui::containers::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+            )
+            .show(ui, |ui| {
+                centred_column(ui, WIDE_CENTRED_MAX_WIDTH, |ui| {
+                    self.render_screen(ui, ctx);
+                });
+            });
+    }
+
+    /// Running state in the wide window. Left: controls and status. Right:
+    /// pairing. Each column scrolls on its own.
+    fn wide_columns(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, info: &HostInfo) {
+        let rect = ui.max_rect();
+        ui.allocate_rect(rect, Sense::hover());
+        let (left_width, right_width) = column_widths(rect.width(), COLUMN_GAP);
+        let left_rect = Rect::from_min_size(rect.min, vec2(left_width, rect.height()));
+        let right_rect = Rect::from_min_size(
+            pos2(rect.min.x + left_width + COLUMN_GAP, rect.min.y),
+            vec2(right_width, rect.height()),
+        );
+        let viewport_height = rect.height();
+
+        let mut left = ui.new_child(
+            UiBuilder::new()
+                .id_salt("wide_left_column")
+                .max_rect(left_rect),
+        );
+        let just_paired = self.just_paired.as_ref().map(|(name, _)| name.as_str());
+        let device_action = egui::ScrollArea::vertical()
+            .id_salt("wide_left_scroll")
+            .auto_shrink([false, false])
+            .scroll_bar_visibility(
+                egui::containers::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+            )
+            .show(&mut left, |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                left_column::show(
+                    ui,
+                    LeftColumn {
+                        screen: &self.screen,
+                        launch_dev: self.launch.dev,
+                        checks: &mut self.checks,
+                        settings: &mut self.settings,
+                        devices: &self.devices,
+                        removal: &self.removal,
+                        just_paired,
+                    },
+                )
+            })
+            .inner;
+        self.apply_device_action(device_action);
+
+        let mut right = ui.new_child(
+            UiBuilder::new()
+                .id_salt("wide_right_column")
+                .max_rect(right_rect),
+        );
+        let copy_clicked = egui::ScrollArea::vertical()
+            .id_salt("wide_right_scroll")
+            .auto_shrink([false, false])
+            .scroll_bar_visibility(
+                egui::containers::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+            )
+            .show(&mut right, |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                self.approval_slot(ui);
+                let view = PairingView {
+                    info,
+                    code: self.pairing_code(),
+                    copied: self.copied_at.is_some(),
+                };
+                right_column::pairing_card(ui, view, PairingLayout::Wide { viewport_height })
+            })
+            .inner;
+        if copy_clicked {
+            self.copy_link(ctx);
+        }
+    }
+}
+
+/// Centres a column of at most `max_width` pixels inside the available width.
+fn centred_column(ui: &mut egui::Ui, max_width: f32, add_contents: impl FnOnce(&mut egui::Ui)) {
+    let content_w = ui.available_width().min(max_width);
+    ui.with_layout(Layout::top_down(Align::Center), |ui| {
+        ui.allocate_ui_with_layout(vec2(content_w, 0.0), Layout::top_down(Align::LEFT), |ui| {
+            ui.set_width(content_w);
+            add_contents(ui);
+        });
+    });
+}
+
+impl eframe::App for DeckApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.poll(&ctx);
+        self.handle_window_events(&ctx);
+        // Poll timers a few times per second so refreshed QR codes, approval
+        // requests, and the paired-device list show up promptly without a
+        // busy loop.
+        ctx.request_repaint_after(REPAINT_INTERVAL);
+        self.ensure_qr();
+
+        match layout_mode(ui.available_width()) {
+            LayoutMode::Narrow => self.show_narrow(ui, &ctx),
+            LayoutMode::Wide => self.show_wide(ui, &ctx),
+        }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
@@ -727,141 +744,5 @@ impl eframe::App for DeckApp {
 impl Drop for DeckApp {
     fn drop(&mut self) {
         self.shutdown_host();
-    }
-}
-
-struct ApprovalDisplay {
-    device_name: String,
-    address: String,
-    scopes: Vec<deck_protocol::Scope>,
-}
-
-/// Draw the pairing request card. Returns `Some(true)` for Approve and
-/// `Some(false)` for Deny; never decides on its own.
-fn approval_card(
-    ui: &mut egui::Ui,
-    approval: &ApprovalDisplay,
-    more_waiting: usize,
-) -> (Option<bool>, Rect) {
-    let mut decision = None;
-    let response = egui::Frame::NONE
-        .fill(AMBER_WASH)
-        .stroke(Stroke::new(1.5, AMBER))
-        .corner_radius(CornerRadius::same(18))
-        .inner_margin(Margin::same(20))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                status_dot(ui, AMBER, 4.0);
-                micro_label(ui, "PAIRING REQUEST", AMBER);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(RichText::new("Waiting for your decision").size(12.5).color(AMBER));
-                });
-            });
-            ui.add_space(4.0);
-            ui.add(egui::Label::new(RichText::new("Pairing request").font(display(22.0)).color(CREAM)).wrap());
-            ui.add_space(8.0);
-
-            detail_row(ui, "Device", |ui| {
-                ui.add(
-                    egui::Label::new(RichText::new(&approval.device_name).size(14.0).color(CREAM))
-                        .wrap(),
-                );
-            });
-            detail_row(ui, "Address", |ui| {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(&approval.address)
-                            .monospace()
-                            .size(12.5)
-                            .color(CREAM),
-                    )
-                    .wrap(),
-                );
-            });
-            detail_row(ui, "Access", |ui| {
-                ui.spacing_mut().item_spacing.y = 4.0;
-                for label in access_labels(&approval.scopes) {
-                    ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
-                        status_dot(ui, BODY, 3.0);
-                        ui.label(RichText::new(label).size(13.5).color(CREAM));
-                    });
-                }
-            });
-
-            ui.add_space(12.0);
-            egui::Frame::NONE
-                .fill(WELL)
-                .stroke(Stroke::new(1.0, AMBER_EDGE))
-                .corner_radius(CornerRadius::same(12))
-                .inner_margin(Margin::same(12))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = 10.0;
-                        ui.vertical(|ui| {
-                            ui.add_space(5.0);
-                            status_dot(ui, AMBER, 3.5);
-                        });
-                        remaining_column(ui, |ui| {
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(
-                                        "Only approve if you just scanned or pasted a pairing code from this PC.",
-                                    )
-                                    .size(13.0)
-                                    .color(CREAM),
-                                )
-                                .wrap(),
-                            );
-                        });
-                    });
-                });
-
-            ui.add_space(12.0);
-            let avail = ui.available_width();
-            let gap = 10.0;
-            let button_w = ((avail - gap) * 0.5).max(110.0);
-            let button_size = vec2(button_w, 46.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                if pill_button(ui, "Approve", Tone::Primary, button_size).clicked() {
-                    decision = Some(true);
-                }
-                if pill_button(ui, "Deny", Tone::Danger, button_size).clicked() {
-                    decision = Some(false);
-                }
-            });
-            if more_waiting > 0 {
-                let label = if more_waiting == 1 {
-                    "1 more request is waiting.".to_string()
-                } else {
-                    format!("{more_waiting} more requests are waiting.")
-                };
-                ui.add_space(4.0);
-                ui.label(RichText::new(label).size(12.5).color(MUTED));
-            }
-        });
-    (decision, response.response.rect)
-}
-
-fn paint_qr(painter: &egui::Painter, rect: Rect, matrix: &QrMatrix, layout: &QrLayout) {
-    // Snap the white tile and every module run to whole logical pixels so
-    // modules stay crisp; the quiet zone is at least QR_QUIET_ZONE modules.
-    let origin = pos2(rect.min.x.round(), rect.min.y.round());
-    let outer = layout.outer_px as f32;
-    painter.rect_filled(
-        Rect::from_min_size(origin, vec2(outer, outer)),
-        CornerRadius::same(12),
-        Color32::WHITE,
-    );
-    let cell = layout.cell_px as f32;
-    let inset = (layout.pad_px + layout.quiet_px) as f32;
-    let module_origin = origin + vec2(inset, inset);
-    for run in matrix.row_runs() {
-        let min = module_origin + vec2(run.col as f32 * cell, run.row as f32 * cell);
-        let rect = Rect::from_min_size(min, vec2(run.len as f32 * cell, cell));
-        painter.rect_filled(rect, CornerRadius::ZERO, Color32::BLACK);
     }
 }
