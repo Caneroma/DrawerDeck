@@ -27,6 +27,19 @@ fun rememberDeckLayout(): DeckLayout {
     }
 }
 
-/** True when every tab label fits in one row without horizontal scrolling. */
+/**
+ * True when tabs with these widths fit in one row without horizontal scrolling.
+ * Tabs are drawn with equal weight, so the widest slot decides the fit.
+ */
 fun tabsFitSideBySide(requiredPx: List<Int>, availablePx: Int): Boolean =
     requiredPx.sum() <= availablePx
+
+/**
+ * Horizontal scroll offset that centres the tab starting at [tabStartPx] inside
+ * a viewport of [viewportPx], clamped to the scrollable range of [contentPx].
+ */
+fun tabScrollTarget(tabStartPx: Int, tabWidthPx: Int, viewportPx: Int, contentPx: Int): Int {
+    val maxScroll = (contentPx - viewportPx).coerceAtLeast(0)
+    val centred = tabStartPx + tabWidthPx / 2 - viewportPx / 2
+    return centred.coerceIn(0, maxScroll)
+}

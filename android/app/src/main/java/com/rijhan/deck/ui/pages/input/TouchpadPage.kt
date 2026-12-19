@@ -78,7 +78,6 @@ private const val TAP_TIMEOUT_MS = 350L
 private const val DRAG_LOCK_LABEL = "Drag on"
 private const val PAD_HINT = "Drag to move · Tap to click · Two-finger scroll"
 private const val PAD_HINT_FADE_MS = 160
-private val TouchSurfaceTop = Color(0xFF17212B)
 private val SideButtonsWidth = 112.dp
 
 private fun pointerMoveEvent(dx: Int, dy: Int): InputEvent =
@@ -172,7 +171,7 @@ fun TouchpadPage(
         Box(
             modifier = padModifier
                 .clip(surfaceShape)
-                .background(Brush.verticalGradient(listOf(TouchSurfaceTop, DeckSurface)))
+                .background(Brush.verticalGradient(listOf(DeckSurfaceRaised, DeckSurface)))
                 .background(washColor)
                 .border(
                     width = if (dragLock) 1.5.dp else 1.dp,

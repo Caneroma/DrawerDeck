@@ -45,6 +45,7 @@ import com.rijhan.deck.ui.components.EmptyState
 import com.rijhan.deck.ui.components.Meter
 import com.rijhan.deck.ui.components.SectionHeader
 import com.rijhan.deck.ui.layout.columnsFor
+import com.rijhan.deck.ui.layout.rememberDeckLayout
 import com.rijhan.deck.ui.theme.DeckHairline
 import com.rijhan.deck.ui.theme.DeckHairlineStrong
 import com.rijhan.deck.ui.theme.DeckMonoHero
@@ -60,6 +61,7 @@ private const val SpanUnits = 6
 private const val TileMinWidthDp = 150
 private const val ListMinWidthDp = 320
 private val TileMinHeight = 120.dp
+private val HeroMaxHeightLandscape = 200.dp
 
 @Composable
 fun SystemPage(
@@ -67,6 +69,7 @@ fun SystemPage(
     connection: ConnectionState,
     modifier: Modifier = Modifier,
 ) {
+    val layout = rememberDeckLayout()
     val history = remember { mutableStateListOf<Float>() }
     LaunchedEffect(system?.timestampMs) {
         system?.let { snapshot ->
@@ -165,7 +168,15 @@ fun SystemPage(
                     span = { GridItemSpan(maxLineSpan) },
                 ) {
                     DeckCard(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (layout.isLandscape) {
+                                    Modifier.heightIn(max = HeroMaxHeightLandscape)
+                                } else {
+                                    Modifier
+                                },
+                            ),
                         contentPadding = PaddingValues(DeckSpacing.xl),
                     ) {
                         Row(
@@ -207,9 +218,11 @@ fun SystemPage(
                         }
                         CpuSparkline(
                             history = history.toList(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(62.dp),
+                            modifier = if (layout.isLandscape) {
+                                Modifier.fillMaxWidth().weight(1f)
+                            } else {
+                                Modifier.fillMaxWidth().height(62.dp)
+                            },
                         )
                     }
                 }
@@ -253,7 +266,7 @@ fun SystemPage(
 
                 item(
                     key = "system-cpu-temp",
-                    span = { GridItemSpan(tileSpan) },
+                    span = { GridItemSpan(maxLineSpan) },
                 ) {
                     DeckCard(
                         modifier = Modifier
@@ -264,37 +277,27 @@ fun SystemPage(
                             vertical = DeckSpacing.lg,
                         ),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(DeckSpacing.md),
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(DeckSpacing.xxs),
-                            ) {
-                                DeckMicroLabel(text = "CPU temp")
-                                Text(
-                                    text = if (cpuTemp != null) "Temperature" else "No sensor",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = DeckMuted,
-                                    maxLines = 1,
-                                )
-                            }
-                            Text(
-                                text = if (cpuTemp != null) SystemFormat.sensorValue(cpuTemp) else "—",
-                                style = DeckMonoNumeric,
-                                color = DeckText,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
+                        DeckMicroLabel(text = "CPU temp")
+                        Text(
+                            text = if (cpuTemp != null) SystemFormat.sensorValue(cpuTemp) else "—",
+                            style = DeckMonoNumeric,
+                            color = DeckText,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Text(
+                            text = if (cpuTemp != null) "Temperature" else "No sensor",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DeckMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
 
                 item(
                     key = "system-network",
-                    span = { GridItemSpan(tileSpan) },
+                    span = { GridItemSpan(maxLineSpan) },
                 ) {
                     DeckInset(
                         modifier = Modifier
@@ -472,10 +475,11 @@ private fun NetworkColumn(
         )
         Text(
             text = value,
-            style = DeckMonoNumeric.copy(fontSize = 16.sp, lineHeight = 22.sp),
+            style = DeckMonoNumeric.copy(fontSize = 14.sp, lineHeight = 20.sp),
             color = DeckText,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
         )
     }
 }

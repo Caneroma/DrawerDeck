@@ -30,6 +30,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -38,19 +39,22 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.core.pages.PageConfig
 import com.rijhan.deck.ui.components.ConnectionPill
 import com.rijhan.deck.ui.components.pressScale
 import com.rijhan.deck.ui.layout.rememberDeckLayout
+import com.rijhan.deck.ui.layout.tabScrollTarget
 import com.rijhan.deck.ui.layout.tabsFitSideBySide
 import com.rijhan.deck.ui.theme.DeckHairline
-import com.rijhan.deck.ui.theme.DeckMicroLabel
+import com.rijhan.deck.ui.theme.DeckMono
 import com.rijhan.deck.ui.theme.DeckMonoSmall
 import com.rijhan.deck.ui.theme.DeckMuted
 import com.rijhan.deck.ui.theme.DeckPrimary
@@ -63,13 +67,19 @@ private val HeaderHeight = 56.dp
 private val StatusStripHeight = 36.dp
 private val StatusStripCompactHeight = 28.dp
 private val TabBarHeight = 56.dp
-private val RailWidth = 88.dp
+private val RailWidth = 112.dp
 private val RailTabHeight = 48.dp
 private val IndicatorThickness = 2.dp
 private val TabHorizontalPadding = DeckSpacing.md
-private val RailTextStart = DeckSpacing.md
+private val RailInnerPadding = DeckSpacing.lg
 
-private val TabLabelStyle = DeckMicroLabel.copy(fontWeight = FontWeight.Medium)
+private val TabLabelStyle = TextStyle(
+    fontFamily = DeckMono,
+    fontWeight = FontWeight.Medium,
+    fontSize = 10.sp,
+    lineHeight = 14.sp,
+    letterSpacing = 0.3.sp,
+)
 
 /**
  * Adaptive chrome for the home screen. Portrait stacks a slim header, the
@@ -220,10 +230,9 @@ private fun DeckTabBar(
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val tabPaddingPx = with(density) { TabHorizontalPadding.roundToPx() }
-    val requiredPx = remember(tabs, density, textMeasurer) {
+    val labelPx = remember(tabs, density, textMeasurer) {
         tabs.map { page ->
-            textMeasurer.measure(page.title.uppercase(Locale.US), TabLabelStyle).size.width +
-                2 * tabPaddingPx
+            textMeasurer.measure(page.title.uppercase(Locale.US), TabLabelStyle).size.width
         }
     }
     val scrollState = rememberScrollState()
@@ -239,7 +248,25 @@ private fun DeckTabBar(
                 .fillMaxWidth()
                 .background(DeckSurface),
         ) {
-            val fits = tabsFitSideBySide(requiredPx, with(density) { maxWidth.roundToPx() })
+            val availablePx = with(density) { maxWidth.roundToPx() }
+            val widestLabelPx = labelPx.maxOrNull() ?: 0
+            val fits = tabsFitSideBySide(List(labelPx.size) { widestLabelPx }, availablePx)
+            val tabWidthsPx = labelPx.map { labelWidth ->
+                if (fits) labelWidth else labelWidth + 2 * tabPaddingPx
+            }
+            val selectedIndex = tabs.indexOfFirst { it.id == selectedId }
+            LaunchedEffect(selectedIndex, fits, availablePx, tabWidthsPx) {
+                if (!fits && selectedIndex >= 0) {
+                    scrollState.scrollTo(
+                        tabScrollTarget(
+                            tabStartPx = tabWidthsPx.take(selectedIndex).sum(),
+                            tabWidthPx = tabWidthsPx[selectedIndex],
+                            viewportPx = availablePx,
+                            contentPx = tabWidthsPx.sum(),
+                        ),
+                    )
+                }
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -251,6 +278,7 @@ private fun DeckTabBar(
                         page = page,
                         selected = page.id == selectedId,
                         onSelect = onSelect,
+                        horizontalPadding = if (fits) 0.dp else TabHorizontalPadding,
                         modifier = if (fits) Modifier.weight(1f) else Modifier,
                     )
                 }
@@ -264,6 +292,7 @@ private fun DeckTab(
     page: PageConfig,
     selected: Boolean,
     onSelect: (PageConfig) -> Unit,
+    horizontalPadding: Dp,
     modifier: Modifier,
 ) {
     val interaction = remember(page.id) { MutableInteractionSource() }
@@ -288,7 +317,7 @@ private fun DeckTab(
                 role = Role.Tab,
                 onClick = { onSelect(page) },
             )
-            .padding(horizontal = TabHorizontalPadding),
+            .padding(horizontal = horizontalPadding),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -378,7 +407,7 @@ private fun RailTab(
                 role = Role.Tab,
                 onClick = { onSelect(page) },
             )
-            .padding(start = RailTextStart),
+            .padding(horizontal = RailInnerPadding),
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(

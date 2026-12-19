@@ -21,6 +21,13 @@ class ColumnsTest {
     }
 
     @Test
+    fun providerCardsUseTwoColumnsInLandscapePhone() {
+        // Usage cards use a 300dp minimum: 792dp landscape minus rail and gutters.
+        assertEquals(2, columnsFor(640, 300))
+        assertEquals(1, columnsFor(340, 300))
+    }
+
+    @Test
     fun wideWidthFitsThreeColumns() {
         assertEquals(3, columnsFor(1000, 320))
     }

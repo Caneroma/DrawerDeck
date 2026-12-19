@@ -46,7 +46,7 @@ import com.rijhan.deck.ui.theme.DeckWarning
 import java.util.Locale
 import kotlinx.coroutines.delay
 
-private val ProviderCardMinWidthDp = 320
+private val ProviderCardMinWidthDp = 300
 
 @Composable
 fun UsagePage(
