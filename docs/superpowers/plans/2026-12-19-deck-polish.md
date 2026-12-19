@@ -429,6 +429,26 @@
 
 ---
 
+### Task 21: Remove all paired phones (user request)
+
+**Why:** The Paired devices card only removes one phone at a time. With several phones paired the user wants one button to remove them all.
+
+**Files:** `crates/host/src/devices.rs`, `crates/host/src/server.rs` (the `DeviceAdmin` handle), `crates/desktop/src/{host,devices_card,app}.rs` (and the left column file if Task 18 has already split it out), tests (`crates/host/tests/revocation_flow.rs`, unit tests next to the card), one sentence each in `docs/setup.md` and `docs/security.md`.
+
+**Requirements:**
+1. `DeviceStore::remove_all(&mut self) -> Result<Vec<String>, HostError>` removes every record, persists atomically exactly like `remove`, and returns the removed device ids (empty vector when there were none, not an error). Unit tests: none, one, several, persistence across reload, file stays valid JSON when empty.
+2. `DeviceAdmin::remove_all_devices(&self) -> Result<usize, HostError>` calls `remove_all`, sends one revocation per removed id on the existing broadcast channel (the lag path already re-checks the store, so a burst larger than the channel capacity is still handled), and returns the count. Expose it as `HostRuntime::revoke_all_devices()` next to the single-device method.
+3. Integration test (style of `revocation_flow.rs`): pair and authenticate two devices over the real TLS server, call `remove_all_devices`, assert both live connections close promptly (within a second) and a fresh authentication with either device key fails with the generic auth failure; also a test with zero devices (returns 0, no panic).
+4. Paired devices card: when two or more phones are listed, show a quiet `Remove all` button in the card header (right aligned, same quiet style as the per-row `Remove`, danger colour on hover). Clicking turns the header action into an inline confirm: text `Remove all N phones?` with a danger-filled `Remove all` and a `Cancel` button; Escape also cancels; no modal. After it completes, the list refreshes and a transient line `Removed N phones` (singular `Removed 1 phone`) shows for a few seconds, using the same mechanism as the single removal note. Errors show inline in the warning colour and leave the list unchanged. Keep the per-row `Remove` as is; opening one confirm closes the other. With one phone the header button is hidden (the row's own `Remove` is enough).
+5. The pure state machine for the card (idle, confirming a row, confirming all, transient note) lives in `devices_card.rs` with unit tests covering every transition, including that confirming a row cancels a pending confirm-all and vice versa, and that the count text pluralises correctly.
+6. Copy: plain, no exclamation marks, no em dashes. Docs: add one sentence to `docs/setup.md` (the window can remove one phone or all of them) and one to `docs/security.md` (removing all phones closes their live connections and requires re-pairing; lost-phone procedure can use it).
+
+**Verify:** Rust gate with both Windows checks.
+
+**Commit:** `desktop: remove all paired phones`
+
+---
+
 ### Task 16: Documentation and honesty pass
 
 **Files:** `README.md`, `docs/{setup,development,security,smoke-test,ui-review}.md`, `docs/compatibility.md` (from Task 7), `AGENTS.md` (layout and commands only), `examples/*`.
