@@ -103,15 +103,17 @@ On Windows the default data directory is `%LOCALAPPDATA%\deck`; on Linux it is
 Behavior notes:
 
 - **Real mode (default):** binds `0.0.0.0:47653` unless configured otherwise; advertises
-  `host.advertised_addrs`, `--advertise` values, and discovered non-loopback IPv4 interface
-  addresses on the bound port; uses real Claude/OpenCode/Antigravity adapters, native system
-  telemetry (+ optional LHM), and the platform input sink (Windows `SendInput`; other
-  platforms unsupported).
+  `host.advertised_addrs`, `--advertise` values, and (for a non-loopback bind) discovered
+  non-loopback IPv4 interface addresses on the bound port; uses real
+  Claude/OpenCode/Antigravity adapters, native system telemetry (+ optional LHM), and the
+  platform input sink (Windows `SendInput`; other platforms unsupported).
 - **`--dev` (or `host.dev = true` in config):** forces simulated usage, system telemetry, and
   `MockInputSink`; if no `--bind` is given and the config bind is still the default
-  `0.0.0.0:47653`, it binds `127.0.0.1:47653`; it also advertises `127.0.0.1:<port>` and
-  discovered LAN addresses. Use `--bind 0.0.0.0:47653` (and optionally `--advertise`) to reach
-  a real phone on the LAN. Dev mode creates two harmless sample macros (`echo_hello`,
+  `0.0.0.0:47653`, it binds `127.0.0.1:47653`. A loopback bind advertises only the loopback
+  address (`127.0.0.1:<port>`, plus any explicit `host.advertised_addrs`/`--advertise`) and
+  skips LAN address discovery; a non-loopback dev bind also advertises `127.0.0.1:<port>`
+  and discovered LAN addresses. Use `--bind 0.0.0.0:47653` (and optionally `--advertise`) to
+  reach a real phone on the LAN. Dev mode creates two harmless sample macros (`echo_hello`,
   `list_data_directory`) on first run.
 - Command-line `--bind` overrides config. `--dev` cannot be disabled by config once passed.
 - Logging uses `tracing` and writes to stderr (ANSI colors only when stderr is a

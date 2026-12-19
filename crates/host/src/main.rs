@@ -1,5 +1,6 @@
 use std::fs::OpenOptions;
 use std::io::{IsTerminal, Write};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
@@ -189,7 +190,7 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     let listener = TcpListener::bind(&bind).await?;
     let local_addr = listener.local_addr()?;
     let port = local_addr.port();
-    let addresses = advertised_addresses(&config.host, &cli.advertise, port, dev);
+    let addresses = advertised_addresses(&config.host, &cli.advertise, local_addr, dev);
 
     let initial_token = pairing.rotate_token(SystemTime::now());
     let reprint_interval =
@@ -234,18 +235,52 @@ fn default_data_dir() -> PathBuf {
 fn advertised_addresses(
     host: &HostSection,
     cli_advertise: &[String],
+    local_addr: SocketAddr,
+    dev: bool,
+) -> Vec<String> {
+    let port = local_addr.port();
+    let bind_is_loopback = local_addr.ip().is_loopback();
+    let loopback_addr = bind_is_loopback.then(|| local_addr.to_string());
+    let discovered = if bind_is_loopback {
+        Vec::new()
+    } else {
+        discover_lan_ipv4(port)
+    };
+    select_advertised_addresses(
+        host,
+        cli_advertise,
+        port,
+        dev,
+        bind_is_loopback,
+        loopback_addr.as_deref(),
+        &discovered,
+    )
+}
+
+fn select_advertised_addresses(
+    host: &HostSection,
+    cli_advertise: &[String],
     port: u16,
     dev: bool,
+    bind_is_loopback: bool,
+    loopback_addr: Option<&str>,
+    discovered_lan: &[String],
 ) -> Vec<String> {
     let mut addresses = Vec::new();
     for address in host.advertised_addrs.iter().chain(cli_advertise.iter()) {
         push_unique(&mut addresses, address.trim());
     }
-    for address in discover_lan_ipv4(port) {
-        push_unique(&mut addresses, &address);
-    }
-    if dev {
-        push_unique(&mut addresses, &format!("127.0.0.1:{port}"));
+    if bind_is_loopback {
+        if let Some(address) = loopback_addr {
+            push_unique(&mut addresses, address);
+        }
+    } else {
+        for address in discovered_lan {
+            push_unique(&mut addresses, address);
+        }
+        if dev {
+            push_unique(&mut addresses, &format!("127.0.0.1:{port}"));
+        }
     }
     if addresses.is_empty() {
         addresses.push(format!("127.0.0.1:{port}"));
@@ -795,6 +830,109 @@ mod tests {
             "192.168.1.20:47653".to_string(),
             "127.0.0.1:47653".to_string()
         ]));
+    }
+
+    #[test]
+    fn loopback_bind_skips_discovered_addresses_and_shows_lan_note() {
+        let discovered = vec![
+            "192.168.0.123:47653".to_string(),
+            "172.18.0.1:47653".to_string(),
+        ];
+        let addresses = select_advertised_addresses(
+            &HostSection::default(),
+            &[],
+            47653,
+            true,
+            true,
+            Some("127.0.0.1:47653"),
+            &discovered,
+        );
+        assert_eq!(addresses, vec!["127.0.0.1:47653".to_string()]);
+
+        let mut data = sample_panel(true, &[]);
+        data.addresses = addresses;
+        let panel = format_pairing_panel(&data, "deck://pair?v=1", "QR");
+        assert!(panel.contains("Note: 127.0.0.1 works only on this PC or an emulator."));
+        assert!(panel.contains("127.0.0.1:47653"));
+        assert!(!panel.contains("192.168.0.123"));
+        assert!(!panel.contains("172.18.0.1"));
+    }
+
+    #[test]
+    fn loopback_bind_keeps_explicit_addresses_without_discovery() {
+        let host = HostSection {
+            advertised_addrs: vec!["192.168.1.4:1234".to_string()],
+            ..HostSection::default()
+        };
+        let addresses = select_advertised_addresses(
+            &host,
+            &["10.0.0.5:47653".to_string()],
+            47653,
+            true,
+            true,
+            Some("127.0.0.1:47653"),
+            &["192.168.0.123:47653".to_string()],
+        );
+        assert_eq!(
+            addresses,
+            vec![
+                "192.168.1.4:1234".to_string(),
+                "10.0.0.5:47653".to_string(),
+                "127.0.0.1:47653".to_string(),
+            ]
+        );
+        assert!(
+            !addresses
+                .iter()
+                .any(|address| address == "192.168.0.123:47653")
+        );
+
+        let non_dev = select_advertised_addresses(
+            &HostSection::default(),
+            &[],
+            47653,
+            false,
+            true,
+            Some("[::1]:47653"),
+            &["192.168.0.123:47653".to_string()],
+        );
+        assert_eq!(non_dev, vec!["[::1]:47653".to_string()]);
+    }
+
+    #[test]
+    fn non_loopback_bind_keeps_discovered_and_dev_loopback_behavior() {
+        let host = HostSection::default();
+        let discovered = vec![
+            "192.168.0.123:47653".to_string(),
+            "172.18.0.1:47653".to_string(),
+        ];
+        let dev_addresses =
+            select_advertised_addresses(&host, &[], 47653, true, false, None, &discovered);
+        assert_eq!(
+            dev_addresses,
+            vec![
+                "192.168.0.123:47653".to_string(),
+                "172.18.0.1:47653".to_string(),
+                "127.0.0.1:47653".to_string(),
+            ]
+        );
+
+        let live_addresses = select_advertised_addresses(
+            &HostSection::default(),
+            &["10.0.0.5:47653".to_string()],
+            47653,
+            false,
+            false,
+            None,
+            &["192.168.0.123:47653".to_string()],
+        );
+        assert_eq!(
+            live_addresses,
+            vec![
+                "10.0.0.5:47653".to_string(),
+                "192.168.0.123:47653".to_string(),
+            ]
+        );
     }
 
     #[test]

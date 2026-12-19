@@ -86,7 +86,8 @@ The pairing code rotates and the QR is reprinted periodically. With the default
 `pairing_ttl_secs = 300`, the host reprints every 240 seconds and invalidates the previous
 token. Invalid or expired tokens, denied approvals, and wrong signatures are rejected.
 
-`127.0.0.1` is loopback only (emulator or local testing). For a real phone, bind and
+`127.0.0.1` is loopback only (emulator or local testing); a loopback bind skips LAN
+address discovery, lists only loopback, and the panel notes this. For a real phone, bind and
 advertise a LAN-reachable address, for example:
 
 ```bash

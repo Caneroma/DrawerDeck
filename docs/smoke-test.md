@@ -26,9 +26,9 @@ from its output).
 - [ ] Second run reuses the same `host_id`/fingerprint and does not overwrite config/macros.
 - [ ] `--dev --data-dir .deck-dev --bind 127.0.0.1:47653` runs with `Mode` =
       `Development — simulated usage, sensors, and input`, creates the two dev sample
-      macros, and shows clearly labeled simulated usage/system. When only loopback is
-      advertised, the panel notes that a real phone needs a LAN address (`--bind
-      0.0.0.0:47653` or `--advertise`).
+      macros, and shows clearly labeled simulated usage/system. The panel lists only
+      `127.0.0.1:47653` (no discovered LAN/Docker addresses) and notes that a real phone
+      needs a LAN address (`--bind 0.0.0.0:47653` or `--advertise`).
 - [ ] Ctrl+C stops the host cleanly.
 - [ ] `RUST_LOG=info` stderr logs contain no tokens, credentials, typed text, or macro
       output.
