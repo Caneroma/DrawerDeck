@@ -1,13 +1,17 @@
 # Deck manual smoke-test checklist (real hardware)
 
-**Status: PENDING.** Every box below is unchecked because the development environment used
-for this prototype had no Windows hardware, no real Android device/emulator, no real provider
-credentials/endpoints, and no LibreHardwareMonitor installation. Host/Android JVM tests, the
-debug APK build, and the host Windows GNU target type-check with mingw
-(`x86_64-w64-mingw32-gcc` 16.2.0, run by `scripts/check.sh`) are verified; native Windows
-MSVC build/run and the items here require real hardware and must be run before claiming the
-prototype works end-to-end on Windows + phone. Record date, OS/phone versions, build hash,
-and any failures beside the checklist when you run it.
+**Status: IN PROGRESS.** Host/Android JVM tests, the debug APK build, and the host Windows GNU
+target type-check with mingw (`x86_64-w64-mingw32-gcc` 16.2.0, run by `scripts/check.sh`) are
+verified. An initial physical-device USB smoke baseline passed on 2026-12-19 with a OnePlus
+CPH2649 (Android 16, SDK 36) and Linux `deck-host --dev` over `adb reverse`: install/cold
+launch, paste-link pairing + host approval, notification prompt, paired Usage/System/Macros/
+Touchpad/Keyboard/Pages rendering, foreground service, one dev macro run, and Forget/unpair.
+There was no Windows hardware, no real provider credentials/endpoints, and no
+LibreHardwareMonitor installation for that run. The checklist boxes below remain unchecked
+unless you verify each item yourself (camera QR scanning, same-LAN pairing, real input effect
+on a PC, reconnect, rotation/large fonts, native Windows MSVC build/run, real providers/LHM,
+and security negatives are still pending). Record date, OS/phone versions, build hash, and any
+failures beside the checklist when you run it.
 
 Use a build from the current commit (`scripts/check.sh` passes; note APK path/size/SHA-256
 from its output).

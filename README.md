@@ -9,8 +9,9 @@ itself makes outbound HTTPS requests to the configured Claude and OpenCode provi
 optionally runs the local `agy` CLI and reads a local LibreHardwareMonitor web server.
 
 > **Prototype status:** local-only repository, no git remote. The functional prototype and
-> its final Apple-design presentation pass are complete locally. Real-device and Windows
-> hardware smoke tests, and screenshots from hardware, are still pending; see Verification
+> its final Apple-design presentation pass are complete locally. An initial Android USB smoke
+> baseline passed on a OnePlus CPH2649 (Android 16); broader device checks, Windows hardware
+> runtime tests, and screenshots committed to the repo are still pending. See Verification
 > status and [docs/ui-review.md](docs/ui-review.md).
 
 ## What the prototype includes
@@ -156,8 +157,14 @@ Not verified here:
   MSVC Build Tools), firewall, `SendInput`, live Claude/OpenCode/Antigravity endpoints, and
   LibreHardwareMonitor on Windows hardware. The GNU target type-check is not a Windows
   runtime test.
-- Real Android device/emulator smoke testing: camera/ML Kit QR scanning, Android Keystore
-  signing, foreground service, DataStore persistence, and on-device UI behavior.
+- Broader Android device testing. An initial USB smoke baseline passed on a OnePlus CPH2649
+  (Android 16, SDK 36) with the debug APK and Linux `deck-host --dev` over `adb reverse`:
+  install/cold launch, paste-link pairing with host approval, notification permission, live
+  Usage/System/Macros/Touchpad/Keyboard/Pages screens, foreground service, one dev macro run,
+  and Forget/unpair. Still untested on device: camera/ML Kit QR scanning, same-LAN pairing,
+  real touchpad/keyboard effect on a PC (dev mode uses mock input), reconnect, rotation/large
+  fonts, real providers, and Windows hardware/runtime. Details are in
+  [docs/ui-review.md](docs/ui-review.md#real-device-smoke-addendum-2026-12-19).
 
 Use [docs/smoke-test.md](docs/smoke-test.md) for the pending real-hardware checklist.
 

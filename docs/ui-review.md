@@ -192,13 +192,39 @@ all fixed in the follow-up commit:
   the Android polish; the CLI changes are presentation plus the controller-approved
   loopback-advertised-address truthfulness correction. No tests were weakened.
 
+## Real-device smoke addendum (2026-12-19)
+
+After the final checks, a OnePlus CPH2649 (Android 16, SDK 36) was connected by USB and the
+current debug APK was installed with `adb install -r`. A temporary `deck-host --dev` was run on
+the Linux laptop with `adb reverse tcp:47653 tcp:47653`, so the phone reached `127.0.0.1:47653`
+over USB. Verified on the physical device with screenshots/UI dumps, host logs, and service
+state:
+
+- APK install and cold launch; pairing onboarding rendered cleanly; paste-link flow plus host
+  approval prompt (device/address/human-readable scopes/trust cue/[y/N]) and approval.
+- Notification permission prompt, paired Home, live `Connected · 4 ms`, foreground
+  `DeckForegroundService` reporting `isForeground=true` with `deck_connection` channel.
+- Live Usage cards (simulated Claude/OpenCode Go/Antigravity values), System page (CPU hero +
+  sparkline, Memory/GPU/CPU temp/Network/Hardware), Macros page tiles with a real dev macro
+  run showing `LATEST RUN / Succeeded / [stdout] hello`, Pages sheet grouped list + scroll +
+  Done, Touchpad page plane/segmented tray, Keyboard page 3-column keycaps with full labels.
+- Pages -> Forget this PC -> confirm returned to onboarding and the foreground service stopped.
+- The temporary host, FIFO approver, temp data, and `adb reverse` rule were removed; the app
+  remains installed and reset to onboarding for manual testing.
+
+Not covered by that smoke run: camera/ML Kit QR scanning (pairing used the paste-link flow),
+same-LAN pairing (USB `adb reverse` was used), actual touchpad/keyboard effect on the PC
+(`--dev` uses a mock input sink and Linux uses the unsupported sink), reconnect after host
+loss/restart, rotation/large-font/landscape visual checks, real provider/LHM/Keystore-verified
+credentials, and any Windows runtime/terminal behavior. Those remain hardware checks below.
+
 ## Not verified here (needs real hardware)
 
-- **Android device/emulator visual QA:** no emulator or device is available, so actual
-  rendering, spacing at 360dp, large-font wrapping, landscape, edge-to-edge insets, contrast
-  over live camera frames, QR scanning, IME behavior, and the feel of pressed/color animations
-  are compile- and code-review-verified only. Reduced-motion friendliness relies on Compose
-  animations honoring the system animator duration scale (not device-tested).
+- **Broader Android visual/device QA:** the initial 1440x3168 Android 16 USB smoke baseline
+  above passed, but large-font wrapping, landscape/rotation, 320-360dp small-screen layouts,
+  edge-to-edge in all orientations, contrast over live camera frames, camera QR scanning, IME
+  behavior, touch-feedback feel, reconnect, and reduced-motion behavior are still unverified on
+  device.
 - **Real terminal QA:** Windows Terminal/conhost rendering, actual 80-column wrapping, ANSI
   color behavior on a TTY, QR scan reliability at real font sizes, live approval prompt
   interaction, and the 240s refreshed-code panel are not smoke-tested end-to-end. Raw QR blocks
