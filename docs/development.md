@@ -210,13 +210,18 @@ implementer/controller/reviewer loop:
    fixed in scoped follow-ups before the next task started (for example watch/stream ordering,
    pairing replay/redaction, macro process-tree tests, touchpad accumulator isolation, and
    persisted-page loading before the Pages sheet opens).
-4. Task 15 adds docs/examples/check script; Task 16 is a separate final presentation-only UI
-   polish pass that must not change behavior, protocol, dependencies, or toolchain versions.
+4. Task 15 added docs/examples/check script. Task 16 then ran only after the full check
+   passed: a final presentation-only Apple-design polish of the Android UI and Rust PC
+   terminal UI, reviewed with fresh subagents and recorded in
+   [ui-review.md](ui-review.md). It did not change protocol, APIs, dependencies, or toolchain
+   versions (besides the controller-approved loopback advertised-address truthfulness fix).
 
 ## Known follow-ups
 
-- **Task 16 — final UI polish pass** (Android Compose + Rust CLI presentation only; creates
-  `docs/ui-review.md`). The current UI is functional prototype, not claimed polished.
+- **On-device and real-terminal visual QA:** the Task 16 polish is compile/review-verified
+  only. Use [smoke-test.md](smoke-test.md) section 16 to verify real Android rendering,
+  large fonts, camera overlay contrast, motion feel, and terminal wrapping/QR rendering on
+  hardware.
 - **Real hardware smoke test:** run the checklist in [smoke-test.md](smoke-test.md) on a
   Windows PC (native MSVC release build/run, firewall, real providers, LHM, `SendInput`,
   macros) and an Android phone/emulator (camera/ML Kit, Keystore, foreground service,

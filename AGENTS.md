@@ -113,8 +113,10 @@ Do not install, upgrade, downgrade, or modify these without explicit user approv
   quality before the next task. Commit locally per task with a focused message.
 - Never claim unverified hardware behavior (Windows runtime, real Android device, camera/ML
   Kit, Keystore, foreground service, DataStore, real providers, LHM, `SendInput`) is tested.
-- The final UI polish pass is a separate task (Task 16, `docs/ui-review.md`); do not claim
-  the UI is polished or pre-empt that task.
+- The final Apple-design UI polish pass (Task 16) is complete; design tokens, components,
+  screen decisions, review findings, and hardware-unverified limits live in
+  `docs/ui-review.md`. Preserve that system unless intentionally evolving it with review, and
+  do not claim on-device or Windows-terminal visual verification that has not happened.
 
 ## Docs
 
@@ -127,4 +129,6 @@ Do not install, upgrade, downgrade, or modify these without explicit user approv
 - `docs/development.md` — toolchains, command matrix, tests, architecture, decisions,
   follow-ups.
 - `docs/smoke-test.md` — manual real-hardware verification checklist.
+- `docs/ui-review.md` — Apple-design UI polish record, tokens, screen changes, review fixes,
+  verification evidence, and pending hardware visual checks.
 - `README.md` — overview, quick start, honest verification status.

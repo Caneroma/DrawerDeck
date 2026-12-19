@@ -1,0 +1,180 @@
+# Deck UI review (Apple-design polish pass)
+
+Date: 2026-12-19
+Scope: Task 16 final presentation pass for the Android app and the Rust PC host terminal UI.
+Commits: Android `9801248` + `d8592e9`; Rust PC CLI `9821fed` + `b735638` + `ff51846`.
+
+## Gate
+
+Task 16 ran only after Tasks 1-15 were complete, reviewed, and the full controller check
+passed on commit `4e75e8d`: `./scripts/check.sh` exited 0 with Rust fmt, clippy, workspace
+tests, the Windows GNU host target check (mingw 16.2.0), Android JVM tests, and a debug APK.
+
+## Principles used
+
+Source: the `apple-design` skill (clarity, hierarchy, restraint, direct labels, agency,
+craft, familiarity, flexibility, responsibility, and delight through craft; response on press,
+critically damped feedback, no decorative loops, reduced-motion friendliness, optical
+typography, accessibility).
+
+The working idea for Deck is **"quiet precision instrument"**:
+
+- Near-black backdrop, layered deep blue-black surfaces separated by tone and hairline
+  highlights rather than outlines everywhere.
+- One signal teal accent for interaction and live state; semantic colors reserved for
+  meaning (success, warning, danger, info).
+- Large, aligned tabular numerals for live readings; tracked micro labels for structure;
+  tight leading and negative tracking on display/title text; comfortable body leading.
+- A small, related corner-radius family instead of random mixed radii: outer cards/tiles
+  22dp, sheets 28dp top, dialogs 24dp, controls/fields/insets 16dp, banners 14dp, keycaps/
+  compact controls 12dp, badges 8dp.
+- Press feedback starts on press-down (scale 0.97, short ~90ms tween, no bounce); page
+  content still renders through a plain `when` so watch subscriptions and Touchpad drag-lock
+  disposal are never overlapped by a cross-fade.
+- No glassmorphism/gradient mesh, no pill-heavy chrome, no fake data, no new dependencies,
+  fonts, or assets.
+
+## Android: before/after
+
+Before the pass the UI was functional but read like Material scaffolding: only 9 of 15
+Material typography slots were set with no tracking strategy, several color roles fell back
+to baseline defaults, corner radii were literals across 8-20dp, and every screen leaned on
+one-size bordered cards plus default `Button`/`OutlinedButton`/`TextButton` controls.
+
+### Design foundation
+
+- **Color (`ui/theme/Color.kt`, `Theme.kt`)** — completed all Material3 dark color roles
+  (inverse roles, errorContainer, surface containers/bright/dim, scrim, outline variants,
+  surfaceTint) while keeping the spec's `#0A0F14` backdrop, layered surfaces, and `#5EEAD4`
+  accent. Added hairline/scrim/well tokens; removed unused soft tokens during the review fix.
+- **Type (`ui/theme/Type.kt`)** — all 15 Material3 slots on platform sans with size-specific
+  tracking: -1.2sp at displayLarge tapering to -0.25sp at titleLarge, body near zero, labels
+  positive. Added `DeckMicroLabel` (11sp SemiBold, +1.2sp) and monospaced hero/value styles
+  with `fontFeatureSettings = "tnum"`; kept `DeckMonoNumeric` and `DeckMonoSmall`.
+- **Spacing/shapes (`ui/theme/Dimensions.kt`)** — `DeckSpacing` (2/4/8/12/16/20/24/32dp;
+  20dp screen gutter, 14dp card gap) and `DeckShapes` (card/tile 22, sheet 28 top, trackpad
+  28, dialog 24, tray 20, control/field/inset 16, banner 14, key 12, badge 8). Tokens are
+  wired across screens; remaining corner literals are only 2dp accent bars, 4dp meter ends,
+  and the brand mark.
+- **Components (`ui/components/DeckComponents.kt`)** — restyled `DeckCard`, `Meter` (8dp
+  animated fill), `StatusBadge` (dot + label), `EmptyState`, `ConnectionPill` (dot + label),
+  `SectionHeader`. Added `DeckInset`, `DeckMicroLabel`, `DeckInfoBanner`, `DeckPrimaryButton`,
+  `DeckSecondaryButton`, `DeckQuietButton`, `DeckMiniButton`, `DeckKey`, `DeckMark` (Canvas
+  brand glyph), `DeckSpinner`, shared text-field colors, and `Modifier.pressScale`.
+- **Touch targets and feedback** — every custom button/key/segment/tab/scanner action uses
+  `defaultMinSize` to keep at least 48dp in both dimensions; `pressScale` uses
+  `MutableInteractionSource` + `collectIsPressedAsState` + `animateFloatAsState` (90ms tween,
+  no overshoot); color tweens are 90-160ms. No infinite decorative animation exists.
+
+### Screen changes
+
+| Screen | After |
+|---|---|
+| DeckHome | Composed header with tracked `DECK` micro label, prominent ellipsized host name, status dot/label + monospaced RTT in one meta line, tonal `Pages` control; horizontally scrollable tonal tab selector with animated selected background; custom snackbar styling; no full-width divider. Watch, pages-store, sheet, and forget logic unchanged. |
+| Usage | Wider 20dp gutters; plan eyebrow above provider name; quiet status dot/label; freshness + 48dp quiet Refresh; semantic accent-bar banners; tracked group labels; large right-aligned tabular used-percent values; 8dp meters; intentional danger for limit reached. Clock, copy, Ready gating, and stale-data behavior unchanged. |
+| System | CPU is a hero tile with 36sp value and integrated smoothed 60-sample sparkline (midpoint quadratic smoothing ends with a forward `lineTo`, fixing the review-found tail hook); equal-height Memory/GPU tiles and a horizontal CPU temp tile; Network in a recessed inset; hardware sensors grouped in insets with hairline row dividers; storage rows with meters; single host/OS/uptime footer (removed duplicate header line). All data/fallback logic unchanged. |
+| Macros | Macro tiles are 22dp tonal keys with host-accent wash/edge, 12dp glyph well, tracked group micro label, semibold label, muted description, press scale, clear running/disabled state, and quiet Confirm/Run hints. Confirm dialog styled. Latest-run card sizes naturally (outer 190dp cap removed after review; grid keeps its own scroll weight) with a bounded scrolling output well (84dp max), native-sized card, status dot/label, error, and no stale output while running. Confirm/busy/debounce behavior unchanged. |
+| Touchpad | Gesture/pointerInput/drag-lock code unchanged. Presentation: quiet guidance, semantic offline banner, 28dp tonal trackpad plane with subtle two-step vertical tone, hairline edge, primary 1.5dp edge + soft wash + "Drag lock active" while locked; bottom controls are a single 20dp tonal segmented tray with hairline separators and three 56dp segments (Left, Right, Drag/Drag on) with press feedback. |
+| Keyboard | Added "Keyboard" heading; 16dp token field well with custom colors (same OutlinedTextField IME Send/buffer behavior); semantic offline banner; Send/Backspace as system buttons; special keys and shortcuts as 12dp tactile keycaps in 3-column grids (Down from 4 columns in review so "Backspace" and "Select All" fit at 320-360dp), 48dp+ targets, same labels/events. |
+| Pairing | Custom `DeckMark`, tracked `PAIR YOUR PHONE` eyebrow, tight 36sp "Deck" headline, preserved supporting copy; calm busy inset with compact spinner + status + Cancel; danger banner for errors; 56dp primary Scan QR CTA; quiet paste-link toggle; 16dp well field + Pair action; numbered 01/02 PC steps inset. All states/strings/parsing unchanged. |
+| QR scanner | CameraX + ML Kit + permission code unchanged. Viewfinder uses custom corner brackets (no full outline) at a responsive aspect ratio, top bar/hint/error/action sit on `DeckScrim` for contrast over any camera scene; hint/error/action column is vertically scrollable for short/landscape viewports; permission states restyled with 48dp+ controls. |
+| Pages sheet | 28dp top sheet with system surface, quiet handle, explicit scrim, stronger title + copy; page rows are one grouped inset list with hairline dividers; primary-colored switches, 48dp Up/Down/Remove tonal controls, last-visible caption, fixed `Page title` + `Optional` field, radio column with `selectableGroup()`, quiet danger Forget, 52dp primary Done. Draft/commit/gating and Forgetting confirm behavior unchanged. |
+| MainActivity | Explicit dark transparent system bars (`SystemBarStyle.dark(Color.TRANSPARENT)`) for the fixed dark theme; no pairing/service logic changes. |
+
+## Rust PC client terminal UI: before/after
+
+The PC host is a CLI; its UI is help text, the pairing panel, the approval prompt, and logs.
+
+- **`--help`** — product-focused description ("Connect the Deck Android app to this PC over
+  your local network."), plain-language flag descriptions (all flags/behavior preserved),
+  and three real examples. The dev example's "loopback only" label is now truthful (see
+  loopback fix below).
+- **Startup panel** — tracked `D E C K   H O S T` wordmark, one-line purpose, aligned
+  metadata (Host name, Host id, Mode, Addresses, Data dir, Config, Macros, SHA-256
+  fingerprint), clear mode labels (`Development — simulated usage, sensors, and input` vs
+  `Live — real providers and PC sensors`), a three-step `PAIR A PHONE` block, single-use and
+  trust reminders, and a loopback-only note when the actual bind IP is loopback. The raw
+  terminal QR and single-line `Pairing link: deck://pair?...` remain intact and are the only
+  lines allowed to exceed 80 display columns. Every other metadata line wraps by display
+  width (CJK/emoji counted as 2, combining marks 0) and never truncates connection or
+  verification data.
+- **Refreshed code panel** — distinct compact `NEW PAIRING CODE` layout (QR, pairing link,
+  refresh cadence, single-use reminder) instead of repeating the full startup metadata.
+- **Loopback truthfulness fix** — advertised address selection now uses the actual bound IP:
+  a loopback bind (including dev modes) does not discover or list LAN/Docker addresses, only
+  explicit configured `--advertise` entries plus the loopback address. The warning is keyed
+  to the real bind state (so it still shows if explicit addresses are present) and says a
+  real phone needs a restart with `--bind 0.0.0.0:47653`; `--advertise` only adds another
+  reachable address. Non-loopback binds do not show the loopback warning. This corrected a
+  panel claim that previously listed unreachable LAN addresses in dev loopback mode.
+- **Pairing request/approval** — transitions from one dense line to a calm `PAIRING REQUEST`
+  block with `Device`, `Address`, `Requested access` using human labels (Usage limits, PC
+  metrics, Macros (view), Macros (run), Mouse & keyboard), the cue "Only approve if you just
+  scanned or pasted a pairing code from this PC." (covers the paste flow), and
+  `Approve this phone? [y/N] `. Untrusted device names/addresses are stripped of control
+  characters/newlines, whitespace-collapsed, and length-bounded before display so they cannot
+  fabricate extra prompt lines. Approval semantics are unchanged: stdin mutex, blocking
+  read, trimmed lower-case `y`/`yes` only, default deny.
+- **Logging** — runtime `tracing` output now goes to stderr in compact form without target
+  noise or timestamps, `RUST_LOG` still applies, ANSI is enabled only when stderr is a TTY,
+  and the redundant startup info line was demoted to debug so the panel is not preceded by
+  log noise. Existing security/audit events are unchanged and never include tokens,
+  credentials, typed text, or macro output.
+- **Generated templates** — `config.toml` and `macros.toml` template comments explain
+  sections, defaults, overrides, append semantics of `--advertise`, and direct-argv execution;
+  all keys/defaults/values are unchanged. The commented macro example is Windows-valid
+  (`cmd` + `["/C", "echo hello"]`).
+
+## Review findings resolved
+
+Android (fresh Apple-design review): sparkline tail quadratic to previous sample caused a
+backward hook (now ends with a forward line); latest-run card's outer 190dp cap collapsed the
+output well with errors/large fonts (cap removed, only output well scrolls); `DeckMiniButton`
+`"Up"` was narrower than 48dp (all custom compact controls now enforce 48dp minimum); dead
+tokens removed/wired, `DeckInset` doc fixed, keyboard grid changed 4→3 columns, scanner bottom
+controls scrollable. Scoped re-review: all addressed, no new Critical/Important breakage.
+
+PC CLI (fresh review): panel lines were not truly bounded for >80-column values and the wrap
+test did not enter the wrap path (display-width wrapping + >80/CJK/emoji tests added);
+loopback warning gave bad `--advertise` guidance and disappeared with explicit addresses
+(bind-state tracking + corrected copy/tests added). Minor items fixed: paste-inclusive trust
+cue, accurate config-template flag comments, Windows-valid commented macro example, and
+prompt-field sanitization with spoofing tests. Controller also caught and fixed unreachable
+LAN/Docker addresses being advertised on loopback binds. Scoped re-review: all addressed, no
+new Critical/Important breakage (one minor note: a few BMP emoji/symbol ranges are still
+counted as width 1).
+
+## Verification evidence
+
+- Final full `./scripts/check.sh` after all Task 16 commits and docs updates: **PASSED**
+  (exit 0). Rust fmt/clippy pass; Rust workspace tests: 125 passed; Windows GNU host target
+  check (`cargo check -p deck-host --target x86_64-pc-windows-gnu`, mingw 16.2.0): passed;
+  Android JVM tests (`:app:testDebugUnitTest`): 121 passed; Android debug APK
+  (`:app:assembleDebug`): built at `android/app/build/outputs/apk/debug/app-debug.apk`
+  (36,041,015 bytes, SHA-256
+  `cadedf63f16a1dcab9677c90e4641fdf3ddd6e05e794d8c186b8071b7f4c7d7c`). The full check log
+  was captured and the script exited 0.
+- CLI smoke: `cargo run -q -p deck-host -- --help`; dev loopback smoke (plain and with
+  `--advertise`) confirms panel output, raw QR/link, and the loopback warning; exit 124 from
+  `timeout` is expected. Unit tests cover wrapping, wide Unicode, long values, mode labels,
+  refresh panel, loopback/non-loopback warnings, approval request formatting, answer
+  parsing, and prompt-field sanitization.
+- No behavior, protocol, API, dependency, Gradle/version, or toolchain changes were made in
+  the Android polish; the CLI changes are presentation plus the controller-approved
+  loopback-advertised-address truthfulness correction. No tests were weakened.
+
+## Not verified here (needs real hardware)
+
+- **Android device/emulator visual QA:** no emulator or device is available, so actual
+  rendering, spacing at 360dp, large-font wrapping, landscape, edge-to-edge insets, contrast
+  over live camera frames, QR scanning, IME behavior, and the feel of pressed/color animations
+  are compile- and code-review-verified only. Reduced-motion friendliness relies on Compose
+  animations honoring the system animator duration scale (not device-tested).
+- **Real terminal QA:** Windows Terminal/conhost rendering, actual 80-column wrapping, ANSI
+  color behavior on a TTY, QR scan reliability at real font sizes, live approval prompt
+  interaction, and the 240s refreshed-code panel are not smoke-tested end-to-end. Raw QR blocks
+  and pairing URIs naturally exceed 80 columns.
+- **Native Windows MSVC build/runtime** and real provider/LHM/SendInput/hardware behavior
+  remain unverified; the Windows GNU target check is a type-check, not a runtime test.
+- Manual hardware steps are listed in [smoke-test.md](smoke-test.md), including the Task 16
+  visual checklist.

@@ -258,8 +258,11 @@ QR; there is no re-pair flow without Forget.
 - **Generic errors.** Protocol and auth errors are intentionally non-enumerating and short;
   detailed failure reasons stay in host logs (without secrets). Some diagnostics are
   therefore coarse.
-- **UI polish is pending.** Task 16's visual/UX polish pass is separate and not yet done; the
-  current UI is functional prototype Compose code.
+- **UI polish is complete; hardware visual QA is pending.** Task 16's presentation-only
+  Apple-design pass is complete (`docs/ui-review.md`), including wrapping and sanitizing
+  untrusted terminal prompt fields and advertising only reachable addresses on loopback
+  binds. No real Android device or Windows terminal visual/runtime verification has been
+  done here.
 - **Hardware verification pending.** The host's Windows GNU target type-check passes with
   mingw (`x86_64-w64-mingw32-gcc`) and runs in `scripts/check.sh`, but native Windows
   MSVC compilation/runtime, Windows Firewall, `SendInput`, Windows hardware behavior, real

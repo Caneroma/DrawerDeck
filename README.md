@@ -8,9 +8,10 @@ on the LAN: there is no Deck relay, cloud account service, or remote access. The
 itself makes outbound HTTPS requests to the configured Claude and OpenCode provider APIs, and
 optionally runs the local `agy` CLI and reads a local LibreHardwareMonitor web server.
 
-> **Prototype status:** local-only repository, no git remote. The current work is the
-> functional prototype; a final UI polish pass is planned separately and has not happened
-> yet. Screenshots are not included because no real-device capture has been done here.
+> **Prototype status:** local-only repository, no git remote. The functional prototype and
+> its final Apple-design presentation pass are complete locally. Real-device and Windows
+> hardware smoke tests, and screenshots from hardware, are still pending; see Verification
+> status and [docs/ui-review.md](docs/ui-review.md).
 
 ## What the prototype includes
 
@@ -144,6 +145,10 @@ Verified locally on Linux in this environment:
   when that compiler is available (the script skips it with a clear message otherwise).
 - Android JVM unit tests pass (`:app:testDebugUnitTest`) and the debug APK builds
   (`:app:assembleDebug`).
+- The Task 16 Apple-design presentation pass on the Android UI and Rust PC terminal UI is
+  complete and reviewed; it changed presentation only plus a loopback advertised-address
+  truthfulness fix. See [docs/ui-review.md](docs/ui-review.md) for what was and was not
+  verified.
 
 Not verified here:
 
@@ -167,5 +172,8 @@ Use [docs/smoke-test.md](docs/smoke-test.md) for the pending real-hardware check
 - [docs/development.md](docs/development.md) — toolchains, commands, test strategy,
   architecture decisions, follow-ups.
 - [docs/smoke-test.md](docs/smoke-test.md) — manual real-hardware checklist (pending).
+- [docs/ui-review.md](docs/ui-review.md) — Apple-design UI polish record for the Android
+  app and Rust PC terminal, review findings resolved, verification, and what still needs
+  hardware visual checks.
 - [docs/superpowers/specs/2026-12-19-deck-prototype.md](docs/superpowers/specs/2026-12-19-deck-prototype.md)
   — approved prototype specification.

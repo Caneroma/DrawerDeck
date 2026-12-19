@@ -252,15 +252,56 @@ from its output).
 - [ ] Safe-area/edge-to-edge handling around status/navigation bars and camera cutouts.
 - [ ] Touch targets remain reasonably large (48dp+) and tab rail scrolls horizontally.
 
-## 16. Final UI polish items (Task 16, pending)
+## 16. Final UI polish items (Task 16 — complete, verify on hardware)
 
-The final presentation-only polish pass is planned after Task 15 and not completed here.
-When Task 16 runs, verify its `docs/ui-review.md` checklist on hardware as well:
+The presentation-only Apple-design polish is complete and reviewed; see
+[ui-review.md](ui-review.md). No real Android device, emulator, or Windows terminal visual
+verification exists here. On hardware, verify:
 
-- [ ] Theme roles/typography/tabular numbers, spacing and corner-radius consistency, clear
-      state hierarchy on usage cards, system tiles/sparkline, macro grid/run card, touchpad
-      surface/drag state, keyboard spacing, Pages sheet/dialogs/snackbars.
-- [ ] Restrained motion honors reduced-motion settings (if implemented).
-- [ ] Rust CLI startup header/QR framing/approval prompt/`--help` presentation reviewed in a
-      real Windows terminal (including resizing/Unicode QR rendering).
-- [ ] Contrast/readability and accessibility labels checked on-device.
+- [ ] Android visual system: complete dark Material roles (no default purple/pink fallbacks),
+      tracked display/title type, tabular numerators, 20dp gutters, 22dp cards / 16dp wells
+      and controls / 12dp keycaps; no clipped text at 360dp or large font scale.
+- [ ] DeckHome header/tabs/snackbar: host name ellipsis, status dot + label + RTT fit on one
+      line at 360dp; tonal `Pages` control and animated selected tab; no full-width divider;
+      snackbar styling readable.
+- [ ] Usage: plan eyebrow/provider hierarchy, status dot/label, freshness + Refresh target,
+      semantic banners, right-aligned large percentages, 8dp animated meters, limit-reached
+      danger state, stale data retained while reconnecting.
+- [ ] System: CPU hero tile with smoothed 60-sample sparkline and **no backward hook near the
+      newest sample/end dot**; equal-height Memory/GPU tiles; CPU temp row; Network inset;
+      grouped hardware inset rows with hairline dividers and right-aligned mono values;
+      honest empty-sensors copy; storage meters; single host/OS/uptime footer.
+- [ ] Macros: tonal tiles with accent glyph well, press scale starting on touch-down, running
+      spinner + disabled/running clarity; confirm dialog; latest-run card sizes naturally
+      with both an error and terminal output (including large font) and only the output well
+      scrolls; no stale output while running; `LATEST RUN`/`No output.` copy intact.
+- [ ] Touchpad: guidance + offline banner; 28dp trackpad plane; active drag lock shows
+      primary 1.5dp edge, soft wash, and "Drag lock active"; segmented Left/Right/Drag tray
+      with 56dp segments, pressed/highlighted states, and unchanged gesture/release behavior.
+- [ ] Keyboard: "Keyboard" heading; 16dp input well, IME Send still works; 3-column keycaps
+      with "Backspace"/"Select All" fully visible at 320-360dp; all keys/shortcuts 48dp+,
+      offline banner + disabled sends, same text/backspace semantics.
+- [ ] Pairing/QR: custom brand mark, `PAIR YOUR PHONE` hero, busy/error/status insets, 56dp
+      Scan QR CTA, paste toggle with 16dp well; scanner corner brackets and scrimmed
+      hint/error/action remain readable over bright/dark camera scenes and scroll in
+      landscape/short viewports; permission screens and exact error strings intact.
+- [ ] Pages sheet: 28dp top sheet, grouped inset page list with hairline dividers, primary
+      switches, 48dp Up/Down/Remove targets, last-visible caption, fixed `Page title` +
+      `Optional` field, grouped radio semantics with TalkBack, quiet Forget + confirm, 52dp
+      Done, restore sheet after rotation still uses persisted pages, hiding the active page
+      falls back and switches watch streams.
+- [ ] Motion/accessibility: press feedback starts on touch-down for tiles/keys/buttons/tabs/
+      scanner actions/drag segments; no bounce/infinite loops; reduced-motion/animator scale
+      turns animations off or down; TalkBack roles/content descriptions and contrast pass;
+      48dp+ targets everywhere.
+- [ ] Rust PC CLI in a real terminal/Windows Terminal: `--help` copy/examples; startup
+      panel hierarchy; long paths/host names/CJK/emoji wrap within 80 display columns while
+      raw QR and `Pairing link:` stay single-line; refreshed `NEW PAIRING CODE` panel; dev
+      loopback bind lists only loopback (+ explicit `--advertise`) and still warns about
+      `--bind 0.0.0.0:47653`; non-loopback bind omits the loopback warning; live LAN/firewall
+      note; approval `PAIRING REQUEST` block lists device/address/human scopes with
+      scanned-or-pasted trust cue and `Approve this phone? [y/N] ` default-deny; device names
+      with control/newline characters cannot add prompt lines; logs go to stderr compactly
+      with ANSI only on a TTY; templates/comment wording readable.
+- [ ] Native Windows MSVC build/run, Windows terminal QR scan reliability, and all earlier
+      hardware checklist sections still pass.
