@@ -57,7 +57,7 @@ import com.rijhan.deck.ui.theme.DeckText
 import kotlin.math.roundToInt
 
 private const val SpanUnits = 6
-private const val TileMinWidthDp = 220
+private const val TileMinWidthDp = 150
 private const val ListMinWidthDp = 320
 private val TileMinHeight = 120.dp
 

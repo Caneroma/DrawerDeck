@@ -11,6 +11,11 @@ class ColumnsTest {
     }
 
     @Test
+    fun phoneContentWidthKeepsSmallTilesTwoUp() {
+        assertEquals(2, columnsFor(320, 150))
+    }
+
+    @Test
     fun landscapeWidthFitsTwoColumns() {
         assertEquals(2, columnsFor(700, 320))
     }
