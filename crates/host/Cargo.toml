@@ -5,20 +5,24 @@ edition.workspace = true
 publish = false
 
 [dependencies]
+async-trait = "0.1"
 base64 = "0.22"
 deck-protocol = { path = "../protocol" }
 hex = "0.4"
 p256 = { version = "0.13", features = ["ecdsa", "pkcs8", "pem"] }
+prost = "0.14.6"
 qrcode = { version = "0.14", default-features = false }
 rand = "0.8"
 rcgen = { version = "0.13", default-features = false, features = ["crypto", "pem", "ring"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 rustls-pemfile = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 thiserror = "2"
-time = "0.3"
+time = { version = "0.3", features = ["parsing"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "process", "fs", "io-util", "net"] }
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]

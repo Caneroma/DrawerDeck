@@ -5,3 +5,4 @@ pub mod error;
 pub mod identity;
 pub mod pairing;
 pub mod qr;
+pub mod usage;
