@@ -17,6 +17,26 @@ enum KeySource {
     Fixed(String),
 }
 
+impl KeySource {
+    fn missing_message(&self) -> String {
+        match self {
+            KeySource::Env(name) => {
+                format!("OpenCode Go API key is not set. Set {name} on the host.")
+            }
+            KeySource::Fixed(_) => "OpenCode Go API key is not set. Set the configured OpenCode Go API key on the host.".into(),
+        }
+    }
+
+    fn rejected_message(&self) -> String {
+        match self {
+            KeySource::Env(name) => {
+                format!("OpenCode Go key was rejected. Update {name} on the host.")
+            }
+            KeySource::Fixed(_) => "Configured OpenCode Go API key was rejected.".into(),
+        }
+    }
+}
+
 pub struct OpenCodeAdapter {
     key_source: KeySource,
     usage_url: String,
@@ -47,15 +67,15 @@ impl OpenCodeAdapter {
         match &self.key_source {
             KeySource::Env(name) => match std::env::var(name) {
                 Ok(value) if !value.trim().is_empty() => Ok(value.trim().to_string()),
-                _ => Err(UsageFetchError::AuthRequired(format!(
-                    "OpenCode Go API key is not set. Set {name} on the host."
-                ))),
+                _ => Err(UsageFetchError::AuthRequired(
+                    self.key_source.missing_message(),
+                )),
             },
             KeySource::Fixed(key) => {
                 let key = key.trim();
                 if key.is_empty() {
                     Err(UsageFetchError::AuthRequired(
-                        "OpenCode Go API key is not set. Set OPENCODE_API_KEY on the host.".into(),
+                        self.key_source.missing_message(),
                     ))
                 } else {
                     Ok(key.to_string())
@@ -100,7 +120,7 @@ impl UsageAdapter for OpenCodeAdapter {
         let status = response.status();
         if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
             return Err(UsageFetchError::AuthRequired(
-                "OpenCode Go key was rejected. Update OPENCODE_API_KEY on the host.".into(),
+                self.key_source.rejected_message(),
             ));
         }
         if status == StatusCode::TOO_MANY_REQUESTS {
@@ -231,4 +251,33 @@ fn parse_reset_ms(object: &serde_json::Map<String, Value>) -> u64 {
         }
     }
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auth_messages_reference_configured_env_or_use_generic_fixed_wording() {
+        let env = KeySource::Env("CUSTOM_OPENCODE_KEY".into());
+        assert_eq!(
+            env.missing_message(),
+            "OpenCode Go API key is not set. Set CUSTOM_OPENCODE_KEY on the host."
+        );
+        assert_eq!(
+            env.rejected_message(),
+            "OpenCode Go key was rejected. Update CUSTOM_OPENCODE_KEY on the host."
+        );
+
+        let fixed = KeySource::Fixed("dummy-key".into());
+        assert_eq!(
+            fixed.missing_message(),
+            "OpenCode Go API key is not set. Set the configured OpenCode Go API key on the host."
+        );
+        assert_eq!(
+            fixed.rejected_message(),
+            "Configured OpenCode Go API key was rejected."
+        );
+        assert!(!fixed.rejected_message().contains("dummy-key"));
+    }
 }

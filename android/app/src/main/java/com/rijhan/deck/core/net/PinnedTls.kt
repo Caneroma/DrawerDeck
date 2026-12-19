@@ -71,6 +71,8 @@ fun pinnedOkHttpClient(fingerprintHex: String): OkHttpClient {
         .hostnameVerifier { _, _ -> true }
         .connectTimeout(5, TimeUnit.SECONDS)
         // 0 disables the read timeout, as required for long-lived WebSockets.
+        // DeckConnection's per-attempt watchdog bounds TLS/WebSocket setup and
+        // handshake phases instead.
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .writeTimeout(10, TimeUnit.SECONDS)
         .retryOnConnectionFailure(false)

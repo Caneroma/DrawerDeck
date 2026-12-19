@@ -145,6 +145,13 @@ from its output).
 - [ ] Host identity/certificate regeneration: the phone fails the TLS pin before opening a
       socket and keeps failing/reconnecting (not a handshake authentication-failure screen);
       it recovers only after **Pages → Forget this PC** and pairing with a fresh QR.
+- [ ] Stall a connection attempt (for example blackhole the host/port or drop Wi-Fi
+      mid-handshake): the phone leaves Connecting/Authenticating/Reconnecting within roughly
+      10 s, cancels the attempt, and rotates address or backs off rather than hanging
+      indefinitely.
+- [ ] While the PC approval prompt is unanswered after `PairPending`, wait longer than 10 s:
+      the phone stays in its waiting-for-approval state (no handshake timeout), and answering
+      `y` still completes pairing.
 
 ## 9. Watch streams / traffic behavior
 

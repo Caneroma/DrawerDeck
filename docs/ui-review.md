@@ -144,16 +144,45 @@ LAN/Docker addresses being advertised on loopback binds. Scoped re-review: all a
 new Critical/Important breakage (one minor note: a few BMP emoji/symbol ranges are still
 counted as width 1).
 
+## Final review fix wave
+
+The final whole-branch review found one Important client issue and four bounded Minor items,
+all fixed in the follow-up commit:
+
+- **Android connect/handshake watchdog:** `DeckConnection` now arms a per-attempt watchdog
+  (~10 s default, constructor-configurable for tests) from socket launch through TLS/WebSocket
+  setup (including before `onOpen`), `AwaitingHello`, `AwaitingPairResponse`, and
+  `AwaitingAuthResult`. On expiry it cancels the socket and routes through the existing
+  pairing next-candidate/failure or paired reconnect/backoff paths; deadlines are cancelled
+  on phase progress, `PairPending` (pairing then waits unbounded for host approval),
+  `Ready`, stop/connect/startPairing, and terminal failures. `DeckConnectionWatchdogTest`
+  proves these paths under virtual time with a fake OkHttp client/WebSocket, including no
+  late timeout after Ready/stop and QR `host_id` binding.
+- **Pairing QR `host_id` binding:** pairing now rejects a valid-looking `ServerHello` whose
+  `host_id` differs from the QR payload's `host` with the generic invalid-handshake failure;
+  paired-auth behavior is unchanged.
+- **Host WebSocket upgrade timeout:** `accept_async_with_config` is wrapped in a 5 s timeout
+  (same order as TLS accept), mapping expiry to a WebSocket handshake timeout error; a
+  duplex-stream unit test injects a 25 ms timeout instead of adding suite lag.
+- **OpenCode auth messages:** env-sourced key errors name the configured env variable;
+  fixed/static test keys use generic configured-key wording without echoing the key.
+- **Docs hygiene:** fixed `LibreHardwareMonitor` typo in `docs/security.md` and ignored
+  `.superpowers/` in the root `.gitignore`.
+- Controller-deferred Minor findings (router cross-forwarder watch ordering/client
+  older-timestamp guard, draining queued connection events on stop/stale-event checks, and
+  client-side keyboard text >4096 bytes) were intentionally left unchanged as follow-ups.
+
 ## Verification evidence
 
-- Final full `./scripts/check.sh` after all Task 16 commits and docs updates: **PASSED**
-  (exit 0). Rust fmt/clippy pass; Rust workspace tests: 125 passed; Windows GNU host target
-  check (`cargo check -p deck-host --target x86_64-pc-windows-gnu`, mingw 16.2.0): passed;
-  Android JVM tests (`:app:testDebugUnitTest`): 121 passed; Android debug APK
-  (`:app:assembleDebug`): built at `android/app/build/outputs/apk/debug/app-debug.apk`
-  (36,041,015 bytes, SHA-256
-  `cadedf63f16a1dcab9677c90e4641fdf3ddd6e05e794d8c186b8071b7f4c7d7c`). The full check log
-  was captured and the script exited 0.
+- Final full `./scripts/check.sh` after the final review fix wave and docs updates:
+  **PASSED** (exit 0). Rust fmt/clippy pass; Rust workspace tests: 127 passed; Windows GNU
+  host target check (`cargo check -p deck-host --target x86_64-pc-windows-gnu`, mingw
+  16.2.0): passed; Android JVM tests (`:app:testDebugUnitTest`): 130 passed; Android debug
+  APK (`:app:assembleDebug`): built at `android/app/build/outputs/apk/debug/app-debug.apk`
+  (36,128,916 bytes, SHA-256
+  `2cb6c31890e05a82d474b637bfef3bc8da2c22df2037d08b86f2a9b441a17aef`). The full check log
+  was captured and the script exited 0. No on-device, Windows-runtime, or hardware behavior
+  was verified by this wave; the caveats below still apply.
 - CLI smoke: `cargo run -q -p deck-host -- --help`; dev loopback smoke (plain and with
   `--advertise`) confirms panel output, raw QR/link, and the loopback warning; exit 124 from
   `timeout` is expected. Unit tests cover wrapping, wide Unicode, long values, mode labels,

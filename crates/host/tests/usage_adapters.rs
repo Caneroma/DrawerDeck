@@ -483,10 +483,7 @@ async fn opencode_classifies_errors_without_leaking_secrets() {
         );
         match adapter.fetch().await.unwrap_err() {
             UsageFetchError::AuthRequired(message) => {
-                assert_eq!(
-                    message,
-                    "OpenCode Go key was rejected. Update OPENCODE_API_KEY on the host."
-                );
+                assert_eq!(message, "Configured OpenCode Go API key was rejected.");
                 assert_no_sentinels(&message);
             }
             other => panic!("expected AuthRequired for {status}, got {other:?}"),

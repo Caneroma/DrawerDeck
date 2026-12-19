@@ -114,7 +114,8 @@ here. On Windows with MSVC, build natively with `cargo build -p deck-host --rele
     verifier: full pair + reconnect auth, wrong/reused/expired token rejection, denied
     approval, `PairPending` before approval, concurrent same-token pairing (only one wins),
     generic auth failures, wrong-version/non-handshake/malformed first envelopes, 10 s
-    handshake timeout.
+    handshake timeout. `server.rs` also has a focused unit test for the 5 s WebSocket
+    upgrade timeout using `tokio::io::duplex` and an injected short timeout.
   - `router_flow.rs`: Watch/Unwatch ordering and replacement, latest-value ordering, refresh
     behavior/cooldown/error mapping, scope enforcement, invalid requests, ping + input flow
     (mock sink), malformed/oversized frames, macro runs, multi-device fan-out.
@@ -138,8 +139,12 @@ here. On Windows with MSVC, build natively with `cargo build -p deck-host --rele
 **Android JVM tests** (`android/app/src/test`): `ProtocolSmokeTest`, `SigningTest`,
 `PairingPayloadTest` (URI parsing/validation), `PinnedTlsTest` (pinned trust manager),
 `BackoffTest`, `DeckConnectionTest` (candidate URL, ordered state events, early/pin/protocol
-failures, stop behavior using a fake signer/client factory without real sockets; full TLS
-handshake flows are tested host-side), `DeckControllerTest` (desired/subscribed stream sets, request
+failures, stop behavior using a fake signer/client factory without real sockets),
+`DeckConnectionWatchdogTest` (virtual-time 10 s handshake watchdog via a fake
+`OkHttpClient`/`WebSocket`: pre-open and post-open timeouts, candidate rotation/backoff,
+pair-response and auth-result timeouts, unbounded approval wait after `PairPending`,
+Ready/stop cancellation, and pairing `ServerHello.host_id` QR binding; full TLS handshake
+flows are tested host-side), `DeckControllerTest` (desired/subscribed stream sets, request
 correlation, notices, unpair, pairing errors), `PageConfigOpsTest` (defaults, move, visibility
 invariants, macro page add/remove, JSON roundtrip), `InputHelpersTest` (accumulators,
 backspace/send, shortcuts), `UsageFormatTest`, `SystemFormatTest`, `MacrosFormatTest`.

@@ -43,6 +43,7 @@ class DeckConnection(
     private val scope: CoroutineScope,
     private val random: SecureRandom = SecureRandom(),
     private val clientFactory: (String) -> OkHttpClient = ::pinnedOkHttpClient,
+    private val handshakeTimeoutMs: Long = 10_000L,
 ) : DeckTransport {
     private sealed interface Mode {
         data object Idle : Mode
@@ -78,6 +79,8 @@ class DeckConnection(
     private var activeSocket: WebSocket? = null
     private var socketOpened: Boolean = false
     private var backoffJob: Job? = null
+    private var watchdogJob: Job? = null
+    private var watchdogToken: Long = 0L
     private var reconnectAttempt: Int = 0
     private var nextAddressIndex: Int = 0
     private var remainingInPass: Int = 0
@@ -108,6 +111,7 @@ class DeckConnection(
             generation++
             val gen = generation
             cancelBackoffLocked()
+            cancelWatchdogLocked()
             currentAttemptId++
             val oldSocket = activeSocket
             activeSocket = null
@@ -140,6 +144,7 @@ class DeckConnection(
             generation++
             val gen = generation
             cancelBackoffLocked()
+            cancelWatchdogLocked()
             currentAttemptId++
             val oldSocket = activeSocket
             activeSocket = null
@@ -173,6 +178,7 @@ class DeckConnection(
         synchronized(lock) {
             generation++
             cancelBackoffLocked()
+            cancelWatchdogLocked()
             currentAttemptId++
             val oldSocket = activeSocket
             activeSocket = null
@@ -207,6 +213,7 @@ class DeckConnection(
         activeSocket = null
         socketOpened = false
         phase = Phase.AwaitingHello
+        armWatchdogLocked(gen, attemptId)
         val launched = try {
             launchSocketLocked(gen, attemptId, pairing.payload.fingerprintHex, addr)
         } catch (_: IllegalArgumentException) {
@@ -224,6 +231,7 @@ class DeckConnection(
     private fun handlePairingPreHelloFailureLocked(gen: Long, attemptId: Long) {
         if (!isCurrentLocked(gen, attemptId)) return
         mode as? Mode.Pairing ?: return
+        cancelWatchdogLocked()
         val ws = activeSocket
         activeSocket = null
         currentAttemptId++
@@ -251,6 +259,7 @@ class DeckConnection(
     private fun failPairingLocked(reason: String) {
         generation++
         cancelBackoffLocked()
+        cancelWatchdogLocked()
         currentAttemptId++
         val ws = activeSocket
         activeSocket = null
@@ -268,6 +277,7 @@ class DeckConnection(
         // connect(host) immediately upon receiving Paired.
         generation++
         cancelBackoffLocked()
+        cancelWatchdogLocked()
         currentAttemptId++
         val ws = activeSocket
         activeSocket = null
@@ -293,7 +303,7 @@ class DeckConnection(
                     return
                 }
                 val hello = envelope.serverHello
-                if (!isValidServerHello(hello)) {
+                if (!isValidServerHello(hello) || hello.hostId != payload.hostId) {
                     failPairingLocked("Invalid server hello.")
                     return
                 }
@@ -329,12 +339,14 @@ class DeckConnection(
                 pairingHostId = hello.hostId
                 pairingHostName = hello.hostName
                 phase = Phase.AwaitingPairResponse
+                armWatchdogLocked(gen, attemptId)
                 setStateLocked(ConnectionState.Pairing)
             }
 
             Phase.AwaitingPairResponse, Phase.AwaitingPairDecision -> {
                 if (phase == Phase.AwaitingPairResponse && envelope.hasPairPending()) {
                     phase = Phase.AwaitingPairDecision
+                    cancelWatchdogLocked()
                     setStateLocked(ConnectionState.AwaitingApproval)
                     return
                 }
@@ -391,6 +403,7 @@ class DeckConnection(
         activeSocket = null
         socketOpened = false
         phase = Phase.AwaitingHello
+        armWatchdogLocked(gen, attemptId)
         val launched = try {
             launchSocketLocked(gen, attemptId, host.fingerprintHex, addr)
         } catch (_: IllegalArgumentException) {
@@ -408,6 +421,7 @@ class DeckConnection(
     private fun handlePairedSocketFailureLocked(gen: Long, attemptId: Long, reason: String) {
         if (!isCurrentLocked(gen, attemptId)) return
         val paired = mode as? Mode.Paired ?: return
+        cancelWatchdogLocked()
         val ws = activeSocket
         activeSocket = null
         currentAttemptId++
@@ -432,6 +446,7 @@ class DeckConnection(
     private fun handlePairedProtocolFailureLocked(gen: Long, attemptId: Long) {
         if (!isCurrentLocked(gen, attemptId)) return
         val paired = mode as? Mode.Paired ?: return
+        cancelWatchdogLocked()
         val ws = activeSocket
         activeSocket = null
         currentAttemptId++
@@ -445,6 +460,7 @@ class DeckConnection(
     private fun scheduleReconnectLocked(gen: Long, reason: String) {
         if (gen != generation) return
         val paired = mode as? Mode.Paired ?: return
+        cancelWatchdogLocked()
         val reportAttempt = reconnectAttempt + 1
         val delayMs = Backoff.delayMs(reconnectAttempt, random.nextDouble())
         reconnectAttempt++
@@ -469,6 +485,7 @@ class DeckConnection(
     private fun failPairedLocked(reason: String) {
         generation++
         cancelBackoffLocked()
+        cancelWatchdogLocked()
         currentAttemptId++
         val ws = activeSocket
         activeSocket = null
@@ -526,6 +543,7 @@ class DeckConnection(
                     return
                 }
                 phase = Phase.AwaitingAuthResult
+                armWatchdogLocked(gen, attemptId)
                 setStateLocked(ConnectionState.Authenticating)
             }
 
@@ -541,6 +559,7 @@ class DeckConnection(
                     return
                 }
                 phase = Phase.Ready
+                cancelWatchdogLocked()
                 reconnectAttempt = 0
                 remainingInPass = host.addresses.size
                 setStateLocked(ConnectionState.Ready(rttMs = null))
@@ -709,6 +728,55 @@ class DeckConnection(
     private fun cancelBackoffLocked() {
         backoffJob?.cancel()
         backoffJob = null
+    }
+
+    /**
+     * Arms a per-attempt watchdog for the bounded handshake phases: TLS/WebSocket
+     * setup before `onOpen`, awaiting `ServerHello`, awaiting the pair response,
+     * and awaiting `AuthResult`. Awaiting the host operator after `PairPending`
+     * is intentionally unbounded and cancels this job without re-arming it.
+     */
+    private fun armWatchdogLocked(gen: Long, attemptId: Long) {
+        cancelWatchdogLocked()
+        val token = watchdogToken
+        watchdogJob = scope.launch {
+            delay(handshakeTimeoutMs)
+            synchronized(lock) {
+                if (token != watchdogToken || !isCurrentLocked(gen, attemptId)) {
+                    return@synchronized
+                }
+                val bounded = phase == Phase.AwaitingHello ||
+                    phase == Phase.AwaitingPairResponse ||
+                    phase == Phase.AwaitingAuthResult
+                if (!bounded) return@synchronized
+                watchdogJob = null
+                handleHandshakeTimeoutLocked(gen, attemptId)
+            }
+        }
+    }
+
+    private fun cancelWatchdogLocked() {
+        watchdogToken++
+        watchdogJob?.cancel()
+        watchdogJob = null
+    }
+
+    private fun handleHandshakeTimeoutLocked(gen: Long, attemptId: Long) {
+        if (!isCurrentLocked(gen, attemptId)) return
+        activeSocket?.let { cancelSocketSilently(it) }
+        when (mode) {
+            is Mode.Pairing -> when (phase) {
+                Phase.AwaitingHello -> handlePairingPreHelloFailureLocked(gen, attemptId)
+                Phase.AwaitingPairResponse -> failPairingLocked("Connection lost during pairing.")
+                else -> {}
+            }
+            is Mode.Paired -> when (phase) {
+                Phase.AwaitingHello, Phase.AwaitingAuthResult ->
+                    handlePairedSocketFailureLocked(gen, attemptId, "Connection lost")
+                else -> {}
+            }
+            Mode.Idle -> {}
+        }
     }
 
     private fun clientForLocked(pin: String): OkHttpClient =

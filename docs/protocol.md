@@ -12,9 +12,10 @@ express. Wire protocol version is `1` (`Envelope.protocol_version = 1`,
   fingerprint.
 - One WebSocket endpoint at `https://<addr>/` (any address/port advertised in the pairing
   URI). Binary frames only; every binary frame is one serialized protobuf `Envelope`.
-- The host accepts TLS within 5 seconds, WebSocket frames up to 128 KiB per message/frame,
-  and rejects text frames, malformed envelopes, and unexpected envelopes by closing the
-  connection. `protocol_version` must be `1` on every envelope.
+- The host accepts TLS within 5 seconds, completes the WebSocket HTTP upgrade within 5
+  seconds, supports WebSocket frames up to 128 KiB per message/frame, and rejects text
+  frames, malformed envelopes, and unexpected envelopes by closing the connection.
+  `protocol_version` must be `1` on every envelope.
 - Application-level frames are protobuf-encoded `Envelope` messages. WebSocket Ping/Pong
   control frames are handled normally.
 
@@ -25,7 +26,13 @@ express. Wire protocol version is `1` (`Envelope.protocol_version = 1`,
 2. The client has **10 seconds** to send its first envelope, which must be `PairRequest` or
    `ClientAuth`. Any other first envelope, a wrong/malformed envelope, or timeout closes the
    connection. Handshake-only connections reject post-auth messages.
-3. Pairing connections end after `PairDecision`; the phone then reconnects and authenticates.
+3. The Android client bounds each connect/handshake attempt to about 10 seconds, including
+   TLS/WebSocket setup before the socket opens, awaiting `ServerHello`, awaiting the pair
+   response, and awaiting `AuthResult`. On expiry it closes/cancels the socket and fails the
+   attempt (next candidate, pairing failure, or paired reconnect/backoff). After
+   `PairPending` it waits without an artificial timeout while the PC user decides the
+   approval prompt.
+4. Pairing connections end after `PairDecision`; the phone then reconnects and authenticates.
 
 ### Pairing flow
 
@@ -33,6 +40,10 @@ express. Wire protocol version is `1` (`Envelope.protocol_version = 1`,
    `ServerHello.server_nonce`, and sends:
 
    `PairRequest { token, device_name, device_public_key, signature, requested_scopes }`
+
+   Before sending, the phone rejects an invalid `ServerHello` or one whose `host_id` does
+   not equal the QR payload `host` (invalid handshake). Paired reconnects rely on the
+   stored pin and device authentication as before.
 
    - `token`: 64 lower-case hex characters from the QR URI.
    - `device_name`: trimmed, 1..=64 characters.

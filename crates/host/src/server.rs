@@ -33,6 +33,7 @@ use crate::usage::UsageService;
 
 const PROTOCOL_VERSION: u32 = deck_protocol::PROTOCOL_VERSION;
 const TLS_ACCEPT_TIMEOUT: Duration = Duration::from_secs(5);
+const WS_UPGRADE_TIMEOUT: Duration = Duration::from_secs(5);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_WEBSOCKET_SIZE: usize = 128 * 1024;
 const OUTBOUND_CAPACITY: usize = 128;
@@ -146,12 +147,7 @@ async fn handle_connection(
         .map_err(|_| ServerError::Tls("TLS accept timed out".into()))?
         .map_err(|error| ServerError::Tls(error.to_string()))?;
 
-    let mut config = WebSocketConfig::default();
-    config.max_message_size = Some(MAX_WEBSOCKET_SIZE);
-    config.max_frame_size = Some(MAX_WEBSOCKET_SIZE);
-    let websocket = accept_async_with_config(tls, Some(config))
-        .await
-        .map_err(|error| ServerError::Handshake(error.to_string()))?;
+    let websocket = accept_websocket(tls, WS_UPGRADE_TIMEOUT).await?;
     let (mut ws_sink, mut ws_stream) = websocket.split();
 
     let mut server_nonce = [0u8; 32];
@@ -216,6 +212,23 @@ async fn handle_connection(
                 "unexpected first handshake envelope".into(),
             ))
         }
+    }
+}
+
+async fn accept_websocket<S>(
+    stream: S,
+    timeout: Duration,
+) -> Result<WebSocketStream<S>, ServerError>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let mut config = WebSocketConfig::default();
+    config.max_message_size = Some(MAX_WEBSOCKET_SIZE);
+    config.max_frame_size = Some(MAX_WEBSOCKET_SIZE);
+    match tokio::time::timeout(timeout, accept_async_with_config(stream, Some(config))).await {
+        Ok(Ok(websocket)) => Ok(websocket),
+        Ok(Err(error)) => Err(ServerError::Handshake(error.to_string())),
+        Err(_) => Err(ServerError::Handshake("WebSocket upgrade timed out".into())),
     }
 }
 
@@ -478,4 +491,25 @@ fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis().min(u64::MAX as u128) as u64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn websocket_upgrade_times_out_when_http_request_never_arrives() {
+        let (server_side, _client_side) = tokio::io::duplex(1024);
+        let started = std::time::Instant::now();
+        let result = accept_websocket(server_side, Duration::from_millis(25)).await;
+        let error = match result {
+            Ok(_) => panic!("upgrade without an HTTP request must time out"),
+            Err(error) => error,
+        };
+        match error {
+            ServerError::Handshake(message) => assert!(message.contains("timed out")),
+            other => panic!("unexpected error: {other:?}"),
+        }
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
 }

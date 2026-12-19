@@ -82,10 +82,21 @@ Implementation details and prototype limits:
   returns `PairDecision { accepted: false, reason: "Denied on host" }`. Neither reveals which
   verification factor failed.
 - The **first envelope** after `ServerHello` must arrive within 10 seconds or the connection
-  closes. TLS accept times out after 5 seconds. There is no separate timeout while the
-  approval prompt is waiting for the operator: the pairing gate (and any other pairing
-  request) stays held until the operator enters a line or stdin reaches EOF. Do not leave an
-  approval prompt unattended; close the host terminal/process to cancel a stuck prompt.
+  closes. TLS accept and the WebSocket HTTP upgrade each time out after 5 seconds, so a
+  client that completes TCP/TLS but stalls the upgrade cannot hold a socket or task
+  indefinitely. There is no separate timeout while the approval prompt is waiting for the
+  operator: the pairing gate (and any other pairing request) stays held until the operator
+  enters a line or stdin reaches EOF. Do not leave an approval prompt unattended; close the
+  host terminal/process to cancel a stuck prompt.
+- The Android client bounds each connect/handshake attempt to about 10 seconds, including
+  TLS/WebSocket setup (before the socket opens), awaiting `ServerHello`, awaiting the pair
+  response, and awaiting `AuthResult`. On expiry it closes/cancels the socket and fails the
+  attempt (next candidate, pairing failure, or paired reconnect/backoff). After the host
+  sends `PairPending`, the phone waits without an artificial timeout while the PC user
+  decides the approval prompt.
+- During pairing, the phone also requires `ServerHello.host_id` to match the QR payload
+  `host` binding before sending `PairRequest`; paired authentication keeps its existing
+  stored-pin/device-auth checks.
 - The host terminal displays the requesting device name, requested scopes, and remote
   address. Anyone with access to the host terminal can approve; protect the PC session.
 
@@ -127,12 +138,14 @@ state messages.
 - **OpenCode Go:** the host reads the environment variable named by
   `usage.opencode.api_key_env` (default `OPENCODE_API_KEY`) on every fetch and calls
   `GET https://opencode.ai/inference/go/v1/usage` with `Authorization: Bearer <key>`.
-  Missing/empty key or 401/403 produce `AUTH_REQUIRED` without echoing the key or env value.
+  Missing/empty key or 401/403 produce `AUTH_REQUIRED` without echoing the key or env value;
+  env-sourced errors name the configured variable, while fixed/test keys use generic
+  configured-key wording.
 - **Antigravity:** the host executes the configured `agy` (default `agy` from PATH) with
   arguments `usage --json`, stdin null, stderr discarded, 15 s timeout, and 1 MiB output cap.
   Output is parsed for quota windows only; raw output is never returned or logged. Parse or
   exit failures produce generic transient messages.
-- **HTTP clients:** provider requests and the optional LocalHardwareMonitor fetch use
+- **HTTP clients:** provider requests and the optional LibreHardwareMonitor fetch use
   `reqwest` with redirects disabled (so a bearer token cannot follow a redirect to another
   host) and timeouts (15 s provider requests, 2 s LHM fetch). Tokens are sent only to the
   configured provider URL. The default URLs are HTTPS, but overridden `usage.claude.api_url`
@@ -230,8 +243,11 @@ QR; there is no re-pair flow without Forget.
 - **No per-device scope editing UI** after pairing; scopes are granted at pairing time and
   stored in `devices.json`.
 - **No separate approval timeout.** The pairing gate is held while the terminal waits for
-  `y`/`yes` on stdin; the client's first-envelope handshake timeout is 10 s. A stalled
-  operator blocks other pairing attempts until answered or the host exits.
+  `y`/`yes` on stdin, so a stalled operator blocks other pairing attempts until answered or
+  the host exits. The host closes connections whose first envelope does not arrive within
+  10 s, and the Android client bounds each connect/handshake attempt to about 10 s
+  (including TLS/WebSocket setup, `ServerHello`, pair response, and auth result), but it
+  waits without an artificial timeout after `PairPending` while the PC user decides.
 - **Windows protection relies on user-profile ACLs.** DPAPI/CNG protection for the host key
   and Authenticode code signing are future hardening, not present.
 - **Windows input limits.** `SendInput` cannot inject into the secure desktop (UAC/lock
