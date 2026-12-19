@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +53,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rijhan.deck.core.net.ConnectionState
+import com.rijhan.deck.core.settings.DEFAULT_POINTER_SPEED
+import com.rijhan.deck.core.settings.applyPointerSpeed
+import com.rijhan.deck.core.settings.applyScrollDirection
 import com.rijhan.deck.proto.InputEvent
 import com.rijhan.deck.proto.MouseButton
 import com.rijhan.deck.proto.PointerButton
@@ -60,6 +64,7 @@ import com.rijhan.deck.proto.PointerScroll
 import com.rijhan.deck.ui.components.DeckInfoBanner
 import com.rijhan.deck.ui.components.DeckMicroLabel
 import com.rijhan.deck.ui.components.pressScale
+import com.rijhan.deck.ui.components.rememberHaptic
 import com.rijhan.deck.ui.theme.DeckFaintMuted
 import com.rijhan.deck.ui.theme.DeckHairline
 import com.rijhan.deck.ui.theme.DeckMuted
@@ -104,10 +109,16 @@ fun TouchpadPage(
     connection: ConnectionState,
     onInput: (InputEvent) -> Unit,
     modifier: Modifier = Modifier,
+    pointerSpeed: Float = DEFAULT_POINTER_SPEED,
+    naturalScroll: Boolean = false,
+    haptics: Boolean = true,
 ) {
     val ready = connection is ConnectionState.Ready
     val latestOnInput by rememberUpdatedState(onInput)
     val latestReady by rememberUpdatedState(ready)
+    val latestSpeed by rememberUpdatedState(pointerSpeed)
+    val latestNaturalScroll by rememberUpdatedState(naturalScroll)
+    val haptic = rememberHaptic(haptics)
     val accumulator = remember { PointerAccumulator() }
     var dragLock by remember { mutableStateOf(false) }
     val latestDragLock by rememberUpdatedState(dragLock)
@@ -140,6 +151,7 @@ fun TouchpadPage(
 
     val toggleDrag: () -> Unit = {
         if (latestReady) {
+            haptic(HapticFeedbackType.LongPress)
             if (!dragLock) {
                 dragLock = true
                 latestOnInput(pointerButtonEvent(MouseButton.MOUSE_BUTTON_LEFT, true))
@@ -224,13 +236,17 @@ fun TouchpadPage(
                                 if (distance > maxDistance) maxDistance = distance
 
                                 if (count == 1) {
-                                    val (moveX, moveY) = accumulator.addMove(delta.x, delta.y)
+                                    val (speedX, speedY) =
+                                        applyPointerSpeed(delta.x, delta.y, latestSpeed)
+                                    val (moveX, moveY) = accumulator.addMove(speedX, speedY)
                                     if ((moveX != 0 || moveY != 0) && latestReady) {
                                         latestOnInput(pointerMoveEvent(moveX, moveY))
                                     }
                                 } else {
+                                    val (directedX, directedY) =
+                                        applyScrollDirection(delta.x, delta.y, latestNaturalScroll)
                                     val (scrollX, scrollY) =
-                                        accumulator.addScroll(delta.x, delta.y, notchPx)
+                                        accumulator.addScroll(directedX, directedY, notchPx)
                                     if ((scrollX != 0 || scrollY != 0) && latestReady) {
                                         latestOnInput(pointerScrollEvent(scrollX, scrollY))
                                     }

@@ -27,7 +27,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -47,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import com.rijhan.deck.core.pages.PageConfig
 import com.rijhan.deck.core.pages.PageConfigOps
 import com.rijhan.deck.core.pages.PageType
+import com.rijhan.deck.core.settings.InputSettings
 import com.rijhan.deck.ui.components.DeckInset
 import com.rijhan.deck.ui.components.DeckMicroLabel
 import com.rijhan.deck.ui.components.DeckMiniButton
@@ -57,11 +57,9 @@ import com.rijhan.deck.ui.components.deckTextFieldColors
 import com.rijhan.deck.ui.theme.DeckDanger
 import com.rijhan.deck.ui.theme.DeckShapes
 import com.rijhan.deck.ui.theme.DeckSpacing
-import com.rijhan.deck.ui.theme.DeckFaintMuted
 import com.rijhan.deck.ui.theme.DeckHairline
 import com.rijhan.deck.ui.theme.DeckHairlineStrong
 import com.rijhan.deck.ui.theme.DeckMuted
-import com.rijhan.deck.ui.theme.DeckOnPrimary
 import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckSheetScrim
 import com.rijhan.deck.ui.theme.DeckSurface
@@ -86,6 +84,8 @@ fun PagesSheet(
     onPagesChange: (List<PageConfig>) -> Unit,
     onDismiss: () -> Unit,
     onForgetHost: (() -> Unit)? = null,
+    settings: InputSettings = InputSettings(),
+    onSettingsChange: (InputSettings) -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     // Local draft makes rapid reorder/toggle actions immediate. It is not
@@ -96,6 +96,13 @@ fun PagesSheet(
         if (updated != draft) {
             draft = updated
             onPagesChange(updated)
+        }
+    }
+    var settingsDraft by remember { mutableStateOf(settings) }
+    val commitSettings: (InputSettings) -> Unit = { updated ->
+        if (updated != settingsDraft) {
+            settingsDraft = updated
+            onSettingsChange(updated)
         }
     }
     var newTitle by remember { mutableStateOf("") }
@@ -136,7 +143,7 @@ fun PagesSheet(
             verticalArrangement = Arrangement.spacedBy(DeckSpacing.md),
         ) {
             Text(
-                text = "Pages",
+                text = "Pages and settings",
                 style = MaterialTheme.typography.headlineMedium,
                 color = DeckText,
             )
@@ -204,20 +211,7 @@ fun PagesSheet(
                                     if (updated != draft) commit(updated)
                                 },
                                 enabled = !isLastVisible,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = DeckOnPrimary,
-                                    checkedTrackColor = DeckPrimary,
-                                    checkedBorderColor = DeckPrimary,
-                                    uncheckedThumbColor = DeckMuted,
-                                    uncheckedTrackColor = DeckSurfaceRaised,
-                                    uncheckedBorderColor = DeckHairlineStrong,
-                                    disabledCheckedThumbColor = DeckMuted,
-                                    disabledCheckedTrackColor = DeckPrimary.copy(alpha = 0.35f),
-                                    disabledCheckedBorderColor = DeckPrimary.copy(alpha = 0.25f),
-                                    disabledUncheckedThumbColor = DeckFaintMuted,
-                                    disabledUncheckedTrackColor = DeckSurfaceWell,
-                                    disabledUncheckedBorderColor = DeckHairline,
-                                ),
+                                colors = deckSwitchColors(),
                                 modifier = Modifier.semantics {
                                     contentDescription = "Show ${page.title}"
                                 },
@@ -269,6 +263,11 @@ fun PagesSheet(
                     }
                 }
             }
+
+            SettingsSection(
+                settings = settingsDraft,
+                onChange = commitSettings,
+            )
 
             HorizontalDivider(color = DeckHairline, thickness = 1.dp)
             Spacer(modifier = Modifier.height(DeckSpacing.xxs))

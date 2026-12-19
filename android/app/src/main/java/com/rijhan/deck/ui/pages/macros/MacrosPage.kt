@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.unit.dp
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.proto.Macro
@@ -34,6 +35,7 @@ import com.rijhan.deck.ui.components.DeckMicroLabel
 import com.rijhan.deck.ui.components.DeckPrimaryButton
 import com.rijhan.deck.ui.components.DeckQuietButton
 import com.rijhan.deck.ui.components.EmptyState
+import com.rijhan.deck.ui.components.rememberHaptic
 import com.rijhan.deck.ui.theme.DeckMuted
 import com.rijhan.deck.ui.theme.DeckShapes
 import com.rijhan.deck.ui.theme.DeckSpacing
@@ -50,8 +52,10 @@ fun MacrosPage(
     onRun: (Macro, Boolean) -> Unit,
     groupFilter: String? = null,
     modifier: Modifier = Modifier,
+    haptics: Boolean = true,
 ) {
     val ready = connection is ConnectionState.Ready
+    val haptic = rememberHaptic(haptics)
     val runs = macros?.runsList.orEmpty()
     val catalog = macros?.macrosList.orEmpty()
     val visibleMacros = if (groupFilter == null) {
@@ -101,6 +105,7 @@ fun MacrosPage(
             latest = latest,
             onTap = { macro ->
                 if (ready && !MacrosFormat.isRunning(runs, macro.id)) {
+                    haptic(HapticFeedbackType.TextHandleMove)
                     if (macro.confirm) {
                         pendingConfirm = macro
                     } else {

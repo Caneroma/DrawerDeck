@@ -15,6 +15,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rijhan.deck.DeckApplication
@@ -34,6 +36,7 @@ import com.rijhan.deck.core.control.pairedFailureMessage
 import com.rijhan.deck.core.pages.PageConfig
 import com.rijhan.deck.core.pages.PageConfigOps
 import com.rijhan.deck.core.pages.PageType
+import com.rijhan.deck.core.settings.InputSettings
 import com.rijhan.deck.proto.Stream
 import com.rijhan.deck.ui.components.DeckInfoBanner
 import com.rijhan.deck.ui.components.DeckPrimaryButton
@@ -79,9 +82,20 @@ fun DeckHomeScreen(
         initialValue = null,
     )
     val pages = storedPages ?: PageConfigOps.defaults()
+    val settings by app.settingsStore.settings.collectAsStateWithLifecycle(
+        initialValue = InputSettings(),
+    )
     val scope = rememberCoroutineScope()
     val savePages: (List<PageConfig>) -> Unit = { updated ->
         scope.launch { app.pageStore.save(updated) }
+    }
+    val saveSettings: (InputSettings) -> Unit = { updated ->
+        scope.launch { app.settingsStore.save(updated) }
+    }
+    val view = LocalView.current
+    DisposableEffect(settings.keepScreenOn) {
+        view.keepScreenOn = settings.keepScreenOn
+        onDispose { view.keepScreenOn = false }
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -157,6 +171,7 @@ fun DeckHomeScreen(
                         connection = state.connection,
                         onRun = { macro, confirmed -> controller.runMacro(macro.id, confirmed) },
                         groupFilter = null,
+                        haptics = settings.haptics,
                         modifier = Modifier.fillMaxSize(),
                     )
 
@@ -165,6 +180,7 @@ fun DeckHomeScreen(
                         connection = state.connection,
                         onRun = { macro, confirmed -> controller.runMacro(macro.id, confirmed) },
                         groupFilter = page.group,
+                        haptics = settings.haptics,
                         modifier = Modifier.fillMaxSize(),
                     )
 
@@ -177,12 +193,16 @@ fun DeckHomeScreen(
                     PageType.TOUCHPAD -> TouchpadPage(
                         connection = state.connection,
                         onInput = controller::sendInput,
+                        pointerSpeed = settings.pointerSpeed,
+                        naturalScroll = settings.naturalScroll,
+                        haptics = settings.haptics,
                         modifier = Modifier.fillMaxSize(),
                     )
 
                     PageType.KEYBOARD -> KeyboardPage(
                         connection = state.connection,
                         onInput = controller::sendInput,
+                        haptics = settings.haptics,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -238,6 +258,8 @@ fun DeckHomeScreen(
                 showPagesSheet = false
                 showForgetDialog = true
             },
+            settings = settings,
+            onSettingsChange = saveSettings,
         )
     }
 

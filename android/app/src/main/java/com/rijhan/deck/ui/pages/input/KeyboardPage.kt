@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
@@ -38,6 +39,7 @@ import com.rijhan.deck.ui.components.DeckPrimaryButton
 import com.rijhan.deck.ui.components.DeckSecondaryButton
 import com.rijhan.deck.ui.components.SectionHeader
 import com.rijhan.deck.ui.components.deckTextFieldColors
+import com.rijhan.deck.ui.components.rememberHaptic
 import com.rijhan.deck.ui.theme.DeckShapes
 import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckText
@@ -79,9 +81,11 @@ fun KeyboardPage(
     connection: ConnectionState,
     onInput: (InputEvent) -> Unit,
     modifier: Modifier = Modifier,
+    haptics: Boolean = true,
 ) {
     val ready = connection is ConnectionState.Ready
     val latestOnInput by rememberUpdatedState(onInput)
+    val haptic = rememberHaptic(haptics)
     var buffer by remember { mutableStateOf(TextFieldValue("")) }
 
     val sendBuffer: () -> Unit = {
@@ -161,6 +165,7 @@ fun KeyboardPage(
         KeyGroups(
             ready = ready,
             onInput = { event -> latestOnInput(event) },
+            haptic = haptic,
         )
     }
 
@@ -221,6 +226,7 @@ fun KeyboardPage(
 private fun KeyGroups(
     ready: Boolean,
     onInput: (InputEvent) -> Unit,
+    haptic: (HapticFeedbackType) -> Unit,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val columns = keyGridColumns(maxWidth.value.roundToInt())
@@ -230,6 +236,7 @@ private fun KeyGroups(
                 items = mediaKeys,
                 columns = columns,
                 enabled = ready,
+                haptic = haptic,
                 label = { media -> media.label },
                 onPress = { media ->
                     if (ready) onInput(keyChordEvent(emptyList(), media.key))
@@ -241,6 +248,7 @@ private fun KeyGroups(
                 items = specialKeys,
                 columns = columns,
                 enabled = ready,
+                haptic = haptic,
                 label = { (label, _) -> label },
                 onPress = { (_, key) ->
                     if (ready) onInput(keyChordEvent(emptyList(), key))
@@ -252,6 +260,7 @@ private fun KeyGroups(
                 items = commonShortcuts,
                 columns = columns,
                 enabled = ready,
+                haptic = haptic,
                 label = { shortcut -> shortcut.label },
                 onPress = { shortcut ->
                     if (ready) onInput(keyChordEvent(shortcut.modifiers, shortcut.key))
@@ -266,6 +275,7 @@ private fun <T> KeyGrid(
     items: List<T>,
     columns: Int,
     enabled: Boolean,
+    haptic: (HapticFeedbackType) -> Unit,
     label: (T) -> String,
     onPress: (T) -> Unit,
 ) {
@@ -279,7 +289,10 @@ private fun <T> KeyGrid(
                     DeckKey(
                         label = label(item),
                         enabled = enabled,
-                        onClick = { onPress(item) },
+                        onClick = {
+                            haptic(HapticFeedbackType.TextHandleMove)
+                            onPress(item)
+                        },
                         modifier = Modifier.weight(1f),
                     )
                 }
