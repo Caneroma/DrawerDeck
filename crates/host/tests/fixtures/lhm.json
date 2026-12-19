@@ -1,0 +1,101 @@
+{
+  "Text": "Sensor",
+  "Value": "",
+  "Children": [
+    {
+      "Text": "NVIDIA GeForce RTX 4080",
+      "Value": "",
+      "Children": [
+        {
+          "Text": "Temperatures",
+          "Value": "",
+          "Children": [
+            {
+              "Text": "GPU Core",
+              "Value": "61.0 °C",
+              "Children": []
+            },
+            {
+              "Text": "GPU Memory Junction",
+              "Value": "N/A",
+              "Children": []
+            }
+          ]
+        },
+        {
+          "Text": "Load",
+          "Value": "",
+          "Children": [
+            {
+              "Text": "GPU Core",
+              "Value": "33.0 %",
+              "Children": []
+            }
+          ]
+        },
+        {
+          "Text": "Powers",
+          "Value": "",
+          "Children": [
+            {
+              "Text": "GPU Package",
+              "Value": "120.5 W",
+              "Children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "Text": "AMD Ryzen 7 7800X3D",
+      "Value": "",
+      "Children": [
+        {
+          "Text": "Temperatures",
+          "Value": "",
+          "Children": [
+            {
+              "Text": "CPU Package",
+              "Value": "55.5 °C",
+              "Children": []
+            },
+            {
+              "Text": "Tctl",
+              "Value": "N/A",
+              "Children": []
+            }
+          ]
+        },
+        {
+          "Text": "Fans",
+          "Value": "",
+          "Children": [
+            {
+              "Text": "CPU Fan",
+              "Value": "1200 RPM",
+              "Children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "Text": "Disabled Device",
+      "Value": "",
+      "Disabled": true,
+      "Children": [
+        {
+          "Text": "Temperatures",
+          "Value": "",
+          "Children": [
+            {
+              "Text": "GPU Core",
+              "Value": "99.0 °C",
+              "Children": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
