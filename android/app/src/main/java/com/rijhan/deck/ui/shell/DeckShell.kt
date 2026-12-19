@@ -451,12 +451,13 @@ private fun PagesAction(
     alignment: Alignment = Alignment.Center,
 ) {
     Box(
-        modifier = modifier,
+        modifier = modifier.padding(end = DeckSpacing.lg),
         contentAlignment = alignment,
     ) {
         DeckQuietButton(
             text = "Pages",
             onClick = onClick,
+            compact = true,
         )
     }
 }

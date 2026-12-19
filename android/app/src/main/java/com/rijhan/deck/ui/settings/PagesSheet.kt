@@ -345,6 +345,7 @@ fun PagesSheet(
             DeckQuietButton(
                 text = "Reset pages",
                 onClick = { showResetConfirm = true },
+                compact = true,
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -353,6 +354,7 @@ fun PagesSheet(
                     text = "Forget this PC",
                     onClick = onForgetHost,
                     tone = DeckButtonTone.Danger,
+                    compact = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -403,6 +405,7 @@ fun PagesSheet(
                 DeckQuietButton(
                     text = "Cancel",
                     onClick = { showResetConfirm = false },
+                    compact = true,
                 )
             },
         )

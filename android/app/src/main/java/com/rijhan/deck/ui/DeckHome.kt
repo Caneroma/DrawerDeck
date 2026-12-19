@@ -303,6 +303,7 @@ fun DeckHomeScreen(
                 DeckQuietButton(
                     text = "Cancel",
                     onClick = { showForgetDialog = false },
+                    compact = true,
                 )
             },
         )
