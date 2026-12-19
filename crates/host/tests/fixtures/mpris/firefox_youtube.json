@@ -1,0 +1,27 @@
+{
+  "bus_name": "org.mpris.MediaPlayer2.firefox.instance123",
+  "root": {
+    "Identity": "Mozilla Firefox",
+    "CanQuit": true,
+    "CanRaise": true,
+    "HasTrackList": false
+  },
+  "player": {
+    "PlaybackStatus": "Playing",
+    "LoopStatus": "None",
+    "Shuffle": false,
+    "Metadata": {
+      "mpris:trackid": { "object_path": "/org/mpris/MediaPlayer2/firefox/1" },
+      "mpris:artUrl": "file:///tmp/firefox_mpris_thumb12345.png",
+      "xesam:artist": ["Sample Channel"],
+      "xesam:title": "Sample video title"
+    },
+    "Position": 12000000,
+    "CanControl": true,
+    "CanPlay": true,
+    "CanPause": true,
+    "CanSeek": true,
+    "CanGoNext": true,
+    "CanGoPrevious": true
+  }
+}

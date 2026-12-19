@@ -1,0 +1,27 @@
+{
+  "bus_name": "org.mpris.MediaPlayer2.chromium.instance456",
+  "root": {
+    "Identity": "Chromium",
+    "CanQuit": true,
+    "CanRaise": true,
+    "HasTrackList": false
+  },
+  "player": {
+    "PlaybackStatus": "Playing",
+    "LoopStatus": "None",
+    "Shuffle": false,
+    "Metadata": {
+      "mpris:trackid": { "object_path": "/org/mpris/MediaPlayer2/TrackList/NoTrack" },
+      "xesam:album": "",
+      "xesam:artist": [],
+      "xesam:title": "Sample Show: Episode 1"
+    },
+    "Position": 305000000,
+    "CanControl": true,
+    "CanPlay": true,
+    "CanPause": true,
+    "CanSeek": true,
+    "CanGoNext": false,
+    "CanGoPrevious": false
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "bus_name": "org.mpris.MediaPlayer2.spotify",
+  "root": {
+    "Identity": "Spotify",
+    "CanQuit": true,
+    "CanRaise": true,
+    "HasTrackList": false
+  },
+  "player": {
+    "PlaybackStatus": "Playing",
+    "LoopStatus": "Playlist",
+    "Shuffle": true,
+    "Metadata": {
+      "mpris:trackid": { "object_path": "/com/spotify/track/sampletrack0000000001" },
+      "mpris:length": 214026000,
+      "mpris:artUrl": "https://i.scdn.co/image/ab67616d0000b273e8b066f70c206551210d902b",
+      "xesam:album": "Sample Album",
+      "xesam:artist": ["Sample Artist"],
+      "xesam:title": "Sample Song"
+    },
+    "Position": 42315000,
+    "Volume": 0.7,
+    "CanControl": true,
+    "CanPlay": true,
+    "CanPause": true,
+    "CanSeek": true,
+    "CanGoNext": true,
+    "CanGoPrevious": true
+  }
+}

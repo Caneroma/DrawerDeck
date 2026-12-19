@@ -160,6 +160,23 @@ sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput
 
 Then start Deck Host again and check that the row is gone.
 
+### Linux: media control
+
+The Media page reads what the desktop session plays. Start Deck Host from your desktop (the app
+menu or the autostart entry), not from an SSH session or a root shell. The host connects to the
+session bus named by `DBUS_SESSION_BUS_ADDRESS`, or to `$XDG_RUNTIME_DIR/bus` when that is unset.
+Without a session bus the phone shows "Media control needs a desktop session".
+
+- **Players.** Any player that publishes MPRIS works: Spotify, Firefox and Chromium or Chrome
+  (YouTube and Netflix tabs), VLC, mpv with its MPRIS script, and most other media apps. The title
+  and artwork shown for a browser tab are the ones the browser publishes.
+- **Volume and mute.** Volume needs PipeWire (`wpctl`) or PulseAudio (`pactl`). Without either, the
+  phone shows no volume level. The volume and mute controls then press the media keys, and each
+  press changes the level by about 5 percent.
+- **Verification.** The backend was checked against a fake MPRIS player in a Debian 12 container
+  with a private session bus. Real desktop players and real volume tools have not been tested on
+  hardware.
+
 ### Background running, start at login and settings
 
 - **Closing the window** minimises it. The host keeps running, so a paired phone can still

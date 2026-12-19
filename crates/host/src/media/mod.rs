@@ -4,8 +4,14 @@
 //! `MediaService` samples a backend only while a phone watches the stream.
 
 pub mod artwork;
+#[cfg(target_os = "linux")]
+pub mod linux;
 pub mod mock;
+pub mod mpris;
 pub mod service;
+pub mod volume;
+
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use deck_protocol::{
@@ -14,12 +20,17 @@ use deck_protocol::{
 };
 use thiserror::Error;
 
+use crate::input::InputController;
+
 pub use artwork::{ArtworkFetcher, ArtworkRoots, MAX_ARTWORK_BYTES, load_artwork_url};
 pub use mock::MockMediaBackend;
 pub use service::{MEDIA_RESAMPLE_DELAY, MEDIA_SAMPLE_INTERVAL, MediaService, MediaSettings};
 
 /// Reason shown on the phone when the PC has no media backend yet.
 pub const UNSUPPORTED_REASON: &str = "Media control is not set up on this PC yet.";
+/// Reason shown when the Linux session bus cannot be reached.
+pub const SESSION_REASON: &str =
+    "Media control needs a desktop session. Start Deck Host from your desktop.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum MediaError {
@@ -314,20 +325,60 @@ impl Artwork {
 
 /// Backend for a PC without media support. It reports the reason and refuses
 /// every control.
-pub struct UnsupportedMediaBackend;
+pub struct UnsupportedMediaBackend {
+    reason: String,
+}
+
+impl UnsupportedMediaBackend {
+    pub fn new() -> Self {
+        Self::with_reason(UNSUPPORTED_REASON)
+    }
+
+    pub fn with_reason(reason: impl Into<String>) -> Self {
+        Self {
+            reason: reason.into(),
+        }
+    }
+}
+
+impl Default for UnsupportedMediaBackend {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 #[async_trait]
 impl MediaBackend for UnsupportedMediaBackend {
     async fn snapshot(&self) -> MediaSnapshotData {
-        MediaSnapshotData::unavailable(UNSUPPORTED_REASON)
+        MediaSnapshotData::unavailable(self.reason.clone())
     }
 
     async fn control(&self, _request: MediaCommand) -> Result<(), MediaError> {
-        Err(MediaError::Unavailable(UNSUPPORTED_REASON.to_string()))
+        Err(MediaError::Unavailable(self.reason.clone()))
     }
 
     async fn artwork(&self, _artwork_id: &str) -> Result<Artwork, MediaError> {
         Err(MediaError::NotFound)
+    }
+}
+
+/// Backend for a real (non-dev) host on this platform. On Linux this connects
+/// to the session bus. If that fails, the phone sees the session reason.
+pub async fn platform_backend(input: InputController) -> Arc<dyn MediaBackend> {
+    #[cfg(target_os = "linux")]
+    {
+        match linux::LinuxMediaBackend::connect(input).await {
+            Ok(backend) => Arc::new(backend),
+            Err(error) => {
+                tracing::warn!("media backend unavailable: {error}");
+                Arc::new(UnsupportedMediaBackend::with_reason(SESSION_REASON))
+            }
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = input;
+        Arc::new(UnsupportedMediaBackend::new())
     }
 }
 
@@ -509,7 +560,7 @@ mod tests {
 
     #[tokio::test]
     async fn unsupported_backend_reports_the_reason_and_refuses_controls() {
-        let backend = UnsupportedMediaBackend;
+        let backend = UnsupportedMediaBackend::new();
         let snapshot = backend.snapshot().await;
         assert!(!snapshot.available);
         assert_eq!(snapshot.unavailable_reason, UNSUPPORTED_REASON);

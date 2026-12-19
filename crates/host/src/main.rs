@@ -13,7 +13,7 @@ use deck_host::input::{InputController, InputSink, MockInputSink, platform_sink}
 use deck_host::macros::starter::{STARTER_TEMPLATE, create_macros_file_if_missing};
 use deck_host::macros::{MacroRegistry, MacroService, MacroSettings, SystemMacroActions};
 use deck_host::media::{
-    MediaBackend, MediaService, MediaSettings, MockMediaBackend, UnsupportedMediaBackend,
+    MediaBackend, MediaService, MediaSettings, MockMediaBackend, platform_backend,
 };
 use deck_host::pairing::{ApprovalRequest, PairingApprover, PairingManager};
 use deck_host::qr::{encode_pairing_uri, render_terminal_qr};
@@ -158,7 +158,7 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     let media_backend: Arc<dyn MediaBackend> = if dev {
         Arc::new(MockMediaBackend::new())
     } else {
-        Arc::new(UnsupportedMediaBackend)
+        platform_backend(input.clone()).await
     };
     let media = MediaService::start(media_backend, MediaSettings::default());
 
