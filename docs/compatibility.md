@@ -14,6 +14,39 @@ driver, and no session services. A PASS below means the binary started, listened
 its window in that environment. It does not mean the app works on that distribution's
 desktop.
 
+## Current artifacts: recheck (Task 16)
+
+Date of the run: 2026-12-19. The Linux artifacts were rebuilt with `./scripts/build-desktop.sh --no-smoke`
+after the polish pass (the final code, including the em dash sweep in the host and desktop text). Then the
+matrix was run for three images only:
+
+```sh
+scripts/verify-linux-matrix.sh --distro ubuntu:22.04 --distro debian:12 --distro fedora:latest
+```
+
+Result: 12 PASS, 0 FAIL, 1 SKIPPED (required rows; the Wayland row is best effort and not counted).
+
+| Distro (image tag) | portable | appimage | deb | tarball | portable-wayland |
+|---|---|---|---|---|---|
+| Ubuntu 22.04 (`ubuntu:22.04`) | PASS | PASS | PASS | PASS | not run |
+| Debian 12 (`debian:12`) | PASS | PASS | PASS | PASS | not run |
+| Fedora latest (`fedora:latest`) | PASS | PASS | SKIPPED (Debian-family only) | PASS | PASS (headless weston) |
+
+The image digests were the same as in the Task 7 run below (the tags resolved to the same images):
+`ubuntu@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f`,
+`debian@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6`,
+`fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c`.
+
+Each PASS row has the same checks as the full matrix: the process stayed alive for 8 s, it listened on
+`127.0.0.1` and accepted a connection, a window titled "Deck Host" existed, and a screenshot was written.
+The AppImage rows show that AppRun passed its library check. The `.deb` rows show that apt resolved the
+Depends line and that the udev rule and modules-load file were present. The tarball rows show that
+`install.sh` and `uninstall.sh` ran as a non-root user. The Wayland row is headless weston, not a desktop.
+
+What this recheck does not cover: the other five images in the matrix, the Wine checks, and any real
+desktop session. Rows for those images in the Task 7 section below come from an earlier build, before
+the Task 8 to Task 15b changes, and they are not valid for the current artifacts.
+
 ## Method
 
 - `scripts/verify-linux-matrix.sh` runs one container per distro, without `--privileged`.
@@ -43,12 +76,16 @@ desktop.
   listens. (2) `DeckHost-Setup.exe /S` installs, the uninstaller `/S` removes it. Wine is not
   Windows; this does not verify Windows behaviour.
 
-## Results: Linux artifacts
+## Results: Linux artifacts (earlier builds)
 
-Task 8 rebuilt the Linux artifacts with the release profile (strip, thin LTO, codegen-units 4). After that rebuild, `scripts/verify-linux-matrix.sh --distro ubuntu:20.04 --distro archlinux:latest` passed all rows it ran (7 PASS, 0 FAIL, 1 SKIPPED for the deb on Arch). The other rows in the table below are from the Task 7 build and were not re-run.
+These are the results from the Task 7 run (2026-12-19), on the build of that time. The Task 8 run
+rebuilt the artifacts with the release profile and ran `ubuntu:20.04` and `archlinux:latest` again (7 PASS,
+0 FAIL, 1 SKIPPED for the deb on Arch). The Task 16 section above is the current record for
+`ubuntu:22.04`, `debian:12` and `fedora:latest`. The other rows below are not valid for the current
+artifacts.
 
-Summary: 31 PASS, 0 FAIL, 3 SKIPPED (required rows). Full output:
-`.superpowers/matrix/matrix-summary.txt` (untracked).
+Summary of the Task 7 run: 31 PASS, 0 FAIL, 3 SKIPPED (required rows). Full output:
+`.superpowers/matrix/matrix-summary.txt` (untracked). The matrix file is overwritten by each run.
 
 | Distro (image tag) | portable | appimage | deb | tarball | portable-wayland |
 |---|---|---|---|---|---|
@@ -86,7 +123,8 @@ Image digests used (from `docker image inspect` on the run date):
 
 ## Results: Windows exe and installer under Wine
 
-Date of the run: 2026-12-19, `scripts/verify-windows-wine.sh` with the default image.
+Date of the run: 2026-12-19, `scripts/verify-windows-wine.sh` with the default image. These checks ran on the Task 8
+build. They were not run again on the final polish build.
 Image: `archlinux:latest` (archlinux@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c),
 Wine 11.23 from the Arch `wine` package, Xvfb inside the container, a throwaway `WINEPREFIX`,
 `WINEDLLOVERRIDES=mscoree,mshtml=` (no Mono or Gecko download). Software GL.
