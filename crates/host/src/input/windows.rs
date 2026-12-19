@@ -10,8 +10,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
     MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_0, VK_9, VK_A, VK_BACK, VK_CONTROL,
     VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_F2, VK_F3, VK_F4, VK_F5, VK_F6, VK_F7, VK_F8,
-    VK_F9, VK_F10, VK_F11, VK_F12, VK_HOME, VK_INSERT, VK_LEFT, VK_LWIN, VK_MENU, VK_NEXT,
-    VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP, VK_Z,
+    VK_F9, VK_F10, VK_F11, VK_F12, VK_HOME, VK_INSERT, VK_LEFT, VK_LWIN, VK_MEDIA_NEXT_TRACK,
+    VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN,
+    VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
+    VK_Z,
 };
 
 use super::{InputError, InputSink, validate_key, validate_text};
@@ -233,6 +235,13 @@ fn key_to_virtual_key(key: &str) -> Option<(VIRTUAL_KEY, bool)> {
         "f10" => (VK_F10, false),
         "f11" => (VK_F11, false),
         "f12" => (VK_F12, false),
+        "volume_up" => (VK_VOLUME_UP, true),
+        "volume_down" => (VK_VOLUME_DOWN, true),
+        "mute" => (VK_VOLUME_MUTE, true),
+        "play_pause" => (VK_MEDIA_PLAY_PAUSE, true),
+        "next_track" => (VK_MEDIA_NEXT_TRACK, true),
+        "prev_track" => (VK_MEDIA_PREV_TRACK, true),
+        "stop_media" => (VK_MEDIA_STOP, true),
         "a" => (VK_A, false),
         "z" => (VK_Z, false),
         "0" => (VK_0, false),

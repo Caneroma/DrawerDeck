@@ -82,6 +82,13 @@ pub fn validate_key(key: &str) -> bool {
             | "f10"
             | "f11"
             | "f12"
+            | "volume_up"
+            | "volume_down"
+            | "mute"
+            | "play_pause"
+            | "next_track"
+            | "prev_track"
+            | "stop_media"
     )
 }
 
@@ -240,6 +247,13 @@ mod tests {
             "space",
             "f1",
             "f12",
+            "volume_up",
+            "volume_down",
+            "mute",
+            "play_pause",
+            "next_track",
+            "prev_track",
+            "stop_media",
         ] {
             assert!(validate_key(key), "expected {key:?} to be valid");
         }
@@ -265,6 +279,14 @@ mod tests {
             " a",
             "!",
             "é",
+            "volume",
+            "VOLUME_UP",
+            "play",
+            "media_play",
+            "media_next",
+            "stop",
+            "mute ",
+            "Mute",
         ] {
             assert!(!validate_key(key), "expected {key:?} to be rejected");
         }

@@ -118,6 +118,13 @@ const KEYBOARD_KEYS: &[KeyCode] = &[
     KeyCode::KEY_F10,
     KeyCode::KEY_F11,
     KeyCode::KEY_F12,
+    KeyCode::KEY_VOLUMEUP,
+    KeyCode::KEY_VOLUMEDOWN,
+    KeyCode::KEY_MUTE,
+    KeyCode::KEY_PLAYPAUSE,
+    KeyCode::KEY_NEXTSONG,
+    KeyCode::KEY_PREVIOUSSONG,
+    KeyCode::KEY_STOPCD,
 ];
 
 /// Evdev letter codes are not contiguous in alphabetical order, so map by index.
@@ -364,6 +371,13 @@ fn logical_key_code(key: &str) -> Option<KeyCode> {
         "f10" => KeyCode::KEY_F10,
         "f11" => KeyCode::KEY_F11,
         "f12" => KeyCode::KEY_F12,
+        "volume_up" => KeyCode::KEY_VOLUMEUP,
+        "volume_down" => KeyCode::KEY_VOLUMEDOWN,
+        "mute" => KeyCode::KEY_MUTE,
+        "play_pause" => KeyCode::KEY_PLAYPAUSE,
+        "next_track" => KeyCode::KEY_NEXTSONG,
+        "prev_track" => KeyCode::KEY_PREVIOUSSONG,
+        "stop_media" => KeyCode::KEY_STOPCD,
         _ => return None,
     };
     Some(code)
@@ -781,6 +795,13 @@ mod tests {
             ("f10", KeyCode::KEY_F10),
             ("f11", KeyCode::KEY_F11),
             ("f12", KeyCode::KEY_F12),
+            ("volume_up", KeyCode::KEY_VOLUMEUP),
+            ("volume_down", KeyCode::KEY_VOLUMEDOWN),
+            ("mute", KeyCode::KEY_MUTE),
+            ("play_pause", KeyCode::KEY_PLAYPAUSE),
+            ("next_track", KeyCode::KEY_NEXTSONG),
+            ("prev_track", KeyCode::KEY_PREVIOUSSONG),
+            ("stop_media", KeyCode::KEY_STOPCD),
         ];
         for (name, code) in digits.into_iter().chain(named) {
             assert_eq!(logical_key_code(name), Some(code), "key {name:?}");
@@ -792,6 +813,28 @@ mod tests {
     fn logical_key_code_rejects_invalid_keys() {
         for key in ["", "A", "Z", "ab", "f0", "f13", "F1", "!", "page up", "é"] {
             assert_eq!(logical_key_code(key), None, "key {key:?}");
+        }
+    }
+
+    #[test]
+    fn media_keys_are_advertised_by_the_virtual_keyboard() {
+        let media = [
+            "volume_up",
+            "volume_down",
+            "mute",
+            "play_pause",
+            "next_track",
+            "prev_track",
+            "stop_media",
+        ];
+        for name in media {
+            assert!(validate_key(name), "key {name:?} should be valid");
+            let code = logical_key_code(name)
+                .unwrap_or_else(|| panic!("key {name:?} should map to an evdev code"));
+            assert!(
+                KEYBOARD_KEYS.contains(&code),
+                "key {name:?} maps to {code:?}, which the virtual keyboard does not advertise"
+            );
         }
     }
 

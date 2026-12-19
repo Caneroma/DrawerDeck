@@ -282,8 +282,10 @@ events and backend errors are dropped silently (never echoed or logged with cont
 | `PointerMove { dx, dy }` | Relative pointer pixels (sint32). |
 | `PointerButton { button, pressed }` | `LEFT`, `RIGHT`, or `MIDDLE`; `UNSPECIFIED` invalid. |
 | `PointerScroll { dx, dy }` | Wheel notches; positive `dy` scrolls down, positive `dx` scrolls right. Windows sends `-120 * dy` via `MOUSEEVENTF_WHEEL` and `+120 * dx` via `MOUSEEVENTF_HWHEEL`. |
-| `KeyChord { modifiers, key }` | Modifiers `CTRL`, `ALT`, `SHIFT`, `META` (no `UNSPECIFIED`). `key` is lowercase: `a`..`z`, `0`..`9`, or one of `enter`, `escape`, `tab`, `backspace`, `delete`, `insert`, `home`, `end`, `page_up`, `page_down`, `up`, `down`, `left`, `right`, `space`, `f1`..`f12`. Unknown names invalid. |
+| `KeyChord { modifiers, key }` | Modifiers `CTRL`, `ALT`, `SHIFT`, `META` (no `UNSPECIFIED`). `key` is lowercase: `a`..`z`, `0`..`9`, or one of `enter`, `escape`, `tab`, `backspace`, `delete`, `insert`, `home`, `end`, `page_up`, `page_down`, `up`, `down`, `left`, `right`, `space`, `f1`..`f12`, or media keys `volume_up`, `volume_down`, `mute`, `play_pause`, `next_track`, `prev_track`, `stop_media`. Unknown names invalid. |
 | `TextInput { text }` | UTF-8 text of 1..=4096 bytes; empty or oversized rejected. Windows sends UTF-16 code units with `KEYEVENTF_UNICODE`. |
+
+The media key names were added to wire version 1 without a version bump; the proto is unchanged. A host built before them rejects these names as invalid input. Input is fire-and-forget, so the phone shows nothing when that happens.
 
 `InputController` validates and dispatches to an `InputSink`. `--dev` uses `MockInputSink`
 (records calls for tests); non-Windows production builds use `UnsupportedInputSink`; Windows

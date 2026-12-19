@@ -183,4 +183,29 @@ class InputHelpersTest {
         assertEquals("😀", sendTextAction("😀"))
         assertEquals("   ", sendTextAction("   "))
     }
+
+    @Test
+    fun mediaKeysMapLabelsToExactKeyNamesInOrder() {
+        assertEquals(
+            listOf(
+                MediaKey("Previous", "prev_track"),
+                MediaKey("Play/Pause", "play_pause"),
+                MediaKey("Next", "next_track"),
+                MediaKey("Vol down", "volume_down"),
+                MediaKey("Vol up", "volume_up"),
+                MediaKey("Mute", "mute"),
+            ),
+            mediaKeys,
+        )
+    }
+
+    @Test
+    fun mediaKeyNamesAreLowercaseAndUnique() {
+        val names = mediaKeys.map { it.key }
+        assertEquals(names.size, names.toSet().size)
+        for (name in names) {
+            assertEquals("key $name must be lowercase", name.lowercase(), name)
+            assertTrue("key $name must use snake_case", name.matches(Regex("[a-z_]+")))
+        }
+    }
 }

@@ -225,6 +225,17 @@ private fun KeyGroups(
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val columns = keyGridColumns(maxWidth.value.roundToInt())
         Column(verticalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap)) {
+            SectionHeader("Media")
+            KeyGrid(
+                items = mediaKeys,
+                columns = columns,
+                enabled = ready,
+                label = { media -> media.label },
+                onPress = { media ->
+                    if (ready) onInput(keyChordEvent(emptyList(), media.key))
+                },
+            )
+
             SectionHeader("Special keys")
             KeyGrid(
                 items = specialKeys,

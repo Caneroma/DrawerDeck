@@ -118,6 +118,21 @@ val commonShortcuts: List<Shortcut> = listOf(
     Shortcut("Alt+Tab", listOf(Modifier.MODIFIER_ALT), "tab"),
 )
 
+/** A consumer media key. The key string is the wire name the host maps to a media key code. */
+data class MediaKey(
+    val label: String,
+    val key: String,
+)
+
+val mediaKeys: List<MediaKey> = listOf(
+    MediaKey("Previous", "prev_track"),
+    MediaKey("Play/Pause", "play_pause"),
+    MediaKey("Next", "next_track"),
+    MediaKey("Vol down", "volume_down"),
+    MediaKey("Vol up", "volume_up"),
+    MediaKey("Mute", "mute"),
+)
+
 sealed interface BackspaceAction {
     data class EditBuffer(val text: String) : BackspaceAction
     data object SendHostBackspace : BackspaceAction

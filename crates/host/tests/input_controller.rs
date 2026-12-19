@@ -274,6 +274,13 @@ fn validate_key_covers_the_contract_set() {
         "f10",
         "f11",
         "f12",
+        "volume_up",
+        "volume_down",
+        "mute",
+        "play_pause",
+        "next_track",
+        "prev_track",
+        "stop_media",
     ] {
         assert!(validate_key(key), "{key:?} should be valid");
     }
@@ -302,6 +309,11 @@ fn validate_key_covers_the_contract_set() {
         ".",
         "/",
         "F12",
+        "volume",
+        "VOLUME_UP",
+        "play",
+        "media_play",
+        "stop",
     ] {
         assert!(!validate_key(key), "{key:?} should be invalid");
     }
