@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.proto.SystemSnapshot
 import com.rijhan.deck.ui.components.EmptyState
+import com.rijhan.deck.ui.components.StateCopy
 import com.rijhan.deck.ui.layout.columnsFor
 import com.rijhan.deck.ui.layout.rememberDeckLayout
 import com.rijhan.deck.ui.theme.DeckHairlineStrong
@@ -90,11 +91,7 @@ fun SystemPage(
                     key = "system-empty",
                     span = { GridItemSpan(maxLineSpan) },
                 ) {
-                    EmptyState(
-                        title = "Waiting for PC metrics",
-                        body = "Live CPU, memory, network, and hardware readings " +
-                            "appear while this page is open.",
-                    )
+                    EmptyState(state = StateCopy.systemWaiting)
                 }
                 if (connection !is ConnectionState.Ready) {
                     item(
@@ -102,7 +99,7 @@ fun SystemPage(
                         span = { GridItemSpan(maxLineSpan) },
                     ) {
                         Text(
-                            text = "Waiting for the host connection to become ready.",
+                            text = StateCopy.systemWaitingForPc,
                             style = MaterialTheme.typography.bodySmall,
                             color = DeckMuted,
                             textAlign = TextAlign.Center,

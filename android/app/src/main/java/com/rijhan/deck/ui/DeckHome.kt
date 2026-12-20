@@ -53,6 +53,7 @@ import com.rijhan.deck.ui.components.DeckPrimaryButton
 import com.rijhan.deck.ui.components.DeckQuietButton
 import com.rijhan.deck.ui.components.DeckSecondaryButton
 import com.rijhan.deck.ui.components.EmptyState
+import com.rijhan.deck.ui.components.StateCopy
 import com.rijhan.deck.ui.pages.input.KeyboardPage
 import com.rijhan.deck.ui.pages.input.TouchpadPage
 import com.rijhan.deck.ui.pages.macros.MacrosPage
@@ -161,12 +162,13 @@ fun DeckHomeScreen(
                         verticalArrangement = Arrangement.Center,
                     ) {
                         EmptyState(
-                            title = "No pages visible",
-                            body = "Open Settings to show a page again.",
-                        )
-                        DeckPrimaryButton(
-                            text = "Open settings",
-                            onClick = { showSettingsSheet = true },
+                            state = StateCopy.noPagesVisible,
+                            action = {
+                                DeckPrimaryButton(
+                                    text = StateCopy.openSettings,
+                                    onClick = { showSettingsSheet = true },
+                                )
+                            },
                         )
                     }
                 }

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.rijhan.deck.ui.components.DeckCard
 import com.rijhan.deck.ui.components.DeckMicroLabel
 import com.rijhan.deck.ui.components.Meter
+import com.rijhan.deck.ui.components.StateCopy
 import com.rijhan.deck.ui.theme.DeckDanger
 import com.rijhan.deck.ui.theme.DeckFaintMuted
 import com.rijhan.deck.ui.theme.DeckHairline
@@ -247,7 +248,7 @@ internal fun DiskSpaceCard(
             DiskSummaryBlock(summary)
         } else {
             Text(
-                text = "No disks reported",
+                text = StateCopy.systemNoDisks,
                 style = MaterialTheme.typography.bodyMedium,
                 color = DeckMuted,
             )

@@ -35,6 +35,7 @@ import com.rijhan.deck.ui.components.DeckCard
 import com.rijhan.deck.ui.components.DeckInfoBanner
 import com.rijhan.deck.ui.components.DeckMicroLabel
 import com.rijhan.deck.ui.components.EmptyState
+import com.rijhan.deck.ui.components.StateCopy
 import com.rijhan.deck.ui.components.Meter
 import com.rijhan.deck.ui.components.StatusBadge
 import com.rijhan.deck.ui.components.usageLevelColor
@@ -102,21 +103,14 @@ fun UsagePage(
                     key = "usage-empty",
                     span = { GridItemSpan(maxLineSpan) },
                 ) {
-                    EmptyState(
-                        title = "No usage yet",
-                        body = "Connect to your PC and keep this page open. " +
-                            "Usage appears as soon as the host refreshes.",
-                    )
+                    EmptyState(state = StateCopy.usageEmpty)
                 }
             } else if (providers.isEmpty()) {
                 item(
                     key = "usage-no-providers",
                     span = { GridItemSpan(maxLineSpan) },
                 ) {
-                    EmptyState(
-                        title = "No providers reported",
-                        body = "The host did not include any usage providers in its latest snapshot.",
-                    )
+                    EmptyState(state = StateCopy.usageNoProviders)
                 }
             } else {
                 itemsIndexed(
@@ -300,7 +294,7 @@ private fun ProviderCard(
         if (!hasWindows) {
             if (provider.state == UsageState.USAGE_STATE_OK) {
                 Text(
-                    text = "No limits reported.",
+                    text = StateCopy.usageNoLimits,
                     style = MaterialTheme.typography.bodySmall,
                     color = DeckMuted,
                 )

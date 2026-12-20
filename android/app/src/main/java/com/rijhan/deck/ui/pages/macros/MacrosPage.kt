@@ -35,6 +35,8 @@ import com.rijhan.deck.ui.components.DeckMicroLabel
 import com.rijhan.deck.ui.components.DeckPrimaryButton
 import com.rijhan.deck.ui.components.DeckQuietButton
 import com.rijhan.deck.ui.components.EmptyState
+import com.rijhan.deck.ui.components.StateCopy
+import com.rijhan.deck.ui.components.StateText
 import com.rijhan.deck.ui.components.rememberHaptic
 import com.rijhan.deck.ui.theme.DeckMuted
 import com.rijhan.deck.ui.theme.DeckShapes
@@ -79,23 +81,11 @@ fun MacrosPage(
     }
 
     when (macrosPageState(macros, groupFilter)) {
-        MacrosPageState.LOADING -> EmptyBox(
-            title = "Loading macros",
-            body = "Waiting for your PC to send its macro list.",
-            modifier = modifier,
-        )
+        MacrosPageState.LOADING -> EmptyBox(StateCopy.macrosLoading, modifier)
 
-        MacrosPageState.EMPTY -> EmptyBox(
-            title = "No macros on this PC yet",
-            body = "Make buttons in Open Deck on your PC. They show up here right away.",
-            modifier = modifier,
-        )
+        MacrosPageState.EMPTY -> EmptyBox(StateCopy.macrosEmpty, modifier)
 
-        MacrosPageState.GROUP_EMPTY -> EmptyBox(
-            title = "No macros in this group",
-            body = "Only macros in this group show on this page. Change a macro's group in Open Deck on your PC.",
-            modifier = modifier,
-        )
+        MacrosPageState.GROUP_EMPTY -> EmptyBox(StateCopy.macrosGroupEmpty, modifier)
 
         MacrosPageState.GRID -> MacroKeyGrid(
             macros = visibleMacros,
@@ -147,14 +137,12 @@ fun MacrosPage(
 
 @Composable
 private fun EmptyBox(
-    title: String,
-    body: String,
+    state: StateText,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier.fillMaxSize()) {
         EmptyState(
-            title = title,
-            body = body,
+            state = state,
             modifier = Modifier.align(Alignment.TopCenter),
         )
     }

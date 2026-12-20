@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -318,6 +319,8 @@ fun EmptyState(
     title: String,
     body: String,
     modifier: Modifier = Modifier,
+    leading: (@Composable () -> Unit)? = null,
+    action: (@Composable () -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -326,20 +329,24 @@ fun EmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
     ) {
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(DeckShapes.badge)
-                .background(DeckSurfaceWell)
-                .border(1.dp, DeckHairline, DeckShapes.badge),
-            contentAlignment = Alignment.Center,
-        ) {
+        if (leading != null) {
+            leading()
+        } else {
             Box(
                 modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(DeckPrimary.copy(alpha = 0.7f)),
-            )
+                    .size(32.dp)
+                    .clip(DeckShapes.badge)
+                    .background(DeckSurfaceWell)
+                    .border(1.dp, DeckHairline, DeckShapes.badge),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(DeckPrimary.copy(alpha = 0.7f)),
+                )
+            }
         }
         Text(
             text = title,
@@ -354,6 +361,10 @@ fun EmptyState(
             color = DeckMuted,
             textAlign = TextAlign.Center,
         )
+        if (action != null) {
+            Spacer(modifier = Modifier.height(DeckSpacing.sm))
+            action()
+        }
     }
 }
 
