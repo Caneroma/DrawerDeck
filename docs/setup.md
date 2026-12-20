@@ -228,6 +228,20 @@ It has not been run on a Windows PC. See `smoke-test.md`, section 19, for the ch
 - `--minimized` is applied by sending a minimise command on the first frame. The window may flash
   for a moment before it minimises. Not tested on Windows.
 
+### Macros, pages and the PC name
+
+The window has four sections: **Connect**, **Macros**, **Pages** and **Settings**. Ctrl+1 to Ctrl+4 switch
+between them, and the section you were in is remembered as `last_section`.
+
+- **Macros** makes and edits the buttons the phones show. See [Macros file](#macros-file).
+- **Pages** turns the phone's tabs on and off and sets their order. The layout is saved to `layout.toml`, and the
+  phones follow it live. At least one page must stay on. Unsaved changes stop you from leaving the section until
+  you save or revert them.
+- **Settings** holds keep running, start at login, the theme, and the **PC name**. The PC name defaults to the
+  computer's own name. Phones see it in the pairing QR code, in the local network advertisement, and in the
+  About section of the phone. Saving a new name applies it the next time Open Deck starts. A phone refreshes the
+  name it shows every time it connects.
+
 ### Colour themes
 
 Open Deck has ten dark themes. There is no light mode. Each theme is a full palette: background,
