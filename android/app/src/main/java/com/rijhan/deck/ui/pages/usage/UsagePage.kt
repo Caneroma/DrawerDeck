@@ -251,7 +251,7 @@ private fun ProviderCard(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
         ) {
             Column(
                 modifier = Modifier.weight(1f),
@@ -334,7 +334,7 @@ private fun WindowRow(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
         ) {
             Text(
                 text = window.label.ifBlank { window.id.ifBlank { "Usage" } },

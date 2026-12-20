@@ -17,7 +17,7 @@ object DeckSpacing {
     val xxl = 24.dp
 
     val screenGutter = xl
-    val cardGap = 14.dp
+    val cardGap = 12.dp
 }
 
 /**
