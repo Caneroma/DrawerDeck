@@ -255,6 +255,48 @@ Dependencies are frozen. The polish pass added the following, each with a reason
 - exits nonzero on any failure. It performs no git, GitHub or network operations beyond normal
   Cargo and Gradle dependency resolution.
 
+## Web client
+
+The browser client is plain ES modules served by the PC. There is no bundler, no npm package and no
+CDN. The core has no UI: it talks to the PC, keeps the device key and holds the app state.
+
+Layout under `web/public/js/core/`:
+
+- `proto-schema.js`: generated from `protocol/deck/v1/deck.proto` by `scripts/gen-web-proto.py`. Do not
+  edit it by hand. Regenerate with `python3 scripts/gen-web-proto.py`; `--check` exits 1 when the file is stale.
+- `proto.js`: schema-driven `encode(type, obj)` and `decode(type, bytes)`. Matches prost byte for byte on
+  the golden fixtures. Enums are strings, a oneof is the active member's key, 64-bit values are Numbers
+  up to 2^53 - 1 and BigInts above.
+- `keys.js`: the non-extractable ECDSA P-256 device key in IndexedDB (`open-deck` / `keys`), SPKI export,
+  raw r||s signing, and the pairing and auth transcripts.
+- `connection.js`: one WebSocket to the page's origin. Handshake, requests, pushed events, pings,
+  reconnects (1, 2, 4, 8, 15 s with jitter) and the 10 s handshake timeout.
+- `messages.js`, `persist.js`, `layout.js`, `bytes.js`, `state-box.js`: pure helpers and storage.
+- `store.js`: the app state and actions. `store.js` is the singleton the pages use; call `store.init()` once at boot.
+- `mock-store.js` and `mock-data.js`: the same actions fed by sample data, for UI tests and screenshots.
+- `state-shape.js`: the initial state and stream names shared by both stores.
+
+Tests live in `web/test/core/`. Fixtures are in `web/test/fixtures/`. `fakes.js` and `helpers.js` are
+test helpers and are not test files.
+
+Run the web tests (Node 22, built-ins only):
+
+```sh
+node --test "web/test/**/*.test.js"
+```
+
+`node --test web/test` does not work on Node 22: it treats the directory as a file. Use the quoted glob.
+
+Regenerate the golden fixtures after a wire change, then review the diff:
+
+```sh
+UPDATE_WEB_FIXTURES=1 cargo test -p deck-protocol --test web_fixtures
+```
+
+This rewrites `web/test/fixtures/*.hex` and `web/test/fixtures/transcripts.json` from prost's encoding.
+A normal run of the same test fails when a committed fixture is stale. After changing the proto, run
+`python3 scripts/gen-web-proto.py` as well; the Node suite checks that the schema is current.
+
 ## Test strategy
 
 **Rust host:**
