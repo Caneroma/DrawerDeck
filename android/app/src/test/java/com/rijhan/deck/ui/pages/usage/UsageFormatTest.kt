@@ -157,6 +157,26 @@ class UsageFormatTest {
         assertEquals(listOf("claude", "antigravity"), UsageFormat.refreshTargets(providers))
     }
 
+    @Test
+    fun groupLabelIsHiddenWhenItRepeatsTheProviderName() {
+        assertEquals(null, UsageFormat.groupLabelFor(groupLabel = "Claude", providerName = "Claude"))
+        assertEquals(null, UsageFormat.groupLabelFor(groupLabel = "CLAUDE", providerName = "Claude"))
+        assertEquals(null, UsageFormat.groupLabelFor(groupLabel = "opencode go", providerName = "OpenCode Go"))
+        assertEquals(null, UsageFormat.groupLabelFor(groupLabel = "  OpenCode Go ", providerName = "OpenCode Go"))
+    }
+
+    @Test
+    fun groupLabelIsShownInUppercaseWhenItAddsInformation() {
+        assertEquals("FIVE-HOUR", UsageFormat.groupLabelFor(groupLabel = "Five-hour", providerName = "Claude"))
+        assertEquals("CLAUDE PRO", UsageFormat.groupLabelFor(groupLabel = "Claude Pro", providerName = "Claude"))
+    }
+
+    @Test
+    fun blankGroupLabelIsNeverShown() {
+        assertEquals(null, UsageFormat.groupLabelFor(groupLabel = "", providerName = "Claude"))
+        assertEquals(null, UsageFormat.groupLabelFor(groupLabel = "   ", providerName = "Claude"))
+    }
+
     private fun provider(
         id: String,
         state: UsageState,

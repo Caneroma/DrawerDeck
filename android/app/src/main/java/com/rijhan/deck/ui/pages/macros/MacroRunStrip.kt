@@ -55,6 +55,7 @@ import com.rijhan.deck.ui.theme.DeckSurface
 import com.rijhan.deck.ui.theme.DeckSurfaceWell
 import com.rijhan.deck.ui.theme.DeckText
 import com.rijhan.deck.ui.theme.DeckAccentLabel
+import com.rijhan.deck.ui.components.pressScale
 
 /** Pinned 56dp strip showing the most recent run. Tapping it opens [RunDetailSheet]. */
 @Composable
@@ -68,6 +69,7 @@ fun LatestRunStrip(
     Row(
         modifier = modifier
             .height(56.dp)
+            .pressScale(interaction)
             .clip(shape)
             .background(DeckSurface)
             .border(1.dp, DeckHairline, shape)

@@ -49,7 +49,6 @@ import com.rijhan.deck.ui.theme.DeckSuccess
 import com.rijhan.deck.ui.theme.DeckSurface
 import com.rijhan.deck.ui.theme.DeckText
 import com.rijhan.deck.ui.theme.DeckWarning
-import java.util.Locale
 import kotlinx.coroutines.delay
 
 private val ProviderCardMinWidthDp = 300
@@ -313,8 +312,12 @@ private fun ProviderCard(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(DeckSpacing.md),
                 ) {
-                    if (group.label.isNotBlank()) {
-                        DeckMicroLabel(text = group.label.uppercase(Locale.US))
+                    val groupLabel = UsageFormat.groupLabelFor(
+                        groupLabel = group.label,
+                        providerName = provider.displayName.ifBlank { provider.id.ifBlank { "Provider" } },
+                    )
+                    if (groupLabel != null) {
+                        DeckMicroLabel(text = groupLabel)
                     }
                     group.windowsList.forEach { window ->
                         WindowRow(window = window, nowMs = nowMs)

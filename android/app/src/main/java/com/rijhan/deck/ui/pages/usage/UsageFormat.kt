@@ -90,6 +90,16 @@ object UsageFormat {
             .map { it.id }
             .filter { it.isNotBlank() }
 
+    /**
+     * The uppercase group label to draw above a group's windows, or null when there is none.
+     * A label that repeats the provider name adds nothing under the card title, so it is hidden.
+     */
+    fun groupLabelFor(groupLabel: String, providerName: String): String? {
+        val label = groupLabel.trim()
+        if (label.isEmpty() || label.equals(providerName.trim(), ignoreCase = true)) return null
+        return label.uppercase(Locale.US)
+    }
+
     fun statusLabel(state: UsageState): String = when (state) {
         UsageState.USAGE_STATE_OK -> "Live"
         UsageState.USAGE_STATE_STALE -> "Stale"

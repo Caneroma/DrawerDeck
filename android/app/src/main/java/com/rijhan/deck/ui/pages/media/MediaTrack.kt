@@ -349,7 +349,9 @@ fun MediaTrack(
             }
         } else {
             Column(
-                modifier = Modifier.fillMaxSize().padding(horizontal = padding, vertical = verticalPadding),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = padding, end = padding, top = verticalPadding, bottom = plan.bottomPadDp.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(plan.gapDp.dp),
             ) {

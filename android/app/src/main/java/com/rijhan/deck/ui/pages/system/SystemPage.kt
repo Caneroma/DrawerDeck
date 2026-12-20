@@ -2,6 +2,7 @@ package com.rijhan.deck.ui.pages.system
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -42,8 +43,8 @@ import com.rijhan.deck.ui.theme.DeckText
 
 private const val SpanUnits = 6
 private const val SectionMinWidthDp = 300
-private val SparklineHeightPortrait = 44.dp
-private val SparklineHeightLandscape = 72.dp
+private val SparklineHeightPortrait = 40.dp
+private val SparklineHeightLandscape = 64.dp
 
 @Composable
 fun SystemPage(
@@ -183,31 +184,38 @@ private fun CpuCard(
         title = model.section.title(),
         temperature = model.temperature,
     ) {
-        Row(
+        // The value and its sparkline form one group, so the card spacing separates the group
+        // from the header and the sparkline follows the value with a fixed gap.
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(DeckSpacing.xs),
         ) {
-            Text(
-                text = model.headline?.value ?: "—",
-                style = DeckMonoHero,
-                color = DeckText,
-                maxLines = 1,
-                softWrap = false,
-            )
-            Text(
-                text = "Load, last 60 samples",
-                style = MaterialTheme.typography.bodySmall,
-                color = DeckMuted,
-                modifier = Modifier.padding(bottom = 6.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
+            ) {
+                Text(
+                    text = model.headline?.value ?: "—",
+                    style = DeckMonoHero,
+                    color = DeckText,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Text(
+                    text = "Load, last 60 samples",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = DeckMuted,
+                    modifier = Modifier.padding(bottom = DeckSpacing.xs),
+                )
+            }
+            CpuSparkline(
+                history = history,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (isLandscape) SparklineHeightLandscape else SparklineHeightPortrait),
             )
         }
-        CpuSparkline(
-            history = history,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(if (isLandscape) SparklineHeightLandscape else SparklineHeightPortrait),
-        )
         if (!hasTemperatureSensors) {
             Text(
                 text = "No temperature or fan sensors reported. " +

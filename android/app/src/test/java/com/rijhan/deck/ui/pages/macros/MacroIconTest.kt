@@ -53,6 +53,19 @@ class MacroIconTest {
     }
 
     @Test
+    fun asciiIconsUpToFourCharactersFitInsideTheKey() {
+        // Old host icons such as ">||" and ">>" are up to 4 ASCII characters. At about 0.6 em per
+        // character the text must stay inside 80% of the key width on every key size the grid uses.
+        for (keySize in 84..120) {
+            for (length in 1..4) {
+                val icon = "W".repeat(length)
+                val width = macroIconSizeDp(icon, keySize) * 0.6 * length
+                assertTrue("length $length at key $keySize", width <= keySize * 0.8)
+            }
+        }
+    }
+
+    @Test
     fun iconSizeCountsCodePointsNotUtf16Units() {
         assertEquals(macroIconSizeDp("A", 100), macroIconSizeDp("\uD83D\uDCBB", 100))
     }

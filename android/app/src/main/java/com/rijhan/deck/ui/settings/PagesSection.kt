@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +30,8 @@ import com.rijhan.deck.ui.theme.DeckText
  * PAGES section of the settings sheet. Read only: the PC decides which pages exist and in
  * what order. [pages] are the pages the phone shows, in the PC's order.
  */
+private val PageRowHeight = 56.dp
+
 @Composable
 fun PagesSection(pages: List<PageConfig>) {
     Column(verticalArrangement = Arrangement.spacedBy(DeckSpacing.sm)) {
@@ -49,7 +52,7 @@ fun PagesSection(pages: List<PageConfig>) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .heightIn(min = PageRowHeight)
                         .padding(horizontal = DeckSpacing.md),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

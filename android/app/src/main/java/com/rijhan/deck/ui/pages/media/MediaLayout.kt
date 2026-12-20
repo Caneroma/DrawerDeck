@@ -14,6 +14,11 @@ data class MediaLayoutPlan(
     val artworkDp: Float,
     /** Vertical gap between stacked rows (portrait) or the right column rows (landscape). */
     val gapDp: Float,
+    /**
+     * Space under the volume row before the tab bar. Portrait keeps the volume row clear of the
+     * tab bar and gives any height the gaps cannot take to this margin. Landscape keeps the gutter.
+     */
+    val bottomPadDp: Float,
     /** Horizontal gap between the artwork column and the controls column (landscape only). */
     val columnGapDp: Float,
     /** Player pill height, or the plain player name when there is one player. */
@@ -70,7 +75,9 @@ object MediaLayout {
     const val COMPACT_HEIGHT_DP = 600f
     const val GAP_DP = 12f
     const val GAP_COMPACT_DP = 8f
-    const val GAP_SPREAD_MAX_DP = 16f
+    const val GAP_SPREAD_MAX_DP = 12f
+    /** Air between the volume row and the bottom padding, kept before any spare height goes there. */
+    const val VOLUME_AIR_DP = 16f
 
     fun plan(
         widthDp: Float,
@@ -111,16 +118,23 @@ object MediaLayout {
         val gaps = (if (showSkip) 7 else 6) - 1
         val baseGap = if (contentHeight < COMPACT_HEIGHT_DP) GAP_COMPACT_DP else GAP_DP
         val fixed = playerRow + info + SCRUBBER_DP + play + skipRow + VOLUME_ROW_DP
-        val remaining = contentHeight - fixed - gaps * baseGap
+        // The air under the volume row is reserved first, then the artwork, then the gaps.
+        val room = contentHeight - VOLUME_AIR_DP
+        val remaining = room - fixed - gaps * baseGap
         val cap = min(height * ARTWORK_MAX_HEIGHT_SHARE, width - ARTWORK_WIDTH_RESERVE_DP)
         val artwork = min(remaining, cap).coerceAtLeast(ARTWORK_MIN_DP)
-        val spare = contentHeight - fixed - artwork - gaps * baseGap
-        val gap = baseGap + (spare / gaps).coerceIn(0f, GAP_SPREAD_MAX_DP)
-        val used = fixed + artwork + gaps * gap + 2f * VERTICAL_PAD_DP
+        val spare = room - fixed - artwork - gaps * baseGap
+        val spread = (spare / gaps).coerceIn(0f, GAP_SPREAD_MAX_DP)
+        val gap = baseGap + spread
+        // Whatever the gaps cannot take stays under the volume row, not between the rows.
+        val leftover = (spare - spread * gaps).coerceAtLeast(0f)
+        val bottomPad = VERTICAL_PAD_DP + VOLUME_AIR_DP + leftover
+        val used = 2f * VERTICAL_PAD_DP + VOLUME_AIR_DP + fixed + artwork + gaps * gap
         return MediaLayoutPlan(
             isLandscape = false,
             artworkDp = artwork,
             gapDp = gap,
+            bottomPadDp = bottomPad,
             columnGapDp = 0f,
             playerRowDp = playerRow,
             showAlbum = showAlbum,
@@ -167,6 +181,7 @@ object MediaLayout {
             isLandscape = true,
             artworkDp = artwork,
             gapDp = gap,
+            bottomPadDp = VERTICAL_PAD_DP,
             columnGapDp = LANDSCAPE_COLUMN_GAP_DP,
             playerRowDp = playerRow,
             showAlbum = showAlbum,

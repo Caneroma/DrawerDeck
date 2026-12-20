@@ -64,7 +64,7 @@ class MediaLayoutTest {
     fun portraitArtworkFillsTheRemainingHeightWhenNoCapApplies() {
         // 320x568 has the least room: the artwork is whatever height the stack leaves.
         val p = plan(320f to 568f, landscape = false, multiplePlayers = true)
-        assertEquals(234f, p.artworkDp, 0.5f)
+        assertEquals(218f, p.artworkDp, 0.5f)
         assertEquals(0f, p.spareHeightDp, 0.5f)
     }
 
@@ -147,7 +147,30 @@ class MediaLayoutTest {
     fun gapsSpreadLeftoverHeightButStayBounded() {
         val p = plan(411f to 891f, landscape = false, multiplePlayers = true)
         assertTrue(p.gapDp >= 12f)
-        assertTrue(p.gapDp <= 12f + 16f + 0.01f)
+        assertTrue(p.gapDp <= 12f + 12f + 0.01f)
+    }
+
+    @Test
+    fun portraitKeepsAirUnderTheVolumeRowBeforeAnySpareGoesThere() {
+        for (size in portraitSizes) {
+            for (multiple in listOf(false, true)) {
+                val p = plan(size, landscape = false, multiplePlayers = multiple)
+                assertTrue(
+                    "bottom padding at ${size.first}x${size.second}",
+                    p.bottomPadDp >= 8f + 16f - 0.01f,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun portraitSpareGoesToGapsBeforeTheBottomMargin() {
+        // 411x891 has spare height. The gaps take their share first, so the bottom margin is only
+        // the air plus what the gaps cannot take.
+        val p = plan(411f to 891f, landscape = false, multiplePlayers = true)
+        assertEquals(12f + 12f, p.gapDp, 0.01f)
+        assertTrue(p.bottomPadDp > 8f + 16f)
+        assertTrue(p.spareHeightDp >= 0f)
     }
 
     // ---- Top bar removed: the page gets the full height under the status bar and above the tab bar ----

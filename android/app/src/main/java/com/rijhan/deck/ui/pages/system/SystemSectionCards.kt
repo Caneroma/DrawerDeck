@@ -47,6 +47,10 @@ import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckText
 import com.rijhan.deck.ui.theme.DeckWarning
+import com.rijhan.deck.ui.components.pressScale
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
 
 internal fun temperatureColor(level: TempLevel): Color = when (level) {
     TempLevel.NORMAL -> DeckText
@@ -316,12 +320,19 @@ internal fun ExpandableHeader(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
+            .pressScale(interaction)
             .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
-            .clickable(role = Role.Button, onClick = onToggle),
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onToggle,
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
     ) {
