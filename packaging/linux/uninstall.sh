@@ -11,7 +11,7 @@ usage() {
     cat <<USAGE
 Usage: ./uninstall.sh [--prefix DIR]
 
-Removes Open Deck Host installed by install.sh. Default prefix: \$HOME/.local
+Removes Open Deck installed by install.sh. Default prefix: \$HOME/.local
 USAGE
 }
 
@@ -64,5 +64,5 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -q -t -f "$ICON_ROOT" >/dev/null 2>&1 || true
 fi
 
-echo "Removed Open Deck Host from $PREFIX."
+echo "Removed Open Deck from $PREFIX."
 echo "Settings and pairings were kept in ${XDG_DATA_HOME:-$HOME/.local/share}/deck."

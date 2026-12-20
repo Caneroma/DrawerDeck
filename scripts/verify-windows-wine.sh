@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the Windows Deck Host exe and installer under Wine in a throwaway container.
+# Runs the Windows Open Deck exe and installer under Wine in a throwaway container.
 #
 #   scripts/verify-windows-wine.sh [--exe PATH] [--image IMAGE]
 #

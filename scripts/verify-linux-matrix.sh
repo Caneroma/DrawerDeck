@@ -9,7 +9,7 @@
 # writable at /out (screenshots land there as <distro-slug>-<artifact>.png).
 # Each container installs the desktop runtime plus a virtual display (Xvfb with
 # software GL), then runs the artifacts as an unprivileged user on 127.0.0.1 ports
-# from 47701 upward. The host's own Deck Host on 47653 is never touched.
+# from 47701 upward. The host's own Open Deck on 47653 is never touched.
 #
 # The Wayland attempt (headless weston) runs on ubuntu:24.04 and fedora:latest when
 # the portable binary is selected. It is best effort: its result is reported but

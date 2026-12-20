@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build one-click Open Deck Host desktop artifacts for Linux (and Windows via mingw).
+# Build one-click Open Deck desktop artifacts for Linux (and Windows via mingw).
 #
 # Linux defaults to the portable pipeline (./scripts/build-linux-portable.sh):
 # the binary is compiled inside Debian 11 (glibc 2.31) with Docker, verified to

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the portable x86_64 Linux Open Deck Host artifacts. The version is read from
+# Build the portable x86_64 Linux Open Deck artifacts. The version is read from
 # crates/desktop/Cargo.toml.
 #
 #   dist/linux/deck-host                                 portable GUI binary (stripped), built in Debian 11 (glibc 2.31)
@@ -579,7 +579,7 @@ maybe_run_launch_smoke() {
 }
 
 START=$SECONDS
-echo "==> Portable Linux Open Deck Host build (version $DECK_VERSION, Debian 11 / glibc $MAX_GLIBC ceiling)"
+echo "==> Portable Linux Open Deck build (version $DECK_VERSION, Debian 11 / glibc $MAX_GLIBC ceiling)"
 
 if [[ "$APPIMAGE_ONLY" -eq 0 ]]; then
     build_portable_binary

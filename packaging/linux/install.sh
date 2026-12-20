@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install Open Deck Host for the current user. Needs no root access and never uses sudo.
+# Install Open Deck for the current user. Needs no root access and never uses sudo.
 #
 #   ./install.sh [--prefix DIR]
 #
@@ -13,7 +13,7 @@ usage() {
     cat <<USAGE
 Usage: ./install.sh [--prefix DIR]
 
-Installs Open Deck Host for the current user. Default prefix: \$HOME/.local
+Installs Open Deck for the current user. Default prefix: \$HOME/.local
 USAGE
 }
 
@@ -88,11 +88,11 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -q -t -f "$ICON_ROOT" >/dev/null 2>&1 || true
 fi
 
-echo "Installed Open Deck Host to $BIN_DIR/deck-host"
+echo "Installed Open Deck to $BIN_DIR/deck-host"
 echo "Menu entry: $APPS_DIR/deck-host.desktop"
 case ":$PATH:" in
     *":$BIN_DIR:"*) ;;
-    *) echo "Note: $BIN_DIR is not on your PATH. Start Open Deck Host from the application menu." ;;
+    *) echo "Note: $BIN_DIR is not on your PATH. Start Open Deck from the application menu." ;;
 esac
-echo "One more step for mouse and keyboard control: open Open Deck Host and use the button"
+echo "One more step for mouse and keyboard control: in Open Deck, use the button"
 echo "that sets up input access. Pairing and the phone app work without it."

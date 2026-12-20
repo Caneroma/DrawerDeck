@@ -16,7 +16,7 @@ pub const DEFAULT_BIND: &str = "0.0.0.0:47653";
 pub const DEFAULT_PAIRING_TTL_SECS: u64 = 300;
 
 /// Default contents written when the host config file does not exist yet.
-pub const DEFAULT_CONFIG_TOML: &str = r#"# Deck host configuration.
+pub const DEFAULT_CONFIG_TOML: &str = r#"# Open Deck configuration.
 # Values below are defaults; omitted fields keep these defaults.
 # Flags: --config/--macros select file paths, --bind overrides host.bind,
 # --dev forces dev mode, and --advertise adds another advertised address.

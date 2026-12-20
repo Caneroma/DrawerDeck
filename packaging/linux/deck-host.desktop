@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=Open Deck Host
+Name=Open Deck
 GenericName=Phone Companion Host
 Comment=Connect the Open Deck app on your phone to this PC over the local network
 Exec=deck-host

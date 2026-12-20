@@ -1,4 +1,4 @@
-# Deck host configuration example.
+# Open Deck configuration example.
 # Copy to the host config path and edit values as needed:
 #   Windows: %LOCALAPPDATA%\deck\config.toml
 #   Linux:   ~/.local/share/deck/config.toml
