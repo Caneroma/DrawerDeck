@@ -5,7 +5,8 @@
 import { encode, decode } from "./proto.js";
 import { authTranscript, pairingTranscript, KeyError } from "./keys.js";
 import { randomBytes, toHex, utf8 } from "./bytes.js";
-import { closeReasonText, reconnectDelayMs, requestErrorText } from "./messages.js";
+import { closeReasonText, reconnectDelayMs } from "./messages.js";
+import { createRequestTracker, failure } from "./requests.js";
 
 export const PROTOCOL_VERSION = 1;
 export const HANDSHAKE_TIMEOUT_MS = 10000;
@@ -59,7 +60,12 @@ export function createConnection(options = {}) {
   } = options;
 
   const listeners = new Set();
-  const pending = new Map();
+  const requests = createRequestTracker({
+    clock,
+    timeoutMs: requestTimeoutMs,
+    encode: (id, body) => frame({ request: { id, ...body } }),
+    send: (bytes) => sendBytes(bytes),
+  });
   let status = "idle";
   let statusError = null;
   let mode = "idle"; // idle | pairing | paired
@@ -72,7 +78,6 @@ export function createConnection(options = {}) {
   let wasReady = false;
   let reconnectAttempt = 0;
   let announcedHostName = "";
-  let nextRequestId = 1;
   let handshakeTimer = null;
   let reconnectTimer = null;
   let pingTimer = null;
@@ -131,20 +136,11 @@ export function createConnection(options = {}) {
     }
   }
 
-  function failPending(code) {
-    const waiting = [...pending.values()];
-    pending.clear();
-    for (const entry of waiting) {
-      clock.clearTimeout(entry.timer);
-      entry.resolve({ ok: false, code, message: requestErrorText(code), retryable: true });
-    }
-  }
-
   function fail(message) {
     clearTimers();
     attemptId += 1;
     dropSocket();
-    failPending("LOST");
+    requests.failAll("LOST");
     mode = "idle";
     phase = "idle";
     pairing = null;
@@ -154,7 +150,7 @@ export function createConnection(options = {}) {
   function scheduleReconnect(reason) {
     clearTimers();
     dropSocket();
-    failPending("LOST");
+    requests.failAll("LOST");
     phase = "idle";
     const delay = reconnectDelayMs(reconnectAttempt, random());
     reconnectAttempt += 1;
@@ -422,7 +418,7 @@ export function createConnection(options = {}) {
 
   function onReady(env) {
     if (env.response) {
-      resolveResponse(env.response);
+      requests.resolve(env.response);
       return;
     }
     if (env.event) {
@@ -432,22 +428,10 @@ export function createConnection(options = {}) {
     protocolError();
   }
 
-  function resolveResponse(response) {
-    const entry = pending.get(response.id);
-    if (!entry) return;
-    pending.delete(response.id);
-    clock.clearTimeout(entry.timer);
-    if (response.ok) {
-      entry.resolve({ ok: true, response });
-      return;
-    }
-    const code = response.error?.code || "INTERNAL";
-    entry.resolve({
-      ok: false,
-      code,
-      message: requestErrorText(code, response.error?.message),
-      retryable: Boolean(response.error?.retryable),
-    });
+  /** A request, or an immediate NOT_CONNECTED result when the session is not ready. */
+  function request(body) {
+    if (status !== "ready" || socket === null) return Promise.resolve(failure("NOT_CONNECTED"));
+    return requests.request(body);
   }
 
   function schedulePing() {
@@ -469,33 +453,6 @@ export function createConnection(options = {}) {
     });
   }
 
-  function request(body) {
-    if (status !== "ready" || socket === null) {
-      return Promise.resolve({ ok: false, code: "NOT_CONNECTED", message: requestErrorText("NOT_CONNECTED"), retryable: true });
-    }
-    const id = nextRequestId;
-    nextRequestId += 1;
-    let bytes;
-    try {
-      bytes = frame({ request: { id, ...body } });
-    } catch {
-      return Promise.resolve({ ok: false, code: "INTERNAL", message: requestErrorText("INTERNAL"), retryable: false });
-    }
-    return new Promise((resolve) => {
-      const timer = clock.setTimeout(() => {
-        if (pending.delete(id)) {
-          resolve({ ok: false, code: "TIMEOUT", message: requestErrorText("TIMEOUT"), retryable: true });
-        }
-      }, requestTimeoutMs);
-      pending.set(id, { resolve, timer });
-      if (!sendBytes(bytes)) {
-        clock.clearTimeout(timer);
-        pending.delete(id);
-        resolve({ ok: false, code: "NOT_CONNECTED", message: requestErrorText("NOT_CONNECTED"), retryable: true });
-      }
-    });
-  }
-
   return {
     /** Subscribes to connection events. Returns the unsubscribe function. */
     on(listener) {
@@ -511,7 +468,7 @@ export function createConnection(options = {}) {
       clearTimers();
       attemptId += 1;
       dropSocket();
-      failPending("LOST");
+      requests.failAll("LOST");
       mode = "pairing";
       pairing = { token, deviceName, hostId: "", hostName: "" };
       identity = null;
@@ -524,7 +481,7 @@ export function createConnection(options = {}) {
       clearTimers();
       attemptId += 1;
       dropSocket();
-      failPending("LOST");
+      requests.failAll("LOST");
       mode = "paired";
       identity = { deviceId: next.deviceId, hostId: next.hostId, hostName: next.hostName };
       pairing = null;
@@ -558,7 +515,7 @@ export function createConnection(options = {}) {
       clearTimers();
       attemptId += 1;
       dropSocket();
-      failPending("NOT_CONNECTED");
+      requests.failAll("NOT_CONNECTED");
       mode = "idle";
       phase = "idle";
       identity = null;
