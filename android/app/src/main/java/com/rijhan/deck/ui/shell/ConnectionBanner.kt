@@ -40,6 +40,10 @@ import com.rijhan.deck.ui.theme.DeckShapes
 import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckSurfaceRaised
 import com.rijhan.deck.ui.theme.DeckText
+import com.rijhan.deck.ui.components.pressScale
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.interaction.MutableInteractionSource
 
 private const val BANNER_MS = 180
 
@@ -76,13 +80,21 @@ internal fun BoxScope.ConnectionBanner(
         },
         label = "connectionBanner",
     ) {
+        val interaction = remember { MutableInteractionSource() }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(DeckShapes.banner)
                 .background(DeckSurfaceRaised.copy(alpha = 0.94f), DeckShapes.banner)
                 .border(1.dp, DeckOutline, DeckShapes.banner)
-                .clickable(role = Role.Button, onClick = onOpenSettings)
+                .pressScale(interaction)
+                .defaultMinSize(minHeight = 48.dp)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = LocalIndication.current,
+                    role = Role.Button,
+                    onClick = onOpenSettings,
+                )
                 .padding(horizontal = DeckSpacing.md, vertical = DeckSpacing.sm)
                 .semantics { liveRegion = LiveRegionMode.Polite },
             verticalAlignment = Alignment.CenterVertically,

@@ -56,6 +56,31 @@ class TabBarSizingTest {
 
     @Test
     fun noItemsMeansNoWidth() {
-        assertEquals(TabBarSizing(scrolls = false, itemWidthDp = 0), tabBarSizing(0, 360))
+        assertEquals(TabBarSizing(scrolls = false, itemWidthDp = 0, settingsWidthDp = 0), tabBarSizing(0, 360))
+    }
+
+    @Test
+    fun settingsKeepsItsWidthWhenThePagesScroll() {
+        for (width in 280..320) {
+            val sizing = tabBarSizing(sevenItems, width)
+            assertTrue(sizing.scrolls)
+            assertEquals(TAB_SCROLL_WIDTH_DP, sizing.settingsWidthDp)
+        }
+    }
+
+    @Test
+    fun settingsSharesTheWidthWhenEverythingFits() {
+        val sizing = tabBarSizing(sevenItems, 360)
+        assertEquals(sizing.itemWidthDp, sizing.settingsWidthDp)
+    }
+
+    @Test
+    fun settingsIsNeverNarrowerThanTheTargetMinimum() {
+        for (width in 280..600) {
+            for (count in 1..sevenItems) {
+                val sizing = tabBarSizing(count, width)
+                assertTrue("count $count at ${width}dp", sizing.settingsWidthDp >= TAB_TARGET_MIN_DP)
+            }
+        }
     }
 }

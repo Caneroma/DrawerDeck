@@ -50,24 +50,6 @@ class DeckLayoutTest {
     }
 
     @Test
-    fun tabsFitWhenTheirTotalIsWithinTheAvailableWidth() {
-        assertTrue(tabsFitSideBySide(listOf(100, 100, 100), 300))
-        assertFalse(tabsFitSideBySide(listOf(100, 100, 101), 300))
-    }
-
-    @Test
-    fun noTabsAlwaysFit() {
-        assertTrue(tabsFitSideBySide(emptyList(), 0))
-    }
-
-    @Test
-    fun fiveDefaultTabsFitAt360dp() {
-        // Widest default label (KEYBOARD) at 10sp Mono is about 58dp. Five equal slots fit 360dp.
-        assertTrue(tabsFitSideBySide(List(5) { 58 }, 360))
-        assertFalse(tabsFitSideBySide(List(5) { 73 }, 360))
-    }
-
-    @Test
     fun scrollTargetCentresSelectedTab() {
         // Tab at 400..500 in a 300 viewport over 1000 content: centred at 450 - 150 = 300.
         assertEquals(300, tabScrollTarget(tabStartPx = 400, tabWidthPx = 100, viewportPx = 300, contentPx = 1000))

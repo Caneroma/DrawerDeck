@@ -28,13 +28,6 @@ fun rememberDeckLayout(): DeckLayout {
 }
 
 /**
- * True when tabs with these widths fit in one row without horizontal scrolling.
- * Tabs are drawn with equal weight, so the widest slot decides the fit.
- */
-fun tabsFitSideBySide(requiredPx: List<Int>, availablePx: Int): Boolean =
-    requiredPx.sum() <= availablePx
-
-/**
  * Horizontal scroll offset that centres the tab starting at [tabStartPx] inside
  * a viewport of [viewportPx], clamped to the scrollable range of [contentPx].
  */
@@ -44,15 +37,5 @@ fun tabScrollTarget(tabStartPx: Int, tabWidthPx: Int, viewportPx: Int, contentPx
     return centred.coerceIn(0, maxScroll)
 }
 
-/** Minimum width of one tab in dp when every tab shares the bar equally. */
-const val TAB_EQUAL_MIN_DP = 56
-
 /** Width of each tab in dp when the bar scrolls. */
 const val TAB_SCROLL_WIDTH_DP = 64
-
-/**
- * True when every tab can take an equal share of [availableDp] at least
- * [TAB_EQUAL_MIN_DP] wide. Otherwise the bar scrolls with [TAB_SCROLL_WIDTH_DP] tabs.
- */
-fun tabsFitEqualWeight(tabCount: Int, availableDp: Int): Boolean =
-    tabCount * TAB_EQUAL_MIN_DP <= availableDp

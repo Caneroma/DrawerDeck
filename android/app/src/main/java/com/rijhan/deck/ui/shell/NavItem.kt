@@ -6,8 +6,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.selection.selectable
@@ -18,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
@@ -33,7 +36,6 @@ import com.rijhan.deck.ui.theme.DeckAccentLabel
 import com.rijhan.deck.ui.theme.DeckMono
 import com.rijhan.deck.ui.theme.DeckMuted
 import com.rijhan.deck.ui.theme.DeckPrimary
-import java.util.Locale
 
 /** Where the selected line sits: the top edge in the bottom bar, the start edge in the rail. */
 internal enum class IndicatorEdge { TOP, START }
@@ -91,25 +93,36 @@ internal fun NavItem(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
         ) {
-            icon(tint)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(TabLabelSlotHeight),
-                contentAlignment = Alignment.Center,
+            val fontScale = LocalDensity.current.fontScale
+            val slotWidthDp = maxWidth.value
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
             ) {
-                if (selected) {
-                    Text(
-                        text = title.uppercase(Locale.US),
-                        style = TabLabelStyle,
-                        color = DeckAccentLabel,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                icon(tint)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(TabLabelSlotHeight),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (selected) {
+                        val fit = fitTabLabel(title, slotWidthDp, fontScale)
+                        Text(
+                            text = fit.text,
+                            style = TabLabelStyle.copy(
+                                fontSize = fit.sizeSp.sp,
+                                letterSpacing = fit.trackingSp.sp,
+                            ),
+                            color = DeckAccentLabel,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }

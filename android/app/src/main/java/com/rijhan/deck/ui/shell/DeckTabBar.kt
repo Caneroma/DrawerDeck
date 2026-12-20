@@ -36,7 +36,8 @@ private val TabBarHeight = 56.dp
 
 /**
  * The bottom bar: one item per visible PC page, then Settings. Items share the width while each
- * stays at least 48 dp. Otherwise the bar scrolls and keeps the selected item in view.
+ * stays at least 48 dp. Otherwise the pages scroll and keep the selected item in view, and
+ * Settings stays pinned at the end.
  */
 @Composable
 internal fun DeckTabBar(
@@ -51,7 +52,6 @@ internal fun DeckTabBar(
     val scrollState = rememberScrollState()
     val reduceMotion = rememberMacroReduceMotion()
     val slots = rememberTabSlots(tabs, reduceMotion)
-    val itemCount = slots.size + 1
     Column(modifier = Modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
@@ -64,18 +64,18 @@ internal fun DeckTabBar(
                 .fillMaxWidth()
                 .background(DeckSurface),
         ) {
-            val sizing = tabBarSizing(itemCount, maxWidth.value.toInt())
-            val viewportPx = with(density) { maxWidth.roundToPx() }
+            val sizing = tabBarSizing(slots.size + 1, maxWidth.value.toInt())
+            val pageViewportPx = with(density) { (maxWidth - sizing.settingsWidthDp.dp).roundToPx() }
             val itemPx = with(density) { sizing.itemWidthDp.dp.roundToPx() }
-            val selectedIndex = if (settingsOpen) slots.size else slots.indexOfFirst { it.page.id == selectedId }
-            LaunchedEffect(selectedIndex, sizing.scrolls, viewportPx) {
+            val selectedIndex = if (settingsOpen) -1 else slots.indexOfFirst { it.page.id == selectedId }
+            LaunchedEffect(selectedIndex, sizing.scrolls, pageViewportPx) {
                 if (sizing.scrolls && selectedIndex >= 0) {
                     scrollState.scrollTo(
                         tabScrollTarget(
                             tabStartPx = selectedIndex * itemPx,
                             tabWidthPx = itemPx,
-                            viewportPx = viewportPx,
-                            contentPx = itemCount * itemPx,
+                            viewportPx = pageViewportPx,
+                            contentPx = slots.size * itemPx,
                         ),
                     )
                 }
@@ -83,26 +83,52 @@ internal fun DeckTabBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(TabBarHeight)
-                    .then(if (sizing.scrolls) Modifier.horizontalScroll(scrollState) else Modifier),
+                    .height(TabBarHeight),
             ) {
-                slots.forEach { slot ->
-                    DeckTabSlot(
-                        slot = slot,
-                        selected = !settingsOpen && slot.page.id == selectedId,
-                        onSelect = onSelect,
-                        scrolls = sizing.scrolls,
-                        widthDp = sizing.itemWidthDp,
-                        reduceMotion = reduceMotion,
+                if (sizing.scrolls) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .horizontalScroll(scrollState),
+                    ) {
+                        slots.forEach { slot ->
+                            DeckTabSlot(
+                                slot = slot,
+                                selected = slot.page.id == selectedId && !settingsOpen,
+                                onSelect = onSelect,
+                                scrolls = true,
+                                widthDp = sizing.itemWidthDp,
+                                reduceMotion = reduceMotion,
+                            )
+                        }
+                    }
+                    SettingsNavItem(
+                        indicator = indicator,
+                        selected = settingsOpen,
+                        edge = IndicatorEdge.TOP,
+                        onClick = onOpenSettings,
+                        modifier = Modifier.width(sizing.settingsWidthDp.dp).fillMaxHeight(),
+                    )
+                } else {
+                    slots.forEach { slot ->
+                        DeckTabSlot(
+                            slot = slot,
+                            selected = slot.page.id == selectedId && !settingsOpen,
+                            onSelect = onSelect,
+                            scrolls = false,
+                            widthDp = sizing.itemWidthDp,
+                            reduceMotion = reduceMotion,
+                        )
+                    }
+                    SettingsNavItem(
+                        indicator = indicator,
+                        selected = settingsOpen,
+                        edge = IndicatorEdge.TOP,
+                        onClick = onOpenSettings,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
-                SettingsNavItem(
-                    indicator = indicator,
-                    selected = settingsOpen,
-                    edge = IndicatorEdge.TOP,
-                    onClick = onOpenSettings,
-                    modifier = shareOrWidth(sizing.scrolls, sizing.itemWidthDp).fillMaxHeight(),
-                )
             }
         }
     }
