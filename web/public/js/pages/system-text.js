@@ -1,0 +1,28 @@
+// Sentences the System page shows. Plain words, no exclamation marks, no dashes used as punctuation.
+export const systemText = Object.freeze({
+  cpuCaption: 'Load, last 60 samples',
+  loadCaption: 'Load',
+  usedSuffix: 'used',
+  noSensors: 'No temperature or fan sensors reported. Hardware sensors are optional on the PC.',
+  noDisks: 'No disks reported',
+  diskSpace: 'Disk space',
+  volumes: 'Volumes',
+  alsoMounted: 'Also mounted',
+  otherSensors: 'Other sensors',
+  waitingTitle: 'Waiting for PC metrics',
+  waitingBody: 'Live CPU, memory, network and hardware readings appear while this page is open.',
+  waitingConnection: 'Waiting for the connection to this PC.',
+  errorTitle: 'Something went wrong',
+  errorBody: 'Try again in a moment. If it keeps happening, check that Open Deck is open on your PC.',
+  expanded: 'Expanded',
+  collapsed: 'Collapsed',
+  titles: Object.freeze({
+    CPU: 'CPU',
+    GPU: 'GPU',
+    MEMORY: 'Memory',
+    STORAGE: 'Storage',
+    NETWORK: 'Network',
+    COOLING: 'Cooling',
+    BOARD_AND_POWER: 'Board and power',
+  }),
+});
