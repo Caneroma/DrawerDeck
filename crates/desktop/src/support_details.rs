@@ -10,6 +10,10 @@ use crate::widgets::{Tone, mono, pill_button};
 /// The version of this window, which is the version of the release.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const NO_ADDRESS: &str = "No network address found";
+const LABEL_WIDTH: f32 = 96.0;
+const COPY_WIDTH: f32 = 84.0;
+const ROW_GAP: f32 = 12.0;
+const LINE_HEIGHT: f32 = 20.0;
 
 /// What the support block shows, taken from the running host.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,29 +72,30 @@ pub fn show(ui: &mut egui::Ui, details: &Details, copied: Option<usize>) -> Opti
         .id_salt("support_details")
         .default_open(false)
         .show(ui, |ui| {
-            egui::Grid::new("support_details_rows")
-                .num_columns(3)
-                .spacing([16.0, 10.0])
-                .min_col_width(0.0)
-                .show(ui, |ui| {
-                    for (index, row) in details.rows().iter().enumerate() {
-                        ui.label(RichText::new(row.label).size(13.0).color(muted()));
-                        ui.add(
-                            egui::Label::new(mono(&row.value, 12.5, body()))
-                                .wrap()
-                                .selectable(true),
-                        );
-                        let label = if copied == Some(index) {
-                            "Copied"
-                        } else {
-                            "Copy"
-                        };
-                        if pill_button(ui, label, Tone::Quiet, vec2(84.0, 34.0)).clicked() {
-                            copy = Some(index);
-                        }
-                        ui.end_row();
+            ui.spacing_mut().item_spacing.y = 8.0;
+            for (index, row) in details.rows().iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = ROW_GAP;
+                    ui.add_sized(
+                        [LABEL_WIDTH, LINE_HEIGHT],
+                        egui::Label::new(RichText::new(row.label).size(13.0).color(muted())),
+                    );
+                    let value_width = (ui.available_width() - COPY_WIDTH - ROW_GAP).max(80.0);
+                    ui.add_sized(
+                        [value_width, LINE_HEIGHT],
+                        egui::Label::new(mono(&row.value, 12.5, body())).truncate(),
+                    )
+                    .on_hover_text(&row.value);
+                    let label = if copied == Some(index) {
+                        "Copied"
+                    } else {
+                        "Copy"
+                    };
+                    if pill_button(ui, label, Tone::Quiet, vec2(COPY_WIDTH, 34.0)).clicked() {
+                        copy = Some(index);
                     }
                 });
+            }
         });
     copy
 }

@@ -513,6 +513,8 @@ Not changed in this pass (left for the Connect redesign, Task F4, or later):
 - The Connect page still shows the pairing link text and the Copy buttons beside the QR. The large QR, the hidden link
   and the device rows are F4.
 - The paired devices card keeps its layout and its `Remove all` flow.
+- In `Details for support` the labels and values are centred in their columns. Left alignment is the next
+  adjustment; it was not re-captured after the third iteration.
 - The macro editor keeps its internal copy beyond the labels listed above. Its presets and hints were not reviewed line
   by line.
 - The host's check text is unchanged (`crates/host` is not edited in this pass). Only the banner's copy is new.

@@ -67,12 +67,14 @@ impl DeckApp {
         }
     }
 
-    /// One column of a section: Connect's approval, Checks banner, pairing and
-    /// paired devices; Macros' list; the Pages card; the Settings card.
+    /// One column of a section: a pending pairing request, then the section.
+    /// Connect: Checks banner, pairing and paired devices. Macros: the list.
+    /// Pages: the page card. Settings: the settings card.
     fn section_body(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, info: &HostInfo) {
+        // A pairing request waits here whatever section is open, so it is never hidden.
+        self.approval_slot(ui);
         match self.section {
             Section::Connect => {
-                self.approval_slot(ui);
                 self.checks.show(ui, info.bind_is_loopback);
                 let view = PairingView {
                     info,
@@ -152,13 +154,13 @@ impl DeckApp {
         );
         let copy_clicked = scroll_area("wide_right_scroll", &mut right, |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
+            self.approval_slot(ui);
             if macros_section {
                 if let Some(handles) = self.host.as_ref().and_then(HostRuntime::macros) {
                     self.macros.editor_column(ui, handles);
                 }
                 return None;
             }
-            self.approval_slot(ui);
             let view = PairingView {
                 info,
                 code: self.pairing_code(),
