@@ -1,0 +1,14 @@
+{
+  "pairing": {
+    "token": "tok123",
+    "serverNonceHex": "0000000000000000000000000000000000000000000000000000000000000000",
+    "publicKeySpkiHex": "68656c6c6f",
+    "expected": "deck-pair-v1\ntok123\n0000000000000000000000000000000000000000000000000000000000000000\naGVsbG8"
+  },
+  "auth": {
+    "deviceId": "dev-123",
+    "serverNonceHex": "0000000000000000000000000000000000000000000000000000000000000000",
+    "clientNonceHex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "expected": "deck-auth-v1\ndev-123\n0000000000000000000000000000000000000000000000000000000000000000\nffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  }
+}
