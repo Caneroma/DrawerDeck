@@ -10,6 +10,7 @@ mod helpers;
 mod host;
 mod layout;
 mod left_column;
+mod macros;
 mod palettes;
 mod right_column;
 mod settings;
