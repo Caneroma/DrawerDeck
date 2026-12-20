@@ -4,10 +4,11 @@
 
 use std::time::Instant;
 
-use eframe::egui::{self, Align, Key, Layout, RichText, vec2};
+use eframe::egui::{self, Align, Align2, Key, Layout, RichText, Sense, Stroke, vec2};
 
-use crate::helpers::{PairedDevice, format_paired_date};
-use crate::theme::{self, danger, muted, sans_medium, sans_semibold, success, warning};
+use crate::device_model::{self, DeviceRow, SeenStatus};
+use crate::helpers::PairedDevice;
+use crate::theme::{self, danger, line, muted, sans_medium, sans_semibold, success, warning, well};
 use crate::widgets::{
     Tone, card, count_badge, muted_wrapped, pill_button, section_title, status_dot,
 };
@@ -58,6 +59,8 @@ pub enum DeviceAction {
     Cancel,
     Remove(String),
     AskAll,
+    /// Remove the older copies of phones that are listed more than once.
+    RemoveDuplicates,
     CancelAll,
     RemoveAll,
 }
@@ -168,6 +171,7 @@ pub fn show(
     devices: &DevicesState,
     removal: &RemovalState,
     just_paired: Option<&str>,
+    now_ms: u64,
 ) -> DeviceAction {
     let mut action = DeviceAction::None;
     let confirmation = removal.confirmation();
@@ -177,21 +181,23 @@ pub fn show(
     card().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
-            section_title(ui, "Paired devices");
+            section_title(ui, "Phones paired");
             if count > 0 {
                 count_badge(ui, count);
             }
             if count >= REMOVE_ALL_MIN_DEVICES && !matches!(confirmation, Confirmation::All) {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let (width, height) = ALL_BUTTON_SIZE;
-                    if pill_button(ui, "Remove all", Tone::QuietDanger, vec2(width, height))
-                        .clicked()
-                    {
+                    if pill_button(ui, "Remove all", Tone::Quiet, vec2(width, height)).clicked() {
                         action = DeviceAction::AskAll;
                     }
                 });
             }
         });
+        muted_wrapped(
+            ui,
+            "Phones that can open this PC. Remove one to stop it connecting.",
+        );
         if let Some(name) = just_paired {
             ui.label(
                 RichText::new(format!("Paired {name}"))
@@ -224,6 +230,12 @@ pub fn show(
                 .wrap(),
             );
         }
+        if let Some(sentence) = device_model::duplicate_sentence(&devices.devices) {
+            ui.add_space(8.0);
+            if duplicates_banner(ui, &sentence) {
+                action = DeviceAction::RemoveDuplicates;
+            }
+        }
         if devices.devices.is_empty() {
             if devices.error.is_none() {
                 muted_wrapped(ui, "No phones paired yet.");
@@ -234,7 +246,7 @@ pub fn show(
                     confirmation,
                     Confirmation::Row(id) if id == device.id.as_str()
                 );
-                let row = device_row(ui, device, confirming);
+                let row = device_row(ui, device, now_ms, confirming);
                 if row != DeviceAction::None {
                     action = row;
                 }
@@ -272,11 +284,70 @@ fn remove_all_confirm(ui: &mut egui::Ui, count: usize) -> DeviceAction {
     action
 }
 
-fn device_row(ui: &mut egui::Ui, device: &PairedDevice, confirming: bool) -> DeviceAction {
+/// The calm note about older copies. Returns true when its button is pressed.
+fn duplicates_banner(ui: &mut egui::Ui, sentence: &str) -> bool {
+    let mut pressed = false;
+    egui::Frame::NONE
+        .fill(well())
+        .stroke(Stroke::new(1.0, line()))
+        .corner_radius(egui::CornerRadius::same(12))
+        .inner_margin(egui::Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.add(
+                egui::Label::new(RichText::new(sentence).size(13.5).color(theme::text())).wrap(),
+            );
+            ui.add_space(8.0);
+            if pill_button(ui, "Remove them", Tone::Quiet, vec2(140.0, 36.0)).clicked() {
+                pressed = true;
+            }
+        });
+    pressed
+}
+
+/// A round badge with the phone's first letter.
+fn initial_badge(ui: &mut egui::Ui, initial: char) {
+    let side = 30.0;
+    let (rect, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
+    let painter = ui.painter();
+    painter.circle_filled(rect.center(), side * 0.5, theme::raised());
+    painter.circle_stroke(rect.center(), side * 0.5 - 0.5, Stroke::new(1.0, line()));
+    painter.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        initial.to_string(),
+        theme::display(14.0),
+        theme::text(),
+    );
+}
+
+/// The status under a phone's name: a dot and "online now", or "last seen ...".
+fn status_line(ui: &mut egui::Ui, status: &SeenStatus) {
+    let Some(text) = device_model::status_line(status) else {
+        return;
+    };
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        if *status == SeenStatus::Online {
+            status_dot(ui, success(), 3.0);
+            ui.label(RichText::new(text).size(12.5).color(success()));
+        } else {
+            ui.label(RichText::new(text).size(12.5).color(muted()));
+        }
+    });
+}
+
+fn device_row(
+    ui: &mut egui::Ui,
+    device: &PairedDevice,
+    now_ms: u64,
+    confirming: bool,
+) -> DeviceAction {
     let mut action = DeviceAction::None;
     let (width, height) = ROW_BUTTON_SIZE;
+    let row: DeviceRow = device_model::device_row(device, now_ms);
     ui.horizontal(|ui| {
-        status_dot(ui, success(), 3.5);
+        initial_badge(ui, row.initial);
         if confirming {
             ui.add(
                 egui::Label::new(
@@ -295,25 +366,20 @@ fn device_row(ui: &mut egui::Ui, device: &PairedDevice, confirming: bool) -> Dev
                 }
             });
         } else {
-            ui.add(
-                egui::Label::new(
-                    RichText::new(&device.name)
-                        .font(sans_medium(14.0))
-                        .color(theme::text()),
-                )
-                .truncate(),
-            );
+            ui.vertical(|ui| {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&row.name)
+                            .font(sans_medium(14.0))
+                            .color(theme::text()),
+                    )
+                    .truncate(),
+                );
+                status_line(ui, &row.status);
+            });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if pill_button(ui, "Remove", Tone::Quiet, vec2(width, height)).clicked() {
                     action = DeviceAction::Ask(device.id.clone());
-                }
-                if let Some(date) = format_paired_date(device.paired_at_ms) {
-                    ui.label(
-                        RichText::new(format!("Paired {date}"))
-                            .monospace()
-                            .size(11.0)
-                            .color(muted()),
-                    );
                 }
             });
         }

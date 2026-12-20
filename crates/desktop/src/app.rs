@@ -15,12 +15,16 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, ViewportCommand};
 
 use crate::checks::ChecksCard;
+use crate::device_model::{now_unix_ms, replaced_line};
 use crate::devices_card::{DeviceAction, DevicesState, RemovalState};
 use crate::helpers::{QrMatrix, load_paired_devices};
 use crate::host::{HostEvent, HostInfo, HostRuntime, LaunchConfig, UiApproval};
 use crate::macros::view::MacrosView;
 use crate::pages_view::PagesView;
-use crate::right_column::{self, ApprovalDisplay, LinkCopy};
+use crate::right_column::{
+    self, ApprovalDisplay, LinkCopy, PairingAction, PairingView, QrMode, copied_note_active,
+};
+use crate::screens;
 use crate::sections::{self, Section};
 use crate::settings;
 use crate::settings_card::SettingsCard;
@@ -30,7 +34,6 @@ use crate::widgets::load_brand_mark;
 
 const REPAINT_INTERVAL: Duration = Duration::from_millis(150);
 const DEVICE_POLL_INTERVAL: Duration = Duration::from_secs(1);
-const COPIED_FEEDBACK_DURATION: Duration = Duration::from_secs(2);
 const PAIRED_FEEDBACK_DURATION: Duration = Duration::from_secs(6);
 const REMOVED_FEEDBACK_DURATION: Duration = Duration::from_secs(4);
 /// Padding between the sidebar and the page, on every side.
@@ -57,9 +60,15 @@ pub struct DeckApp {
     pub(crate) uri: Option<String>,
     pub(crate) browser_url: Option<String>,
     pub(crate) qr_cache: Option<(String, Result<QrMatrix, String>)>,
+    pub(crate) browser_qr_cache: Option<(String, Result<QrMatrix, String>)>,
+    /// Whether the QR shows the browser link. Ignored when browsers are not allowed.
+    pub(crate) show_browser_code: bool,
+    /// The "Allow browsers to connect" setting, read at start-up; it applies on the next start.
+    pub(crate) browsers_allowed: bool,
     pub(crate) devices: DevicesState,
     pub(crate) just_paired: Option<(String, Instant)>,
-    pub(crate) copied_at: Option<Instant>,
+    /// The Copy button pressed last, and when, for its inline "Copied" note.
+    pub(crate) link_copied: Option<(LinkCopy, Instant)>,
     pub(crate) scroll_to_approval: bool,
     pub(crate) checks: ChecksCard,
     pub(crate) settings: SettingsCard,
@@ -81,6 +90,7 @@ impl DeckApp {
         let settings = SettingsCard::load(&launch.data_dir);
         let section = Section::from_id(settings.last_section()).unwrap_or(Section::Connect);
         let minimized = launch.minimized;
+        let browsers_allowed = settings::load(&launch.data_dir).web_enabled;
         let brand = load_brand_mark(&cc.egui_ctx);
         crate::scroll::apply(&cc.egui_ctx);
         let mut app = Self {
@@ -94,9 +104,12 @@ impl DeckApp {
             uri: None,
             browser_url: None,
             qr_cache: None,
+            browser_qr_cache: None,
+            show_browser_code: false,
+            browsers_allowed,
             devices: DevicesState::default(),
             just_paired: None,
-            copied_at: None,
+            link_copied: None,
             scroll_to_approval: false,
             checks: ChecksCard::new(),
             settings,
@@ -134,9 +147,10 @@ impl DeckApp {
         self.uri = None;
         self.browser_url = None;
         self.qr_cache = None;
+        self.browser_qr_cache = None;
         self.devices = DevicesState::default();
         self.just_paired = None;
-        self.copied_at = None;
+        self.link_copied = None;
         self.scroll_to_approval = false;
         self.removal = RemovalState::default();
         self.pages = PagesView::default();
@@ -205,10 +219,10 @@ impl DeckApp {
             self.refresh_devices(true);
         }
         if self
-            .copied_at
-            .is_some_and(|at| now.duration_since(at) >= COPIED_FEEDBACK_DURATION)
+            .link_copied
+            .is_some_and(|(_, at)| !copied_note_active(Some(at), now))
         {
-            self.copied_at = None;
+            self.link_copied = None;
         }
         if self
             .just_paired
@@ -269,6 +283,7 @@ impl DeckApp {
                     self.uri = None;
                     self.browser_url = None;
                     self.qr_cache = None;
+                    self.browser_qr_cache = None;
                     self.screen = Screen::Error { message };
                 }
             }
@@ -352,6 +367,28 @@ impl DeckApp {
         }
     }
 
+    /// Removes the older copies of phones listed more than once. The newest
+    /// sighting of each phone stays.
+    fn remove_duplicates(&mut self) {
+        let result = match &self.host {
+            Some(host) => host.remove_older_duplicates(),
+            None => Err("Open Deck is not running.".to_string()),
+        };
+        match result {
+            Ok(count) => {
+                if count > 0 {
+                    let noun = if count == 1 { "copy" } else { "copies" };
+                    self.removal.notice =
+                        Some((format!("Removed {count} older {noun}"), Instant::now()));
+                }
+                self.refresh_devices(false);
+            }
+            Err(error) => {
+                self.removal.error = Some(format!("Couldn't remove the older copies: {error}"));
+            }
+        }
+    }
+
     fn refresh_devices(&mut self, announce_new: bool) {
         let data_dir = match &self.screen {
             Screen::Running(info) => PathBuf::from(&info.data_dir),
@@ -393,36 +430,64 @@ impl DeckApp {
     }
 
     pub(crate) fn ensure_qr(&mut self) {
-        let Some(uri) = self.uri.clone() else {
-            self.qr_cache = None;
-            return;
-        };
-        let stale = self
-            .qr_cache
-            .as_ref()
-            .is_none_or(|(cached, _)| cached != &uri);
-        if stale {
-            let matrix = QrMatrix::from_uri(&uri);
-            self.qr_cache = Some((uri, matrix));
+        self.qr_cache = refreshed_matrix(self.qr_cache.take(), self.uri.as_deref());
+        self.browser_qr_cache = refreshed_matrix(self.browser_qr_cache.take(), self.browser_link());
+    }
+
+    /// The browser link, when browsers are allowed and the host has one.
+    pub(crate) fn browser_link(&self) -> Option<&str> {
+        self.browser_url
+            .as_deref()
+            .filter(|_| self.browsers_allowed)
+    }
+
+    /// The code the QR shows. Falls back to the phone code when no browser link exists.
+    pub(crate) fn qr_mode(&self) -> QrMode {
+        if self.show_browser_code && self.browser_link().is_some() {
+            QrMode::Browser
+        } else {
+            QrMode::Phone
         }
     }
 
-    /// The pairing link and its QR matrix. `ensure_qr` runs first every frame,
-    /// so the cache always matches the current link.
-    pub(crate) fn pairing_code(&self) -> Option<(&str, &Result<QrMatrix, String>)> {
-        let uri = self.uri.as_deref()?;
-        let (cached, matrix) = self.qr_cache.as_ref()?;
-        (cached.as_str() == uri).then_some((uri, matrix))
+    /// The pairing card's view of the current code. `ensure_qr` runs first every
+    /// frame, so the cache always matches the current link.
+    pub(crate) fn pairing_view<'a>(&'a self, info: &'a HostInfo) -> PairingView<'a> {
+        let mode = self.qr_mode();
+        let code = match mode {
+            QrMode::Phone => cached_code(self.uri.as_deref(), self.qr_cache.as_ref()),
+            QrMode::Browser => cached_code(self.browser_link(), self.browser_qr_cache.as_ref()),
+        };
+        PairingView {
+            info,
+            code,
+            mode,
+            browser_ready: self.browser_link().is_some(),
+            copied: self.copied_link(Instant::now()),
+        }
     }
 
-    pub(crate) fn copy_link(&mut self, ctx: &egui::Context, link: LinkCopy) {
-        let text = match link {
-            LinkCopy::Phone => self.uri.clone(),
-            LinkCopy::Browser => self.browser_url.clone(),
-        };
-        if let Some(text) = text {
-            ctx.copy_text(text);
-            self.copied_at = Some(Instant::now());
+    /// Which link's Copy note is due at `now`.
+    pub(crate) fn copied_link(&self, now: Instant) -> Option<LinkCopy> {
+        self.link_copied
+            .filter(|(_, at)| copied_note_active(Some(*at), now))
+            .map(|(link, _)| link)
+    }
+
+    /// Applies a Copy press (copies the link and starts its note) or the browser toggle.
+    pub(crate) fn pairing_action(&mut self, ctx: &egui::Context, action: PairingAction) {
+        match action {
+            PairingAction::Copy(link) => {
+                let text = match link {
+                    LinkCopy::Phone => self.uri.clone(),
+                    LinkCopy::Browser => self.browser_link().map(str::to_string),
+                };
+                if let Some(text) = text {
+                    ctx.copy_text(text);
+                    self.link_copied = Some((link, Instant::now()));
+                }
+            }
+            PairingAction::ToggleMode => self.show_browser_code = !self.show_browser_code,
         }
     }
 
@@ -432,11 +497,16 @@ impl DeckApp {
         let Some(front) = self.pending.front() else {
             return;
         };
+        let now = now_unix_ms();
         let display = ApprovalDisplay {
             device_name: front.device_name.clone(),
             address: front.address.clone(),
             scopes: front.scopes.clone(),
             browser: front.browser,
+            replaces: front
+                .replaces
+                .as_ref()
+                .map(|(name, seen)| replaced_line(name, *seen, now)),
         };
         let more_waiting = self.pending.len().saturating_sub(1);
         let decision =
@@ -455,6 +525,7 @@ impl DeckApp {
             DeviceAction::AskAll => self.removal.ask_all(),
             DeviceAction::CancelAll => self.removal.cancel_all(),
             DeviceAction::RemoveAll => self.remove_all_devices(),
+            DeviceAction::RemoveDuplicates => self.remove_duplicates(),
         }
     }
 
@@ -462,7 +533,11 @@ impl DeckApp {
     fn sidebar_status(&self) -> SidebarStatus {
         let starting = matches!(self.screen, Screen::Starting);
         let running = matches!(self.screen, Screen::Running(_));
-        let needs_attention = self.checks.needs_attention();
+        let show_network = match &self.screen {
+            Screen::Running(info) => screens::network_problem_shown(info),
+            _ => true,
+        };
+        let needs_attention = self.checks.needs_attention(show_network);
         let color = match (starting, running, needs_attention) {
             (true, _, _) => warning(),
             (false, true, false) => success(),
@@ -523,4 +598,26 @@ impl Drop for DeckApp {
     fn drop(&mut self) {
         self.shutdown_host();
     }
+}
+
+/// Refreshes a cached QR matrix when its link changed; `None` when there is no link.
+fn refreshed_matrix(
+    cache: Option<(String, Result<QrMatrix, String>)>,
+    uri: Option<&str>,
+) -> Option<(String, Result<QrMatrix, String>)> {
+    let uri = uri?;
+    match cache {
+        Some((cached, matrix)) if cached == uri => Some((cached, matrix)),
+        _ => Some((uri.to_string(), QrMatrix::from_uri(uri))),
+    }
+}
+
+/// The link and its matrix when the cache holds the current link.
+fn cached_code<'a>(
+    uri: Option<&'a str>,
+    cache: Option<&'a (String, Result<QrMatrix, String>)>,
+) -> Option<(&'a str, &'a Result<QrMatrix, String>)> {
+    let uri = uri?;
+    let (cached, matrix) = cache?;
+    (cached.as_str() == uri).then_some((uri, matrix))
 }

@@ -87,6 +87,8 @@ pub struct UiApproval {
     pub scopes: Vec<Scope>,
     /// True when a browser asks to pair.
     pub browser: bool,
+    /// Name and last sighting of the phone this request replaces, if any.
+    pub replaces: Option<(String, Option<u64>)>,
     pub reply: SyncSender<bool>,
 }
 
@@ -111,6 +113,10 @@ impl PairingApprover for GuiApprover {
             address: display_address(request.remote_addr.as_deref()),
             scopes: request.scopes.clone(),
             browser: request.kind == ClientKind::Browser,
+            replaces: request
+                .replaces
+                .as_ref()
+                .map(|device| (display_device_name(&device.name), device.last_seen_ms)),
             reply,
         };
         if self.tx.send(approval).is_err() {
@@ -204,6 +210,19 @@ impl HostRuntime {
             .ok_or_else(|| "Open Deck is not running.".to_string())?;
         admin
             .remove_device(device_id)
+            .map_err(|error| format!("could not update devices.json: {error}"))
+    }
+
+    /// Remove the older copies of phones listed more than once. Returns how many
+    /// were removed.
+    pub fn remove_older_duplicates(&self) -> Result<usize, String> {
+        let admin = self
+            .slots
+            .admin
+            .get()
+            .ok_or_else(|| "Open Deck is not running.".to_string())?;
+        admin
+            .remove_older_duplicates()
             .map_err(|error| format!("could not update devices.json: {error}"))
     }
 
@@ -564,6 +583,27 @@ mod tests {
         let approval = rx.recv().expect("approval arrives");
         drop(approval);
         assert!(!worker.join().expect("approver thread"));
+    }
+
+    #[test]
+    fn gui_approver_forwards_the_phone_a_request_replaces() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let approver = GuiApprover::new(tx);
+        let mut request = sample_request("Pixel 9", None);
+        request.replaces = Some(deck_host::devices::DeviceSummary {
+            device_id: "old".to_string(),
+            name: "Pixel 9".to_string(),
+            last_seen_ms: Some(1_700_000_000_000),
+            paired_at_ms: 1,
+        });
+        let worker = std::thread::spawn(move || approver.approve(&request));
+        let approval = rx.recv().expect("forwarded");
+        assert_eq!(
+            approval.replaces,
+            Some(("Pixel 9".to_string(), Some(1_700_000_000_000)))
+        );
+        approval.reply.send(false).expect("reply");
+        assert!(!worker.join().expect("join"));
     }
 
     #[test]

@@ -5,11 +5,12 @@
 use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Stroke, UiBuilder, pos2, vec2};
 
 use crate::app::{DeckApp, Screen};
+use crate::device_model::now_unix_ms;
 use crate::devices_card::{self, DeviceAction};
 use crate::host::{HostInfo, HostRuntime};
 use crate::layout::{COLUMN_GAP, LayoutMode, column_widths, layout_mode};
 use crate::pages_layout::pages_max_width;
-use crate::right_column::{self, PairingLayout, PairingView};
+use crate::right_column::{self, PairingLayout};
 use crate::sections::Section;
 use crate::settings_card::SettingsView;
 use crate::support_details::Details;
@@ -75,15 +76,12 @@ impl DeckApp {
         self.approval_slot(ui);
         match self.section {
             Section::Connect => {
-                self.checks.show(ui, info.bind_is_loopback);
-                let view = PairingView {
-                    info,
-                    code: self.pairing_code(),
-                    browser_url: self.browser_url.as_deref(),
-                    copied: self.copied_at.is_some(),
-                };
-                if let Some(link) = right_column::pairing_card(ui, view, PairingLayout::Stacked) {
-                    self.copy_link(ctx, link);
+                self.checks
+                    .show(ui, info.bind_is_loopback, network_problem_shown(info));
+                let view = self.pairing_view(info);
+                let action = right_column::pairing_card(ui, view, PairingLayout::Stacked);
+                if let Some(action) = action {
+                    self.pairing_action(ctx, action);
                 }
                 self.devices_card(ui);
             }
@@ -142,8 +140,9 @@ impl DeckApp {
                 }
                 return DeviceAction::None;
             }
-            self.checks.show(ui, info.bind_is_loopback);
-            devices_card::show(ui, &self.devices, &self.removal, just_paired)
+            self.checks
+                .show(ui, info.bind_is_loopback, network_problem_shown(info));
+            devices_card::show(ui, &self.devices, &self.removal, just_paired, now_unix_ms())
         });
         self.apply_device_action(device_action);
 
@@ -152,7 +151,7 @@ impl DeckApp {
                 .id_salt("wide_right_column")
                 .max_rect(right_rect),
         );
-        let copy_clicked = scroll_area("wide_right_scroll", &mut right, |ui| {
+        let action = scroll_area("wide_right_scroll", &mut right, |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             self.approval_slot(ui);
             if macros_section {
@@ -161,16 +160,11 @@ impl DeckApp {
                 }
                 return None;
             }
-            let view = PairingView {
-                info,
-                code: self.pairing_code(),
-                browser_url: self.browser_url.as_deref(),
-                copied: self.copied_at.is_some(),
-            };
+            let view = self.pairing_view(info);
             right_column::pairing_card(ui, view, PairingLayout::Wide { viewport_height })
         });
-        if let Some(link) = copy_clicked {
-            self.copy_link(ctx, link);
+        if let Some(action) = action {
+            self.pairing_action(ctx, action);
         }
     }
 
@@ -180,7 +174,8 @@ impl DeckApp {
 
     pub(crate) fn devices_card(&mut self, ui: &mut egui::Ui) {
         let just_paired = self.just_paired.as_ref().map(|(name, _)| name.as_str());
-        let action = devices_card::show(ui, &self.devices, &self.removal, just_paired);
+        let action =
+            devices_card::show(ui, &self.devices, &self.removal, just_paired, now_unix_ms());
         self.apply_device_action(action);
     }
 
@@ -252,6 +247,12 @@ impl DeckApp {
 }
 
 /// The support details the Settings card shows, from the running host.
+/// The network problem is shown only when no LAN address is known and the host
+/// is not in dev mode.
+pub(crate) fn network_problem_shown(info: &HostInfo) -> bool {
+    info.addresses.is_empty() && !info.dev
+}
+
 fn support_details_for(info: &HostInfo) -> Details {
     Details {
         addresses: info.addresses.clone(),

@@ -43,6 +43,9 @@ pub enum BannerAction {
 
 /// The problems in `checks`, the ones that need action first. Checks that are
 /// fine are left out; equal severities keep their order.
+/// Headline of the network problem, shown only when no LAN address is known.
+pub const NETWORK_HEADLINE: &str = "Other devices can't reach Open Deck yet";
+
 pub fn problems(checks: &[HealthCheck], loopback: bool) -> Vec<Problem> {
     let mut open: Vec<&HealthCheck> = checks
         .iter()
@@ -67,7 +70,7 @@ fn problem_for(check: &HealthCheck, loopback: bool) -> Problem {
     let can_fix = matches!(check.fix, Some(HealthFix::EnableLinuxInput));
     let (headline, sentence, command) = match check.id {
         "network" => (
-            "Other devices can't reach Open Deck yet",
+            NETWORK_HEADLINE,
             if loopback {
                 NETWORK_LOOPBACK
             } else {

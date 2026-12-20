@@ -1,43 +1,46 @@
 //! Pairing column: the pairing request card (when one is waiting) and the
-//! Pair a phone card with the QR code. Narrow mode draws the same two cards in
-//! the same order inside its single column.
+//! Pair a phone card. The QR code takes the card width; the numbered steps and
+//! the Copy buttons sit below it. Narrow and wide windows use the same card.
+
+use std::time::Instant;
 
 use deck_protocol::Scope;
 use eframe::egui::{
     self, Align, Color32, CornerRadius, Margin, Rect, RichText, Sense, Stroke, pos2, vec2,
 };
 
-use crate::helpers::{
-    QrLayout, QrMatrix, access_labels, approval_wording, plan_qr_layout, plan_qr_within,
-};
+use crate::helpers::{QrMatrix, access_labels, approval_wording};
 use crate::host::HostInfo;
-use crate::layout::{qr_beside_steps, qr_side_for};
-use crate::theme::{
-    self, amber_edge, amber_wash, body, danger, display, muted, sans_medium, warning, well,
-};
+use crate::qr_plan::{plan_qr, qr_side};
+use crate::theme::{self, amber_edge, amber_wash, body, danger, muted, sans_medium, warning, well};
 use crate::widgets::{
     Tone, card, detail_row, muted_wrapped, pill_button, remaining_column, section_title,
-    status_dot, step_row, well_text, well_text_selectable,
+    status_dot, step_row, well_text,
 };
 
-/// Pairing card height that is not the QR: card padding, heading and the
-/// banner or note line.
-const PAIRING_CHROME_HEIGHT: f32 = 100.0;
-/// Room for the three steps, the link well, Copy link and the note when they
-/// sit under the QR.
-const STEPS_AREA_HEIGHT: f32 = 330.0;
-/// The QR never shrinks below this side in the wide window; the column scrolls instead.
-const MIN_WIDE_QR_SIDE: f32 = 240.0;
-/// Share of the card width given to the QR when the steps sit beside it.
-const SIDE_BY_SIDE_QR_SHARE: f32 = 0.55;
-const SIDE_BY_SIDE_GAP: f32 = 20.0;
+/// Height of the Pair a phone card that is not the QR: padding, title, the
+/// subtitle and the Wi-Fi line.
+const PAIRING_CHROME_HEIGHT: f32 = 80.0;
+/// Room under the QR for the steps, the Copy buttons, the browser toggle and the note.
+const STEPS_AREA_HEIGHT: f32 = 280.0;
+/// How long the inline "Copied" stays on a Copy button.
+pub const COPIED_DURATION: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Where the pairing card is drawn. `Wide` carries the visible height of the
-/// right column so the QR can be sized to it.
+/// right column so the QR can be sized to leave room for the steps.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PairingLayout {
     Stacked,
     Wide { viewport_height: f32 },
+}
+
+/// Which pairing code the QR shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QrMode {
+    /// The pairing link for the Open Deck app.
+    Phone,
+    /// The browser link, for a phone camera to open the web version.
+    Browser,
 }
 
 /// Copy of the request shown on the pairing request card.
@@ -47,15 +50,20 @@ pub struct ApprovalDisplay {
     pub scopes: Vec<Scope>,
     /// True when a browser asks, not a phone app.
     pub browser: bool,
+    /// "This replaces the earlier ..." when the request replaces a phone.
+    pub replaces: Option<String>,
 }
 
-/// What the pairing card shows. `code` is `None` until the first pairing code exists.
+/// What the pairing card shows.
 pub struct PairingView<'a> {
     pub info: &'a HostInfo,
+    /// The code on screen and its link. `None` until the first code exists.
     pub code: Option<(&'a str, &'a Result<QrMatrix, String>)>,
-    /// The browser link for the current code, when one exists.
-    pub browser_url: Option<&'a str>,
-    pub copied: bool,
+    pub mode: QrMode,
+    /// Browsers are allowed and a browser link exists: show both Copy buttons and the toggle.
+    pub browser_ready: bool,
+    /// The Copy button pressed, while its "Copied" note is due.
+    pub copied: Option<LinkCopy>,
 }
 
 /// Which link a Copy button asked for.
@@ -63,6 +71,18 @@ pub struct PairingView<'a> {
 pub enum LinkCopy {
     Phone,
     Browser,
+}
+
+/// What the user asked for on the pairing card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PairingAction {
+    Copy(LinkCopy),
+    ToggleMode,
+}
+
+/// Whether a "Copied" note set at `copied_at` is still due at `now`.
+pub fn copied_note_active(copied_at: Option<Instant>, now: Instant) -> bool {
+    copied_at.is_some_and(|at| now.duration_since(at) < COPIED_DURATION)
 }
 
 /// Draws the pairing request card. Returns `Some(true)` for Approve and
@@ -81,162 +101,133 @@ pub fn approval(
     decision
 }
 
-/// Draws the Pair a phone card. Returns the link whose Copy button was clicked.
+/// Draws the Pair a phone card. Returns the button or toggle pressed, if any.
 pub fn pairing_card(
     ui: &mut egui::Ui,
     view: PairingView<'_>,
     layout: PairingLayout,
-) -> Option<LinkCopy> {
-    let Some((uri, matrix)) = view.code else {
-        card().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            section_title(ui, "Pair a phone");
-            muted_wrapped(ui, "Generating a fresh pairing code…");
-        });
-        return None;
-    };
-    let info = view.info;
-    let copied = view.copied;
-    let browser_url = view.browser_url;
-    let mut copy_clicked = None;
-
+) -> Option<PairingAction> {
+    let mut action = None;
     card().show(ui, |ui| {
         ui.set_width(ui.available_width());
         section_title(ui, "Pair a phone");
+        let info = view.info;
         if !info.dev && !info.bind_is_loopback {
             ui.add_space(4.0);
             muted_wrapped(ui, "Your phone needs to be on the same Wi-Fi as this PC.");
         }
         ui.add_space(12.0);
-        match (layout, matrix) {
-            (PairingLayout::Wide { viewport_height }, Ok(matrix))
-                if qr_beside_steps(ui.available_width()) =>
-            {
-                copy_clicked = qr_beside_steps_row(
+        let Some((_, matrix)) = view.code else {
+            muted_wrapped(ui, "Generating a fresh pairing code…");
+            return;
+        };
+        let width = ui.available_width();
+        let budget = match layout {
+            PairingLayout::Stacked => None,
+            PairingLayout::Wide { viewport_height } => {
+                Some(viewport_height - PAIRING_CHROME_HEIGHT - STEPS_AREA_HEIGHT)
+            }
+        };
+        match matrix {
+            Ok(matrix) => draw_qr(ui, matrix, qr_side(width, budget), width),
+            Err(error) => {
+                well_text(
                     ui,
-                    matrix,
-                    (uri, browser_url),
-                    info,
-                    copied,
-                    viewport_height,
+                    &format!("Couldn't render the pairing QR code: {error}"),
+                    danger(),
                 );
             }
-            _ => {
-                match matrix {
-                    Ok(matrix) => qr_stacked(ui, matrix, layout),
-                    Err(error) => {
-                        well_text(
-                            ui,
-                            &format!("Couldn't render the pairing QR code: {error}"),
-                            danger(),
-                        );
-                    }
-                }
-                ui.add_space(10.0);
-                copy_clicked = steps_and_link(ui, (uri, browser_url), info, copied);
+        }
+        ui.add_space(12.0);
+        action = steps_and_buttons(ui, &view);
+    });
+    action
+}
+
+/// The three steps for the code on screen, the Copy buttons, the browser toggle
+/// and the refresh note.
+fn steps_and_buttons(ui: &mut egui::Ui, view: &PairingView<'_>) -> Option<PairingAction> {
+    let mut action = None;
+    let (first, second, third) = match view.mode {
+        QrMode::Phone => (
+            "Open Deck on your phone and tap Scan QR on PC.",
+            "Scan this code with the phone.",
+            "Approve the pairing request that appears in this window.",
+        ),
+        QrMode::Browser => (
+            "Point the camera on your phone at this code.",
+            "Open the link it shows in the browser.",
+            "Approve the browser request that appears in this window.",
+        ),
+    };
+    step_row(ui, 1, first);
+    step_row(ui, 2, second);
+    step_row(ui, 3, third);
+
+    ui.add_space(12.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+        let phone_copied = view.copied == Some(LinkCopy::Phone);
+        let label = if phone_copied {
+            "Copied"
+        } else {
+            "Copy pairing link"
+        };
+        if pill_button(ui, label, Tone::Quiet, vec2(170.0, 40.0)).clicked() {
+            action = Some(PairingAction::Copy(LinkCopy::Phone));
+        }
+        if view.browser_ready {
+            let browser_copied = view.copied == Some(LinkCopy::Browser);
+            let label = if browser_copied {
+                "Copied"
+            } else {
+                "Copy browser link"
+            };
+            if pill_button(ui, label, Tone::Quiet, vec2(178.0, 40.0)).clicked() {
+                action = Some(PairingAction::Copy(LinkCopy::Browser));
             }
         }
     });
 
-    copy_clicked
-}
-
-/// The QR on the left and the steps, link well and Copy link on the right.
-fn qr_beside_steps_row(
-    ui: &mut egui::Ui,
-    matrix: &QrMatrix,
-    links: (&str, Option<&str>),
-    info: &HostInfo,
-    copied: bool,
-    viewport_height: f32,
-) -> Option<LinkCopy> {
-    let qr_width = (ui.available_width() * SIDE_BY_SIDE_QR_SHARE).floor();
-    let budget = (viewport_height - PAIRING_CHROME_HEIGHT).max(MIN_WIDE_QR_SIDE);
-    let side = qr_side_for(qr_width, budget, matrix.size());
-    let layout = plan_qr_within(matrix.size(), side);
-    let mut copy_clicked = None;
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = SIDE_BY_SIDE_GAP;
-        draw_qr(ui, matrix, &layout, qr_width);
-        remaining_column(ui, |ui| {
-            copy_clicked = steps_and_link(ui, links, info, copied);
-        });
-    });
-    copy_clicked
-}
-
-/// The QR above the steps. In the wide window its side is the smaller of the
-/// column width and the height left after the steps area.
-fn qr_stacked(ui: &mut egui::Ui, matrix: &QrMatrix, layout: PairingLayout) {
-    let width = ui.available_width();
-    match layout {
-        PairingLayout::Stacked => {
-            let qr = plan_qr_layout(matrix.size(), width);
-            draw_qr(ui, matrix, &qr, width);
+    if view.browser_ready {
+        ui.add_space(8.0);
+        let label = match view.mode {
+            QrMode::Phone => "Pair a browser instead",
+            QrMode::Browser => "Pair the Open Deck app instead",
+        };
+        let toggle =
+            egui::Button::new(RichText::new(label).size(13.5).color(theme::text())).frame(false);
+        if ui.add(toggle).clicked() {
+            action = Some(PairingAction::ToggleMode);
         }
-        PairingLayout::Wide { viewport_height } => {
-            let budget =
-                (viewport_height - PAIRING_CHROME_HEIGHT - STEPS_AREA_HEIGHT).max(MIN_WIDE_QR_SIDE);
-            let side = qr_side_for(width, budget, matrix.size());
-            let qr = plan_qr_within(matrix.size(), side);
-            draw_qr(ui, matrix, &qr, width);
-        }
+        let showing = match view.mode {
+            QrMode::Phone => "Showing the code for the Open Deck app.",
+            QrMode::Browser => "Showing the code for a browser. Opens the web version.",
+        };
+        muted_wrapped(ui, showing);
     }
-}
 
-/// Three numbered steps, the pairing link well, the Copy buttons and the refresh
-/// note. Returns the link whose Copy button was clicked.
-fn steps_and_link(
-    ui: &mut egui::Ui,
-    links: (&str, Option<&str>),
-    info: &HostInfo,
-    copied: bool,
-) -> Option<LinkCopy> {
-    let (uri, browser_url) = links;
-    let mut copy_clicked = None;
-    step_row(ui, 1, "Open Deck on your phone and tap Scan QR on PC.");
-    step_row(
-        ui,
-        2,
-        "Scan this code, or copy and paste the pairing link below.",
-    );
-    step_row(
-        ui,
-        3,
-        "Approve the pairing request that appears in this window.",
-    );
-
-    ui.add_space(10.0);
-    well_text_selectable(ui, uri, body());
-    ui.add_space(10.0);
-    ui.horizontal(|ui| {
-        let label = if copied { "Copied" } else { "Copy link" };
-        if pill_button(ui, label, Tone::Quiet, vec2(136.0, 40.0)).clicked() {
-            copy_clicked = Some(LinkCopy::Phone);
-        }
-        if browser_url.is_some()
-            && pill_button(ui, "Copy browser link", Tone::Quiet, vec2(180.0, 40.0)).clicked()
-        {
-            copy_clicked = Some(LinkCopy::Browser);
-        }
-    });
-    ui.add_space(4.0);
+    ui.add_space(6.0);
+    let ttl = view.info.ttl_secs;
     muted_wrapped(
         ui,
         &format!(
-            "A new code appears on its own. Each code works once and expires after {} seconds.",
-            info.ttl_secs
+            "A new code appears on its own. Each code works once and expires after {ttl} seconds."
         ),
     );
-    copy_clicked
+    action
 }
 
-/// Allocates `width` by the QR height and paints the code centred in it.
-fn draw_qr(ui: &mut egui::Ui, matrix: &QrMatrix, layout: &QrLayout, width: f32) {
-    let side = layout.outer_px as f32;
-    let (row_rect, _) = ui.allocate_exact_size(vec2(width, side), Sense::hover());
-    let qr_rect = Rect::from_center_size(row_rect.center(), vec2(side, side));
-    paint_qr(ui.painter(), qr_rect, matrix, layout);
+/// Allocates `width` by the tile height and paints the code centred in it.
+fn draw_qr(ui: &mut egui::Ui, matrix: &QrMatrix, side: f32, width: f32) {
+    let layout = plan_qr(matrix.size(), side);
+    let tile = layout.tile_px as f32;
+    let (row_rect, _) = ui.allocate_exact_size(vec2(width, tile), Sense::hover());
+    let origin = pos2(
+        (row_rect.center().x - tile / 2.0).round(),
+        row_rect.min.y.round(),
+    );
+    paint_qr(ui.painter(), origin, matrix, &layout);
 }
 
 fn approval_card(
@@ -256,7 +247,7 @@ fn approval_card(
             ui.add(
                 egui::Label::new(
                     RichText::new(title)
-                        .font(display(22.0))
+                        .font(theme::display(22.0))
                         .color(theme::text()),
                 )
                 .wrap(),
@@ -294,6 +285,10 @@ fn approval_card(
                     });
                 }
             });
+            if let Some(replaces) = &approval.replaces {
+                ui.add_space(8.0);
+                ui.add(egui::Label::new(RichText::new(replaces).size(13.5).color(body())).wrap());
+            }
 
             ui.add_space(12.0);
             egui::Frame::NONE
@@ -347,19 +342,22 @@ fn approval_card(
     (decision, response.response.rect)
 }
 
-fn paint_qr(painter: &egui::Painter, rect: Rect, matrix: &QrMatrix, layout: &QrLayout) {
+fn paint_qr(
+    painter: &egui::Painter,
+    origin: egui::Pos2,
+    matrix: &QrMatrix,
+    layout: &crate::qr_plan::QrLayout,
+) {
     // Snap the white tile and every module run to whole logical pixels so
-    // modules stay crisp; the quiet zone is at least QR_QUIET_ZONE modules.
-    let origin = pos2(rect.min.x.round(), rect.min.y.round());
-    let outer = layout.outer_px as f32;
+    // modules stay crisp; the margin around the code is at least four modules.
+    let tile = layout.tile_px as f32;
     painter.rect_filled(
-        Rect::from_min_size(origin, vec2(outer, outer)),
+        Rect::from_min_size(origin, vec2(tile, tile)),
         CornerRadius::same(12),
         Color32::WHITE,
     );
     let cell = layout.cell_px as f32;
-    let inset = (layout.pad_px + layout.quiet_px) as f32;
-    let module_origin = origin + vec2(inset, inset);
+    let module_origin = origin + vec2(layout.offset_px as f32, layout.offset_px as f32);
     for run in matrix.row_runs() {
         let min = module_origin + vec2(run.col as f32 * cell, run.row as f32 * cell);
         let rect = Rect::from_min_size(min, vec2(run.len as f32 * cell, cell));

@@ -13,7 +13,7 @@ use deck_host::health::{
 };
 use eframe::egui::{self, Color32};
 
-use crate::checks_banner::{BannerAction, problems, show as show_banner};
+use crate::checks_banner::{BannerAction, NETWORK_HEADLINE, problems, show as show_banner};
 use crate::host::HostInfo;
 use crate::theme::{danger, muted, success};
 
@@ -199,17 +199,27 @@ impl ChecksCard {
     }
 
     /// True when a finished check run has a problem that needs action.
-    pub fn needs_attention(&self) -> bool {
-        self.results.as_ref().is_some_and(|checks| !all_ok(checks))
+    /// `show_network` as in `show`: a network problem that is not shown does not count.
+    pub fn needs_attention(&self, show_network: bool) -> bool {
+        self.results.as_ref().is_some_and(|checks| {
+            checks.iter().any(|check| {
+                check.status != HealthStatus::Ok && (show_network || check.id != "network")
+            })
+        })
     }
 
     /// Draws the Checks banner when something needs action. Nothing is drawn
     /// while every check passes or before the first run finishes.
-    pub fn show(&mut self, ui: &mut egui::Ui, loopback: bool) {
+    /// `show_network` is false unless the host has no LAN address and is not in
+    /// dev mode: the network problem is then not a real problem for the user.
+    pub fn show(&mut self, ui: &mut egui::Ui, loopback: bool, show_network: bool) {
         let Some(checks) = self.results.as_ref() else {
             return;
         };
-        let found = problems(checks, loopback);
+        let found: Vec<_> = problems(checks, loopback)
+            .into_iter()
+            .filter(|problem| show_network || problem.headline != NETWORK_HEADLINE)
+            .collect();
         if found.is_empty() {
             return;
         }
@@ -224,13 +234,6 @@ impl ChecksCard {
             }
         }
     }
-}
-
-/// Severity rank used for ordering: higher is worse.
-/// Copies of `checks` with the worst status first. Equal severities keep
-/// their original order.
-pub fn all_ok(checks: &[HealthCheck]) -> bool {
-    checks.iter().all(|check| check.status == HealthStatus::Ok)
 }
 
 /// Detail text on one row, with runs of whitespace (including line breaks)

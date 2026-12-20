@@ -44,7 +44,9 @@ impl Section {
     /// The one plain sentence under the heading.
     pub fn sentence(self) -> &'static str {
         match self {
-            Section::Connect => "Scan this code with the Open Deck app on your phone.",
+            Section::Connect => {
+                "Pair a phone or a browser with this PC. You approve each one here."
+            }
             Section::Macros => {
                 "The buttons your phones show. A change reaches every connected phone at once."
             }

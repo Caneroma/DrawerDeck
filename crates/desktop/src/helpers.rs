@@ -13,14 +13,6 @@ use qrcode::{Color, EcLevel, QrCode};
 pub const APPROVAL_DEVICE_MAX_CHARS: usize = 64;
 /// Maximum characters shown for an untrusted remote address in the approval card.
 pub const APPROVAL_ADDRESS_MAX_CHARS: usize = 96;
-/// Quiet zone around the QR modules, in modules. The QR spec requires 4.
-pub const QR_QUIET_ZONE: u32 = 4;
-/// Extra white padding (in logical pixels) outside the quiet zone.
-pub const QR_OUTER_PAD: u32 = 8;
-/// Upper bound for the QR target size, so it stays crisp and dominant.
-pub const QR_MAX_TARGET_PX: f32 = 340.0;
-/// Largest module size in the wide window, in logical pixels per module.
-pub const QR_MAX_CELL_PX: u32 = 12;
 
 /// Human-readable label for a requested scope, matching the CLI panel wording.
 pub fn scope_label(scope: Scope) -> &'static str {
@@ -266,57 +258,14 @@ impl QrMatrix {
     }
 }
 
-/// Integer-pixel QR geometry. All modules sit on whole logical-pixel
-/// boundaries so the rendered code stays crisp.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct QrLayout {
-    pub cell_px: u32,
-    pub outer_px: u32,
-    pub modules_px: u32,
-    pub quiet_px: u32,
-    pub pad_px: u32,
-}
-
-/// Pick an integer cell size so the QR (with a 4-module quiet zone) fits inside
-/// `available_width`, caps at `QR_MAX_TARGET_PX`, and never drops below one
-/// pixel per module while there is room.
-pub fn plan_qr_layout(matrix_modules: usize, available_width: f32) -> QrLayout {
-    let available = available_width.max(64.0);
-    let target = available.min(QR_MAX_TARGET_PX);
-    fit_qr_layout(matrix_modules, available, target, u32::MAX)
-}
-
-/// Pick the largest integer cell size whose whole square (tile, padding and
-/// quiet zone included) is at most `max_side` pixels. Modules are capped at
-/// `QR_MAX_CELL_PX` and never drop below one pixel.
-pub fn plan_qr_within(matrix_modules: usize, max_side: f32) -> QrLayout {
-    fit_qr_layout(matrix_modules, max_side, max_side, QR_MAX_CELL_PX)
-}
-
-fn fit_qr_layout(matrix_modules: usize, limit: f32, target: f32, max_cell_px: u32) -> QrLayout {
-    let cells = matrix_modules as u32 + 2 * QR_QUIET_ZONE;
-    let fit = (target - 2.0 * QR_OUTER_PAD as f32) / cells as f32;
-    let mut cell_px = (fit.floor() as i64).clamp(1, i64::from(max_cell_px)) as u32;
-    let mut outer_px = cells * cell_px + 2 * QR_OUTER_PAD;
-    while outer_px as f32 > limit && cell_px > 1 {
-        cell_px -= 1;
-        outer_px = cells * cell_px + 2 * QR_OUTER_PAD;
-    }
-    QrLayout {
-        cell_px,
-        outer_px,
-        modules_px: matrix_modules as u32 * cell_px,
-        quiet_px: QR_QUIET_ZONE * cell_px,
-        pad_px: QR_OUTER_PAD,
-    }
-}
-
 /// Paired device row shown in the window (never includes keys or secrets).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PairedDevice {
     pub id: String,
     pub name: String,
     pub paired_at_ms: u64,
+    /// `None` until the phone has connected since sightings were recorded.
+    pub last_seen_ms: Option<u64>,
 }
 
 /// Read paired device names from `devices.json` under `data_dir`.
@@ -329,20 +278,9 @@ pub fn load_paired_devices(data_dir: &Path) -> Result<Vec<PairedDevice>, String>
             id: record.device_id,
             name: sanitize_display(&record.name, 80),
             paired_at_ms: record.paired_at_ms,
+            last_seen_ms: record.last_seen_ms,
         })
         .collect())
-}
-
-/// Format a pairing timestamp as a UTC `YYYY-MM-DD` date.
-pub fn format_paired_date(paired_at_ms: u64) -> Option<String> {
-    let seconds = i64::try_from(paired_at_ms / 1000).ok()?;
-    let datetime = time::OffsetDateTime::from_unix_timestamp(seconds).ok()?;
-    Some(format!(
-        "{:04}-{:02}-{:02}",
-        datetime.year(),
-        u8::from(datetime.month()),
-        datetime.day()
-    ))
 }
 
 #[cfg(test)]
@@ -565,37 +503,6 @@ mod tests {
     }
 
     #[test]
-    fn qr_layout_is_integer_aligned_with_quiet_zone_and_fits() {
-        let matrix = QrMatrix::from_uri(&sample_long_uri()).expect("encodes");
-        let size = matrix.size();
-        for available in [120.0_f32, 200.0, 320.0, 376.0, 520.0] {
-            let layout = plan_qr_layout(size, available);
-            let cells = size as u32 + 2 * QR_QUIET_ZONE;
-            assert!(layout.cell_px >= 1);
-            assert_eq!(layout.outer_px, cells * layout.cell_px + 2 * layout.pad_px);
-            assert_eq!(
-                layout.outer_px,
-                layout.modules_px + 2 * layout.quiet_px + 2 * layout.pad_px
-            );
-            assert_eq!(layout.quiet_px, QR_QUIET_ZONE * layout.cell_px);
-            assert_eq!(layout.modules_px, size as u32 * layout.cell_px);
-            assert_eq!(layout.pad_px, QR_OUTER_PAD);
-            assert!(
-                layout.outer_px as f32 <= available,
-                "QR {}px must fit in {available}px",
-                layout.outer_px
-            );
-            assert!(layout.outer_px as f32 <= QR_MAX_TARGET_PX + 2.0 * QR_OUTER_PAD as f32);
-        }
-        let card_layout = plan_qr_layout(size, 376.0);
-        assert_eq!(
-            card_layout.cell_px, 4,
-            "dense URI keeps 4px modules at min width"
-        );
-        assert!(card_layout.outer_px >= 240, "QR stays dominant in the card");
-    }
-
-    #[test]
     fn loopback_bind_skips_lan_discovery() {
         let discovered = vec![
             "192.168.0.123:47653".to_string(),
@@ -753,19 +660,6 @@ mod tests {
         assert_eq!(devices[0].id, "d1");
         assert_eq!(devices[0].name, "Pixel 9");
         assert_eq!(devices[0].paired_at_ms, 1_700_000_000_000);
-    }
-
-    #[test]
-    fn paired_dates_format_as_utc_days() {
-        assert_eq!(format_paired_date(0).as_deref(), Some("1970-01-01"));
-        assert_eq!(
-            format_paired_date(1_700_000_000_000).as_deref(),
-            Some("2023-11-14")
-        );
-        assert_eq!(
-            format_paired_date(1_700_000_000_999).as_deref(),
-            Some("2023-11-14")
-        );
-        assert_eq!(format_paired_date(u64::MAX), None);
+        assert_eq!(devices[0].last_seen_ms, None);
     }
 }
