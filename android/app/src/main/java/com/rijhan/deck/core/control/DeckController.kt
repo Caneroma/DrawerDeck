@@ -10,6 +10,7 @@ import com.rijhan.deck.core.pages.HostLayoutCache
 import com.rijhan.deck.core.storage.PairedHostNames
 import com.rijhan.deck.core.storage.PairedHostStore
 import com.rijhan.deck.proto.Envelope
+import com.rijhan.deck.proto.GetMacroIconRequest
 import com.rijhan.deck.proto.GetMediaArtworkRequest
 import com.rijhan.deck.proto.HostConfig
 import com.rijhan.deck.proto.InputEvent
@@ -65,15 +66,15 @@ class DeckController(
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val layoutCache: HostLayoutCache = HostLayoutCache.None,
 ) {
-    private enum class PendingKind { REFRESH_USAGE, RUN_MACRO, PING, MEDIA_CONTROL, MEDIA_ARTWORK }
+    private enum class PendingKind { REFRESH_USAGE, RUN_MACRO, PING, MEDIA_CONTROL, MEDIA_ARTWORK, MACRO_ICON }
 
     private data class PendingRequest(
         val kind: PendingKind,
         val clientTimeMs: Long = 0L,
         /** Refresh lock target for REFRESH_USAGE requests. */
         val lockKey: String = "",
-        /** Artwork id and the waiter for MEDIA_ARTWORK requests. */
-        val artworkId: String = "",
+        /** Artwork id or macro id, and the waiter, for MEDIA_ARTWORK and MACRO_ICON requests. */
+        val cacheKey: String = "",
         val artwork: CompletableDeferred<ByteArray?>? = null,
     )
 
@@ -93,6 +94,9 @@ class DeckController(
 
     /** Artwork requests on the wire, so concurrent callers for one id share one request. */
     private val inFlightArtwork = mutableMapOf<String, CompletableDeferred<ByteArray?>>()
+
+    /** Site icon requests on the wire, one per macro id. Icons are cached by the page, not here. */
+    private val inFlightIcons = mutableMapOf<String, CompletableDeferred<ByteArray?>>()
 
     private var started = false
     private var discoveryTimer: Job? = null
@@ -332,7 +336,7 @@ class DeckController(
             if (!transport.send(requestEnvelope(request))) return null
             pending[id] = PendingRequest(
                 kind = PendingKind.MEDIA_ARTWORK,
-                artworkId = artworkId,
+                cacheKey = artworkId,
                 artwork = deferred,
             )
             inFlightArtwork[artworkId] = deferred
@@ -340,7 +344,34 @@ class DeckController(
         }
         return withTimeoutOrNull(MEDIA_ARTWORK_TIMEOUT_MS) { waiting.await() }
             ?: run {
-                abandonArtwork(artworkId, waiting)
+                abandonRequest(inFlightArtwork, artworkId, waiting)
+                null
+            }
+    }
+
+    /**
+     * The site icon bytes for [macroId] from the PC, or null when the PC is not connected, has no
+     * icon, or does not answer within [MEDIA_ARTWORK_TIMEOUT_MS]. Failures are silent: the key shows its symbol.
+     */
+    suspend fun macroIcon(macroId: String): ByteArray? {
+        if (macroId.isEmpty()) return null
+        val waiting: CompletableDeferred<ByteArray?> = synchronized(lock) {
+            inFlightIcons[macroId]?.let { return@synchronized it }
+            if (!isTransportReady()) return null
+            val deferred = CompletableDeferred<ByteArray?>()
+            val id = nextRequestId.incrementAndGet()
+            val request = Request.newBuilder()
+                .setId(id)
+                .setGetMacroIcon(GetMacroIconRequest.newBuilder().setMacroId(macroId).build())
+                .build()
+            if (!transport.send(requestEnvelope(request))) return null
+            pending[id] = PendingRequest(kind = PendingKind.MACRO_ICON, cacheKey = macroId, artwork = deferred)
+            inFlightIcons[macroId] = deferred
+            deferred
+        }
+        return withTimeoutOrNull(MEDIA_ARTWORK_TIMEOUT_MS) { waiting.await() }
+            ?: run {
+                abandonRequest(inFlightIcons, macroId, waiting)
                 null
             }
     }
@@ -633,12 +664,15 @@ class DeckController(
     private fun onResponse(response: Response) {
         synchronized(lock) {
             val pendingRequest = pending.remove(response.id) ?: return
-            if (pendingRequest.kind == PendingKind.MEDIA_ARTWORK) {
-                val bytes = if (response.ok && response.hasMediaArtwork()) {
-                    response.mediaArtwork.data.toByteArray().takeIf { it.isNotEmpty() }
-                } else {
-                    null
-                }
+            if (pendingRequest.kind == PendingKind.MEDIA_ARTWORK || pendingRequest.kind == PendingKind.MACRO_ICON) {
+                val bytes = when {
+                    !response.ok -> null
+                    pendingRequest.kind == PendingKind.MEDIA_ARTWORK && response.hasMediaArtwork() ->
+                        response.mediaArtwork.data.toByteArray()
+                    pendingRequest.kind == PendingKind.MACRO_ICON && response.hasMacroIcon() ->
+                        response.macroIcon.data.toByteArray()
+                    else -> null
+                }?.takeIf { it.isNotEmpty() }
                 completeArtworkLocked(pendingRequest, bytes)
                 return
             }
@@ -678,8 +712,8 @@ class DeckController(
                 } else {
                     "Media control failed: $message"
                 }
-                // Artwork responses are handled above; the page shows its placeholder instead.
-                PendingKind.MEDIA_ARTWORK -> return
+                // Artwork and icon responses are handled above; the page shows its placeholder instead.
+                PendingKind.MEDIA_ARTWORK, PendingKind.MACRO_ICON -> return
             }
             _notices.tryEmit(Notice(notice, NoticeKind.ERROR))
         }
@@ -694,14 +728,20 @@ class DeckController(
         pending.values.forEach { it.artwork?.complete(null) }
         pending.clear()
         inFlightArtwork.clear()
+        inFlightIcons.clear()
     }
 
     private fun completeArtworkLocked(request: PendingRequest, bytes: ByteArray?) {
-        if (inFlightArtwork[request.artworkId] === request.artwork) {
-            inFlightArtwork.remove(request.artworkId)
+        if (request.kind == PendingKind.MACRO_ICON) {
+            if (inFlightIcons[request.cacheKey] === request.artwork) inFlightIcons.remove(request.cacheKey)
+            request.artwork?.complete(bytes)
+            return
+        }
+        if (inFlightArtwork[request.cacheKey] === request.artwork) {
+            inFlightArtwork.remove(request.cacheKey)
         }
         if (bytes != null) {
-            artworkCache[request.artworkId] = bytes
+            artworkCache[request.cacheKey] = bytes
             while (artworkCache.size > MEDIA_ARTWORK_CACHE_SIZE) {
                 val eldest = artworkCache.keys.iterator().next()
                 artworkCache.remove(eldest)
@@ -711,9 +751,13 @@ class DeckController(
     }
 
     /** Called when a waiter times out: forget the request so the next call asks again. */
-    private fun abandonArtwork(artworkId: String, waiting: CompletableDeferred<ByteArray?>) {
+    private fun abandonRequest(
+        inFlight: MutableMap<String, CompletableDeferred<ByteArray?>>,
+        key: String,
+        waiting: CompletableDeferred<ByteArray?>,
+    ) {
         synchronized(lock) {
-            if (inFlightArtwork[artworkId] === waiting) inFlightArtwork.remove(artworkId)
+            if (inFlight[key] === waiting) inFlight.remove(key)
             pending.keys
                 .filter { pending[it]?.artwork === waiting }
                 .forEach { pending.remove(it) }

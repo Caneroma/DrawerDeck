@@ -14,6 +14,7 @@ import com.rijhan.deck.proto.InputEvent
 import com.rijhan.deck.proto.Macro
 import com.rijhan.deck.proto.MacroList
 import com.rijhan.deck.proto.MediaAction
+import com.rijhan.deck.proto.MacroIcon
 import com.rijhan.deck.proto.MediaArtwork
 import com.rijhan.deck.proto.MediaControlRequest
 import com.rijhan.deck.proto.MediaPlayer
@@ -1744,5 +1745,73 @@ class DeckControllerTest {
 
         assertNull(controller.mediaArtwork("abc"))
         assertTrue(artworkRequests(transport).isEmpty())
+    }
+
+    private fun macroIconRequests(transport: FakeTransport): List<Request> =
+        requests(transport).filter { it.hasGetMacroIcon() }
+
+    @Test
+    fun macroIconAsksTheHostOnceForConcurrentCallsAndGivesBothTheBytes() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport)
+        controller.start()
+        advanceUntilIdle()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+        val bytes = byteArrayOf(9, 8, 7)
+
+        val first = async { controller.macroIcon("git") }
+        val second = async { controller.macroIcon("git") }
+        runCurrent()
+        val request = macroIconRequests(transport).single()
+        assertEquals("git", request.getMacroIcon.macroId)
+        emitEnvelope(
+            transport,
+            responseEnvelope(id = request.id, ok = true) { response ->
+                response.setMacroIcon(
+                    MacroIcon.newBuilder()
+                        .setMimeType("image/png")
+                        .setData(ByteString.copyFrom(bytes))
+                        .build(),
+                )
+            },
+        )
+        advanceUntilIdle()
+        assertArrayEquals(bytes, first.await())
+        assertArrayEquals(bytes, second.await())
+        assertEquals(1, macroIconRequests(transport).size)
+    }
+
+    @Test
+    fun failedMacroIconIsNullWithoutANoticeAndAskedAgainNextTime() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport)
+        val notices = subscribeNotices(controller)
+        controller.start()
+        advanceUntilIdle()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+
+        val failing = async { controller.macroIcon("gone") }
+        runCurrent()
+        val request = macroIconRequests(transport).single()
+        emitEnvelope(
+            transport,
+            responseEnvelope(id = request.id, ok = false, errorCode = "NOT_FOUND", errorMessage = "Icon not found."),
+        )
+        advanceUntilIdle()
+        assertNull(failing.await())
+
+        val retrying = async { controller.macroIcon("gone") }
+        runCurrent()
+        assertEquals(2, macroIconRequests(transport).size)
+        val retry = macroIconRequests(transport).last()
+        emitEnvelope(
+            transport,
+            responseEnvelope(id = retry.id, ok = false, errorCode = "NOT_FOUND", errorMessage = "Icon not found."),
+        )
+        advanceUntilIdle()
+        assertNull(retrying.await())
+        assertEquals(emptyList<String>(), notices)
     }
 }

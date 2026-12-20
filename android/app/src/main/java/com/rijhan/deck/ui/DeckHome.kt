@@ -227,6 +227,7 @@ fun DeckHomeScreen(
                             onRun = { macro, confirmed -> controller.runMacro(macro.id, confirmed) },
                             groupFilter = null,
                             noticeClock = runNoticeClock,
+                            loadIcon = { macroId -> controller.macroIcon(macroId) },
                             haptics = settings.haptics,
                             modifier = Modifier.fillMaxSize(),
                         )

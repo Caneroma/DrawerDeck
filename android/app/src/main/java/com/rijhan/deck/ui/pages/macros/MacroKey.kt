@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,11 +22,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -49,6 +53,8 @@ import com.rijhan.deck.ui.theme.DeckSurfaceHighest
 import com.rijhan.deck.ui.theme.DeckSurfaceRaised
 import com.rijhan.deck.ui.theme.DeckText
 import com.rijhan.deck.ui.theme.DeckAccentLabel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * One square macro key for the Stream Deck style grid. The grid gives it an
@@ -61,6 +67,7 @@ fun MacroKey(
     running: Boolean,
     keySizeDp: Int,
     onClick: () -> Unit,
+    loadIcon: suspend (String) -> ByteArray?,
     modifier: Modifier = Modifier,
 ) {
     val accent = MacrosFormat.parseHexColor(macro.color) ?: DeckAccentLabel
@@ -79,6 +86,14 @@ fun MacroKey(
         label = "macroKeyAlpha",
     )
     val iconText = macroIconText(macro.icon, macro.label, macro.id)
+    val iconCache = MacroIcons.cacheFor(LocalContext.current)
+    // Until the image arrives, or when there is none, the key shows its symbol.
+    val iconImage by produceState<ImageBitmap?>(initialValue = null, key1 = macro.id, key2 = macro.iconHash) {
+        value = null
+        value = withContext(Dispatchers.IO) {
+            iconCache.load(macro.iconHash) { loadIcon(macro.id) }
+        }
+    }
     val density = LocalDensity.current
     val iconStyle = with(density) {
         val size = macroIconSizeDp(iconText, keySizeDp).dp.toSp()
@@ -121,8 +136,15 @@ fun MacroKey(
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
+                val image = iconImage
                 if (running) {
                     DeckSpinner(color = accent, size = 22.dp)
+                } else if (image != null) {
+                    Image(
+                        bitmap = image,
+                        contentDescription = null,
+                        modifier = Modifier.size(macroIconImageDp(keySizeDp).dp),
+                    )
                 } else {
                     Text(
                         text = iconText,

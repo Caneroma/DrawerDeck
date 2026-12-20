@@ -56,6 +56,7 @@ fun MacrosPage(
     onRun: (Macro, Boolean) -> Unit,
     noticeClock: NoticeClock,
     groupFilter: String? = null,
+    loadIcon: suspend (String) -> ByteArray? = { null },
     modifier: Modifier = Modifier,
     haptics: Boolean = true,
 ) {
@@ -114,6 +115,7 @@ fun MacrosPage(
             runs = runs,
             ready = ready,
             latest = noticeRun,
+            loadIcon = loadIcon,
             onTap = { macro ->
                 if (ready && !MacrosFormat.isRunning(runs, macro.id)) {
                     haptic(HapticFeedbackType.TextHandleMove)
@@ -178,6 +180,7 @@ private fun MacroKeyGrid(
     latest: MacroRun?,
     onTap: (Macro) -> Unit,
     onOpenRun: () -> Unit,
+    loadIcon: suspend (String) -> ByteArray?,
     modifier: Modifier = Modifier,
 ) {
     val sections = macroSections(macros)
@@ -219,7 +222,7 @@ private fun MacroKeyGrid(
                             )
                         }
                     }
-                    keysFor(section.macros, runs, ready, spec.keySizeDp, reduceMotion, onTap)
+                    keysFor(section.macros, runs, ready, spec.keySizeDp, reduceMotion, loadIcon, onTap)
                 }
             }
             latest?.let { run ->
@@ -241,6 +244,7 @@ private fun LazyGridScope.keysFor(
     ready: Boolean,
     keySizeDp: Int,
     reduceMotion: Boolean,
+    loadIcon: suspend (String) -> ByteArray?,
     onTap: (Macro) -> Unit,
 ) {
     items(
@@ -253,6 +257,7 @@ private fun LazyGridScope.keysFor(
             running = MacrosFormat.isRunning(runs, macro.id),
             keySizeDp = keySizeDp,
             onClick = { onTap(macro) },
+            loadIcon = loadIcon,
             modifier = Modifier
                 .fillMaxWidth()
                 .then(macroKeyMotion(reduceMotion)),
