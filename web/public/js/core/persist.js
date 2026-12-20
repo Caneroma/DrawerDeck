@@ -1,0 +1,99 @@
+// What the browser keeps between visits: the paired identity (never the key) and the last layout
+// the PC sent for each PC. Storage errors are swallowed: the app keeps working for this visit.
+
+export const IDENTITY_KEY = "open-deck.identity";
+
+export function layoutKey(hostId) {
+  return `open-deck.layout.${hostId}`;
+}
+
+export function memoryStorage() {
+  const values = new Map();
+  return {
+    getItem: (key) => (values.has(key) ? values.get(key) : null),
+    setItem: (key, value) => {
+      values.set(key, String(value));
+    },
+    removeItem: (key) => {
+      values.delete(key);
+    },
+  };
+}
+
+/** localStorage when the browser allows it, otherwise memory for this visit. */
+export function browserStorage() {
+  try {
+    const storage = globalThis.localStorage;
+    if (storage) {
+      storage.getItem(IDENTITY_KEY);
+      return storage;
+    }
+  } catch {
+    // Storage blocked by the browser's settings.
+  }
+  return memoryStorage();
+}
+
+function readJson(storage, key) {
+  try {
+    const raw = storage.getItem(key);
+    return raw === null || raw === undefined ? null : JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function writeJson(storage, key, value) {
+  try {
+    storage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Quota or blocked storage: nothing else to do.
+  }
+}
+
+function isText(value) {
+  return typeof value === "string" && value.length > 0;
+}
+
+/** `{ deviceId, hostId, hostName }` for the paired PC, or null. */
+export function readIdentity(storage) {
+  const value = readJson(storage, IDENTITY_KEY);
+  if (!value || !isText(value.deviceId) || !isText(value.hostId)) return null;
+  return { deviceId: value.deviceId, hostId: value.hostId, hostName: isText(value.hostName) ? value.hostName : "" };
+}
+
+export function writeIdentity(storage, identity) {
+  writeJson(storage, IDENTITY_KEY, {
+    deviceId: identity.deviceId,
+    hostId: identity.hostId,
+    hostName: identity.hostName ?? "",
+  });
+}
+
+export function clearIdentity(storage) {
+  try {
+    storage.removeItem(IDENTITY_KEY);
+  } catch {
+    // Nothing stored.
+  }
+}
+
+/** The last `[{ id, enabled }]` layout for this PC, or null. */
+export function readLayout(storage, hostId) {
+  const value = readJson(storage, layoutKey(hostId));
+  if (!Array.isArray(value)) return null;
+  const pages = value.filter((page) => page && isText(page.id) && typeof page.enabled === "boolean");
+  return pages.length ? pages.map((page) => ({ id: page.id, enabled: page.enabled })) : null;
+}
+
+export function writeLayout(storage, hostId, layout) {
+  writeJson(storage, layoutKey(hostId), layout);
+}
+
+export function clearLayout(storage, hostId) {
+  try {
+    storage.removeItem(layoutKey(hostId));
+  } catch {
+    // Nothing stored.
+  }
+}
