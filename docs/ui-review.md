@@ -250,7 +250,7 @@ Touchpad and Settings do not use it, because a pull there would clash with their
 - System and Macros, and Media, ask the PC again for its current state by watching the page's stream again.
 - The spinner ends when fresh data arrives, or after 4 seconds at most. Offline, a pull ends at once and the offline
   state shows.
-- A vertical drag on a Media slider (volume and seek) moves the slider and does not start a pull.
+- A vertical drag on the Media seek slider or the volume wheel does not start a pull.
 - Reduced motion: the indicator fades in while the pull is held, with no stretch.
 
 The cards no longer show `Updated ... ago` or `Next check in` lines. The state badge (`Live`, `Stale`, `Sign in
@@ -310,7 +310,7 @@ function, `MediaLayout.plan`, which has JVM tests at the phone sizes and at tabl
 - **Controls.** The play or pause button is 72 dp (80 dp on tablets), with the glyph morphing between play and pause.
   Previous and next sit beside it, at least 48 dp each. Shuffle and repeat sit at the edges of the row when the player
   supports them. Back 10 s and forward 10 s appear only in landscape and on tablets, when the player supports seeking
-  and there is room. Then mute and a volume slider with the percentage. When the PC cannot report its volume, the row
+  and there is room. Then mute and the volume thumbwheel with the percentage. When the PC cannot report its volume, the row
   shows `Vol -` and `Vol +`, which send the volume keys.
 - **Drags.** The seek thumb grows while it is dragged and shows a time bubble. A seek sends one seek on release. A
   volume drag sends at most every 80 ms, and the final value on release. Play, pause and mute update at once and yield
@@ -321,7 +321,7 @@ function, `MediaLayout.plan`, which has JVM tests at the phone sizes and at tabl
   playing` with no player, and the last track dimmed when the player is stopped. A disabled control says why, both on
   screen and to TalkBack.
 - **Wide and landscape.** The artwork and the player are on the left, and the controls are on the right, vertically
-  centred. On a short phone in landscape (568 by 320 dp) the volume row shares a row with the skip buttons, so the slider is short.
+  centred. On a short phone in landscape (568 by 320 dp) the volume row shares a row with the skip buttons, so the wheel is at least 120 dp wide and the artwork gives way to it.
 - **Verification.** The Media page was looked at on the owner's OnePlus in portrait and landscape with the Task 7c build.
   See the Mobile pass section for what was and was not seen.
 
@@ -645,3 +645,12 @@ was checked on a busy port.
 - Camera QR scanning, same-LAN pairing, real touchpad and keyboard effects on the PC, reconnect after a host restart, rotation,
   large fonts, landscape, the IME, reduced motion, Windows runtime and terminal behaviour, and real provider or LHM credentials.
   These were listed as hardware checks in [smoke-test.md](smoke-test.md).
+
+## Volume thumbwheel, 2026-12-20
+
+The Media volume slider is replaced by a horizontal thumbwheel. A horizontal drag anywhere on the wheel changes the
+volume by 0.30 percentage points per dp (about 333 dp for the full range). A tap does nothing. A fast release keeps
+coasting and slows to a stop (reduced motion: no coasting), a touch stops it. The ridges are drawn from the volume value,
+so they follow the finger and also move when the PC changes the volume. Haptic tick every 2 points, firmer at 0 and 100.
+Dragging while muted sends an explicit unmute once per gesture, then the volume writes. The mute button stays. The row is
+56 dp tall. The wheel is unit tested (`WheelMathTest`, `MediaLayoutTest`) and has not been seen or felt on a device.

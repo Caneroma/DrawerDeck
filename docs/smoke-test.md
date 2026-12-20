@@ -77,7 +77,7 @@ identifier names (`DeckHost.exe`, `DeckHost-x86_64.AppImage`, `deck-host`, `deck
         scrolls down normally and a scroll that starts mid-list does not refresh. Not-available rows are not asked.
       - **System, Macros:** pull down from the top. The spinner ends when the PC sends its current state, or
         after 4 s at most when it does not change.
-      - **Media:** pull down on the artwork or the title area. Dragging the volume slider or the seek bar moves
+      - **Media:** pull down on the artwork or the title area. Dragging the volume wheel or the seek bar moves
         the control and does not refresh. Spinner ends as above.
       - **Offline:** with the phone disconnected, a pull ends at once with no spinner and the offline state.
       - **Keyboard, Touchpad, Settings:** a pull does nothing.
@@ -622,7 +622,8 @@ host open and a phone on the Media page.
       Play and pause work. Record whether seek works, since Netflix may refuse it.
 - [ ] With two players, the one that is playing is the active one. Select the other player on the
       phone and confirm it becomes active until it stops.
-- [ ] Volume: move the phone slider. The PC output volume (Settings, System, Sound) changes to match,
+- [ ] Volume: drag the thumbwheel on the phone, from any point of the wheel. The ridges follow the finger, a flick keeps coasting, a touch stops it, and a firm tick is felt at 0 and 100. Dragging while muted unmutes.
+- [ ] Volume (continued): the PC output volume follows. The PC output volume (Settings, System, Sound) changes to match,
       and the level shown on the phone follows it.
 - [ ] Mute: the phone mute control mutes the PC output and the phone shows it. Unmute restores it.
 - [ ] Shuffle and repeat, where the player offers them, change on the PC and on the phone.
