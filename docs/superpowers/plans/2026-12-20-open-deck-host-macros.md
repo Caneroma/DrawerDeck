@@ -8,7 +8,7 @@ Spec: `docs/superpowers/specs/2026-12-20-open-deck-host-macros-design.md`. Branc
 - No new Rust crate and no new Gradle dependency anywhere in this plan. Do not hand-edit `Cargo.lock`. If you believe you need one, stop with status BLOCKED.
 - Rust commands: first `export PATH="$HOME/.cargo/bin:$PATH"`. Task gate: `cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test -p <the crates you changed>`. The full workspace gate runs in Tasks 4, 8 and 10 only. When shared code changed also run `cargo check -p deck-host --target x86_64-pc-windows-gnu && cargo check -p deck-desktop --target x86_64-pc-windows-gnu`.
 - Android gate (tasks that touch `android/`): `export ANDROID_HOME="$HOME/Android/Sdk" JAVA_HOME=/home/cane/.jdks/temurin-17 && cd android && ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon`. Existing tests keep passing; never weaken or delete a test to make it pass.
-- Wire protocol v1 is frozen. No change to `protocol/deck/v1/deck.proto`.
+- Wire protocol v1 is frozen except for the single additive change in Task 1b (a new stream and messages, no existing field or number changes). No other task edits `protocol/deck/v1/deck.proto`.
 - Security invariants in `AGENTS.md` stay true. Phone-facing `Macro` metadata never carries keys, url, command, args, cwd or env. Macros never run through an implicit shell. Never log macro commands, URLs or output.
 - Do not touch the user's running app or data: no use of port 47653, no reads or writes under `~/.local/share/deck`, `~/Applications`, `~/Downloads`. Tests use temp dirs. Never open a window on the user's desktop: unset `DISPLAY` and `WAYLAND_DISPLAY` for any run, and run GUI binaries only inside Docker (Xvfb or headless weston, see `packaging/verify/`). Never use pkexec, sudo, real uinput or real media players.
 - Visual identity: ink `#0B0C0A`, surface `#151613`, raised `#1C1D19`, highest `#262721`, well `#0D0E0B`, cream `#F3F1E8`, soft `#D5D3C8`, muted `#A3A599`, faint `#8A8C80`, lime `#DAFA9C` (on-accent ink) only for "act here" and "live". The Android app and the desktop window have 10 palettes; use the theme tokens, never hard-coded colours. Radii 12, 16, 22, 28. Press feedback on pointer down (scale 0.97, about 90 ms, no bounce). Respect reduced motion.
@@ -33,6 +33,25 @@ Three independent changes in `crates/host`, each with failing tests first.
 
 Files: `crates/host/src/usage/mod.rs`, `crates/host/src/macros/{registry,service,store,starter,mod}.rs`, `crates/host/src/identity.rs`, `crates/host/src/{config,discovery}.rs`, tests, `examples/`.
 
+### Task 1b: Script macros and PC-owned page layout (host and wire)
+
+The PC app is the one configuration place for every phone and tablet. Two additions in `crates/host` and the protocol, with failing tests first.
+
+1. Script macros. New `MacroKind::Script` (`kind = "script"`). Fields: `interpreter` (one of `sh`, `bash`, `python`, `powershell`, `cmd`, `autohotkey`) and `script` (text, 1 to 16384 bytes, UTF-8, may be multi-line). Rules:
+   - Never an implicit shell: the host writes the script to an owner-only temp file (`0600`/`0700` on Unix, user temp dir on Windows) named `<run id>.<ext>` (ext by interpreter: sh, sh, py, ps1, bat, ahk), runs an explicit argv, then deletes the file in all cases (success, failure, timeout, kill).
+   - Argv per interpreter: `sh` -> `["sh", file]`; `bash` -> `["bash", file]`; `python` -> `["python3", file]` on Unix and `["python", file]` on Windows; `powershell` -> `["powershell","-NoProfile","-ExecutionPolicy","Bypass","-File",file]` on Windows and `["pwsh","-NoProfile","-File",file]` elsewhere; `cmd` -> `["cmd","/D","/C",file]` (Windows only); `autohotkey` -> first found of `AutoHotkey64.exe`, `AutoHotkey.exe`, `autohotkey` (Windows only). An interpreter that does not exist on this OS or PC returns a short error, `Interpreter not found on this PC`, in the run result; it never panics.
+   - Same timeout, concurrency, process-tree kill and 8 KiB output tail as command macros. Script text, output and file paths are never logged and never sent in `Macro` metadata.
+   - `MacroDefinition` gets the two fields with serde defaults; `to_toml` writes them (multi-line script as a TOML multi-line literal or escaped string that round-trips exactly); validation rejects an unknown interpreter, an empty script, and a script over the limit; `command`/`args` rules do not apply to this kind. Add `pub fn available_interpreters() -> Vec<(Interpreter, bool)>` for the editor (true when found on this PC).
+   - Tests: argv per interpreter (pure function), temp file created owner-only and deleted after success, failure and timeout, round trip, validation, missing interpreter, metadata carries no script.
+2. PC-owned page layout. Add to `deck.proto` (additive only): `STREAM_CONFIG = 5` in the stream enum, and
+   `message PageConfig { string id = 1; bool enabled = 2; }`, `message HostConfig { uint64 revision = 1; repeated PageConfig pages = 2; }`, and an `Event` body `HostConfig host_config = N` using the next free field number, mirroring how `MacroList` is carried. Page ids: `usage`, `system`, `macros`, `media`, `keyboard`, `touchpad`; order in the list is the order shown. A paired device needs no extra scope to watch `STREAM_CONFIG` (it carries no secrets); keep every other scope check as is. Same watch semantics as the other streams (Ack then current value, duplicate Watch replaces, Unwatch stops).
+   - New `crates/host/src/layout.rs`: `LayoutStore { path (data_dir/layout.toml), tx }` with `current() -> HostConfig`, `set_pages(Vec<PageConfig>)` (validates ids against the six known ids, no duplicates, unknown ids dropped, missing known ids appended enabled, at least one page enabled), writes atomically, bumps `revision`, publishes. Default when no file: all six enabled in the order usage, system, macros, media, keyboard, touchpad. A broken file is ignored with the default and a warning without contents.
+   - Router: `Stream::Config` forwards `HostConfig` like `forward_macros`. Desktop host wiring (`crates/desktop/src/host.rs`, `crates/host/src/main.rs`) creates the store and passes it to the router; update every constructor call and test helper.
+   - Update `docs/protocol.md` (new stream, messages, page ids, no scope) and `protocol/` docs comments. Update `crates/protocol` tests if any enumerate streams. Rebuild must keep the Android build generating from the same proto (the Android task consumes it later; run no Android gate here, but run `cargo test -p deck-protocol`).
+   - Tests: default layout, set_pages normalisation, revision bump, persistence round trip, loopback TLS integration test that a watching device receives the initial config and then the update, no-scope access.
+
+Files: `protocol/deck/v1/deck.proto`, `crates/protocol`, `crates/host/src/{macros/*,layout.rs,router.rs,lib.rs,main.rs}`, `crates/desktop/src/host.rs`, tests, `docs/protocol.md`.
+
 ### Task 2: Desktop macro editor model (logic only)
 
 New module `crates/desktop/src/macros/` with `mod.rs`, `model.rs`, `hotkey.rs`, `presets.rs`. No egui drawing in this task except what `hotkey.rs` needs for key mapping.
@@ -46,14 +65,23 @@ New module `crates/desktop/src/macros/` with `mod.rs`, `model.rs`, `hotkey.rs`, 
 
 Files: `crates/desktop/src/macros/*.rs`, `crates/desktop/src/main.rs` (module declaration only).
 
+### Task 2b: Editor model for scripts and pages
+
+Extend `crates/desktop/src/macros/` (Task 2) and add `crates/desktop/src/pages_model.rs`:
+- `MacroForm` gains `script` kind: interpreter (with availability from `available_interpreters`), script text, and the same validation messages style. Presets get script examples that fit the OS (Linux: open a folder with `xdg-open`, Windows: PowerShell `Start-Process`, an AutoHotkey snippet that sends a key chord), shown only for interpreters found on this PC.
+- `PagesModel`: working copy of the page layout (six entries with titles and one-line descriptions), `toggle`, `move_up`, `move_down`, `is_dirty`, `to_pages()`, a rule that at least one page stays on, built from and applied through the host `LayoutStore`.
+- Unit tests for each.
+
+Files: `crates/desktop/src/macros/*`, `crates/desktop/src/pages_model.rs`, tests.
+
 ### Task 3: Desktop macro editor view and navigation
 
 Wire the editor into the window. Read `docs/ui-review.md` and `crates/desktop/src/{app,layout,widgets,theme}.rs` first.
 
 - The running host exposes the `MacroStore` to the GUI (`crates/desktop/src/host.rs` builds it from the same `MacroService` it gives the router; the GUI calls it from the UI thread; the calls are quick file operations).
-- Navigation: a segmented control in the header with three sections: Connect (today's content), Macros, Settings (today's settings and devices cards move here only if the existing layout cannot stay as is; prefer leaving Connect exactly as it is and moving nothing except what is needed). Keyboard shortcuts Ctrl+1/2/3. The selected section is remembered in `desktop.json` additively.
+- Navigation: a segmented control in the header with four sections: Connect (today's content), Macros, Pages, Settings (today's settings and devices cards move here only if the existing layout cannot stay as is; prefer leaving Connect exactly as it is and moving nothing except what is needed). Keyboard shortcuts Ctrl+1/2/3/4. The Pages section lists the six pages as compact rows (icon, name, one-line description, switch, move up and down) with a sentence at the top: every phone and tablet paired with this PC shows these pages in this order. Save applies it live (via `LayoutStore`) and shows how many phones are watching if known. The selected section is remembered in `desktop.json` additively.
 - Macros section, wide window (>= 860): left list (grouped by group name, compact rows: swatch, symbol, label, kind chip), right editor form. Narrow: list first, tapping a row opens the form full width with a Back button. List header: "Add macro" primary button with a menu (Blank macro, then each preset), "Reload from file". Row actions: move up, move down (also drag if cheap, otherwise buttons only), duplicate, delete (inline two-step confirm, no modal). Empty state: one clear sentence, the Add macro button, and the preset list as one-click rows.
-- Form: Name, Group (dropdown of existing groups plus "New group..." text), Description, Icon (current symbol plus a popover grid from the icon list and a free text box limited to 4 characters), Colour (swatches plus hex box), Ask before running (toggle), Action kind selector (Key combination, Open web link, Run a program). Key combination: a "Record" button that captures the next chord, shows it as chips, a media keys dropdown, and a Clear button. Web link: one field. Run a program: Program, Arguments (one per line), Working folder (optional), Time limit in seconds. A live preview tile of how the button looks on the phone (symbol, name, colour). Save and Revert buttons; Save is disabled while errors exist; errors show under the field. Saving shows a small "Saved. Phones updated." status line for 3 seconds. A "Test on this PC" button runs the macro through the service (disabled while unsaved or running).
+- Form: Name, Group (dropdown of existing groups plus "New group..." text), Description, Icon (current symbol plus a popover grid from the icon list and a free text box limited to 4 characters), Colour (swatches plus hex box), Ask before running (toggle), Action kind selector (Key combination, Open web link, Run a program, Script). Key combination: a "Record" button that captures the next chord, shows it as chips, a media keys dropdown, and a Clear button. Web link: one field. Run a program: Program, Arguments (one per line), Working folder (optional), Time limit in seconds. Script: interpreter dropdown (not found on this PC are disabled with the reason), a monospace multi-line editor with at least 12 visible lines and a character counter against 16384, and a note that the script runs on this PC only and is never sent to phones. A live preview tile of how the button looks on the phone (symbol, name, colour). Save and Revert buttons; Save is disabled while errors exist; errors show under the field. Saving shows a small "Saved. Phones updated." status line for 3 seconds. A "Test on this PC" button runs the macro through the service (disabled while unsaved or running).
 - Everything uses the existing theme tokens and widget helpers; 10 palettes must stay readable (extend the palette contrast tests if the editor introduces new token pairs).
 - Layout decisions (breakpoints, column widths) are pure functions in `layout.rs` or a new `macros/layout.rs` with unit tests.
 - Verify in Docker with Xvfb using the existing harness: a screenshot of the Macros section in wide and narrow sizes, empty state and a filled state with at least 6 macros (use a temp data dir). View the screenshots yourself and fix what looks wrong. Save final screenshots under `.superpowers/sdd/2026-12-20-open-deck-host-macros/shots/`.
@@ -86,6 +114,20 @@ Read `ui/pages/macros/*`. The phone shows whatever the connected PC publishes.
 
 Files: `android/app/src/main/java/com/rijhan/deck/ui/pages/macros/*`, tests under `android/app/src/test/`.
 
+### Task 5b: Android follows the PC's page layout
+
+The connected PC decides which pages exist and their order (`STREAM_CONFIG`, `HostConfig`, see Task 1b and `docs/protocol.md`). Phone-only choices stay on the phone: colour theme, pointer speed, natural scroll, haptics, keep awake.
+
+- Watch `STREAM_CONFIG` as soon as the connection is authenticated (it is not tied to a page); handle Ack then updates; clear on disconnect.
+- Page list = PC layout (order and enabled flags), mapped to the app's six pages; unknown ids ignored; if the PC sends none or an older PC does not know the stream (error or no event within 3 seconds), fall back to the default order with all pages on.
+- Cache the last PC layout per paired PC (DataStore, additive key) so the tabs are right at launch and while offline; the live value replaces it.
+- If the selected page is switched off by the PC, move to the first enabled page without a flash; the tab bar animates the change (respect reduced motion).
+- Settings sheet: the Pages section (drag rows, toggles) is replaced by a read-only list of the PC's pages with one sentence, "Pages are set in Open Deck on your PC.", and no reorder or toggle controls. Delete the now-unused reorder code and tests only if nothing else uses them; otherwise leave them.
+- Pure function `PageLayout.resolve(hostConfig, cached, defaults)` with unit tests (order, disabled, unknown id, empty, duplicate id, all disabled falls back to defaults).
+- Update `docs/smoke-test.md` with a step: turn Media off on the PC, see the tab disappear on the phone within a second.
+
+Files: `core/` (stream handling, cache), `ui/shell/*`, `ui/settings/*`, `ui/DeckHome.kt`, tests.
+
 ### Task 6: Android Media page on one screen, player dropdown
 
 Read `ui/pages/media/*` and `docs/ui-review.md`. The page must never scroll at phone sizes.
@@ -103,8 +145,7 @@ Files: `ui/pages/media/*`, `components/` only if a shared piece is needed, tests
 Read `ui/settings/*`.
 
 - Appearance: replace the list of theme cards with one row "Colour theme" showing the current theme name and a small swatch strip; tapping opens a dropdown (popup anchored to the row, or a bottom sheet if the popup would clip) listing the 10 themes, each with its name and a four-colour swatch (background, surface, text, accent) and a check on the selected one. Selecting applies the theme live as today (no confirm). Pure function for the entries and selection, unit tested; accessible names include the theme name.
-- Settings sheet polish: group headings, consistent row height (min 56dp), toggle rows are fully tappable, section order: Appearance, Controls, Pages, About. Add an About section: Open Deck version, the paired PC name (read-only), "Forget this PC" if the app already has the action (do not add new behaviour if it does not).
-- Keep page reorder behaviour and tests.
+- Settings sheet polish: group headings, consistent row height (min 56dp), toggle rows are fully tappable, section order: Appearance, Controls, Pages (read-only, from Task 5b), About. Add an About section: Open Deck version, the paired PC name (read-only), "Forget this PC" if the app already has the action (do not add new behaviour if it does not).
 
 Files: `ui/settings/*`, `ui/theme/` only to expose swatch colours, tests.
 
@@ -142,7 +183,7 @@ Files: `android/app/src/main/java/com/rijhan/deck/ui/**`, `docs/ui-review.md`, t
 
 ### Task 9: Docs and README for the new concept
 
-- `README.md`, `docs/setup.md`, `docs/development.md`, `docs/security.md`, `docs/protocol.md` (no wire change; note that the macro catalog is live and `icon` is a short symbol), `docs/smoke-test.md` (add steps: make a macro on the PC, see it on the phone, edit it, delete it, empty state, Media page one screen, theme dropdown), `docs/brand.md`, `AGENTS.md` layout section (new files, `macros/store.rs`, desktop `macros/`), `examples/macros.example.toml` header. Explain: Open Deck on the PC is where macros are made, phones pull them from the PC they are connected to, hand editing still works, backups, validation. Remove claims about the six starter media macros. Keep the honest verification section accurate: nothing new is claimed as device tested.
+- `README.md`, `docs/setup.md`, `docs/development.md`, `docs/security.md`, `docs/protocol.md` (no wire change; note that the macro catalog is live and `icon` is a short symbol), `docs/smoke-test.md` (add steps: make a macro on the PC, see it on the phone, edit it, delete it, empty state, Media page one screen, theme dropdown), `docs/brand.md`, `AGENTS.md` layout section (new files, `macros/store.rs`, desktop `macros/`), `examples/macros.example.toml` header. Explain: Open Deck on the PC is the one configuration place (macros, scripts and the page layout); the phone keeps only its own look and input settings. Macros are made on the PC, phones pull them from the PC they are connected to, hand editing still works, backups, validation. Remove claims about the six starter media macros. Keep the honest verification section accurate: nothing new is claimed as device tested.
 - No mention of store publishing. No em dashes.
 
 ### Task 10: Final build and verification

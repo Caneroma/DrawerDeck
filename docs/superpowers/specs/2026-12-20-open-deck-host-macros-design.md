@@ -8,7 +8,9 @@ Open Deck on the PC is the place where a person builds their buttons. Any phone 
 
 ## What changes
 
-1. **Macro editor in the PC app.** Create, edit, reorder, duplicate and delete macros in a window. Kinds: key combination (hotkey), open a web link, run a program. Fields: name, group, icon, colour, ask-before-running, kind fields. Starter ideas (media keys, volume, lock, open a site) are offered as one-click presets inside the editor, never added by default.
+0. **The PC app is the configuration place for every client.** Macros (including real scripts), the list and order of pages, and later any other host-owned setting are made on the PC and pulled by every phone or tablet that pairs with it, live. The phone keeps only what is personal to the device: theme, pointer speed, natural scroll, haptics, keep awake.
+
+1. **Macro editor in the PC app.** Create, edit, reorder, duplicate and delete macros in a window. Kinds: key combination (hotkey), open a web link, run a program, script (sh, bash, python, PowerShell, cmd, AutoHotkey; the script text stays on the PC, runs through an explicit interpreter argv from a temp file, and is never sent to phones). Fields: name, group, icon, colour, ask-before-running, kind fields. Starter ideas (media keys, volume, lock, open a site) are offered as one-click presets inside the editor, never added by default.
 2. **Live macro catalog.** Saving in the editor validates, writes `macros.toml` (atomic, with a `.bak` of the previous file) and publishes the new catalog to every watching phone without a restart. A phone only ever sees label, description, group, icon, colour and confirm; never keys, URLs, commands, arguments, working directory or environment (unchanged invariant).
 3. **No default macros.** A fresh install writes a `macros.toml` with a comment header only. The phone shows an empty state that says to add macros in Open Deck on the PC.
 4. **Icon is a short symbol.** `icon` stays a string (1 to 4 characters, an emoji or a short symbol). The editor offers a preset grid. No protocol change.
@@ -20,7 +22,7 @@ Open Deck on the PC is the place where a person builds their buttons. Any phone 
 
 ## Non-goals
 
-- Editing macros from the phone. Cloud sync. Accounts. A new wire message or scope. New dependencies.
+- Editing macros or the page layout from the phone. Cloud sync. Accounts. A new scope. New dependencies. The only wire change is one additive stream, `STREAM_CONFIG`, for the page layout.
 - Removing the media keys from the Keyboard page (they stay).
 - Real-device claims for anything that cannot be run here.
 
@@ -31,6 +33,9 @@ Open Deck on the PC is the place where a person builds their buttons. Any phone 
 - C. A local web page served by the host. Rejected: new surface to secure, and the desktop window already exists.
 
 ## Rulings
+
+- The PC's page layout is authoritative: the phone's Pages settings become read-only. Older PCs without the stream make the phone fall back to all pages on in the default order.
+- `STREAM_CONFIG` needs no scope: it carries page ids and flags only.
 
 - Hand edits to `macros.toml` still work; they take effect at the next start. A "Reload from file" button in the editor re-reads it.
 - A file that fails validation never replaces the running catalog; the editor shows the error and the previous catalog stays live.
