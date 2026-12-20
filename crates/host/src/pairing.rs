@@ -43,6 +43,14 @@ pub struct VerifiedPairing {
     pub scopes: Vec<Scope>,
 }
 
+/// Which kind of client is asking. A browser always sends an Origin header on
+/// its upgrade; native clients never do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClientKind {
+    Native,
+    Browser,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApprovalRequest {
     pub device_name: String,

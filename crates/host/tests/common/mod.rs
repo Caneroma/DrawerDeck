@@ -17,6 +17,7 @@ use deck_host::pairing::{
 use deck_host::server::{Server, ServerDeps, ensure_crypto_provider};
 use deck_host::system::{MockSystemSource, SystemService};
 use deck_host::usage::{MockUsageAdapter, UsageAdapter, UsageService, UsageSettings};
+use deck_host::web::WebConfig;
 use deck_protocol::{
     AuthResult, ClientAuth, Envelope, Event, InputEvent, PairDecision, PairPending, PairRequest,
     Request, Response, Scope, ServerHello, UsageGroup, UsageWindow, WindowKind, WindowStatus,
@@ -31,6 +32,7 @@ use rand::RngCore;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{DigitallySignedStruct, SignatureScheme};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 use tokio_rustls::TlsConnector;
@@ -462,6 +464,8 @@ pub struct HostOptions {
     pub pre_paired: Option<PrePairedDevice>,
     /// Media backend for the test host. `None` uses the simulated backend.
     pub media: Option<Arc<dyn MediaBackend>>,
+    /// Browser client files and switch. `None` serves the embedded client, enabled.
+    pub web: Option<WebConfig>,
 }
 
 impl Default for HostOptions {
@@ -480,6 +484,7 @@ impl Default for HostOptions {
             system_interval: Duration::from_millis(25),
             pre_paired: None,
             media: None,
+            web: None,
         }
     }
 }
@@ -581,6 +586,7 @@ pub async fn start_harness(options: HostOptions) -> Harness {
         media: media.clone(),
         input,
         layout: Arc::clone(&layout),
+        web: options.web.unwrap_or_default(),
     });
     let pairing = server.pairing();
     let admin = server.device_admin();
@@ -648,6 +654,39 @@ fn mock_group(id: &str, label: &str, used_percent: f64) -> UsageGroup {
             status: WindowStatus::Ok as i32,
         }],
     }
+}
+
+/// Open a TLS connection to `addr` that trusts only `cert_der`, for raw HTTP.
+pub async fn raw_tls(addr: SocketAddr, cert_der: Vec<u8>) -> TlsStream<TcpStream> {
+    let connector = TlsConnector::from(Arc::new(client_tls_config(cert_der)));
+    let tcp = TcpStream::connect(addr).await.expect("connect TCP");
+    let server_name = ServerName::try_from("deck.test").expect("valid server name");
+    connector
+        .connect(server_name, tcp)
+        .await
+        .expect("TLS handshake with pinned certificate")
+}
+
+/// Send raw request bytes over a fresh TLS connection and return everything the
+/// server wrote before it closed.
+pub async fn raw_exchange(harness: &Harness, request: &[u8]) -> Vec<u8> {
+    let cert_der = harness.identity.cert_der().expect("host certificate DER");
+    let mut tls = raw_tls(harness.addr, cert_der).await;
+    tls.write_all(request).await.expect("write raw request");
+    let mut out = Vec::new();
+    let _ = tokio::time::timeout(IO_TIMEOUT, tls.read_to_end(&mut out))
+        .await
+        .expect("server closes the raw connection in time");
+    out
+}
+
+/// A minimal GET or other request head for `path` on the harness host.
+pub fn http_head(harness: &Harness, method: &str, path: &str, extra: &str) -> Vec<u8> {
+    format!(
+        "{method} {path} HTTP/1.1\r\nHost: deck.test:{}\r\n{extra}\r\n",
+        harness.addr.port()
+    )
+    .into_bytes()
 }
 
 pub async fn pair_client(

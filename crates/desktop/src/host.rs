@@ -30,6 +30,7 @@ use deck_host::qr::encode_pairing_uri;
 use deck_host::server::{DeviceAdmin, Server, ServerDeps, ensure_crypto_provider};
 use deck_host::system::{MockSystemSource, NativeSystemSource, SystemService, SystemSource};
 use deck_host::usage::{UsageConfig, UsageService, UsageSettings};
+use deck_host::web::WebConfig;
 use deck_protocol::Scope;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
@@ -354,6 +355,7 @@ async fn run_host(
         media,
         input,
         layout,
+        web: WebConfig::default(),
     };
     let server = Server::new(deps);
     let pairing = server.pairing();

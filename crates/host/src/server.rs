@@ -32,6 +32,7 @@ use crate::pairing::{
 use crate::router::{Router, RouterServices};
 use crate::system::SystemService;
 use crate::usage::UsageService;
+use crate::web::{self, PrefixedStream, Route, WebConfig};
 
 const PROTOCOL_VERSION: u32 = deck_protocol::PROTOCOL_VERSION;
 const TLS_ACCEPT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -55,6 +56,8 @@ pub struct ServerDeps {
     pub media: MediaService,
     pub input: InputController,
     pub layout: Arc<LayoutStore>,
+    /// Browser client files and the `web.enabled` switch.
+    pub web: WebConfig,
 }
 
 /// Handle for managing paired devices while the server runs. Removing a
@@ -105,6 +108,7 @@ pub struct Server {
     media: MediaService,
     input: InputController,
     layout: Arc<LayoutStore>,
+    web: WebConfig,
     /// Serializes pairing verification, host approval, device persistence, and
     /// token consumption so a single-use token can never admit two devices.
     pairing_gate: Mutex<()>,
@@ -125,6 +129,7 @@ impl Server {
             media: deps.media,
             input: deps.input,
             layout: deps.layout,
+            web: deps.web,
             pairing_gate: Mutex::new(()),
         }
     }
@@ -196,8 +201,10 @@ fn decode_envelope(bytes: &[u8]) -> Result<Envelope, ServerError> {
         .map_err(|error| ServerError::Protocol(format!("malformed envelope: {error}")))
 }
 
-type Sink = SplitSink<WebSocketStream<tokio_rustls::server::TlsStream<TcpStream>>, Message>;
-type Stream = SplitStream<WebSocketStream<tokio_rustls::server::TlsStream<TcpStream>>>;
+/// The accepted TLS stream, with the request head bytes read ahead of the handshake.
+type TlsIo = PrefixedStream<tokio_rustls::server::TlsStream<TcpStream>>;
+type Sink = SplitSink<WebSocketStream<TlsIo>, Message>;
+type Stream = SplitStream<WebSocketStream<TlsIo>>;
 
 async fn handle_connection(
     server: Arc<Server>,
@@ -206,12 +213,40 @@ async fn handle_connection(
     peer_addr: std::net::SocketAddr,
 ) -> Result<(), ServerError> {
     let _ = tcp.set_nodelay(true);
-    let tls = tokio::time::timeout(TLS_ACCEPT_TIMEOUT, acceptor.accept(tcp))
+    let mut tls = tokio::time::timeout(TLS_ACCEPT_TIMEOUT, acceptor.accept(tcp))
         .await
         .map_err(|_| ServerError::Tls("TLS accept timed out".into()))?
         .map_err(|error| ServerError::Tls(error.to_string()))?;
 
-    let websocket = accept_websocket(tls, WS_UPGRADE_TIMEOUT).await?;
+    let request = match tokio::time::timeout(WS_UPGRADE_TIMEOUT, web::read_request(&mut tls)).await
+    {
+        Ok(Ok(request)) => request,
+        Ok(Err(error)) => {
+            if let Some(response) = error.response() {
+                let _ = web::write_response(&mut tls, &response, false).await;
+            }
+            tracing::debug!(%peer_addr, error = ?error, "request head rejected");
+            return Ok(());
+        }
+        Err(_) => {
+            tracing::debug!(%peer_addr, "request head timed out");
+            return Ok(());
+        }
+    };
+    match web::route(&request.head, &server.web) {
+        Route::Respond(response) => {
+            let head_only = request.head.method == "HEAD";
+            let _ = web::write_response(&mut tls, &response, head_only).await;
+            return Ok(());
+        }
+        Route::WebSocket(_) => {}
+    }
+
+    let websocket = accept_websocket(
+        PrefixedStream::new(request.buffered, tls),
+        WS_UPGRADE_TIMEOUT,
+    )
+    .await?;
     let (mut ws_sink, mut ws_stream) = websocket.split();
 
     let mut server_nonce = [0u8; 32];
