@@ -11,6 +11,7 @@ mod host;
 mod layout;
 mod left_column;
 mod macros;
+mod pages_model;
 mod palettes;
 mod right_column;
 mod settings;
