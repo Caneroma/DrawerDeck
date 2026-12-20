@@ -1,10 +1,21 @@
 # Open Deck macros example.
-# Copy to the host macros path (%LOCALAPPDATA%\deck\macros.toml on Windows,
+# This file shows the format of macros.toml. Make macros in the Macros section
+# of Open Deck on this PC instead of typing them here. Open Deck saves the file
+# when you save a macro, keeps the previous version as macros.toml.bak, and
+# writes no comments, so hand-written comments are lost on the first save.
+#
+# Hand edits still work. They take effect the next time Open Deck starts, or
+# after "Reload from file" in the Macros section. If a reload finds a file that
+# fails validation, it is refused and the macros that are running stay.
+#
+# Copy to the macros path (%LOCALAPPDATA%\deck\macros.toml on Windows,
 # ~/.local/share/deck/macros.toml on Linux) or pass --macros <path>.
 #
 # Commands run directly with the args array (no implicit shell). The examples
 # below use harmless Windows commands; on Linux/macOS replace command/args with
 # an explicit interpreter, for example command = "sh", args = ["-c", "echo hello"].
+# Script macros (kind = "script") are made in the Macros section; they take an
+# interpreter (sh, bash, python, powershell, cmd or autohotkey) and the script text.
 
 [[macros]]
 id = "echo_hello"
