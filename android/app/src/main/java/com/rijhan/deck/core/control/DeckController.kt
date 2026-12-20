@@ -196,20 +196,16 @@ class DeckController(
         }
     }
 
-    /** Refreshes one provider, or every provider when [providerId] is null or empty. */
-    fun refreshUsage(providerId: String? = null) {
+    /** Refreshes one provider and locks it for the manual cooldown. */
+    fun refreshUsage(providerId: String) {
         synchronized(lock) {
-            val target = providerId?.takeIf { it.isNotEmpty() }
-            sendRefreshUsageLocked(
-                providerId = target.orEmpty(),
-                lockKey = target ?: USAGE_ALL_LOCK_KEY,
-            )
+            sendRefreshUsageLocked(providerId = providerId)
         }
     }
 
     /**
-     * Refreshes the given providers, one request each. Used by "Refresh all" so
-     * that providers which are not available are never asked for.
+     * Refreshes the given providers, one request each, and locks each of them. Pull to refresh on
+     * the Usage page passes only the providers that are not in the not-available state.
      */
     fun refreshUsageProviders(providerIds: List<String>) {
         synchronized(lock) {
@@ -219,12 +215,25 @@ class DeckController(
                 return
             }
             for (providerId in providerIds) {
-                sendRefreshUsageLocked(providerId = providerId, lockKey = USAGE_ALL_LOCK_KEY)
+                sendRefreshUsageLocked(providerId = providerId)
             }
         }
     }
 
-    private fun sendRefreshUsageLocked(providerId: String, lockKey: String) {
+    /**
+     * Sends Watch again for the streams this phone already watches. The PC answers with its
+     * current state, which is how a pull to refresh gets fresh data for System, Macros and Media.
+     */
+    fun refreshStreams(streams: Set<Stream>) {
+        synchronized(lock) {
+            if (!isTransportReady()) return
+            for (stream in streams.sortedBy { it.number }) {
+                if (stream in subscribedStreams) sendWatchLocked(stream, watch = true)
+            }
+        }
+    }
+
+    private fun sendRefreshUsageLocked(providerId: String) {
         if (!isTransportReady()) {
             _notices.tryEmit(NOT_CONNECTED_NOTICE)
             return
@@ -239,10 +248,10 @@ class DeckController(
             )
             .build()
         if (transport.send(requestEnvelope(request))) {
-            pending[id] = PendingRequest(PendingKind.REFRESH_USAGE, lockKey = lockKey)
+            pending[id] = PendingRequest(PendingKind.REFRESH_USAGE, lockKey = providerId)
             val lockedUntil = lockUntilAfterTap(nowMs())
             _state.update {
-                it.copy(usageRefreshLocks = it.usageRefreshLocks + (lockKey to lockedUntil))
+                it.copy(usageRefreshLocks = it.usageRefreshLocks + (providerId to lockedUntil))
             }
         } else {
             _notices.tryEmit(NOT_CONNECTED_NOTICE)

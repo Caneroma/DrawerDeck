@@ -70,7 +70,19 @@ identifier names (`DeckHost.exe`, `DeckHost-x86_64.AppImage`, `deck-host`, `deck
       not supply quotas (expected error/unavailable state), and a missing `agy` shows
       `Unavailable` with install guidance. CLI 1.4.0 shows `Not available` with the update hint.
 - [ ] Manual refresh per provider updates state; tapping the icon again right away is refused with the
-      rate-limit notice (60 s manual cooldown). **Refresh all** behaves as expected.
+      rate-limit notice (60 s manual cooldown).
+- [ ] Pull to refresh, per page (the header has no refresh button any more):
+      - **Usage:** pull down from the top of the list. The spinner shows, then the cards update. A pull right
+        after a refresh shows the "Checked recently. Try again in Ns." snackbar and no spinner. The list still
+        scrolls down normally and a scroll that starts mid-list does not refresh. Not-available rows are not asked.
+      - **System, Macros:** pull down from the top. The spinner ends when the PC sends its current state, or
+        after 4 s at most when it does not change.
+      - **Media:** pull down on the artwork or the title area. Dragging the volume slider or the seek bar moves
+        the control and does not refresh. Spinner ends as above.
+      - **Offline:** with the phone disconnected, a pull ends at once with no spinner and the offline state.
+      - **Keyboard, Touchpad, Settings:** a pull does nothing.
+      - **Haptics:** a light tick when the pull reaches the threshold and a soft tick when the refresh finishes
+        (haptics on in Settings). Reduced motion: the indicator fades in, without the spring.
 - [ ] Stop/disable a provider or simulate failure (for example temporarily unset the key):
       previous windows stay visible marked `Stale`, not empty or fabricated.
 - [ ] Host restart reloads cached usage as `Stale` and then refreshes (`cache\usage.bin`).
@@ -534,7 +546,7 @@ a real desktop session or real Windows.
       row with the host's reason. The rows sort after providers with data and show no empty meters.
 - [ ] **Check again** on a not-available row works once, then is disabled with a countdown for the
       cooldown.
-- [ ] **Refresh all** does not call not-available providers. The host log shows which providers were
+- [ ] Pull to refresh on Usage does not call not-available providers. The host log shows which providers were
       asked.
 - [ ] When a live provider answers "too many requests", the refresh icon is locked, its name reads the
       host's wait, and the snackbar reads "Checked recently. Try again in Ns.".
@@ -587,9 +599,8 @@ referenced, not repeated.
 
 **Header at 320 dp**
 
-- [ ] At 320 dp width, with a page that has an action (Usage shows the refresh-all icon), the header shows
-      the page title, the status label and the gear without overlap. The round-trip time is hidden when there
-      is no room. Record the title you used.
+- [ ] At 320 dp width, on Usage, the header shows the page title, the status label and the gear without
+      overlap. Record the title you used.
 
 **Settings sheet with TalkBack**
 

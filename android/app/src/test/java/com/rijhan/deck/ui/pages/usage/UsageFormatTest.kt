@@ -101,7 +101,7 @@ class UsageFormatTest {
         assertEquals("Refresh, available in 1m 05s", UsageFormat.refreshDescription(65))
         assertEquals("Check again", UsageFormat.refreshDescription(0, action = "Check again"))
         assertEquals("Check again, available in 9s", UsageFormat.refreshDescription(9, action = "Check again"))
-        assertEquals("Refresh all providers, available in 1m 00s", UsageFormat.refreshDescription(60, action = "Refresh all providers"))
+        assertEquals("Refresh, available in 1m 00s", UsageFormat.refreshDescription(60, action = "Refresh"))
     }
 
     @Test
@@ -147,14 +147,14 @@ class UsageFormatTest {
     }
 
     @Test
-    fun refreshAllAsksOnlyProvidersThatAreNotNotAvailable() {
+    fun refreshTargetsSkipProvidersThatAreNotAvailable() {
         val providers = listOf(
             provider("claude", UsageState.USAGE_STATE_OK, groups = listOf(windowGroup())),
             provider("opencode", UsageState.USAGE_STATE_AUTH_REQUIRED),
             provider("", UsageState.USAGE_STATE_ERROR),
             provider("antigravity", UsageState.USAGE_STATE_ERROR),
         )
-        assertEquals(listOf("claude", "antigravity"), UsageFormat.refreshAllTargets(providers))
+        assertEquals(listOf("claude", "antigravity"), UsageFormat.refreshTargets(providers))
     }
 
     private fun provider(

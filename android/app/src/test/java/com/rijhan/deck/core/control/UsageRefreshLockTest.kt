@@ -43,4 +43,21 @@ class UsageRefreshLockTest {
         assertEquals(43_000L, lockUntilAfterRateLimit(nowMs = 1_000L, retryAfterSeconds = 42, currentLockedUntilMs = 0L))
         assertEquals(50_000L, lockUntilAfterRateLimit(nowMs = 1_000L, retryAfterSeconds = 10, currentLockedUntilMs = 50_000L))
     }
+
+    @Test
+    fun unlockedTargetsKeepOnlyThoseWhoseLockHasPassed() {
+        val locks = mapOf("claude" to 31_000L, "opencode" to 5_000L)
+        assertEquals(
+            listOf("opencode", "antigravity"),
+            refreshUnlockedTargets(listOf("claude", "opencode", "antigravity"), locks, nowMs = 10_000L),
+        )
+    }
+
+    @Test
+    fun pullCooldownOnlyWhenEveryTargetIsLockedAndEndsWithTheFirstUnlock() {
+        val locks = mapOf("claude" to 31_000L, "opencode" to 25_000L)
+        assertEquals(25_000L, pullCooldownUntil(listOf("claude", "opencode"), locks, nowMs = 10_000L))
+        assertEquals(0L, pullCooldownUntil(listOf("claude", "antigravity"), locks, nowMs = 10_000L))
+        assertEquals(0L, pullCooldownUntil(emptyList(), locks, nowMs = 10_000L))
+    }
 }

@@ -692,13 +692,13 @@ class DeckControllerTest {
         advanceUntilIdle()
         transport.sent.clear()
 
-        controller.refreshUsage()
+        controller.refreshUsage("antigravity")
         controller.refreshUsage("claude")
         advanceUntilIdle()
 
         val sentRequests = requests(transport)
         assertEquals(2, sentRequests.size)
-        assertEquals("", sentRequests[0].refreshUsage.providerId)
+        assertEquals("antigravity", sentRequests[0].refreshUsage.providerId)
         assertEquals("claude", sentRequests[1].refreshUsage.providerId)
         assertEquals(listOf(2L, 3L), sentRequests.map { it.id })
 
@@ -752,11 +752,11 @@ class DeckControllerTest {
         advanceUntilIdle()
 
         controller.refreshUsage("claude")
-        controller.refreshUsage()
+        controller.refreshUsage("opencode")
         advanceUntilIdle()
 
         assertEquals(
-            mapOf("claude" to 31_000L, USAGE_ALL_LOCK_KEY to 31_000L),
+            mapOf("claude" to 31_000L, "opencode" to 31_000L),
             controller.state.value.usageRefreshLocks,
         )
     }
@@ -822,7 +822,7 @@ class DeckControllerTest {
     }
 
     @Test
-    fun refreshAllAsksOnlyTheListedProvidersAndLocksTheAllButton() = runTest {
+    fun refreshUsageProvidersAsksOnlyTheListedProvidersAndLocksEachOfThem() = runTest {
         val transport = FakeTransport()
         val controller = newController(transport, now = { 1_000L })
         controller.start()
@@ -841,13 +841,46 @@ class DeckControllerTest {
             sentRequests.map { it.refreshUsage.providerId },
         )
         assertEquals(
-            mapOf(USAGE_ALL_LOCK_KEY to 31_000L),
+            mapOf("claude" to 31_000L, "antigravity" to 31_000L),
             controller.state.value.usageRefreshLocks,
         )
     }
 
     @Test
-    fun refreshAllWhileDisconnectedEmitsOneNotice() = runTest {
+    fun refreshStreamsWatchesAgainOnlyTheStreamsThisPhoneWatches() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport)
+        controller.start()
+        advanceUntilIdle()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+        controller.watch(setOf(Stream.STREAM_MEDIA))
+        advanceUntilIdle()
+        transport.sent.clear()
+
+        controller.refreshStreams(setOf(Stream.STREAM_MEDIA, Stream.STREAM_SYSTEM))
+        advanceUntilIdle()
+
+        val sentRequests = requests(transport)
+        assertEquals(listOf(Stream.STREAM_MEDIA), sentRequests.map { it.watch.stream })
+        assertTrue(sentRequests.all { it.hasWatch() })
+    }
+
+    @Test
+    fun refreshStreamsWhileNotReadySendsNothing() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport)
+        controller.start()
+        advanceUntilIdle()
+
+        controller.refreshStreams(setOf(Stream.STREAM_MEDIA))
+        advanceUntilIdle()
+
+        assertTrue(transport.sent.isEmpty())
+    }
+
+    @Test
+    fun refreshUsageProvidersWhileDisconnectedEmitsOneNotice() = runTest {
         val transport = FakeTransport()
         val controller = newController(transport)
         controller.start()
@@ -978,7 +1011,7 @@ class DeckControllerTest {
         transport.sent.clear()
 
         controller.watch(setOf(Stream.STREAM_USAGE))
-        controller.refreshUsage()
+        controller.refreshUsage("claude")
         controller.runMacro("m1", confirmAcknowledged = false)
         controller.runMacro("m2", confirmAcknowledged = true)
         controller.ping()
@@ -1007,7 +1040,7 @@ class DeckControllerTest {
         val notices = subscribeNotices(controller)
         runCurrent()
 
-        controller.refreshUsage()
+        controller.refreshUsage("claude")
         controller.runMacro("m1", confirmAcknowledged = false)
         controller.ping()
         controller.sendInput(InputEvent.getDefaultInstance())
@@ -1027,7 +1060,7 @@ class DeckControllerTest {
         advanceUntilIdle()
         transport.sent.clear()
         transport.sendResult = { false }
-        controller.refreshUsage()
+        controller.refreshUsage("claude")
         controller.runMacro("m1", confirmAcknowledged = false)
         advanceUntilIdle()
         assertEquals(5, notices.size)
@@ -1036,7 +1069,7 @@ class DeckControllerTest {
 
         // Failed sends leave no pending entries behind.
         transport.sendResult = { true }
-        controller.refreshUsage()
+        controller.refreshUsage("claude")
         advanceUntilIdle()
         val successful = requests(transport).single()
         emitEnvelope(

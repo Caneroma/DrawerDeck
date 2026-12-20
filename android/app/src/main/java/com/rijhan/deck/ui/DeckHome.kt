@@ -32,6 +32,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rijhan.deck.DeckApplication
 import com.rijhan.deck.core.control.DeckController
 import com.rijhan.deck.core.control.DeckState
+import com.rijhan.deck.core.control.RefreshDecision
+import com.rijhan.deck.core.control.RefreshPage
+import com.rijhan.deck.core.control.RefreshPolicy
+import com.rijhan.deck.core.control.RefreshSkip
+import com.rijhan.deck.core.control.pullCooldownUntil
+import com.rijhan.deck.core.control.rateLimitedNotice
+import com.rijhan.deck.core.control.refreshUnlockedTargets
+import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.core.control.pairedFailureMessage
 import com.rijhan.deck.core.pages.PageConfigOps
 import com.rijhan.deck.core.pages.PageLayout
@@ -39,6 +47,7 @@ import com.rijhan.deck.core.pages.PageType
 import com.rijhan.deck.core.settings.InputSettings
 import com.rijhan.deck.proto.Stream
 import com.rijhan.deck.ui.components.DeckButtonTone
+import com.rijhan.deck.ui.components.DeckPullToRefresh
 import com.rijhan.deck.ui.components.DeckInfoBanner
 import com.rijhan.deck.ui.components.DeckPrimaryButton
 import com.rijhan.deck.ui.components.DeckQuietButton
@@ -49,7 +58,7 @@ import com.rijhan.deck.ui.pages.input.TouchpadPage
 import com.rijhan.deck.ui.pages.macros.MacrosPage
 import com.rijhan.deck.ui.pages.media.MediaPage
 import com.rijhan.deck.ui.pages.system.SystemPage
-import com.rijhan.deck.ui.pages.usage.UsageHeaderAction
+import com.rijhan.deck.ui.pages.usage.UsageFormat
 import com.rijhan.deck.ui.pages.usage.UsagePage
 import com.rijhan.deck.ui.settings.SettingsSheet
 import com.rijhan.deck.ui.shell.DeckShell
@@ -102,19 +111,17 @@ fun DeckHomeScreen(
     var showForgetDialog by rememberSaveable { mutableStateOf(false) }
 
     val activePage = PageConfigOps.selectedOrDefault(pages, selectedPageId)
-    val pageAction: (@Composable () -> Unit)? = when (activePage?.type) {
-        PageType.USAGE -> {
-            {
-                UsageHeaderAction(
-                    usage = state.usage,
-                    connection = state.connection,
-                    refreshLocks = state.usageRefreshLocks,
-                    onRefreshAll = { providerIds -> controller.refreshUsageProviders(providerIds) },
+    val ready = state.connection is ConnectionState.Ready
+    val usageTargets = UsageFormat.refreshTargets(state.usage?.providersList.orEmpty())
+    val usageCooldownUntil = pullCooldownUntil(usageTargets, state.usageRefreshLocks, System.currentTimeMillis())
+    val onPullSkipped: (RefreshDecision.Skip) -> Unit = { skip ->
+        if (skip.reason == RefreshSkip.COOLDOWN) {
+            scope.launch {
+                snackbarHostState.showSnackbar(
+                    rateLimitedNotice(RefreshPolicy.cooldownSeconds(skip.waitMs)),
                 )
             }
         }
-
-        else -> null
     }
 
     LaunchedEffect(controller) {
@@ -141,7 +148,6 @@ fun DeckHomeScreen(
             selectedId = activePage?.id,
             onSelect = { page -> selectedPageId = page.id },
             onOpenSettings = { showSettingsSheet = true },
-            pageAction = pageAction,
         ) {
             when (val page = activePage) {
                 null -> {
@@ -164,39 +170,95 @@ fun DeckHomeScreen(
                 }
 
                 else -> when (page.type) {
-                    PageType.USAGE -> UsagePage(
-                        usage = state.usage,
-                        connection = state.connection,
-                        refreshLocks = state.usageRefreshLocks,
-                        onRefresh = { providerId -> controller.refreshUsage(providerId) },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-
-                    PageType.MACROS -> MacrosPage(
-                        macros = state.macros,
-                        connection = state.connection,
-                        onRun = { macro, confirmed -> controller.runMacro(macro.id, confirmed) },
-                        groupFilter = null,
+                    PageType.USAGE -> DeckPullToRefresh(
+                        page = RefreshPage.USAGE,
+                        ready = ready,
+                        hasTargets = usageTargets.isNotEmpty(),
+                        cooldownUntilMs = usageCooldownUntil,
+                        freshnessKey = state.usage?.fetchedAtMs,
                         haptics = settings.haptics,
+                        catchDrags = false,
+                        onRefresh = {
+                            controller.refreshUsageProviders(
+                                refreshUnlockedTargets(usageTargets, state.usageRefreshLocks, System.currentTimeMillis()),
+                            )
+                        },
+                        onSkipped = onPullSkipped,
                         modifier = Modifier.fillMaxSize(),
-                    )
+                    ) {
+                        UsagePage(
+                            usage = state.usage,
+                            connection = state.connection,
+                            refreshLocks = state.usageRefreshLocks,
+                            onRefresh = { providerId -> controller.refreshUsage(providerId) },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
 
-                    PageType.MEDIA -> MediaPage(
-                        media = state.media,
-                        receivedAtMs = state.mediaReceivedAtMs,
-                        connection = state.connection,
+                    PageType.MACROS -> DeckPullToRefresh(
+                        page = RefreshPage.MACROS,
+                        ready = ready,
+                        hasTargets = true,
+                        cooldownUntilMs = 0L,
+                        freshnessKey = state.macros,
                         haptics = settings.haptics,
-                        onControl = controller::mediaControl,
-                        onInput = controller::sendInput,
-                        loadArtwork = { artworkId -> controller.mediaArtwork(artworkId) },
+                        catchDrags = false,
+                        onRefresh = { controller.refreshStreams(streamsFor(page.type)) },
+                        onSkipped = {},
                         modifier = Modifier.fillMaxSize(),
-                    )
+                    ) {
+                        MacrosPage(
+                            macros = state.macros,
+                            connection = state.connection,
+                            onRun = { macro, confirmed -> controller.runMacro(macro.id, confirmed) },
+                            groupFilter = null,
+                            haptics = settings.haptics,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
 
-                    PageType.SYSTEM -> SystemPage(
-                        system = state.system,
-                        connection = state.connection,
+                    PageType.MEDIA -> DeckPullToRefresh(
+                        page = RefreshPage.MEDIA,
+                        ready = ready,
+                        hasTargets = true,
+                        cooldownUntilMs = 0L,
+                        freshnessKey = state.mediaReceivedAtMs,
+                        haptics = settings.haptics,
+                        catchDrags = true,
+                        onRefresh = { controller.refreshStreams(streamsFor(page.type)) },
+                        onSkipped = {},
                         modifier = Modifier.fillMaxSize(),
-                    )
+                    ) {
+                        MediaPage(
+                            media = state.media,
+                            receivedAtMs = state.mediaReceivedAtMs,
+                            connection = state.connection,
+                            haptics = settings.haptics,
+                            onControl = controller::mediaControl,
+                            onInput = controller::sendInput,
+                            loadArtwork = { artworkId -> controller.mediaArtwork(artworkId) },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+
+                    PageType.SYSTEM -> DeckPullToRefresh(
+                        page = RefreshPage.SYSTEM,
+                        ready = ready,
+                        hasTargets = true,
+                        cooldownUntilMs = 0L,
+                        freshnessKey = state.system?.timestampMs,
+                        haptics = settings.haptics,
+                        catchDrags = false,
+                        onRefresh = { controller.refreshStreams(streamsFor(page.type)) },
+                        onSkipped = {},
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        SystemPage(
+                            system = state.system,
+                            connection = state.connection,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
 
                     PageType.TOUCHPAD -> TouchpadPage(
                         connection = state.connection,

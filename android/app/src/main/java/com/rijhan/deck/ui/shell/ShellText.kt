@@ -7,15 +7,6 @@ import com.rijhan.deck.core.pages.PageConfig
 fun headerTitle(page: PageConfig?): String =
     page?.title?.takeIf { it.isNotBlank() } ?: "Open Deck"
 
-private const val ActionHeaderRttMinWidthDp = 400
-
-/**
- * Whether the header shows the round-trip time. A page action shares the header with the
- * title, status and gear, so the time is dropped below [ActionHeaderRttMinWidthDp].
- */
-fun showRtt(widthDp: Int, hasAction: Boolean): Boolean =
-    !(hasAction && widthDp < ActionHeaderRttMinWidthDp)
-
 /** Connection label short enough for the header on a 360 dp phone. */
 fun shortStatusLabel(connection: ConnectionState): String = when (connection) {
     ConnectionState.Disconnected -> "Offline"

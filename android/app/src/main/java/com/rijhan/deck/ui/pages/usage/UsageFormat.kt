@@ -83,8 +83,8 @@ object UsageFormat {
     fun sortProviders(providers: List<ProviderUsage>): List<ProviderUsage> =
         providers.sortedBy { if (providerRow(it) == ProviderRow.NOT_AVAILABLE) 1 else 0 }
 
-    /** Ids for "Refresh all": every provider that is not in the not-available state. */
-    fun refreshAllTargets(providers: List<ProviderUsage>): List<String> =
+    /** Ids a pull to refresh asks for: every provider that is not in the not-available state. */
+    fun refreshTargets(providers: List<ProviderUsage>): List<String> =
         providers
             .filter { providerRow(it) == ProviderRow.FULL_CARD }
             .map { it.id }

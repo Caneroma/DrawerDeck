@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rijhan.deck.ui.components.pullGestureBlocker
 import com.rijhan.deck.ui.theme.DeckMonoSmall
 import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckSurfaceHighest
@@ -96,95 +97,101 @@ fun MediaSlider(
         modifier = modifier
             .fillMaxWidth()
             .height(SliderTouchHeight)
-            .onSizeChanged { trackWidthPx = it.width }
-            .semantics {
-                contentDescription = label
-                progressBarRangeInfo = ProgressBarRangeInfo(shown, 0f..1f)
-                if (enabled) {
-                    setProgress { target ->
-                        currentOnChange(target.coerceIn(0f, 1f))
-                        currentOnFinished()
-                        true
-                    }
-                } else {
-                    disabled()
-                    stateDescription = reason
-                }
-            }
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
-                detectTapGestures { offset ->
-                    currentOnChange(sliderFractionAt(offset.x, size.width))
-                    currentOnFinished()
-                }
-            }
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        dragging = true
-                        currentOnChange(sliderFractionAt(offset.x, size.width))
-                    },
-                    onHorizontalDrag = { change, _ ->
-                        change.consume()
-                        currentOnChange(sliderFractionAt(change.position.x, size.width))
-                    },
-                    onDragEnd = {
-                        dragging = false
-                        currentOnFinished()
-                    },
-                    onDragCancel = {
-                        dragging = false
-                        currentOnFinished()
-                    },
-                )
-            },
+            .pullGestureBlocker(),
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val trackPx = TrackHeight.toPx()
-            val centreY = size.height / 2f
-            val corner = CornerRadius(trackPx / 2f)
-            val fillWidth = size.width * shown
-            drawRoundRect(
-                color = DeckSurfaceHighest,
-                topLeft = Offset(0f, centreY - trackPx / 2f),
-                size = Size(size.width, trackPx),
-                cornerRadius = corner,
-            )
-            if (fillWidth > 0f) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onSizeChanged { trackWidthPx = it.width }
+                .semantics {
+                    contentDescription = label
+                    progressBarRangeInfo = ProgressBarRangeInfo(shown, 0f..1f)
+                    if (enabled) {
+                        setProgress { target ->
+                            currentOnChange(target.coerceIn(0f, 1f))
+                            currentOnFinished()
+                            true
+                        }
+                    } else {
+                        disabled()
+                        stateDescription = reason
+                    }
+                }
+                .pointerInput(enabled) {
+                    if (!enabled) return@pointerInput
+                    detectTapGestures { offset ->
+                        currentOnChange(sliderFractionAt(offset.x, size.width))
+                        currentOnFinished()
+                    }
+                }
+                .pointerInput(enabled) {
+                    if (!enabled) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            dragging = true
+                            currentOnChange(sliderFractionAt(offset.x, size.width))
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            currentOnChange(sliderFractionAt(change.position.x, size.width))
+                        },
+                        onDragEnd = {
+                            dragging = false
+                            currentOnFinished()
+                        },
+                        onDragCancel = {
+                            dragging = false
+                            currentOnFinished()
+                        },
+                    )
+                },
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val trackPx = TrackHeight.toPx()
+                val centreY = size.height / 2f
+                val corner = CornerRadius(trackPx / 2f)
+                val fillWidth = size.width * shown
                 drawRoundRect(
-                    color = if (enabled) DeckPrimary else DeckSurfaceHighest,
+                    color = DeckSurfaceHighest,
                     topLeft = Offset(0f, centreY - trackPx / 2f),
-                    size = Size(fillWidth, trackPx),
+                    size = Size(size.width, trackPx),
                     cornerRadius = corner,
                 )
+                if (fillWidth > 0f) {
+                    drawRoundRect(
+                        color = if (enabled) DeckPrimary else DeckSurfaceHighest,
+                        topLeft = Offset(0f, centreY - trackPx / 2f),
+                        size = Size(fillWidth, trackPx),
+                        cornerRadius = corner,
+                    )
+                }
+                drawCircle(
+                    color = if (enabled) DeckText else DeckSurfaceHighest,
+                    radius = thumbRadius.toPx(),
+                    center = Offset(fillWidth, centreY),
+                )
             }
-            drawCircle(
-                color = if (enabled) DeckText else DeckSurfaceHighest,
-                radius = thumbRadius.toPx(),
-                center = Offset(fillWidth, centreY),
-            )
-        }
-        val bubble = valueLabel
-        if (dragging && bubble != null) {
-            Text(
-                text = bubble(shown),
-                style = DeckMonoSmall.copy(fontSize = 12.sp),
-                color = DeckText,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .offset {
-                        IntOffset(
-                            x = sliderBubbleStart(shown, trackWidthPx.toFloat(), BubbleWidth.toPx()).roundToInt(),
-                            y = -BubbleLift.roundToPx(),
-                        )
-                    }
-                    .width(BubbleWidth)
-                    .background(DeckSurfaceRaised, RoundedCornerShape(10.dp))
-                    .padding(vertical = 4.dp),
-            )
+            val bubble = valueLabel
+            if (dragging && bubble != null) {
+                Text(
+                    text = bubble(shown),
+                    style = DeckMonoSmall.copy(fontSize = 12.sp),
+                    color = DeckText,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset {
+                            IntOffset(
+                                x = sliderBubbleStart(shown, trackWidthPx.toFloat(), BubbleWidth.toPx()).roundToInt(),
+                                y = -BubbleLift.roundToPx(),
+                            )
+                        }
+                        .width(BubbleWidth)
+                        .background(DeckSurfaceRaised, RoundedCornerShape(10.dp))
+                        .padding(vertical = 4.dp),
+                )
+            }
         }
     }
 }

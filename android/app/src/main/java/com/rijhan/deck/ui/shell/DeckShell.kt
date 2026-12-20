@@ -124,7 +124,6 @@ fun DeckShell(
     onSelect: (PageConfig) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
-    pageAction: (@Composable () -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val layout = rememberDeckLayout()
@@ -137,13 +136,11 @@ fun DeckShell(
                 onSelect = onSelect,
                 modifier = Modifier.fillMaxHeight(),
             )
-            val stripWidthDp = layout.widthDp - RailWidth.value.toInt()
             Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                 DeckStatusStrip(
                     title = title,
                     connection = connection,
-                    rttMs = rttMs.takeIf { showRtt(stripWidthDp, pageAction != null) },
-                    pageAction = pageAction,
+                    rttMs = rttMs,
                     onOpenSettings = onOpenSettings,
                     height = if (layout.isCompactHeight) {
                         StatusStripCompactHeight
@@ -159,8 +156,7 @@ fun DeckShell(
             DeckHeader(
                 title = title,
                 connection = connection,
-                rttMs = rttMs.takeIf { showRtt(layout.widthDp, pageAction != null) },
-                pageAction = pageAction,
+                rttMs = rttMs,
                 onOpenSettings = onOpenSettings,
             )
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), content = content)
@@ -184,7 +180,6 @@ private fun DeckHeader(
     title: String,
     connection: ConnectionState,
     rttMs: Long?,
-    pageAction: (@Composable () -> Unit)?,
     onOpenSettings: () -> Unit,
 ) {
     Row(
@@ -204,7 +199,6 @@ private fun DeckHeader(
             modifier = Modifier.weight(1f),
         )
         ConnectionStatus(connection = connection, rttMs = rttMs)
-        pageAction?.invoke()
         SettingsGear(onClick = onOpenSettings, size = GearSize)
     }
 }
@@ -214,7 +208,6 @@ private fun DeckStatusStrip(
     title: String,
     connection: ConnectionState,
     rttMs: Long?,
-    pageAction: (@Composable () -> Unit)?,
     onOpenSettings: () -> Unit,
     height: Dp,
 ) {
@@ -235,7 +228,6 @@ private fun DeckStatusStrip(
             modifier = Modifier.weight(1f),
         )
         ConnectionStatus(connection = connection, rttMs = rttMs)
-        pageAction?.invoke()
         SettingsGear(onClick = onOpenSettings, size = GearSizeCompact)
     }
 }
