@@ -280,12 +280,17 @@ Docs only (no code). Files: `README.md`, `docs/{setup,development,security,proto
 - Replace remaining user-facing "Deck Host" and "Open Deck Host" wording in these docs with "Open Deck" (keep file names, paths, `deck-host` binary and package names).
 - No mention of store publishing. No em dashes. No exclamation marks.
 
-### Task 10: Final build and verification
+### Task 10a: Final desktop build and verification (Rust side, runs while Android work continues)
 
-Run in this order and report real output, never edit code except to fix what these runs find (any fix gets its own commit and a re-run of the failed step):
+Run in this order, report real output, and change code only to fix what these runs find (each fix gets its own commit and a re-run of the failed step):
+1. `export PATH="$HOME/.cargo/bin:$PATH"; cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace`, then `cargo check -p deck-host --target x86_64-pc-windows-gnu && cargo check -p deck-desktop --target x86_64-pc-windows-gnu`.
+2. `./scripts/build-desktop.sh --no-smoke`, then `./scripts/verify-linux-matrix.sh` and `./scripts/verify-windows-wine.sh`, `packaging/verify/run-mpris-check.sh`.
+3. Docker Xvfb screenshots of the built AppImage (Connect, Macros wide and narrow, Pages, Settings) saved under `.superpowers/sdd/2026-12-20-open-deck-host-macros/shots/final-*.png`; view each and report problems.
+4. Check the artifacts: AppImage extraction shows the Open Deck icons and `Name=Open Deck`, `desktop-file-validate` passes, the `.deb` contents, sha256 and sizes of every artifact in `dist/`.
+5. Update the verification tables in `docs/compatibility.md` and `README.md` with the new hashes, sizes and results (dated), mark what was not run, and commit with explicit paths.
+Do not install anything on the user's machine and do not touch `~/Applications`, `~/Downloads` or `~/.local/share/deck`. Do not run Gradle or any Android build (another task is using it).
 
-1. `./scripts/check.sh` (Rust and Android tests, clippy, fmt, Windows target checks).
-2. `./scripts/build-desktop.sh --no-smoke`, then `./scripts/verify-linux-matrix.sh` and `./scripts/verify-windows-wine.sh`.
-3. Docker Xvfb screenshots of the desktop window (Connect, Macros wide and narrow, Settings) from the built AppImage, saved under `.superpowers/sdd/2026-12-20-open-deck-host-macros/shots/`.
-4. Update the verification tables in `docs/compatibility.md` and `README.md` with the new hashes and sizes, and commit.
-Do not install anything on the user's machine in this task.
+### Task 10b: Final Android verification
+
+After Task 12 is merged: `./scripts/check.sh` (full Rust and Android tests, clippy, fmt, Windows target checks), then confirm `android/app/build/outputs/apk/debug/app-debug.apk` is fresh and record its size and sha256 in `docs/compatibility.md`.
+
