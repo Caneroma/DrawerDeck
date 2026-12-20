@@ -413,8 +413,8 @@ with more steps. The points that matter:
   script macro, and the scripts are the owner's own code. The trust boundary is the same as for command
   macros, and the owner should give the macro run scope only to devices they trust.
 - **Interpreters.** `sh`, `bash`, `python` (`python3` on Linux), `powershell` (`pwsh` on Linux) are offered
-  where they are installed. `cmd` and `autohotkey` are Windows only. The run is `[interpreter, file]` with no
-  shell in between. A missing interpreter fails the run with "Interpreter not found on this PC".
+  where they are installed. `cmd` and `autohotkey` are Windows only. The run is the interpreter's argv with the script
+  file as an argument, and no shell in between. A missing interpreter fails the run with "Interpreter not found on this PC".
 - **Temp file.** The script is written with create-new (it never overwrites a file) to
   `<temp dir>/<run id>.<extension>`. On Unix the file is owner-only (`0600`). On Windows it lives in the
   per-user temp directory and relies on that directory's permissions, as the rest of the prototype does. The
