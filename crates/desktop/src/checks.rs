@@ -1,5 +1,5 @@
-//! Checks card: runs the host health checks off the UI thread, shows the
-//! results worst first, and drives the Linux mouse and keyboard fix.
+//! Checks state: runs the host health checks off the UI thread, keeps the
+//! latest results for the Checks banner, and drives the Linux mouse and keyboard fix.
 //!
 //! The GUI thread only sends work to background threads and polls
 //! `std::sync::mpsc` channels. Results from a run that started before a
@@ -9,17 +9,13 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use deck_host::health::{
-    FixOutcome, HealthCheck, HealthFix, HealthStatus, SystemProbe, apply_linux_input_fix,
-    run_health_checks,
+    FixOutcome, HealthCheck, HealthStatus, SystemProbe, apply_linux_input_fix, run_health_checks,
 };
-use eframe::egui::{self, Align, Color32, Layout, RichText};
+use eframe::egui::{self, Color32};
 
+use crate::checks_banner::{BannerAction, problems, show as show_banner};
 use crate::host::HostInfo;
-use crate::theme::{self, body, danger, muted, sans_medium, success, warning};
-use crate::widgets::{
-    Tone, card, micro_label, muted_wrapped, pill_button, remaining_column, section_title,
-    status_dot, status_text, well_text_selectable,
-};
+use crate::theme::{danger, muted, success};
 
 const CHECK_INTERVAL: Duration = Duration::from_secs(30);
 /// A run that has not reported after this long is abandoned, so a probe thread
@@ -27,7 +23,6 @@ const CHECK_INTERVAL: Duration = Duration::from_secs(30);
 const STALE_RUN_AFTER: Duration = Duration::from_secs(10);
 const COPIED_FEEDBACK_DURATION: Duration = Duration::from_millis(1500);
 
-const READY_TO_PAIR: &str = "Ready to pair";
 const WAITING_TEXT: &str = "Waiting for permission";
 const RESTARTING_TEXT: &str = "Restarting Open Deck";
 const INPUT_READY_TEXT: &str = "Mouse and keyboard control is ready.";
@@ -46,15 +41,6 @@ pub enum FixState {
     Succeeded,
     Cancelled,
     Failed(String),
-}
-
-/// What a row asked for during one frame.
-#[derive(Debug, Default, PartialEq, Eq)]
-enum RowAction {
-    #[default]
-    None,
-    StartFix,
-    CopyCommand(String),
 }
 
 pub struct ChecksCard {
@@ -212,46 +198,27 @@ impl ChecksCard {
         }
     }
 
-    /// Draws the card. Nothing is drawn until the first results arrive.
-    pub fn show(&mut self, ui: &mut egui::Ui, can_act: bool) {
-        let Some(checks) = self.results.clone() else {
+    /// True when a finished check run has a problem that needs action.
+    pub fn needs_attention(&self) -> bool {
+        self.results.as_ref().is_some_and(|checks| !all_ok(checks))
+    }
+
+    /// Draws the Checks banner when something needs action. Nothing is drawn
+    /// while every check passes or before the first run finishes.
+    pub fn show(&mut self, ui: &mut egui::Ui, loopback: bool) {
+        let Some(checks) = self.results.as_ref() else {
             return;
         };
+        let found = problems(checks, loopback);
+        if found.is_empty() {
+            return;
+        }
         let copied = copy_feedback_active(self.copied_at, Instant::now());
-        let fix = self.fix.clone();
-        let mut action = RowAction::None;
-
-        card().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            if all_ok(&checks) {
-                ready_line(ui, &fix);
-                return;
-            }
-            ui.horizontal(|ui| {
-                section_title(ui, "Checks");
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    micro_label(
-                        ui,
-                        summary_label(&checks),
-                        status_color(worst_status(&checks)),
-                    );
-                });
-            });
-            for check in ordered_by_severity(&checks) {
-                ui.add_space(10.0);
-                ui.separator();
-                ui.add_space(10.0);
-                let row = check_row(ui, &check, &fix, can_act, copied);
-                if row != RowAction::None {
-                    action = row;
-                }
-            }
-        });
-
-        match action {
-            RowAction::None => {}
-            RowAction::StartFix => self.start_fix(ui.ctx()),
-            RowAction::CopyCommand(command) => {
+        let fix_text = fix_status_text(&self.fix);
+        match show_banner(ui, &found, fix_text, copied) {
+            None => {}
+            Some(BannerAction::StartFix) => self.start_fix(ui.ctx()),
+            Some(BannerAction::CopyCommand(command)) => {
                 ui.ctx().copy_text(command);
                 self.copied_at = Some(Instant::now());
             }
@@ -259,136 +226,15 @@ impl ChecksCard {
     }
 }
 
-fn ready_line(ui: &mut egui::Ui, fix: &FixState) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 10.0;
-        status_dot(ui, success(), 4.0);
-        ui.label(RichText::new(READY_TO_PAIR).size(15.0).color(theme::text()));
-    });
-    if *fix == FixState::Succeeded {
-        ui.add_space(4.0);
-        muted_wrapped(ui, INPUT_READY_TEXT);
-    }
-}
-
-fn check_row(
-    ui: &mut egui::Ui,
-    check: &HealthCheck,
-    fix: &FixState,
-    can_act: bool,
-    copied: bool,
-) -> RowAction {
-    let mut action = RowAction::None;
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 12.0;
-        ui.vertical(|ui| {
-            ui.add_space(6.0);
-            status_dot(ui, status_color(check.status), 4.0);
-        });
-        remaining_column(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 4.0;
-            ui.label(
-                RichText::new(&check.title)
-                    .font(sans_medium(15.0))
-                    .color(theme::text()),
-            );
-            ui.add(
-                egui::Label::new(
-                    RichText::new(row_detail(&check.detail))
-                        .size(13.0)
-                        .color(muted()),
-                )
-                .wrap(),
-            );
-            match &check.fix {
-                Some(HealthFix::CopyCommand(command)) => {
-                    ui.add_space(4.0);
-                    well_text_selectable(ui, command, body());
-                    ui.add_space(4.0);
-                    let label = if copied { "Copied" } else { "Copy command" };
-                    if pill_button(ui, label, Tone::Quiet, egui::vec2(160.0, 38.0)).clicked() {
-                        action = RowAction::CopyCommand(command.clone());
-                    }
-                }
-                Some(HealthFix::EnableLinuxInput) => {
-                    ui.add_space(4.0);
-                    action = fix_controls(ui, fix, can_act);
-                }
-                None => {}
-            }
-        });
-    });
-    action
-}
-
-fn fix_controls(ui: &mut egui::Ui, fix: &FixState, can_act: bool) -> RowAction {
-    let mut action = RowAction::None;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 12.0;
-        if can_act
-            && can_start_fix(fix)
-            && pill_button(ui, "Fix", Tone::Primary, egui::vec2(104.0, 40.0)).clicked()
-        {
-            action = RowAction::StartFix;
-        }
-        if let Some((text, color)) = fix_status_text(fix) {
-            status_text(ui, &text, color);
-        }
-    });
-    action
-}
-
 /// Severity rank used for ordering: higher is worse.
-pub fn severity_rank(status: HealthStatus) -> u8 {
-    match status {
-        HealthStatus::Ok => 0,
-        HealthStatus::Warn => 1,
-        HealthStatus::Action => 2,
-    }
-}
-
 /// Copies of `checks` with the worst status first. Equal severities keep
 /// their original order.
-pub fn ordered_by_severity(checks: &[HealthCheck]) -> Vec<HealthCheck> {
-    let mut ordered = checks.to_vec();
-    ordered.sort_by_key(|check| std::cmp::Reverse(severity_rank(check.status)));
-    ordered
-}
-
-pub fn worst_status(checks: &[HealthCheck]) -> HealthStatus {
-    checks
-        .iter()
-        .map(|check| check.status)
-        .max_by_key(|status| severity_rank(*status))
-        .unwrap_or(HealthStatus::Ok)
-}
-
 pub fn all_ok(checks: &[HealthCheck]) -> bool {
     checks.iter().all(|check| check.status == HealthStatus::Ok)
 }
 
-pub fn summary_label(checks: &[HealthCheck]) -> &'static str {
-    match worst_status(checks) {
-        HealthStatus::Action => "NEEDS ACTION",
-        HealthStatus::Warn => "NEEDS ATTENTION",
-        HealthStatus::Ok => "READY",
-    }
-}
-
-pub fn status_color(status: HealthStatus) -> Color32 {
-    match status {
-        HealthStatus::Ok => success(),
-        HealthStatus::Warn => warning(),
-        HealthStatus::Action => danger(),
-    }
-}
-
 /// Detail text on one row, with runs of whitespace (including line breaks)
 /// collapsed to single spaces.
-pub fn row_detail(detail: &str) -> String {
-    detail.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 /// True when the input check passes, which is what the fix is for.
 pub fn input_ready(checks: &[HealthCheck]) -> bool {
     checks
@@ -447,58 +293,6 @@ mod tests {
             detail: detail.to_string(),
             fix: None,
         }
-    }
-
-    #[test]
-    fn rows_are_ordered_worst_first_and_keep_equal_severities_in_order() {
-        let checks = vec![
-            check("network", HealthStatus::Ok, ""),
-            check("input", HealthStatus::Action, ""),
-            check("firewall", HealthStatus::Warn, ""),
-            check("extra", HealthStatus::Warn, ""),
-        ];
-        let ids: Vec<&str> = ordered_by_severity(&checks)
-            .iter()
-            .map(|check| check.id)
-            .collect();
-        assert_eq!(ids, ["input", "firewall", "extra", "network"]);
-    }
-
-    #[test]
-    fn worst_status_and_summary_follow_the_worst_row() {
-        let ok = [check("a", HealthStatus::Ok, "")];
-        let warn = [
-            check("a", HealthStatus::Ok, ""),
-            check("b", HealthStatus::Warn, ""),
-        ];
-        let action = [
-            check("a", HealthStatus::Warn, ""),
-            check("b", HealthStatus::Action, ""),
-        ];
-        assert!(all_ok(&ok));
-        assert!(!all_ok(&warn));
-        assert_eq!(worst_status(&ok), HealthStatus::Ok);
-        assert_eq!(worst_status(&warn), HealthStatus::Warn);
-        assert_eq!(worst_status(&action), HealthStatus::Action);
-        assert_eq!(summary_label(&warn), "NEEDS ATTENTION");
-        assert_eq!(summary_label(&action), "NEEDS ACTION");
-        assert_eq!(summary_label(&ok), "READY");
-    }
-
-    #[test]
-    fn status_colours_map_to_the_semantic_palette() {
-        assert_eq!(status_color(HealthStatus::Ok), success());
-        assert_eq!(status_color(HealthStatus::Warn), warning());
-        assert_eq!(status_color(HealthStatus::Action), danger());
-    }
-
-    #[test]
-    fn row_detail_collapses_whitespace_and_line_breaks() {
-        assert_eq!(
-            row_detail("  Run this command\n once   in a terminal.  "),
-            "Run this command once in a terminal."
-        );
-        assert_eq!(row_detail(""), "");
     }
 
     #[test]

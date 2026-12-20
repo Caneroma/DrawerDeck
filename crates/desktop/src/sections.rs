@@ -1,10 +1,10 @@
-//! The sections of the running window and their switcher. To add a section,
-//! add a variant, one entry in `SECTIONS`, and its label, id and shortcut. The
-//! switcher, the Ctrl+number shortcuts and the remembered choice follow from the list.
+//! The sections of the running window. To add a section, add a variant, one
+//! entry in `SECTIONS`, and its label, id, header and shortcut. The sidebar,
+//! the Ctrl+number shortcuts and the remembered choice follow from the list.
 
-use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
+use eframe::egui::{Key, KeyboardShortcut, Modifiers};
 
-use crate::segmented::segmented;
+use crate::pages_layout::INTRO;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
@@ -31,6 +31,37 @@ impl Section {
         }
     }
 
+    /// The large heading at the top of the section.
+    pub fn title(self) -> &'static str {
+        match self {
+            Section::Connect => "Connect a phone",
+            Section::Macros => "Macros",
+            Section::Pages => "Pages",
+            Section::Settings => "Settings",
+        }
+    }
+
+    /// The one plain sentence under the heading.
+    pub fn sentence(self) -> &'static str {
+        match self {
+            Section::Connect => "Scan this code with the Open Deck app on your phone.",
+            Section::Macros => {
+                "The buttons your phones show. A change reaches every connected phone at once."
+            }
+            Section::Pages => INTRO,
+            Section::Settings => "How Open Deck starts, looks and connects on this PC.",
+        }
+    }
+
+    /// The hint shown on a sidebar button when only its icon is visible.
+    pub fn tooltip(self) -> String {
+        let number = SECTIONS
+            .iter()
+            .position(|s| *s == self)
+            .map_or(0, |i| i + 1);
+        format!("{} (Ctrl+{number})", self.label())
+    }
+
     /// The name stored in `desktop.json`.
     pub fn id(self) -> &'static str {
         match self {
@@ -46,7 +77,7 @@ impl Section {
     }
 
     /// The Ctrl+number shortcut for this section. The numbers follow the
-    /// switcher order, so the shortcut for a segment is its position in the row.
+    /// sidebar order, so the shortcut for a section is its position in the list.
     pub fn shortcut_key(self) -> Option<Key> {
         match self {
             Section::Connect => Some(Key::Num1),
@@ -55,17 +86,6 @@ impl Section {
             Section::Settings => Some(Key::Num4),
         }
     }
-}
-
-/// Segmented control with one segment per section. Returns the section the
-/// person picked this frame, if any.
-pub fn switcher(ui: &mut egui::Ui, current: Section) -> Option<Section> {
-    let labels: Vec<&str> = SECTIONS.iter().map(|section| section.label()).collect();
-    let selected = SECTIONS
-        .iter()
-        .position(|section| *section == current)
-        .unwrap_or(0);
-    segmented(ui, &labels, selected).map(|index| SECTIONS[index])
 }
 
 /// Consumes the first Ctrl+number shortcut pressed this frame and returns its section.
@@ -92,7 +112,7 @@ mod tests {
     }
 
     #[test]
-    fn shortcuts_follow_switcher_order_connect_macros_pages_settings() {
+    fn shortcuts_follow_sidebar_order_connect_macros_pages_settings() {
         let keys: Vec<Option<Key>> = SECTIONS
             .iter()
             .map(|section| section.shortcut_key())
@@ -121,7 +141,22 @@ mod tests {
     }
 
     #[test]
-    fn labels_are_plain_and_in_switcher_order() {
+    fn tooltips_name_the_section_and_its_shortcut() {
+        assert_eq!(Section::Connect.tooltip(), "Connect (Ctrl+1)");
+        assert_eq!(Section::Settings.tooltip(), "Settings (Ctrl+4)");
+    }
+
+    #[test]
+    fn sentences_are_plain_and_end_with_a_full_stop() {
+        for section in SECTIONS {
+            let text = section.sentence();
+            assert!(text.ends_with('.'), "{text}");
+            assert!(!text.contains('!') && !text.contains('—'), "{text}");
+        }
+    }
+
+    #[test]
+    fn labels_are_plain_and_in_sidebar_order() {
         let labels: Vec<&str> = SECTIONS.iter().map(|section| section.label()).collect();
         assert_eq!(labels, ["Connect", "Macros", "Pages", "Settings"]);
     }

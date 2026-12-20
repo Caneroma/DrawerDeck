@@ -2,14 +2,14 @@
 
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontFamily, FontId, Margin, Rect, RichText, Sense, Stroke,
-    StrokeKind, Vec2, vec2,
+    StrokeKind, Vec2, pos2, vec2,
 };
 
 use crate::theme::{
     self, BRAND_MARK_RGBA, BRAND_MARK_SIZE, CARD_RADIUS, WELL_RADIUS, accent, accent_hover,
-    accent_pressed, amber_edge, amber_wash, body, danger, danger_edge, danger_wash,
-    danger_wash_hover, display_medium, highest, line, line_strong, mono_medium, muted, on_accent,
-    outline, pressed_fill, raised, surface, warning, well,
+    accent_pressed, body, danger, danger_edge, danger_wash, danger_wash_hover, display,
+    display_medium, highest, line, line_strong, mono_medium, muted, on_accent, outline,
+    pressed_fill, raised, surface, well,
 };
 
 /// Card surface with a hairline border, used for every section of the window.
@@ -21,45 +21,11 @@ pub fn card() -> egui::Frame {
         .inner_margin(Margin::same(20))
 }
 
-pub fn status_dot(ui: &mut egui::Ui, color: Color32, radius: f32) {
+pub fn status_dot(ui: &mut egui::Ui, color: Color32, radius: f32) -> egui::Response {
     let extent = radius * 2.0 + 4.0;
-    let (rect, _) = ui.allocate_exact_size(vec2(extent, extent), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(vec2(extent, extent), Sense::hover());
     ui.painter().circle_filled(rect.center(), radius, color);
-}
-
-pub fn status_pill(ui: &mut egui::Ui, label: &str, dot: Color32, text: Color32) {
-    egui::Frame::NONE
-        .fill(raised())
-        .stroke(Stroke::new(1.0, line()))
-        .corner_radius(CornerRadius::same(13))
-        .inner_margin(Margin::symmetric(12, 5))
-        .show(ui, |ui| {
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                status_dot(ui, dot, 3.5);
-                ui.label(RichText::new(label).size(13.0).color(text));
-            });
-        });
-}
-
-pub fn mode_chip(ui: &mut egui::Ui, text: &str, dot: Color32) {
-    egui::Frame::NONE
-        .fill(well())
-        .stroke(Stroke::new(1.0, line()))
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::symmetric(10, 5))
-        .show(ui, |ui| {
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                ui.vertical(|ui| {
-                    ui.add_space(5.0);
-                    status_dot(ui, dot, 3.0);
-                });
-                remaining_column(ui, |ui| {
-                    ui.add(egui::Label::new(RichText::new(text).size(12.5).color(body())).wrap());
-                });
-            });
-        });
+    response
 }
 
 pub fn section_title(ui: &mut egui::Ui, text: &str) {
@@ -70,7 +36,23 @@ pub fn section_title(ui: &mut egui::Ui, text: &str) {
     );
 }
 
-/// Small uppercase-style label in the monospace face, for metadata and tags.
+/// The header of a section: a large display title, tightly tracked, and one
+/// plain sentence under it.
+pub fn page_header(ui: &mut egui::Ui, title: &str, sentence: &str) {
+    ui.add(
+        egui::Label::new(
+            RichText::new(title)
+                .font(display(30.0))
+                .extra_letter_spacing(-0.6)
+                .color(theme::text()),
+        )
+        .wrap(),
+    );
+    ui.add_space(4.0);
+    ui.add(egui::Label::new(RichText::new(sentence).size(14.0).color(muted())).wrap());
+}
+
+/// Small label in the monospace face, for metadata and tags. in the monospace face, for metadata and tags.
 pub fn micro_label(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Response {
     ui.label(
         RichText::new(text)
@@ -80,18 +62,13 @@ pub fn micro_label(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Respo
     )
 }
 
+/// A count shown as plain muted figures beside a heading. Not a pill.
 pub fn count_badge(ui: &mut egui::Ui, count: usize) {
-    egui::Frame::NONE
-        .fill(raised())
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::symmetric(7, 2))
-        .show(ui, |ui| {
-            ui.label(
-                RichText::new(count.to_string())
-                    .font(mono_medium(11.0))
-                    .color(muted()),
-            );
-        });
+    ui.label(
+        RichText::new(count.to_string())
+            .font(mono_medium(12.0))
+            .color(muted()),
+    );
 }
 
 pub fn mono(text: &str, size: f32, color: Color32) -> RichText {
@@ -130,7 +107,7 @@ pub fn detail_row(ui: &mut egui::Ui, label: &str, add_value: impl FnOnce(&mut eg
             egui::Layout::top_down(egui::Align::LEFT),
             |ui| {
                 ui.add_space(2.0);
-                ui.label(mono(label, 11.0, muted()));
+                ui.label(RichText::new(label).size(13.0).color(muted()));
             },
         );
         remaining_column(ui, add_value);
@@ -163,45 +140,6 @@ pub fn step_row(ui: &mut egui::Ui, number: u32, text: &str) {
     });
 }
 
-pub fn loopback_banner(ui: &mut egui::Ui) {
-    egui::Frame::NONE
-        .fill(amber_wash())
-        .stroke(Stroke::new(1.0, amber_edge()))
-        .corner_radius(CornerRadius::same(WELL_RADIUS))
-        .inner_margin(Margin::symmetric(14, 12))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                ui.vertical(|ui| {
-                    ui.add_space(5.0);
-                    status_dot(ui, warning(), 3.5);
-                });
-                remaining_column(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 3.0;
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new("Loopback only. Real phones can't reach this PC.")
-                                .size(13.5)
-                                .color(warning()),
-                        )
-                        .wrap(),
-                    );
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(
-                                "Set bind = \"0.0.0.0:47653\" in config.toml (or launch with --bind 0.0.0.0:47653), then restart Open Deck.",
-                            )
-                            .size(12.5)
-                            .color(body()),
-                        )
-                        .wrap(),
-                    );
-                });
-            });
-        });
-}
-
 /// Selectable monospace text on the darker well, for links and commands.
 pub fn well_text_selectable(ui: &mut egui::Ui, text: &str, color: Color32) {
     egui::Frame::NONE
@@ -231,25 +169,25 @@ pub fn well_text(ui: &mut egui::Ui, text: &str, color: Color32) {
         });
 }
 
-/// Uploads the Open Deck mark once as an egui texture for the header.
+/// Uploads the Open Deck mark once as an egui texture for the sidebar.
 pub fn load_brand_mark(ctx: &egui::Context) -> egui::TextureHandle {
     let size = BRAND_MARK_SIZE as usize;
     let image = egui::ColorImage::from_rgba_unmultiplied([size, size], BRAND_MARK_RGBA);
     ctx.load_texture("open-deck-mark", image, egui::TextureOptions::LINEAR)
 }
 
-/// Draws the Open Deck mark at header size. The mark is its own tile, so it
+/// Draws the Open Deck mark at sidebar size. The mark is its own tile, so it
 /// has no card behind it and keeps its colours in every theme.
 pub fn brand_mark(ui: &mut egui::Ui, mark: &egui::TextureHandle) {
     ui.add(egui::Image::new(mark).fit_to_exact_size(vec2(40.0, 40.0)));
 }
 
-/// Visual weight of a pill button.
+/// Visual weight of a button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
     /// Lime fill with ink text: the one "act here" action in a view.
     Primary,
-    /// Outlined and quiet: secondary actions.
+    /// Raised keycap with an outline: secondary actions.
     Quiet,
     /// Outlined in red: refusing or stopping something.
     Danger,
@@ -257,22 +195,42 @@ pub enum Tone {
     QuietDanger,
 }
 
-/// Corner radius of the quiet tones. The other tones are pills.
-const QUIET_RADIUS: u8 = 12;
-const QUIET_MIN_HEIGHT: f32 = 32.0;
+/// Corner radius of every button and keycap.
+const BUTTON_RADIUS: u8 = 12;
+const BUTTON_MIN_HEIGHT: f32 = 36.0;
 const DISABLED_ALPHA: f32 = 0.45;
+/// How far a raised face sits above its shadow.
+const KEYCAP_DEPTH: f32 = 2.0;
 
-/// Pill button with instant press feedback (scale 0.97 while the pointer is
-/// down, no bounce) and a lime focus ring for keyboard use. The quiet tones
-/// are rounded rectangles with an outline, at least 32 px tall. A disabled
+/// A raised keycap face: a soft shadow under it, a 1 px lighter edge along the
+/// top, and the fill. While pressed the face sits down on its shadow.
+pub fn keycap(painter: &egui::Painter, rect: Rect, radius: u8, fill: Color32, pressed: bool) {
+    let corner = CornerRadius::same(radius);
+    if pressed {
+        painter.rect_filled(rect.translate(vec2(0.0, 1.0)), corner, fill);
+        return;
+    }
+    painter.rect_filled(
+        rect.translate(vec2(0.0, KEYCAP_DEPTH)),
+        corner,
+        Color32::from_black_alpha(120),
+    );
+    painter.rect_filled(rect, corner, fill);
+    let inset = f32::from(radius) * 0.6;
+    painter.line_segment(
+        [
+            pos2(rect.left() + inset, rect.top() + 0.5),
+            pos2(rect.right() - inset, rect.top() + 0.5),
+        ],
+        Stroke::new(1.0, Color32::from_white_alpha(22)),
+    );
+}
+
+/// Button with instant press feedback (scale 0.97 while the pointer is down),
+/// raised keycap faces and a cream focus ring for keyboard use. A disabled
 /// button is drawn at 45 percent alpha and takes no input.
 pub fn pill_button(ui: &mut egui::Ui, label: &str, tone: Tone, size: Vec2) -> egui::Response {
-    let quiet = matches!(tone, Tone::Quiet | Tone::QuietDanger);
-    let size = if quiet {
-        vec2(size.x, size.y.max(QUIET_MIN_HEIGHT))
-    } else {
-        size
-    };
+    let size = vec2(size.x, size.y.max(BUTTON_MIN_HEIGHT));
     let enabled = ui.is_enabled();
     let sense = if enabled {
         Sense::click()
@@ -290,20 +248,12 @@ pub fn pill_button(ui: &mut egui::Ui, label: &str, tone: Tone, size: Vec2) -> eg
     };
     let scale = if pressed { 0.97 } else { 1.0 };
     let drawn = Rect::from_center_size(rect.center(), rect.size() * scale);
-    let (radius, ring_radius) = if quiet {
-        (QUIET_RADIUS, QUIET_RADIUS + 3)
-    } else {
-        (
-            (drawn.height() * 0.5).round() as u8,
-            (rect.height() * 0.5 + 3.0).round() as u8,
-        )
-    };
     let painter = ui.painter();
-    painter.rect_filled(drawn, CornerRadius::same(radius), fill);
+    keycap(painter, drawn, BUTTON_RADIUS, fill, pressed);
     if let Some(edge) = edge {
         painter.rect_stroke(
             drawn,
-            CornerRadius::same(radius),
+            CornerRadius::same(BUTTON_RADIUS),
             Stroke::new(1.0, edge),
             StrokeKind::Inside,
         );
@@ -315,11 +265,11 @@ pub fn pill_button(ui: &mut egui::Ui, label: &str, tone: Tone, size: Vec2) -> eg
         crate::theme::display_medium(15.0),
         label_color,
     );
-    if response.has_focus() {
+    if enabled && response.has_focus() {
         painter.rect_stroke(
             rect.expand(3.0),
-            CornerRadius::same(ring_radius),
-            Stroke::new(1.5, accent()),
+            CornerRadius::same(BUTTON_RADIUS + 3),
+            Stroke::new(1.5, theme::text()),
             StrokeKind::Outside,
         );
     }

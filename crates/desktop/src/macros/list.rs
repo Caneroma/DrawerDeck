@@ -145,7 +145,11 @@ fn empty_state(ui: &mut egui::Ui, script_presets: &[ScriptPreset]) -> Option<Lis
         .wrap(),
     );
     ui.add_space(12.0);
-    micro_label(ui, "START FROM A PRESET", muted());
+    ui.label(
+        egui::RichText::new("Start from a preset")
+            .size(13.0)
+            .color(muted()),
+    );
     ui.add_space(6.0);
     for preset in PRESETS {
         if preset_row(ui, preset.icon, preset.title, kind_word(preset.action)) {
@@ -215,7 +219,7 @@ fn groups(ui: &mut egui::Ui, inputs: &ListInputs<'_>) -> Option<ListAction> {
     let mut action = None;
     let total = inputs.macros.len();
     for (name, members) in grouped(inputs.macros) {
-        micro_label(ui, &name.to_uppercase(), muted());
+        ui.label(egui::RichText::new(name.as_str()).size(13.0).color(muted()));
         ui.add_space(4.0);
         for definition in members {
             let index = inputs

@@ -4,7 +4,7 @@
 
 use deck_protocol::Scope;
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, Layout, Margin, Rect, RichText, Sense, Stroke, pos2, vec2,
+    self, Align, Color32, CornerRadius, Margin, Rect, RichText, Sense, Stroke, pos2, vec2,
 };
 
 use crate::helpers::{
@@ -16,8 +16,8 @@ use crate::theme::{
     self, amber_edge, amber_wash, body, danger, display, muted, sans_medium, warning, well,
 };
 use crate::widgets::{
-    Tone, card, detail_row, loopback_banner, micro_label, muted_wrapped, pill_button,
-    remaining_column, section_title, status_dot, step_row, well_text, well_text_selectable,
+    Tone, card, detail_row, muted_wrapped, pill_button, remaining_column, section_title,
+    status_dot, step_row, well_text, well_text_selectable,
 };
 
 /// Pairing card height that is not the QR: card padding, heading and the
@@ -102,30 +102,12 @@ pub fn pairing_card(
 
     card().show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
-            section_title(ui, "Pair a phone");
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(
-                    RichText::new(format!("Code refreshes every {}s", info.refresh_secs))
-                        .size(12.0)
-                        .color(muted()),
-                );
-            });
-        });
-
-        if info.bind_is_loopback {
-            loopback_banner(ui);
-        } else if !info.dev {
-            muted_wrapped(
-                ui,
-                &format!(
-                    "Use the same Wi-Fi/LAN as your phone. Allow TCP {} on private networks if your firewall asks.",
-                    info.port
-                ),
-            );
+        section_title(ui, "Pair a phone");
+        if !info.dev && !info.bind_is_loopback {
+            ui.add_space(4.0);
+            muted_wrapped(ui, "Your phone needs to be on the same Wi-Fi as this PC.");
         }
-
-        ui.add_space(6.0);
+        ui.add_space(12.0);
         match (layout, matrix) {
             (PairingLayout::Wide { viewport_height }, Ok(matrix))
                 if qr_beside_steps(ui.available_width()) =>
@@ -229,7 +211,7 @@ fn steps_and_link(
     ui.add_space(10.0);
     ui.horizontal(|ui| {
         let label = if copied { "Copied" } else { "Copy link" };
-        if pill_button(ui, label, Tone::Primary, vec2(136.0, 40.0)).clicked() {
+        if pill_button(ui, label, Tone::Quiet, vec2(136.0, 40.0)).clicked() {
             copy_clicked = Some(LinkCopy::Phone);
         }
         if browser_url.is_some()
@@ -237,20 +219,13 @@ fn steps_and_link(
         {
             copy_clicked = Some(LinkCopy::Browser);
         }
-        if copied {
-            ui.label(
-                RichText::new("Pairing link copied to clipboard")
-                    .size(12.5)
-                    .color(muted()),
-            );
-        }
     });
     ui.add_space(4.0);
     muted_wrapped(
         ui,
         &format!(
-            "A fresh code appears automatically every {} seconds (each code is valid for {} seconds). Each code is single-use.",
-            info.refresh_secs, info.ttl_secs
+            "A new code appears on its own. Each code works once and expires after {} seconds.",
+            info.ttl_secs
         ),
     );
     copy_clicked
@@ -273,22 +248,10 @@ fn approval_card(
     let response = egui::Frame::NONE
         .fill(amber_wash())
         .stroke(Stroke::new(1.5, warning()))
-        .corner_radius(CornerRadius::same(18))
+        .corner_radius(CornerRadius::same(theme::CARD_RADIUS))
         .inner_margin(Margin::same(20))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                status_dot(ui, warning(), 4.0);
-                micro_label(ui, "PAIRING REQUEST", warning());
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(
-                        RichText::new("Waiting for your decision")
-                            .size(12.5)
-                            .color(warning()),
-                    );
-                });
-            });
-            ui.add_space(4.0);
             let (title, caution) = approval_wording(approval.browser);
             ui.add(
                 egui::Label::new(

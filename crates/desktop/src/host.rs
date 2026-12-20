@@ -36,7 +36,7 @@ use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
 use crate::helpers::{
-    advertised_addresses, display_address, display_device_name, mode_label, refresh_interval,
+    advertised_addresses, display_address, display_device_name, refresh_interval,
 };
 
 /// Loopback default bind used by `--dev` when the config keeps the stock bind.
@@ -57,13 +57,9 @@ pub struct LaunchConfig {
 #[derive(Debug, Clone)]
 pub struct HostInfo {
     pub host_name: String,
-    pub host_id: String,
-    pub fingerprint: String,
     pub addresses: Vec<String>,
     pub data_dir: String,
-    pub mode_label: String,
     pub ttl_secs: u64,
-    pub refresh_secs: u64,
     pub initial_uri: String,
     /// `https://<address>/#pair=<token>` for browsers, when an address is advertised.
     pub initial_browser_url: Option<String>,
@@ -283,6 +279,8 @@ async fn run_host(
 
     let dev = launch.dev || config.host.dev;
     config.host.dev = dev;
+    // The window's browser switch is the setting in force for this start.
+    crate::settings::apply_web_switch(&crate::settings::load(&data_dir), &mut config);
     let bind = match launch.bind.as_deref().map(str::trim) {
         Some(bind) if !bind.is_empty() => bind.to_string(),
         _ if dev && config.host.bind == DEFAULT_BIND => DEV_BIND.to_string(),
@@ -404,13 +402,9 @@ async fn run_host(
     let interval = refresh_interval(ttl_secs);
     let info = HostInfo {
         host_name: identity.host_name.clone(),
-        host_id: identity.host_id.clone(),
-        fingerprint: fingerprint.clone(),
         addresses: addresses.clone(),
         data_dir: data_dir.display().to_string(),
-        mode_label: mode_label(dev).to_string(),
         ttl_secs,
-        refresh_secs: interval.as_secs(),
         initial_uri,
         initial_browser_url,
         bind: local_addr,
@@ -627,11 +621,7 @@ mod tests {
         assert!(info.dev);
         assert!(info.initial_uri.starts_with("deck://pair?v=1"));
         assert!(info.initial_uri.contains("addr=127.0.0.1%3A"));
-        assert_eq!(info.mode_label, mode_label(true));
         assert_eq!(info.ttl_secs, 300);
-        assert_eq!(info.refresh_secs, 240);
-        assert_eq!(info.fingerprint.len(), 64);
-        assert_eq!(info.host_id.len(), 36);
         assert_eq!(info.data_dir, dir.path().display().to_string());
         assert!(dir.path().join("config.toml").exists());
         assert!(dir.path().join("macros.toml").exists());

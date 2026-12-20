@@ -23,7 +23,7 @@ pub fn script_fields(
     let interpreter_error = error_for(errors, Field::Interpreter);
     let script_error = error_for(errors, Field::Script);
 
-    field_label(ui, "INTERPRETER");
+    field_label(ui, "Interpreter");
     changed |= interpreter_dropdown(ui, form, available);
     error_line(ui, interpreter_error);
     if let Some(note) = interpreter_note(form.interpreter, available) {
@@ -32,7 +32,7 @@ pub fn script_fields(
     }
 
     ui.add_space(14.0);
-    field_label(ui, "SCRIPT");
+    field_label(ui, "Script");
     well_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
         let response = ui.add(

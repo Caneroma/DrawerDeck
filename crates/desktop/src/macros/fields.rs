@@ -10,16 +10,16 @@ use super::layout::icon_columns;
 use super::model::{MAX_ICON_CHARS, SWATCHES, parse_hex};
 use super::presets::ICON_ROWS;
 use crate::theme::{self, accent, danger, line, muted};
-use crate::widgets::{micro_label, mono};
+use crate::widgets::mono;
 
 const NEW_GROUP_CHOICE: &str = "New group...";
 const NO_GROUP_TEXT: &str = "No group";
 const SWATCH_SIZE: f32 = 26.0;
 const ICON_CELL: f32 = 40.0;
 
-/// Label above a field, in the monospace metadata style.
+/// Label above a field: sentence case, in the sans face.
 pub fn field_label(ui: &mut egui::Ui, text: &str) {
-    micro_label(ui, text, muted());
+    ui.label(egui::RichText::new(text).size(13.0).color(muted()));
     ui.add_space(4.0);
 }
 
@@ -126,7 +126,11 @@ pub fn icon_field(ui: &mut egui::Ui, icon: &mut String) -> bool {
         ui.add_space(8.0);
         ui.vertical(|ui| {
             ui.add_space(2.0);
-            micro_label(ui, "OR TYPE A SYMBOL", muted());
+            ui.label(
+                egui::RichText::new("Or type a symbol")
+                    .size(13.0)
+                    .color(muted()),
+            );
             ui.add_space(4.0);
             let response = ui.add(
                 TextEdit::singleline(icon)
@@ -201,7 +205,7 @@ pub fn toggle(ui: &mut egui::Ui, label: &str, detail: &str, value: &mut bool) ->
             ui.label(RichText::new(detail).size(12.5).color(muted()));
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if crate::settings_card::switch(ui, label, value) {
+            if crate::switch::switch(ui, label, value) {
                 changed = true;
             }
         });

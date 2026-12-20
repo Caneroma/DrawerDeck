@@ -123,15 +123,6 @@ pub fn approval_wording(browser: bool) -> (&'static str, &'static str) {
     }
 }
 
-/// Mode chip text, matching the CLI panel wording.
-pub fn mode_label(dev: bool) -> &'static str {
-    if dev {
-        "Development: simulated usage, sensors, and input"
-    } else {
-        "Live: real providers and PC sensors"
-    }
-}
-
 /// How often the pairing token rotates and the window QR refreshes.
 pub fn refresh_interval(ttl_secs: u64) -> Duration {
     Duration::from_secs(ttl_secs.saturating_sub(60).max(30))
@@ -485,15 +476,6 @@ mod tests {
         let address = display_address(Some(&"1".repeat(200)));
         assert_eq!(address.chars().count(), APPROVAL_ADDRESS_MAX_CHARS);
         assert!(address.ends_with("..."));
-    }
-
-    #[test]
-    fn mode_labels_distinguish_live_and_development() {
-        assert_eq!(mode_label(false), "Live: real providers and PC sensors");
-        assert_eq!(
-            mode_label(true),
-            "Development: simulated usage, sensors, and input"
-        );
     }
 
     #[test]

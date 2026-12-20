@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use deck_host::config::HostConfig;
+
 use crate::palettes::{self, DEFAULT_ID};
 
 pub const SETTINGS_FILE_NAME: &str = "desktop.json";
@@ -27,6 +29,9 @@ pub struct DesktopSettings {
     pub theme_id: String,
     /// Id of the section the window last showed. Unknown ids are mapped by the window.
     pub last_section: String,
+    /// Whether browsers may open the web app on this PC. The host reads it when
+    /// it starts, so a change applies the next time Open Deck starts.
+    pub web_enabled: bool,
 }
 
 impl Default for DesktopSettings {
@@ -36,6 +41,7 @@ impl Default for DesktopSettings {
             start_at_login: false,
             theme_id: DEFAULT_ID.to_string(),
             last_section: DEFAULT_SECTION.to_string(),
+            web_enabled: true,
         }
     }
 }
@@ -70,7 +76,14 @@ pub fn load(data_dir: &Path) -> DesktopSettings {
             .and_then(Value::as_str)
             .unwrap_or(DEFAULT_SECTION)
             .to_string(),
+        web_enabled: flag("web_enabled", defaults.web_enabled),
     }
+}
+
+/// Puts the browser switch into the host configuration the host is built from.
+/// Called on every start, so the setting in `desktop.json` is the one in force.
+pub fn apply_web_switch(settings: &DesktopSettings, config: &mut HostConfig) {
+    config.web.enabled = settings.web_enabled;
 }
 
 /// Write the settings atomically. The file is owner-only on Unix.
@@ -81,6 +94,7 @@ pub fn save(data_dir: &Path, settings: &DesktopSettings) -> Result<(), String> {
         "start_at_login": settings.start_at_login,
         "theme_id": settings.theme_id,
         "last_section": settings.last_section,
+        "web_enabled": settings.web_enabled,
     });
     let text = serde_json::to_string_pretty(&document)
         .map_err(|error| format!("couldn't encode {SETTINGS_FILE_NAME}: {error}"))?;
@@ -134,10 +148,39 @@ mod tests {
             start_at_login: true,
             theme_id: "nord".to_string(),
             last_section: "macros".to_string(),
+            web_enabled: false,
         };
         save(dir.path(), &settings).expect("save");
         assert_eq!(load(dir.path()), settings);
         assert!(!dir.path().join("desktop.json.tmp").exists());
+    }
+
+    #[test]
+    fn browsers_are_allowed_by_default_and_a_file_without_the_key_keeps_that() {
+        assert!(DesktopSettings::default().web_enabled);
+        let dir = tempfile::tempdir().expect("temp dir");
+        fs::write(settings_path(dir.path()), r#"{"start_at_login": true}"#).expect("write");
+        assert!(load(dir.path()).web_enabled);
+        fs::write(settings_path(dir.path()), r#"{"web_enabled": false}"#).expect("write");
+        assert!(!load(dir.path()).web_enabled);
+        fs::write(settings_path(dir.path()), r#"{"web_enabled": "no"}"#).expect("write");
+        assert!(load(dir.path()).web_enabled);
+    }
+
+    #[test]
+    fn the_browser_switch_is_written_into_the_host_config() {
+        let mut config = deck_host::config::HostConfig::default();
+        assert!(config.web.enabled);
+        apply_web_switch(
+            &DesktopSettings {
+                web_enabled: false,
+                ..DesktopSettings::default()
+            },
+            &mut config,
+        );
+        assert!(!config.web.enabled);
+        apply_web_switch(&DesktopSettings::default(), &mut config);
+        assert!(config.web.enabled);
     }
 
     #[test]
@@ -177,6 +220,7 @@ mod tests {
                 start_at_login: true,
                 theme_id: DEFAULT_ID.to_string(),
                 last_section: DEFAULT_SECTION.to_string(),
+                web_enabled: true,
             }
         );
 
@@ -194,6 +238,7 @@ mod tests {
                 start_at_login: false,
                 theme_id: DEFAULT_ID.to_string(),
                 last_section: DEFAULT_SECTION.to_string(),
+                web_enabled: true,
             },
         )
         .expect("first save");
@@ -204,6 +249,7 @@ mod tests {
                 start_at_login: true,
                 theme_id: DEFAULT_ID.to_string(),
                 last_section: DEFAULT_SECTION.to_string(),
+                web_enabled: true,
             },
         )
         .expect("second save");
@@ -214,6 +260,7 @@ mod tests {
                 start_at_login: true,
                 theme_id: DEFAULT_ID.to_string(),
                 last_section: DEFAULT_SECTION.to_string(),
+                web_enabled: true,
             }
         );
     }
@@ -225,6 +272,7 @@ mod tests {
         let settings = DesktopSettings {
             theme_id: "catppuccin-mocha".to_string(),
             last_section: DEFAULT_SECTION.to_string(),
+            web_enabled: true,
             ..DesktopSettings::default()
         };
         save(dir.path(), &settings).expect("save");

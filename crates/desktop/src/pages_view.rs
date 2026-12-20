@@ -14,13 +14,13 @@ use deck_protocol::PageConfig;
 use crate::macros::list::{Glyph, icon_button};
 use crate::page_icons::{self, PageIcon};
 use crate::pages_layout::{
-    INTRO, LAST_PAGE_TOOLTIP, LEAVE_REFUSED, SAVED, move_allowed, page_icon, save_error_text,
+    LAST_PAGE_TOOLTIP, LEAVE_REFUSED, SAVED, move_allowed, page_icon, save_error_text,
     saved_note_visible, switch_allowed,
 };
 use crate::pages_model::{PagesModel, page_info};
-use crate::settings_card::switch_with;
+use crate::switch::switch_with;
 use crate::theme::{self, accent, danger, muted, raised, well};
-use crate::widgets::{Tone, card, muted_wrapped, pill_button, section_title, status_text};
+use crate::widgets::{Tone, card, pill_button, status_text};
 
 const ROW_RADIUS: u8 = 12;
 const ROW_HEIGHT: f32 = 60.0;
@@ -107,10 +107,6 @@ impl PagesView {
         let mut revert = false;
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            section_title(ui, "Pages");
-            ui.add_space(6.0);
-            muted_wrapped(ui, INTRO);
-            ui.add_space(14.0);
             action = rows(ui, model);
             ui.add_space(14.0);
             ui.horizontal(|ui| {

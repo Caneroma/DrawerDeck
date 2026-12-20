@@ -1,10 +1,11 @@
-//! Pure layout decisions for the desktop window: which layout a width gets,
-//! how wide the two columns are, and how large the pairing QR code can be.
+//! Pure layout decisions for the desktop window: which layout the content
+//! beside the sidebar gets, how wide the two columns are, and how large the
+//! pairing QR code can be.
 
 use crate::helpers::plan_qr_within;
 
-/// Window width from which the two-column layout is used.
-pub const WIDE_MIN_WIDTH: f32 = 860.0;
+/// Content width (the window less the sidebar) from which the two-column layout is used.
+pub const WIDE_MIN_WIDTH: f32 = 700.0;
 /// Gap between the two columns, and the outer padding of the wide layout.
 pub const COLUMN_GAP: f32 = 20.0;
 const LEFT_FRACTION: f32 = 0.4;
@@ -15,13 +16,13 @@ const BESIDE_STEPS_MIN_WIDTH: f32 = 560.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LayoutMode {
-    /// One centred column, scrolling vertically.
+    /// One column, scrolling vertically.
     Narrow,
     /// Two independently scrolling columns: controls on the left, pairing on the right.
     Wide,
 }
 
-/// Wide from 860 logical pixels, narrow below.
+/// Wide from 700 logical pixels of content, narrow below.
 pub fn layout_mode(width: f32) -> LayoutMode {
     if width >= WIDE_MIN_WIDTH {
         LayoutMode::Wide
@@ -61,11 +62,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn thresholds_pick_narrow_below_860_and_wide_from_860() {
-        assert_eq!(layout_mode(859.0), LayoutMode::Narrow);
-        assert_eq!(layout_mode(859.9), LayoutMode::Narrow);
-        assert_eq!(layout_mode(860.0), LayoutMode::Wide);
-        assert_eq!(layout_mode(1120.0), LayoutMode::Wide);
+    fn thresholds_pick_narrow_below_700_and_wide_from_700() {
+        assert_eq!(layout_mode(699.0), LayoutMode::Narrow);
+        assert_eq!(layout_mode(699.9), LayoutMode::Narrow);
+        assert_eq!(layout_mode(700.0), LayoutMode::Wide);
+        assert_eq!(layout_mode(912.0), LayoutMode::Wide);
         assert_eq!(layout_mode(560.0), LayoutMode::Narrow);
     }
 

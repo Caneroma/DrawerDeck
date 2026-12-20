@@ -5,7 +5,6 @@ use eframe::egui::{self, Align, CornerRadius, Layout, RichText, Sense, Stroke, v
 use super::model::{DEFAULT_COLOUR, MacroForm, parse_hex};
 use crate::palettes::mix;
 use crate::theme::{self, muted, raised};
-use crate::widgets::micro_label;
 
 const TILE: f32 = 104.0;
 
@@ -16,7 +15,11 @@ pub fn phone_preview(ui: &mut egui::Ui, form: &MacroForm) {
         tile(ui, form);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
-            micro_label(ui, "ON THE PHONE", muted());
+            ui.label(
+                egui::RichText::new("On the phone")
+                    .size(13.0)
+                    .color(muted()),
+            );
             ui.add(
                 egui::Label::new(
                     RichText::new("This is how the button looks on a phone or tablet.")

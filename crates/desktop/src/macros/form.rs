@@ -68,25 +68,25 @@ fn details(
     inputs: &mut FormInputs<'_>,
     errors: &[FieldError],
 ) {
-    field_label(ui, "NAME");
+    field_label(ui, "Name");
     text_line(ui, &mut form.label, "Mute microphone");
     error_line(ui, error_for(errors, Field::Label));
     ui.add_space(12.0);
 
-    field_label(ui, "GROUP");
+    field_label(ui, "Group");
     group_field(ui, &mut form.group, inputs.groups, inputs.group_typing);
     ui.add_space(12.0);
 
-    field_label(ui, "DESCRIPTION");
+    field_label(ui, "Description");
     text_line(ui, &mut form.description, "Optional, shown on the phone");
     ui.add_space(12.0);
 
-    field_label(ui, "SYMBOL");
+    field_label(ui, "Symbol");
     icon_field(ui, &mut form.icon);
     error_line(ui, error_for(errors, Field::Icon));
     ui.add_space(12.0);
 
-    field_label(ui, "COLOUR");
+    field_label(ui, "Colour");
     colour_field(ui, &mut form.colour);
     error_line(ui, error_for(errors, Field::Colour));
     ui.add_space(12.0);
@@ -105,7 +105,7 @@ fn action_block(
     inputs: &mut FormInputs<'_>,
     errors: &[FieldError],
 ) {
-    field_label(ui, "ACTION");
+    field_label(ui, "Action");
     let before = form.kind;
     let current = KINDS
         .iter()
@@ -132,7 +132,7 @@ fn action_block(
 
     match form.kind {
         MacroKind::Hotkey => {
-            field_label(ui, "KEYS");
+            field_label(ui, "Keys");
             chord_field(
                 ui,
                 &mut form.chord,
@@ -141,7 +141,7 @@ fn action_block(
             );
         }
         MacroKind::Url => {
-            field_label(ui, "WEB ADDRESS");
+            field_label(ui, "Web address");
             text_line(ui, &mut form.url, "https://example.com");
             error_line(ui, error_for(errors, Field::Url));
         }
@@ -162,7 +162,7 @@ fn action_block(
 }
 
 fn command_fields(ui: &mut egui::Ui, form: &mut MacroForm, errors: &[FieldError]) {
-    field_label(ui, "PROGRAM");
+    field_label(ui, "Program");
     text_line(ui, &mut form.program, "Program name or full path");
     error_line(ui, error_for(errors, Field::Program));
     ui.add_space(12.0);

@@ -1,0 +1,133 @@
+//! "Details for support" in Settings: the address, port, version and data
+//! folder someone helping with a problem asks for. Collapsed by default. Each
+//! value has its own Copy button. The rows are pure data; `show` draws them.
+
+use eframe::egui::{self, RichText, vec2};
+
+use crate::theme::{body, muted, sans_medium};
+use crate::widgets::{Tone, mono, pill_button};
+
+/// The version of this window, which is the version of the release.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+const NO_ADDRESS: &str = "No network address found";
+
+/// What the support block shows, taken from the running host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Details {
+    pub addresses: Vec<String>,
+    pub port: u16,
+    pub data_dir: String,
+}
+
+/// One labelled value. `mono` values are addresses, numbers and paths.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    pub label: &'static str,
+    pub value: String,
+    pub mono: bool,
+}
+
+impl Details {
+    /// The rows in display order: address, port, version, data folder.
+    pub fn rows(&self) -> Vec<Row> {
+        let address = if self.addresses.is_empty() {
+            NO_ADDRESS.to_string()
+        } else {
+            self.addresses.join(", ")
+        };
+        vec![
+            Row {
+                label: "Address",
+                value: address,
+                mono: true,
+            },
+            Row {
+                label: "Port",
+                value: self.port.to_string(),
+                mono: true,
+            },
+            Row {
+                label: "Version",
+                value: VERSION.to_string(),
+                mono: true,
+            },
+            Row {
+                label: "Data folder",
+                value: self.data_dir.clone(),
+                mono: true,
+            },
+        ]
+    }
+}
+
+/// Draws the collapsed block. `copied` is the row whose Copy button was just
+/// pressed, if its feedback is still showing. Returns the row asked to copy.
+pub fn show(ui: &mut egui::Ui, details: &Details, copied: Option<usize>) -> Option<usize> {
+    let mut copy = None;
+    egui::CollapsingHeader::new(RichText::new("Details for support").font(sans_medium(15.0)))
+        .id_salt("support_details")
+        .default_open(false)
+        .show(ui, |ui| {
+            egui::Grid::new("support_details_rows")
+                .num_columns(3)
+                .spacing([16.0, 10.0])
+                .min_col_width(0.0)
+                .show(ui, |ui| {
+                    for (index, row) in details.rows().iter().enumerate() {
+                        ui.label(RichText::new(row.label).size(13.0).color(muted()));
+                        ui.add(
+                            egui::Label::new(mono(&row.value, 12.5, body()))
+                                .wrap()
+                                .selectable(true),
+                        );
+                        let label = if copied == Some(index) {
+                            "Copied"
+                        } else {
+                            "Copy"
+                        };
+                        if pill_button(ui, label, Tone::Quiet, vec2(84.0, 34.0)).clicked() {
+                            copy = Some(index);
+                        }
+                        ui.end_row();
+                    }
+                });
+        });
+    copy
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn details(addresses: &[&str]) -> Details {
+        Details {
+            addresses: addresses.iter().map(|a| a.to_string()).collect(),
+            port: 47653,
+            data_dir: "/home/u/.local/share/deck".to_string(),
+        }
+    }
+
+    #[test]
+    fn rows_are_address_port_version_and_data_folder_in_order() {
+        let rows = details(&["192.168.1.20:47653", "10.0.0.4:47653"]).rows();
+        let labels: Vec<&str> = rows.iter().map(|row| row.label).collect();
+        assert_eq!(labels, ["Address", "Port", "Version", "Data folder"]);
+        assert_eq!(rows[0].value, "192.168.1.20:47653, 10.0.0.4:47653");
+        assert_eq!(rows[1].value, "47653");
+        assert_eq!(rows[2].value, VERSION);
+        assert_eq!(rows[3].value, "/home/u/.local/share/deck");
+        assert!(rows.iter().all(|row| row.mono));
+    }
+
+    #[test]
+    fn an_empty_address_list_says_so_in_plain_words() {
+        let rows = details(&[]).rows();
+        assert_eq!(rows[0].value, "No network address found");
+    }
+
+    #[test]
+    fn the_version_is_the_crate_version() {
+        assert_eq!(VERSION, env!("CARGO_PKG_VERSION"));
+        assert!(!VERSION.is_empty());
+    }
+}

@@ -1,38 +1,50 @@
-//! Settings card: keep running when the window closes, and start at sign-in.
+//! Settings card: the PC name, the window and startup switches, browsers, the
+//! colour theme, and the support details.
 //!
-//! Each switch applies immediately. The start-at-login switch only changes
-//! once the sign-in entry has been written, so a failure leaves it where it
-//! was and shows the reason inline.
+//! Each switch applies immediately. The start-at-login switch only changes once
+//! the sign-in entry has been written, so a failure leaves it where it was and
+//! shows the reason inline.
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, CursorIcon, Key, Layout, Pos2, Rect, RichText,
-    Sense, Stroke, StrokeKind, pos2, vec2,
+    self, Align, Align2, CornerRadius, Key, Layout, Pos2, Rect, RichText, Stroke, StrokeKind, pos2,
+    vec2,
 };
 
 use deck_host::identity::HostIdentity;
 
 use crate::autostart;
-use crate::palettes::{self, Palette, mix};
+use crate::palettes::{self, Palette};
 use crate::pc_name;
 use crate::settings::{self, DesktopSettings};
-use crate::theme::{self, accent, bg, danger, line_strong, muted, raised, warning};
-use crate::widgets::{Tone, card, pill_button, section_title};
+use crate::support_details::{self, Details};
+use crate::switch::switch_row;
+use crate::theme::{self, accent, danger, line, line_strong, muted, warning};
+use crate::widgets::{Tone, card, pill_button};
 
 pub const KEEP_RUNNING_LABEL: &str = "Keep running when I close the window";
 pub const START_AT_LOGIN_LABEL: &str = "Start Open Deck when I sign in";
+pub const BROWSERS_LABEL: &str = "Allow browsers to connect";
+pub const BROWSERS_DETAIL: &str =
+    "Lets a browser on another device open Open Deck. Applies the next time Open Deck starts.";
+pub const DEV_NOTE: &str = "Development mode: simulated usage, sensors and input.";
+/// How long "Copied" stays on a Copy button in the support details.
+const COPIED_FEEDBACK: Duration = Duration::from_millis(1500);
 
-const SWITCH_WIDTH: f32 = 46.0;
-const SWITCH_HEIGHT: f32 = 26.0;
-const SWITCH_PADDING: f32 = 3.0;
-const SWITCH_ANIMATION_SECS: f32 = 0.14;
-const DISABLED_FADE: f32 = 0.55;
-const ROW_GAP: f32 = 14.0;
 const THEME_SWATCH_SIZE: f32 = 12.0;
 const THEME_SWATCH_GAP: f32 = 4.0;
 const THEME_COMBO_WIDTH: f32 = 230.0;
 const THEME_LABEL_GAP: f32 = 10.0;
+const ROW_SPACE: f32 = 16.0;
+
+/// What the Settings card shows from the running host.
+pub struct SettingsView<'a> {
+    pub host_name: &'a str,
+    pub details: &'a Details,
+    pub dev: bool,
+}
 
 pub struct SettingsCard {
     data_dir: PathBuf,
@@ -44,6 +56,8 @@ pub struct SettingsCard {
     name_saved: Option<String>,
     /// A line under the PC name field: the save result, or a refusal.
     name_note: Option<(String, bool)>,
+    /// The Copy button pressed last, and when, for its feedback.
+    copied: Option<(usize, Instant)>,
 }
 
 impl SettingsCard {
@@ -61,6 +75,7 @@ impl SettingsCard {
             name_draft: None,
             name_saved: None,
             name_note: None,
+            copied: None,
         }
     }
 
@@ -81,26 +96,22 @@ impl SettingsCard {
         }
     }
 
-    /// `host_name` is the name the running host started with.
-    pub fn show(&mut self, ui: &mut egui::Ui, host_name: &str) {
+    pub fn show(&mut self, ui: &mut egui::Ui, view: &SettingsView<'_>) {
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            section_title(ui, "Settings");
-            ui.add_space(12.0);
-            self.name_row(ui, host_name);
-            ui.add_space(14.0);
+            self.name_row(ui, view.host_name);
+            hairline(ui);
 
             let mut keep_running = self.settings.keep_running_on_close;
             if switch_row(
                 ui,
                 KEEP_RUNNING_LABEL,
-                "Closing the window hides it and keeps the phone connection. Quit Open Deck stops it.",
+                "Closing the window hides Open Deck. Your phones stay connected. Quit Open Deck to stop it.",
                 &mut keep_running,
             ) {
                 self.set_keep_running(keep_running);
             }
-
-            ui.add_space(14.0);
+            ui.add_space(ROW_SPACE);
             let mut start_at_login = self.settings.start_at_login;
             if switch_row(
                 ui,
@@ -110,10 +121,24 @@ impl SettingsCard {
             ) {
                 self.set_start_at_login(start_at_login);
             }
+            ui.add_space(ROW_SPACE);
+            let mut browsers = self.settings.web_enabled;
+            if switch_row(ui, BROWSERS_LABEL, BROWSERS_DETAIL, &mut browsers) {
+                self.set_web_enabled(browsers);
+            }
+            hairline(ui);
 
-            ui.add_space(14.0);
             self.theme_row(ui);
+            hairline(ui);
 
+            if let Some(copy) = support_details::show(ui, view.details, self.copied_row()) {
+                self.copy_detail(ui.ctx(), view.details, copy);
+            }
+
+            if view.dev {
+                ui.add_space(12.0);
+                ui.label(RichText::new(DEV_NOTE).size(12.5).color(muted()));
+            }
             if let Some(error) = &self.error {
                 ui.add_space(12.0);
                 ui.add(
@@ -121,6 +146,20 @@ impl SettingsCard {
                 );
             }
         });
+    }
+
+    /// The row whose Copy button shows "Copied", while the feedback lasts.
+    fn copied_row(&self) -> Option<usize> {
+        self.copied
+            .filter(|(_, at)| at.elapsed() < COPIED_FEEDBACK)
+            .map(|(index, _)| index)
+    }
+
+    fn copy_detail(&mut self, ctx: &egui::Context, details: &Details, index: usize) {
+        if let Some(row) = details.rows().get(index) {
+            ctx.copy_text(row.value.clone());
+            self.copied = Some((index, Instant::now()));
+        }
     }
 
     /// The PC name field with Save. Save is the only accent action on the card,
@@ -142,7 +181,7 @@ impl SettingsCard {
             ui.spacing_mut().item_spacing.x = 8.0;
             let field_width = (ui.available_width() - 96.0).max(120.0);
             let edit = ui.add_sized(
-                vec2(field_width, 36.0),
+                vec2(field_width, 40.0),
                 egui::TextEdit::singleline(&mut text)
                     .char_limit(pc_name::NAME_CHAR_LIMIT)
                     .hint_text("Open Deck"),
@@ -150,7 +189,7 @@ impl SettingsCard {
             let enabled = pc_name::can_save(&text, &baseline);
             let tone = if enabled { Tone::Primary } else { Tone::Quiet };
             ui.add_enabled_ui(enabled, |ui| {
-                save = pill_button(ui, "Save", tone, vec2(88.0, 36.0)).clicked();
+                save = pill_button(ui, "Save", tone, vec2(88.0, 40.0)).clicked();
             });
             if edit.changed() {
                 self.name_draft = Some(text.clone());
@@ -239,6 +278,11 @@ impl SettingsCard {
         self.persist();
     }
 
+    fn set_web_enabled(&mut self, value: bool) {
+        self.settings.web_enabled = value;
+        self.persist();
+    }
+
     fn set_start_at_login(&mut self, value: bool) {
         match autostart::set_enabled(value) {
             Ok(()) => {
@@ -256,128 +300,23 @@ impl SettingsCard {
     }
 }
 
-/// One label, one detail line and a switch on the right. Returns true when the
-/// user flipped the switch; `value` already holds the new state then.
-fn switch_row(ui: &mut egui::Ui, label: &str, detail: &str, value: &mut bool) -> bool {
-    let mut changed = false;
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = ROW_GAP;
-        let column_width = (ui.available_width() - SWITCH_WIDTH - ROW_GAP).max(120.0);
-        ui.allocate_ui_with_layout(
-            vec2(column_width, 0.0),
-            Layout::top_down(Align::LEFT),
-            |ui| {
-                ui.set_max_width(column_width);
-                ui.spacing_mut().item_spacing.y = 3.0;
-                let label_response = ui.add(
-                    egui::Label::new(RichText::new(label).size(15.0).color(theme::text()))
-                        .wrap()
-                        .sense(Sense::click()),
-                );
-                ui.add(egui::Label::new(RichText::new(detail).size(13.0).color(muted())).wrap());
-                if label_response.clicked() {
-                    *value = !*value;
-                    changed = true;
-                }
-            },
-        );
-        ui.vertical(|ui| {
-            ui.add_space(2.0);
-            if switch(ui, label, value) {
-                changed = true;
-            }
-        });
-    });
-    changed
-}
-
-/// Painted switch: lime track with an ink knob when on, outlined track with a
-/// muted knob when off. It presses to 0.97 scale and takes the lime focus ring.
-pub(crate) fn switch(ui: &mut egui::Ui, label: &str, value: &mut bool) -> bool {
-    switch_with(ui, label, value, true).1
-}
-
-/// The switch, optionally disabled. A disabled switch is drawn faded, takes no
-/// clicks and still hovers, so it can say why it is off. Returns the response
-/// and whether the value changed this frame.
-pub(crate) fn switch_with(
-    ui: &mut egui::Ui,
-    label: &str,
-    value: &mut bool,
-    enabled: bool,
-) -> (egui::Response, bool) {
-    let sense = if enabled {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
-    let (rect, response) = ui.allocate_exact_size(vec2(SWITCH_WIDTH, SWITCH_HEIGHT), sense);
-    let mut changed = false;
-    if enabled && response.clicked() {
-        *value = !*value;
-        changed = true;
-    }
-    let fade = |colour: Color32| {
-        if enabled {
-            colour
-        } else {
-            mix(colour, bg(), DISABLED_FADE)
-        }
-    };
-    let state = *value;
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, state, label));
-
-    let progress = ui
-        .ctx()
-        .animate_bool_with_time(response.id, state, SWITCH_ANIMATION_SECS);
-    let scale = if response.is_pointer_button_down_on() {
-        0.97
-    } else {
-        1.0
-    };
-    let track = Rect::from_center_size(rect.center(), rect.size() * scale);
-    let radius = CornerRadius::same((SWITCH_HEIGHT * 0.5).round() as u8);
-    let painter = ui.painter();
-    painter.rect_filled(track, radius, fade(mix(raised(), accent(), progress)));
-    painter.rect_stroke(
-        track,
-        radius,
-        Stroke::new(1.0, fade(mix(line_strong(), accent(), progress))),
-        StrokeKind::Inside,
-    );
-
-    let knob = SWITCH_HEIGHT - 2.0 * SWITCH_PADDING;
-    let left = track.left() + SWITCH_PADDING + knob * 0.5;
-    let right = track.right() - SWITCH_PADDING - knob * 0.5;
-    let knob_x = left + (right - left) * progress;
-    painter.circle_filled(
-        pos2(knob_x, track.center().y),
-        knob * 0.5,
-        fade(mix(muted(), bg(), progress)),
-    );
-
-    if enabled && response.has_focus() {
-        painter.rect_stroke(
-            rect.expand(3.0),
-            CornerRadius::same((SWITCH_HEIGHT * 0.5 + 3.0).round() as u8),
-            Stroke::new(1.5, accent()),
-            StrokeKind::Outside,
-        );
-    }
-    let response = if enabled {
-        response.on_hover_cursor(CursorIcon::PointingHand)
-    } else {
-        response
-    };
-    (response, changed)
+/// A quiet divider between the groups of a card.
+fn hairline(ui: &mut egui::Ui) {
+    ui.add_space(ROW_SPACE);
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 1.0), egui::Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::ZERO, line());
+    ui.add_space(ROW_SPACE);
 }
 
 /// One row of the theme list: the swatches, then the name as a selectable label.
 fn theme_option(ui: &mut egui::Ui, palette: &Palette, selected: bool) -> egui::Response {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = THEME_LABEL_GAP;
-        let (rect, _) =
-            ui.allocate_exact_size(vec2(swatches_width(), THEME_SWATCH_SIZE), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(
+            vec2(swatches_width(), THEME_SWATCH_SIZE),
+            egui::Sense::hover(),
+        );
         paint_swatches(ui.painter(), rect.left_center(), palette);
         ui.selectable_label(selected, palette.name)
     })
@@ -413,14 +352,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn switch_mix_returns_both_ends() {
-        assert_eq!(mix(bg(), accent(), 0.0), bg());
-        assert_eq!(mix(bg(), accent(), 1.0), accent());
-    }
-
-    #[test]
     fn switch_labels_are_the_plain_copy() {
         assert_eq!(KEEP_RUNNING_LABEL, "Keep running when I close the window");
         assert_eq!(START_AT_LOGIN_LABEL, "Start Open Deck when I sign in");
+        assert_eq!(BROWSERS_LABEL, "Allow browsers to connect");
+        assert!(BROWSERS_DETAIL.ends_with("Applies the next time Open Deck starts."));
+    }
+
+    #[test]
+    fn copy_has_no_jargon_or_exclamations() {
+        for text in [
+            KEEP_RUNNING_LABEL,
+            BROWSERS_LABEL,
+            BROWSERS_DETAIL,
+            DEV_NOTE,
+        ] {
+            for word in [
+                "TLS",
+                "scope",
+                "fingerprint",
+                "stream",
+                "port",
+                "bind",
+                "!",
+                "—",
+            ] {
+                assert!(!text.contains(word), "{word} in {text}");
+            }
+        }
     }
 }
