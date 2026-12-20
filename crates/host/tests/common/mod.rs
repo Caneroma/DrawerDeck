@@ -115,6 +115,8 @@ impl ServerCertVerifier for PinnedCertVerifier {
 pub struct DeviceCreds {
     pub key: SigningKey,
     pub public_key_der: Vec<u8>,
+    /// Sign with the 64-byte raw `r||s` form (WebCrypto) instead of ASN.1 DER.
+    pub raw: bool,
 }
 
 impl DeviceCreds {
@@ -129,12 +131,23 @@ impl DeviceCreds {
         Self {
             key,
             public_key_der,
+            raw: false,
         }
+    }
+
+    /// The same device, signing with raw `r||s` signatures.
+    pub fn raw_signatures(mut self) -> Self {
+        self.raw = true;
+        self
     }
 
     pub fn sign(&self, message: &[u8]) -> Vec<u8> {
         let signature: Signature = self.key.sign(message);
-        signature.to_der().as_bytes().to_vec()
+        if self.raw {
+            signature.to_bytes().to_vec()
+        } else {
+            signature.to_der().as_bytes().to_vec()
+        }
     }
 
     pub fn pair_request(

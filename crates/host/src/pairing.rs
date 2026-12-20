@@ -175,15 +175,16 @@ pub fn auth_signing_bytes(
     .into_bytes()
 }
 
-/// Verify an ASN.1 DER ECDSA P-256 SHA-256 signature over `message` using an
-/// X.509 SubjectPublicKeyInfo DER public key.
+/// Verify an ECDSA P-256 SHA-256 signature over `message` using an X.509
+/// SubjectPublicKeyInfo DER public key. The signature is either the 64-byte raw
+/// `r||s` form (WebCrypto) or ASN.1 DER (Android and native clients).
 pub fn verify_device_signature(
     public_key_spki_der: &[u8],
     message: &[u8],
-    signature_der: &[u8],
+    signature: &[u8],
 ) -> Result<(), PairingError> {
     let verifying_key = verifying_key_from_spki(public_key_spki_der)?;
-    verify_with_key(&verifying_key, message, signature_der)
+    verify_with_key(&verifying_key, message, signature)
 }
 
 pub(crate) fn normalize_name(name: &str) -> Result<String, PairingError> {
@@ -227,14 +228,23 @@ fn verifying_key_from_spki(der: &[u8]) -> Result<VerifyingKey, PairingError> {
     VerifyingKey::from_public_key_der(der).map_err(|_| PairingError::InvalidPublicKey)
 }
 
+const RAW_SIGNATURE_LEN: usize = 64;
+
+/// Accepts a 64-byte raw `r||s` signature or an ASN.1 DER signature. Anything
+/// else, or a signature that does not verify, is the same generic error.
 fn verify_with_key(
     key: &VerifyingKey,
     message: &[u8],
-    signature_der: &[u8],
+    signature: &[u8],
 ) -> Result<(), PairingError> {
-    let signature =
-        Signature::from_der(signature_der).map_err(|_| PairingError::InvalidSignature)?;
-    key.verify(message, &signature)
+    if signature.len() == RAW_SIGNATURE_LEN
+        && let Ok(raw) = Signature::from_slice(signature)
+        && key.verify(message, &raw).is_ok()
+    {
+        return Ok(());
+    }
+    let der = Signature::from_der(signature).map_err(|_| PairingError::InvalidSignature)?;
+    key.verify(message, &der)
         .map_err(|_| PairingError::InvalidSignature)
 }
 
