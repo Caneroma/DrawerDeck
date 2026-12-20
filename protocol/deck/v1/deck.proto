@@ -96,6 +96,7 @@ enum Stream {
   STREAM_SYSTEM = 2;
   STREAM_MACROS = 3;
   STREAM_MEDIA = 4;
+  STREAM_CONFIG = 5;
 }
 
 message RefreshUsageRequest {
@@ -146,6 +147,7 @@ message Event {
     SystemSnapshot system = 2;
     MacroList macro_list = 3;
     MediaSnapshot media = 4;
+    HostConfig host_config = 5;
   }
 }
 
@@ -410,4 +412,17 @@ message MediaArtwork {
   string artwork_id = 1;
   string mime_type = 2;
   bytes data = 3;
+}
+
+// One page of the phone app. Ids are usage, system, macros, media, keyboard, touchpad.
+message PageConfig {
+  string id = 1;
+  bool enabled = 2;
+}
+
+// Page layout owned by the PC. Pages are listed in the order they are shown.
+// Watching STREAM_CONFIG needs no scope: the message holds no secrets.
+message HostConfig {
+  uint64 revision = 1;
+  repeated PageConfig pages = 2;
 }

@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime};
 use deck_host::devices::DeviceStore;
 use deck_host::identity::HostIdentity;
 use deck_host::input::{InputController, MockInputSink};
+use deck_host::layout::LayoutStore;
 use deck_host::macros::{MacroRegistry, MacroService, MacroSettings};
 use deck_host::media::{MediaBackend, MediaService, MediaSettings, MockMediaBackend};
 use deck_host::pairing::{
@@ -491,6 +492,7 @@ pub struct Harness {
     pub system: Arc<SystemService>,
     pub macros: MacroService,
     pub media: MediaService,
+    pub layout: Arc<LayoutStore>,
     pub input_sink: Arc<MockInputSink>,
     pub data_dir: tempfile::TempDir,
     pub pre_paired: Option<deck_host::devices::DeviceRecord>,
@@ -566,6 +568,7 @@ pub async fn start_harness(options: HostOptions) -> Harness {
         .unwrap_or_else(|| Arc::new(MockMediaBackend::new()));
     let media = MediaService::start(media_backend, MediaSettings::default());
 
+    let layout = Arc::new(LayoutStore::load(data_dir.path().join("layout.toml")));
     let pairing = PairingManager::new(options.ttl, SystemTime::now());
     let server = Server::new(ServerDeps {
         identity: identity.clone(),
@@ -577,6 +580,7 @@ pub async fn start_harness(options: HostOptions) -> Harness {
         macros: macros.clone(),
         media: media.clone(),
         input,
+        layout: Arc::clone(&layout),
     });
     let pairing = server.pairing();
     let admin = server.device_admin();
@@ -596,6 +600,7 @@ pub async fn start_harness(options: HostOptions) -> Harness {
         system,
         macros,
         media,
+        layout,
         input_sink,
         data_dir,
         pre_paired,

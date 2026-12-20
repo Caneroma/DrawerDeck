@@ -138,8 +138,8 @@ are protocol violations and close the connection.
 
 | Request body | Required scope | Success result | Errors (code, retryable, message) |
 |---|---|---|---|
-| `Watch { stream }` | stream's scope: `USAGE`→`USAGE_READ`, `SYSTEM`→`SYSTEM_READ`, `MACROS`→`MACROS_READ`, `MEDIA`→`SYSTEM_READ` | `Ack` first, then current `Event` | `INVALID_ARGUMENT` (false, "Invalid stream"); `PERMISSION_DENIED` (false, "Permission denied") |
-| `Unwatch { stream }` | stream's scope (same mapping) | `Ack` | `INVALID_ARGUMENT`; `PERMISSION_DENIED` |
+| `Watch { stream }` | stream's scope: `USAGE`→`USAGE_READ`, `SYSTEM`→`SYSTEM_READ`, `MACROS`→`MACROS_READ`, `MEDIA`→`SYSTEM_READ`, `CONFIG`→none (any paired device) | `Ack` first, then current `Event` | `INVALID_ARGUMENT` (false, "Invalid stream"); `PERMISSION_DENIED` (false, "Permission denied") |
+| `Unwatch { stream }` | stream's scope (same mapping; `CONFIG` needs none) | `Ack` | `INVALID_ARGUMENT`; `PERMISSION_DENIED` |
 | `RefreshUsage { provider_id }` | `USAGE_READ` | `Ack` after the refresh attempt | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Provider not found") for unknown id; `RATE_LIMITED` (true, "Refresh rate limited; try again in Ns.") during the per-provider manual cooldown (`manual_cooldown_secs`, default 60 s), or while the provider is backing off; `INTERNAL` (true, "Provider refresh failed") when a named provider fetch fails; `INTERNAL` (false, "Internal error") |
 | `RunMacro { macro_id, confirm_acknowledged }` | `MACROS_RUN` | `MacroRunAck { run_id }` once accepted | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Macro not found"); `CONFIRM_REQUIRED` (false, "Macro requires confirmation"); `BUSY` (true, "Macro is busy") for same-macro or concurrency limit; `INTERNAL` |
 | `MediaControl { action, ... }` | `INPUT_CONTROL` | `Ack` after the backend call | `PERMISSION_DENIED`; `INVALID_ARGUMENT` (false, "Invalid media control.") for an unspecified action, a missing repeat mode or player id, or a non-finite volume; `INVALID_ARGUMENT` (false, "This media action is not supported on this PC.") when the backend cannot do the action; `NOT_FOUND` (false, "Media player not found.") for an unknown player id; `RATE_LIMITED` (true, "Too many media controls. Slow down.") above 20 controls per second on one connection; `INTERNAL` (true, "Media is not available right now.") |
@@ -175,8 +175,8 @@ Details:
 
 ### Events
 
-`Event` carries exactly one of `UsageSnapshot`, `SystemSnapshot`, `MacroList`, or
-`MediaSnapshot`, matching the watched stream. Events are only sent to connections that currently watch that stream.
+`Event` carries exactly one of `UsageSnapshot`, `SystemSnapshot`, `MacroList`,
+`MediaSnapshot`, or `HostConfig`, matching the watched stream. Events are only sent to connections that currently watch that stream.
 
 #### Usage stream (`STREAM_USAGE`)
 
@@ -274,9 +274,15 @@ Details:
 - `runs` is newest first, up to 20 recent runs, active runs included. Latest finished render
   state is published as a `MacroList` event on every run state change; subscribers see
   ordered updates.
+- Macro kinds: `command` (default), `hotkey`, `url`, and `script`. A `script` macro sets
+  `interpreter` (`sh`, `bash`, `python`, `powershell`, `cmd`, or `autohotkey`) and `script`
+  (1 to 16384 bytes of UTF-8 text). The host writes the script to an owner-only file in the
+  temp directory, runs it with an explicit argv, and deletes the file when the run ends. An
+  interpreter that is not on the PC fails the run with "Interpreter not found on this PC".
+  Script text, interpreter, and file paths never appear in `Macro` metadata or logs.
 - Host `macros.toml` validation: top-level key only `macros`; each `[[macros]]` allows only
   `id` (`[a-z0-9_-]{1,64}`, unique), `label` (1..=48 chars after trim),
-  `description`, `group`, `icon`, `color` (`#RRGGBB`, default `#5EEAD4`), `confirm`
+  `description`, `group`, `icon` (at most 4 characters), `color` (`#RRGGBB`, default `#5EEAD4`), `confirm`
   (default false), `command` (required non-blank), `args` (string array), `cwd` (optional),
   `timeout_secs` (1..=3600, default 30), `env` (string map). Unknown fields are rejected.
 - Processes run directly with the args array (no implicit shell), optional cwd/env, and
@@ -286,6 +292,20 @@ Details:
   tree (Unix process group `SIGKILL`; Windows `taskkill /PID <pid> /T /F`) and marks
   `TIMED_OUT`. Exit 0 → `SUCCEEDED`; non-zero → `FAILED` with exit code; spawn error →
   `FAILED` with no exit code.
+
+#### Config stream (`STREAM_CONFIG`)
+
+- Added in version 1 as an additive change. It needs no scope: the message holds no secrets,
+  so every paired device may watch it.
+- `HostConfig { revision, pages[] }`. `PageConfig { id, enabled }`. `revision` starts at 1
+  and goes up by one on each saved change. `pages` is the order the phone shows them in.
+- Page ids: `usage`, `system`, `macros`, `media`, `keyboard`, `touchpad`. The default layout
+  lists all six, enabled, in that order.
+- The PC owns the layout and saves it in `layout.toml` in the data directory. The host
+  drops unknown ids, appends any known id that is missing (enabled), and keeps at least one
+  page enabled. A phone should show the pages in `pages` order and skip disabled ones.
+- Watch semantics match the other streams: `Ack`, then the current `HostConfig`, then each
+  newer value.
 
 #### Media stream (`STREAM_MEDIA`)
 

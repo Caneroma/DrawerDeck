@@ -17,6 +17,7 @@ use deck_host::devices::DeviceStore;
 use deck_host::discovery;
 use deck_host::identity::HostIdentity;
 use deck_host::input::{InputController, InputSink, MockInputSink, platform_sink};
+use deck_host::layout::LayoutStore;
 use deck_host::macros::starter::{STARTER_TEMPLATE, create_macros_file_if_missing};
 use deck_host::macros::{MacroRegistry, MacroService, MacroSettings, SystemMacroActions};
 use deck_host::media::{
@@ -299,6 +300,7 @@ async fn run_host(
     let ttl_secs = config.host.pairing_ttl_secs;
     let pairing = PairingManager::new(Duration::from_secs(ttl_secs), SystemTime::now());
     let approver: Arc<dyn PairingApprover> = Arc::new(GuiApprover::new(approvals_tx));
+    let layout = Arc::new(LayoutStore::load(data_dir.join("layout.toml")));
     let deps = ServerDeps {
         identity: identity.clone(),
         devices,
@@ -309,6 +311,7 @@ async fn run_host(
         macros,
         media,
         input,
+        layout,
     };
     let server = Server::new(deps);
     let pairing = server.pairing();

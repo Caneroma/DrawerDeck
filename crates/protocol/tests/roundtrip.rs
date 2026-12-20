@@ -115,6 +115,39 @@ fn event_with_macro_list_roundtrip() {
 }
 
 #[test]
+fn event_with_host_config_roundtrip() {
+    let original = Event {
+        body: Some(event::Body::HostConfig(HostConfig {
+            revision: 3,
+            pages: vec![
+                PageConfig {
+                    id: "macros".into(),
+                    enabled: true,
+                },
+                PageConfig {
+                    id: "media".into(),
+                    enabled: false,
+                },
+            ],
+        })),
+    };
+    let bytes = original.encode_to_vec();
+    let decoded = Event::decode(bytes.as_slice()).unwrap();
+    assert_eq!(decoded, original);
+    match decoded.body {
+        Some(event::Body::HostConfig(config)) => {
+            assert_eq!(config.revision, 3);
+            assert_eq!(config.pages.len(), 2);
+            assert_eq!(config.pages[0].id, "macros");
+            assert!(config.pages[0].enabled);
+            assert_eq!(config.pages[1].id, "media");
+            assert!(!config.pages[1].enabled);
+        }
+        other => panic!("unexpected event body: {other:?}"),
+    }
+}
+
+#[test]
 fn protocol_version_is_one() {
     assert_eq!(PROTOCOL_VERSION, 1);
 }
@@ -133,6 +166,7 @@ fn enum_values_match_wire_contract() {
     assert_eq!(Stream::System as i32, 2);
     assert_eq!(Stream::Macros as i32, 3);
     assert_eq!(Stream::Media as i32, 4);
+    assert_eq!(Stream::Config as i32, 5);
 
     assert_eq!(UsageState::Unspecified as i32, 0);
     assert_eq!(UsageState::Ok as i32, 1);

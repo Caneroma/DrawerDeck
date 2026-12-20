@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use deck_protocol::{
-    Ack, Envelope, Event, MacroList, MacroRunAck, PingRequest, Pong, ProtocolError, Request,
-    Response, Scope, Stream, SystemSnapshot, UnwatchRequest, UsageSnapshot, WatchRequest, envelope,
-    event, request, response,
+    Ack, Envelope, Event, HostConfig, MacroList, MacroRunAck, PingRequest, Pong, ProtocolError,
+    Request, Response, Scope, Stream, SystemSnapshot, UnwatchRequest, UsageSnapshot, WatchRequest,
+    envelope, event, request, response,
 };
 use thiserror::Error;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -16,6 +16,7 @@ use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::input::InputController;
+use crate::layout::LayoutStore;
 use crate::macros::{MacroError, MacroService};
 use crate::media::{MediaCommand, MediaError, MediaService, MediaSnapshotData};
 use crate::server::encode_message;
@@ -33,6 +34,17 @@ pub enum RouterError {
     Protocol(&'static str),
 }
 
+/// Services a connection's router reads from. Shared by every connection.
+#[derive(Clone)]
+pub struct RouterServices {
+    pub usage: UsageService,
+    pub system: Arc<SystemService>,
+    pub macros: MacroService,
+    pub media: MediaService,
+    pub input: InputController,
+    pub layout: Arc<LayoutStore>,
+}
+
 /// Per-connection router owning the set of active watch forwarders.
 pub struct Router {
     usage: UsageService,
@@ -40,6 +52,7 @@ pub struct Router {
     macros: MacroService,
     media: MediaService,
     input: InputController,
+    layout: Arc<LayoutStore>,
     scopes: Vec<i32>,
     out_tx: mpsc::Sender<Message>,
     watches: HashMap<Stream, oneshot::Sender<()>>,
@@ -51,21 +64,14 @@ pub struct Router {
 }
 
 impl Router {
-    pub fn new(
-        usage: UsageService,
-        system: Arc<SystemService>,
-        macros: MacroService,
-        media: MediaService,
-        input: InputController,
-        scopes: Vec<i32>,
-        out_tx: mpsc::Sender<Message>,
-    ) -> Self {
+    pub fn new(services: RouterServices, scopes: Vec<i32>, out_tx: mpsc::Sender<Message>) -> Self {
         Self {
-            usage,
-            system,
-            macros,
-            media,
-            input,
+            usage: services.usage,
+            system: services.system,
+            macros: services.macros,
+            media: services.media,
+            input: services.input,
+            layout: services.layout,
             scopes,
             out_tx,
             watches: HashMap::new(),
@@ -237,8 +243,9 @@ impl Router {
                 .send_error(id, ErrorSpec::invalid_argument("Invalid stream"))
                 .await;
         };
-        let required = scope_for_stream(stream);
-        if !self.require_scope(id, required).await? {
+        if let Some(required) = scope_for_stream(stream)
+            && !self.require_scope(id, required).await?
+        {
             return Ok(());
         }
 
@@ -273,6 +280,10 @@ impl Router {
                 let rx = self.media.subscribe();
                 tokio::spawn(forward_media(rx, cancel_rx, out_tx));
             }
+            Stream::Config => {
+                let rx = self.layout.subscribe();
+                tokio::spawn(forward_config(rx, cancel_rx, out_tx));
+            }
             Stream::Unspecified => {}
         }
         Ok(())
@@ -288,8 +299,9 @@ impl Router {
                 .send_error(id, ErrorSpec::invalid_argument("Invalid stream"))
                 .await;
         };
-        let required = scope_for_stream(stream);
-        if !self.require_scope(id, required).await? {
+        if let Some(required) = scope_for_stream(stream)
+            && !self.require_scope(id, required).await?
+        {
             return Ok(());
         }
         if let Some(cancel) = self.watches.remove(&stream) {
@@ -507,17 +519,20 @@ fn parse_stream(number: i32) -> Option<Stream> {
         Ok(Stream::System) => Some(Stream::System),
         Ok(Stream::Macros) => Some(Stream::Macros),
         Ok(Stream::Media) => Some(Stream::Media),
+        Ok(Stream::Config) => Some(Stream::Config),
         _ => None,
     }
 }
 
-fn scope_for_stream(stream: Stream) -> Scope {
+/// The scope a stream needs. `None` for streams that carry no secrets.
+fn scope_for_stream(stream: Stream) -> Option<Scope> {
     match stream {
-        Stream::Usage => Scope::UsageRead,
-        Stream::System => Scope::SystemRead,
-        Stream::Macros => Scope::MacrosRead,
-        Stream::Media => Scope::SystemRead,
-        Stream::Unspecified => Scope::Unspecified,
+        Stream::Usage => Some(Scope::UsageRead),
+        Stream::System => Some(Scope::SystemRead),
+        Stream::Macros => Some(Scope::MacrosRead),
+        Stream::Media => Some(Scope::SystemRead),
+        Stream::Config => None,
+        Stream::Unspecified => Some(Scope::Unspecified),
     }
 }
 
@@ -673,6 +688,36 @@ async fn forward_macros(
                 }
                 let latest = rx.borrow_and_update().clone();
                 if send_event(&out_tx, event::Body::MacroList(latest)).await.is_err() {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+async fn forward_config(
+    mut rx: watch::Receiver<HostConfig>,
+    mut cancel: oneshot::Receiver<()>,
+    out_tx: mpsc::Sender<Message>,
+) {
+    let initial = rx.borrow_and_update().clone();
+    if send_event(&out_tx, event::Body::HostConfig(initial))
+        .await
+        .is_err()
+    {
+        return;
+    }
+
+    loop {
+        tokio::select! {
+            biased;
+            _ = &mut cancel => return,
+            changed = rx.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                let latest = rx.borrow_and_update().clone();
+                if send_event(&out_tx, event::Body::HostConfig(latest)).await.is_err() {
                     return;
                 }
             }

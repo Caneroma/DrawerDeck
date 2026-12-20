@@ -1347,3 +1347,57 @@ async fn media_watchers_are_counted_exactly() {
     drop(second);
     wait_for_media_watchers(&harness, 0).await;
 }
+
+fn host_config_event(event: Event) -> deck_protocol::HostConfig {
+    match event.body {
+        Some(event::Body::HostConfig(config)) => config,
+        other => panic!("expected HostConfig event, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn config_stream_needs_no_scope_and_follows_layout_changes() {
+    let (harness, creds, device_id) = harness_with_device(&[Scope::InputControl]).await;
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+
+    watch(&mut client, 1, Stream::Config).await;
+    let initial = host_config_event(client.recv_event().await);
+    assert_eq!(initial.revision, 1);
+    let order: Vec<&str> = initial.pages.iter().map(|page| page.id.as_str()).collect();
+    assert_eq!(
+        order,
+        ["usage", "system", "macros", "media", "keyboard", "touchpad"]
+    );
+
+    harness
+        .layout
+        .set_pages(vec![deck_protocol::PageConfig {
+            id: "media".to_string(),
+            enabled: false,
+        }])
+        .expect("valid layout");
+    let changed = host_config_event(client.recv_event().await);
+    assert_eq!(changed.revision, 2);
+    assert_eq!(changed.pages[0].id, "media");
+    assert!(!changed.pages[0].enabled);
+
+    unwatch(&mut client, 2, Stream::Config).await;
+    harness
+        .layout
+        .set_pages(vec![deck_protocol::PageConfig {
+            id: "usage".to_string(),
+            enabled: true,
+        }])
+        .expect("valid layout");
+    client.expect_no_event(Duration::from_millis(300)).await;
+
+    let response = client
+        .send_request(
+            3,
+            request::Body::Watch(WatchRequest {
+                stream: Stream::Usage as i32,
+            }),
+        )
+        .await;
+    expect_error(response, "PERMISSION_DENIED");
+}

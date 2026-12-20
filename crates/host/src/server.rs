@@ -23,12 +23,13 @@ use crate::error::HostError;
 pub use crate::error::ServerError;
 use crate::identity::HostIdentity;
 use crate::input::InputController;
+use crate::layout::LayoutStore;
 use crate::macros::MacroService;
 use crate::media::MediaService;
 use crate::pairing::{
     ApprovalRequest, PairingApprover, PairingManager, auth_signing_bytes, verify_device_signature,
 };
-use crate::router::Router;
+use crate::router::{Router, RouterServices};
 use crate::system::SystemService;
 use crate::usage::UsageService;
 
@@ -53,6 +54,7 @@ pub struct ServerDeps {
     pub macros: MacroService,
     pub media: MediaService,
     pub input: InputController,
+    pub layout: Arc<LayoutStore>,
 }
 
 /// Handle for managing paired devices while the server runs. Removing a
@@ -102,6 +104,7 @@ pub struct Server {
     macros: MacroService,
     media: MediaService,
     input: InputController,
+    layout: Arc<LayoutStore>,
     /// Serializes pairing verification, host approval, device persistence, and
     /// token consumption so a single-use token can never admit two devices.
     pairing_gate: Mutex<()>,
@@ -121,6 +124,7 @@ impl Server {
             macros: deps.macros,
             media: deps.media,
             input: deps.input,
+            layout: deps.layout,
             pairing_gate: Mutex::new(()),
         }
     }
@@ -518,11 +522,14 @@ async fn run_authenticated(
     });
 
     let mut router = Router::new(
-        server.usage.clone(),
-        Arc::clone(&server.system),
-        server.macros.clone(),
-        server.media.clone(),
-        server.input.clone(),
+        RouterServices {
+            usage: server.usage.clone(),
+            system: Arc::clone(&server.system),
+            macros: server.macros.clone(),
+            media: server.media.clone(),
+            input: server.input.clone(),
+            layout: Arc::clone(&server.layout),
+        },
         scopes,
         out_tx.clone(),
     );
