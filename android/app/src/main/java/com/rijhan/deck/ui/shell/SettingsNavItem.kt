@@ -1,8 +1,6 @@
 package com.rijhan.deck.ui.shell
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -20,9 +18,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.rijhan.deck.R
 import com.rijhan.deck.ui.theme.DeckDanger
+import com.rijhan.deck.ui.theme.DeckMotion
 import com.rijhan.deck.ui.theme.DeckSuccess
 import com.rijhan.deck.ui.theme.DeckSurface
 import com.rijhan.deck.ui.theme.DeckWarning
+import com.rijhan.deck.ui.theme.toFiniteSpec
 
 /**
  * The settings gear as a page-like item. It is not a page: it opens the settings sheet and is
@@ -53,7 +53,7 @@ internal fun SettingsNavItem(
 private fun GearWithLinkDot(level: LinkLevel, tint: Color) {
     val dotColor by animateColorAsState(
         targetValue = linkLevelColor(level),
-        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        animationSpec = DeckMotion.fade.toFiniteSpec(),
         label = "linkDot",
     )
     Box(modifier = Modifier.size(24.dp)) {

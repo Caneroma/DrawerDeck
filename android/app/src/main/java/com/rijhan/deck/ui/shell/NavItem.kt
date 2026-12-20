@@ -1,8 +1,6 @@
 package com.rijhan.deck.ui.shell
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -33,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rijhan.deck.ui.components.pressScale
 import com.rijhan.deck.ui.theme.DeckAccentLabel
+import com.rijhan.deck.ui.theme.DeckMotion
+import com.rijhan.deck.ui.theme.toFiniteSpec
 import com.rijhan.deck.ui.theme.DeckMono
 import com.rijhan.deck.ui.theme.DeckMuted
 import com.rijhan.deck.ui.theme.DeckPrimary
@@ -69,7 +69,7 @@ internal fun NavItem(
     val interaction = remember(title) { MutableInteractionSource() }
     val tint by animateColorAsState(
         targetValue = if (selected) DeckAccentLabel else DeckMuted,
-        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        animationSpec = DeckMotion.fade.toFiniteSpec(),
         label = "navTint",
     )
     Box(

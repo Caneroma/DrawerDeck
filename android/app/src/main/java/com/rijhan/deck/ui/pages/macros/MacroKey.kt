@@ -1,9 +1,7 @@
 package com.rijhan.deck.ui.pages.macros
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,6 +39,8 @@ import com.rijhan.deck.proto.Macro
 import com.rijhan.deck.ui.components.DeckSpinner
 import com.rijhan.deck.ui.components.pressScale
 import com.rijhan.deck.ui.theme.DeckHairline
+import com.rijhan.deck.ui.theme.DeckMotion
+import com.rijhan.deck.ui.theme.toFiniteSpec
 import com.rijhan.deck.ui.theme.DeckMono
 import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckShapes
@@ -70,12 +70,12 @@ fun MacroKey(
     val pressed by interaction.collectIsPressedAsState()
     val background by animateColorAsState(
         targetValue = if (enabled && pressed) DeckSurfaceHighest else DeckSurfaceRaised,
-        animationSpec = tween(durationMillis = 90, easing = FastOutSlowInEasing),
+        animationSpec = DeckMotion.press.toFiniteSpec(),
         label = "macroKeyBackground",
     )
     val keyAlpha by animateFloatAsState(
         targetValue = if (enabled) 1f else 0.5f,
-        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+        animationSpec = DeckMotion.fade.toFiniteSpec(),
         label = "macroKeyAlpha",
     )
     val iconText = macroIconText(macro.icon, macro.label, macro.id)

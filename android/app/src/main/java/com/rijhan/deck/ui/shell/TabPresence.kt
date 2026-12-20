@@ -8,10 +8,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import com.rijhan.deck.core.pages.PageConfig
+import com.rijhan.deck.ui.theme.DeckMotion
 import kotlinx.coroutines.delay
 
-/** How long a tab that the PC turned off stays in the bar while it shrinks away. */
-internal const val TAB_EXIT_MS = 200
+/** How long a tab that the PC turned off stays in the bar while it shrinks away. Matches its fade. */
+internal const val TAB_PRESENCE_MS = DeckMotion.FADE_MS
 
 /** A tab in the bar. [present] is false while the tab is entering or leaving. */
 internal data class TabSlot(val page: PageConfig, val present: Boolean)
@@ -53,7 +54,7 @@ internal fun rememberTabSlots(tabs: List<PageConfig>, reduceMotion: Boolean): Li
             slots = merged.map { TabSlot(it, present = it.id in nextIds) }
         }
         if (merged.size > tabs.size) {
-            delay(TAB_EXIT_MS.toLong())
+            delay(TAB_PRESENCE_MS.toLong())
             slots = tabs.map { TabSlot(it, present = true) }
         }
     }

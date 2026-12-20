@@ -3,7 +3,6 @@ package com.rijhan.deck.ui.shell
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -30,6 +29,8 @@ import com.rijhan.deck.core.pages.PageConfig
 import com.rijhan.deck.ui.layout.tabScrollTarget
 import com.rijhan.deck.ui.pages.macros.rememberMacroReduceMotion
 import com.rijhan.deck.ui.theme.DeckHairline
+import com.rijhan.deck.ui.theme.DeckMotion
+import com.rijhan.deck.ui.theme.toFiniteSpec
 import com.rijhan.deck.ui.theme.DeckSurface
 
 private val TabBarHeight = 56.dp
@@ -147,8 +148,8 @@ private fun RowScope.DeckTabSlot(
     AnimatedVisibility(
         visible = slot.present,
         modifier = shareOrWidth(scrolls, widthDp),
-        enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(TAB_EXIT_MS)) + expandHorizontally(),
-        exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(TAB_EXIT_MS)) + shrinkHorizontally(),
+        enter = if (reduceMotion) EnterTransition.None else fadeIn(DeckMotion.fade.toFiniteSpec()) + expandHorizontally(),
+        exit = if (reduceMotion) ExitTransition.None else fadeOut(DeckMotion.fade.toFiniteSpec()) + shrinkHorizontally(),
         label = "tabPresence",
     ) {
         NavItem(

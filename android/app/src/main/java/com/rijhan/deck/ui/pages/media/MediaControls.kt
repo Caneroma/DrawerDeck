@@ -3,7 +3,6 @@ package com.rijhan.deck.ui.pages.media
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -45,13 +44,13 @@ import com.rijhan.deck.ui.components.DeckIconButton
 import com.rijhan.deck.ui.components.DeckQuietButton
 import com.rijhan.deck.ui.components.pressScale
 import com.rijhan.deck.ui.theme.DeckMonoSmall
+import com.rijhan.deck.ui.theme.DeckMotion
+import com.rijhan.deck.ui.theme.toFiniteSpec
 import com.rijhan.deck.ui.theme.DeckOnPrimary
 import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckText
 
 private const val DisabledAlpha = 0.45f
-private const val PLAY_GLYPH_MORPH_MS = 160
-private const val PLAY_GLYPH_EXIT_MS = 110
 private val TransportSlot = 48.dp
 private val PlayLargeThreshold = 72.dp
 internal const val UNSUPPORTED_CONTROLS = "This player does not accept controls"
@@ -95,14 +94,15 @@ fun MediaPlayButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
+        val glyphSpec = DeckMotion.fade.toFiniteSpec<Float>()
         AnimatedContent(
             targetState = playing,
             transitionSpec = {
                 if (reduceMotion) {
                     EnterTransition.None togetherWith ExitTransition.None
                 } else {
-                    (fadeIn(tween(PLAY_GLYPH_MORPH_MS)) + scaleIn(tween(PLAY_GLYPH_MORPH_MS), initialScale = 0.7f)) togetherWith
-                        (fadeOut(tween(PLAY_GLYPH_EXIT_MS)) + scaleOut(tween(PLAY_GLYPH_EXIT_MS), targetScale = 0.7f))
+                    (fadeIn(glyphSpec) + scaleIn(glyphSpec, initialScale = 0.7f)) togetherWith
+                        (fadeOut(glyphSpec) + scaleOut(glyphSpec, targetScale = 0.7f))
                 }
             },
             label = "playPauseGlyph",

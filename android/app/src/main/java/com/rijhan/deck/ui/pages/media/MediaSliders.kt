@@ -1,7 +1,5 @@
 package com.rijhan.deck.ui.pages.media
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -43,6 +41,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rijhan.deck.ui.components.pullGestureBlocker
+import com.rijhan.deck.ui.theme.DeckMotion
+import com.rijhan.deck.ui.theme.toFiniteSpec
 import com.rijhan.deck.ui.theme.DeckMonoSmall
 import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckSurfaceHighest
@@ -89,7 +89,7 @@ fun MediaSlider(
     val reduceMotion = rememberMediaReduceMotion()
     val thumbRadius by animateDpAsState(
         targetValue = if (dragging) ThumbDragging else ThumbRest,
-        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 140, easing = FastOutSlowInEasing),
+        animationSpec = DeckMotion.resolve(DeckMotion.settle, reduceMotion).toFiniteSpec(),
         label = "sliderThumb",
     )
     val reason = disabledReason ?: "Unavailable"

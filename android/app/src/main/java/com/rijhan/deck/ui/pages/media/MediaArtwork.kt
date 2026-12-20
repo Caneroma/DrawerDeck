@@ -2,7 +2,6 @@ package com.rijhan.deck.ui.pages.media
 
 import android.graphics.BitmapFactory
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +23,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.rijhan.deck.R
+import com.rijhan.deck.ui.theme.DeckMotion
+import com.rijhan.deck.ui.theme.toFiniteSpec
 import com.rijhan.deck.ui.theme.DeckBackground
 import com.rijhan.deck.ui.theme.DeckHairline
 import com.rijhan.deck.ui.theme.DeckMuted
@@ -36,7 +37,6 @@ const val MEDIA_BITMAP_CACHE_SIZE = 8
 /** Longest side of a decoded artwork bitmap. Artwork is shown at most about 360 dp square. */
 const val MEDIA_ARTWORK_MAX_PX = 512
 
-private const val ARTWORK_FADE_MS = 240
 private val ArtworkShadow = 14.dp
 private val PlaceholderGlyph = 56.dp
 
@@ -103,7 +103,7 @@ fun MediaArtworkTile(
         Crossfade(
             targetState = bitmap,
             modifier = Modifier.fillMaxSize(),
-            animationSpec = tween(durationMillis = if (reduceMotion) 0 else ARTWORK_FADE_MS),
+            animationSpec = DeckMotion.resolve(DeckMotion.fade, reduceMotion).toFiniteSpec(),
             label = "mediaArtwork",
         ) { shown ->
             if (shown != null) {
