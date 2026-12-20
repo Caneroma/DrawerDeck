@@ -202,7 +202,7 @@ private fun CpuCard(
         if (!hasTemperatureSensors) {
             Text(
                 text = "No temperature or fan sensors reported. " +
-                    "Hardware sensors are optional on the host.",
+                    "Hardware sensors are optional on the PC.",
                 style = MaterialTheme.typography.bodySmall,
                 color = DeckMuted,
             )

@@ -102,7 +102,7 @@ object UsageFormat {
 
     fun statusLabel(state: UsageState): String = when (state) {
         UsageState.USAGE_STATE_OK -> "Live"
-        UsageState.USAGE_STATE_STALE -> "Stale"
+        UsageState.USAGE_STATE_STALE -> "Out of date"
         UsageState.USAGE_STATE_AUTH_REQUIRED -> "Sign in needed"
         UsageState.USAGE_STATE_UNAVAILABLE -> "Unavailable"
         UsageState.USAGE_STATE_ERROR -> "Error"

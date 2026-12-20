@@ -60,7 +60,7 @@ class UsageFormatTest {
     @Test
     fun statusLabelMapsEveryState() {
         assertEquals("Live", UsageFormat.statusLabel(UsageState.USAGE_STATE_OK))
-        assertEquals("Stale", UsageFormat.statusLabel(UsageState.USAGE_STATE_STALE))
+        assertEquals("Out of date", UsageFormat.statusLabel(UsageState.USAGE_STATE_STALE))
         assertEquals("Sign in needed", UsageFormat.statusLabel(UsageState.USAGE_STATE_AUTH_REQUIRED))
         assertEquals("Unavailable", UsageFormat.statusLabel(UsageState.USAGE_STATE_UNAVAILABLE))
         assertEquals("Error", UsageFormat.statusLabel(UsageState.USAGE_STATE_ERROR))

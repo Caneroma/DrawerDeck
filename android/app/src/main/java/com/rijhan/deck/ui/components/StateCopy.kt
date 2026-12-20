@@ -33,7 +33,7 @@ object StateCopy {
         body = "Start music or a video on this PC and it shows up here.",
     )
     const val mediaUnavailableTitle = "Media unavailable"
-    val mediaWaitingForPc = "Waiting for the host connection to become ready."
+    val mediaWaitingForPc = "Waiting for the PC to be ready."
 
     val usageEmpty = StateText(
         title = "No usage yet",
@@ -49,7 +49,7 @@ object StateCopy {
         title = "Waiting for PC metrics",
         body = "Live CPU, memory, network and hardware readings appear while this page is open.",
     )
-    val systemWaitingForPc = "Waiting for the host connection to become ready."
+    val systemWaitingForPc = "Waiting for the PC to be ready."
     val systemNoDisks = "No disks reported"
 
     val noPagesVisible = StateText(
