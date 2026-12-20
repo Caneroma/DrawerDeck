@@ -102,6 +102,18 @@ class ContrastTest {
     }
 
     @Test
+    fun themeDropdownLabelsReadOnRaisedFillInEveryPalette() {
+        // The colour theme dropdown is drawn on the raised fill: entry names, the caption on the
+        // settings row, the check mark, and the swatch rings (outline).
+        forEachPalette { p ->
+            assertAtLeast(4.5, p.text, p.raised, "${p.id}: dropdown entry name on raised")
+            assertAtLeast(4.5, p.muted, p.raised, "${p.id}: dropdown caption on raised")
+            assertAtLeast(4.5, p.accentLabel, p.raised, "${p.id}: dropdown check on raised")
+            assertAtLeast(3.0, p.outline.compositeOver(p.raised), p.raised, "${p.id}: swatch ring on raised")
+        }
+    }
+
+    @Test
     fun accentLabelIsThePrimaryWhenThePrimaryAlreadyPasses() {
         forEachPalette { p ->
             val primaryPasses = listOf(p.background, p.surface, p.raised).all { contrastRatio(p.primary, it) >= 4.5 }
