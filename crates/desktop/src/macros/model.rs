@@ -140,6 +140,8 @@ impl MacroForm {
             env: BTreeMap::new(),
             keys: Vec::new(),
             url: String::new(),
+            interpreter: None,
+            script: String::new(),
         };
         match self.kind {
             MacroKind::Command => {
@@ -150,6 +152,7 @@ impl MacroForm {
             }
             MacroKind::Hotkey => definition.keys = self.chord.clone(),
             MacroKind::Url => definition.url = self.url.trim().to_string(),
+            MacroKind::Script => {}
         }
         definition
     }
@@ -227,6 +230,7 @@ impl MacroForm {
                     add(Field::Url, message);
                 }
             }
+            MacroKind::Script => {}
         }
         errors
     }

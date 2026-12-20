@@ -2,6 +2,7 @@
 
 pub mod actions;
 pub mod registry;
+pub mod script;
 pub mod service;
 pub mod starter;
 mod store;
@@ -9,6 +10,7 @@ mod writer;
 
 pub use actions::{MacroActions, SystemMacroActions};
 pub use registry::{MacroDefinition, MacroKind, MacroRegistry};
+pub use script::{Interpreter, available_interpreters};
 pub use service::{MacroService, MacroSettings};
 pub use store::MacroStore;
 

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use toml::{Table, Value};
 
 use super::MacroError;
+use super::script::{Interpreter, MAX_SCRIPT_BYTES};
 use super::writer::write_definitions;
 use crate::input::validate_key;
 
@@ -17,7 +18,7 @@ const MAX_TIMEOUT_SECS: u64 = 3600;
 const MAX_HOTKEY_ENTRIES: usize = 5;
 const MAX_URL_BYTES: usize = 2048;
 
-const ALLOWED_FIELDS: [&str; 15] = [
+const ALLOWED_FIELDS: [&str; 17] = [
     "id",
     "label",
     "description",
@@ -33,10 +34,13 @@ const ALLOWED_FIELDS: [&str; 15] = [
     "env",
     "keys",
     "url",
+    "interpreter",
+    "script",
 ];
 
 /// What a macro does when it runs. `Command` is the default and runs an
-/// explicit argv array; `Hotkey` presses a key chord; `Url` opens a web link.
+/// explicit argv array; `Hotkey` presses a key chord; `Url` opens a web link;
+/// `Script` runs script text with an interpreter.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MacroKind {
@@ -44,6 +48,7 @@ pub enum MacroKind {
     Command,
     Hotkey,
     Url,
+    Script,
 }
 
 impl MacroKind {
@@ -52,6 +57,7 @@ impl MacroKind {
             Self::Command => "command",
             Self::Hotkey => "hotkey",
             Self::Url => "url",
+            Self::Script => "script",
         }
     }
 }
@@ -91,6 +97,12 @@ pub struct MacroDefinition {
     /// Web link for `Url` macros. Only http and https are accepted.
     #[serde(default)]
     pub url: String,
+    /// Interpreter for `Script` macros.
+    #[serde(default)]
+    pub interpreter: Option<Interpreter>,
+    /// Script text for `Script` macros, 1 to 16384 bytes.
+    #[serde(default)]
+    pub script: String,
 }
 
 fn default_color() -> String {
@@ -270,7 +282,10 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
             "command" => MacroKind::Command,
             "hotkey" => MacroKind::Hotkey,
             "url" => MacroKind::Url,
-            _ => return Err(context.error("field 'kind' must be command, hotkey, or url")),
+            "script" => MacroKind::Script,
+            _ => {
+                return Err(context.error("field 'kind' must be command, hotkey, url, or script"));
+            }
         },
         Some(_) => return Err(context.error("field 'kind' must be a string")),
     };
@@ -307,6 +322,16 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
         Some(_) => return Err(context.error("field 'keys' must be an array of strings")),
     };
     let url = string_field(table, "url", "", &context)?;
+    let interpreter = match table.get("interpreter") {
+        None => None,
+        Some(Value::String(value)) => Some(Interpreter::parse(value).ok_or_else(|| {
+            context.error(
+                "field 'interpreter' must be sh, bash, python, powershell, cmd, or autohotkey",
+            )
+        })?),
+        Some(_) => return Err(context.error("field 'interpreter' must be a string")),
+    };
+    let script = string_field(table, "script", "", &context)?;
     let command = string_field(table, "command", "", &context)?;
     let args = match table.get("args") {
         None => Vec::new(),
@@ -372,15 +397,34 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
         env,
         keys,
         url,
+        interpreter,
+        script,
     })
 }
 
 /// Fields that only make sense for other kinds. Presence in the file is an error.
 fn kind_forbidden_fields(kind: MacroKind) -> &'static [&'static str] {
     match kind {
-        MacroKind::Command => &["keys", "url"],
-        MacroKind::Hotkey => &["command", "args", "cwd", "env", "url"],
-        MacroKind::Url => &["command", "args", "cwd", "env", "keys"],
+        MacroKind::Command => &["keys", "url", "interpreter", "script"],
+        MacroKind::Hotkey => &[
+            "command",
+            "args",
+            "cwd",
+            "env",
+            "url",
+            "interpreter",
+            "script",
+        ],
+        MacroKind::Url => &[
+            "command",
+            "args",
+            "cwd",
+            "env",
+            "keys",
+            "interpreter",
+            "script",
+        ],
+        MacroKind::Script => &["command", "args", "cwd", "env", "keys", "url"],
     }
 }
 
@@ -459,6 +503,11 @@ fn validate_definition(
                 return Err(invalid(index, raw_id, &problem));
             }
         }
+        MacroKind::Script => {
+            if let Err(problem) = validate_script(definition.interpreter, &definition.script) {
+                return Err(invalid(index, raw_id, &problem));
+            }
+        }
     }
 
     Ok(definition)
@@ -476,6 +525,8 @@ fn field_for_other_kind(definition: &MacroDefinition) -> Option<&'static str> {
             "env" => !definition.env.is_empty(),
             "keys" => !definition.keys.is_empty(),
             "url" => !definition.url.is_empty(),
+            "interpreter" => definition.interpreter.is_some(),
+            "script" => !definition.script.is_empty(),
             _ => false,
         })
 }
@@ -524,6 +575,19 @@ pub fn accepted_modifier_names() -> &'static [&'static str] {
 
 fn is_modifier(key: &str) -> bool {
     MODIFIER_NAMES.contains(&key)
+}
+
+fn validate_script(interpreter: Option<Interpreter>, script: &str) -> Result<(), String> {
+    if interpreter.is_none() {
+        return Err("interpreter is required".to_string());
+    }
+    if script.trim().is_empty() {
+        return Err("script is required".to_string());
+    }
+    if script.len() > MAX_SCRIPT_BYTES {
+        return Err(format!("script must be at most {MAX_SCRIPT_BYTES} bytes"));
+    }
+    Ok(())
 }
 
 fn validate_url(url: &str) -> Result<(), String> {

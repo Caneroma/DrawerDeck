@@ -11,10 +11,13 @@ use tokio::task::JoinHandle;
 
 use super::actions::{MacroActions, SystemMacroActions, chord_from_keys};
 use super::registry::{MacroKind, url_host};
+use super::script::{ScriptFile, find_on_path, script_command, script_path};
 use super::{MacroDefinition, MacroError, MacroRegistry};
 
 const PRESS_FAILED: &str = "Couldn't press the keys on this PC";
 const OPEN_LINK_FAILED: &str = "Couldn't open the link on this PC";
+const INTERPRETER_NOT_FOUND: &str = "Interpreter not found on this PC";
+const SCRIPT_FILE_FAILED: &str = "Couldn't write the script file on this PC";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MacroSettings {
@@ -231,8 +234,51 @@ async fn execute_run(inner: Arc<Inner>, definition: MacroDefinition, run_id: Str
         }
         MacroKind::Hotkey => run_hotkey(&inner, &definition),
         MacroKind::Url => run_url(&inner, &definition).await,
+        MacroKind::Script => run_script(&inner, &definition, &run_id).await,
     };
     finish_run(&inner, &run_id, outcome);
+}
+
+async fn run_script(inner: &Inner, definition: &MacroDefinition, run_id: &str) -> RunOutcome {
+    let failed = |error: &str| RunOutcome {
+        state: MacroRunState::Failed,
+        exit_code: None,
+        output_tail: String::new(),
+        error: error.to_string(),
+    };
+    let Some(interpreter) = definition.interpreter else {
+        return failed(INTERPRETER_NOT_FOUND);
+    };
+    let path = script_path(&std::env::temp_dir(), run_id, interpreter);
+    let Some(argv) = script_command(
+        interpreter,
+        cfg!(windows),
+        &path.to_string_lossy(),
+        &find_on_path,
+    ) else {
+        return failed(INTERPRETER_NOT_FOUND);
+    };
+    let Ok(script_file) = ScriptFile::create(path, &definition.script) else {
+        return failed(SCRIPT_FILE_FAILED);
+    };
+    let Some((program, args)) = argv.split_first() else {
+        return failed(INTERPRETER_NOT_FOUND);
+    };
+    let no_env = BTreeMap::new();
+    let outcome = run_process(
+        inner,
+        ProcessSpec {
+            program,
+            args,
+            cwd: None,
+            env: &no_env,
+            timeout_secs: definition.timeout_secs,
+            capture_output: true,
+        },
+    )
+    .await;
+    drop(script_file);
+    outcome
 }
 
 fn run_hotkey(inner: &Inner, definition: &MacroDefinition) -> RunOutcome {

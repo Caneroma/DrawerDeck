@@ -51,6 +51,10 @@ fn write_definition(out: &mut String, definition: &MacroDefinition) {
         push_line(out, "keys", &Value::Array(items).to_string());
     }
     push_text(out, "url", &definition.url);
+    if let Some(interpreter) = definition.interpreter {
+        push_line(out, "interpreter", &quote(interpreter.as_str()));
+    }
+    push_text(out, "script", &definition.script);
     if !definition.env.is_empty() {
         out.push_str("\n[macros.env]\n");
         for (key, value) in &definition.env {

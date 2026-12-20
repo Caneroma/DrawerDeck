@@ -7,7 +7,8 @@ use std::time::Instant;
 use deck_host::input::InputError;
 use deck_host::macros::starter::{STARTER_TEMPLATE, create_macros_file_if_missing};
 use deck_host::macros::{
-    MacroActions, MacroError, MacroKind, MacroRegistry, MacroService, MacroSettings,
+    Interpreter, MacroActions, MacroError, MacroKind, MacroRegistry, MacroService, MacroSettings,
+    available_interpreters,
 };
 use deck_protocol::{Macro, MacroList, MacroRun, MacroRunState, Modifier};
 use prost::Message as _;
@@ -941,9 +942,9 @@ fn registry_rejects_fields_that_belong_to_another_kind() {
         );
     }
 
-    let unknown = invalid_message(&kind_macro("kind = \"script\"\ncommand = \"echo\""));
+    let unknown = invalid_message(&kind_macro("kind = \"shell\"\ncommand = \"echo\""));
     assert!(
-        unknown.contains("command, hotkey, or url"),
+        unknown.contains("command, hotkey, url, or script"),
         "message: {unknown}"
     );
 
@@ -1339,4 +1340,211 @@ fn starter_template_written_to_temp_dir_loads_an_empty_catalog_once() {
     std::fs::write(&path, "# custom\n").expect("overwrite");
     create_macros_file_if_missing(&path, STARTER_TEMPLATE).expect("existing file kept");
     assert_eq!(std::fs::read_to_string(&path).expect("read"), "# custom\n");
+}
+
+fn script_macro(fields: &str) -> String {
+    format!("[[macros]]\nid = \"script\"\nlabel = \"Script\"\nkind = \"script\"\n{fields}\n")
+}
+
+#[test]
+fn registry_accepts_script_kind_and_round_trips_multi_line_text() {
+    let script = "echo first\n# comment with \"quotes\" and \\ backslash\nprintf 'tab\\there'\n";
+    let text = format!(
+        "[[macros]]\nid = \"script\"\nlabel = \"Script\"\nkind = \"script\"\ninterpreter = \"sh\"\nscript = {}\n",
+        toml::Value::String(script.to_string())
+    );
+    let registry = assert_valid(&text);
+    let definition = &registry.macros()[0];
+    assert_eq!(definition.kind, MacroKind::Script);
+    assert_eq!(definition.interpreter, Some(Interpreter::Sh));
+    assert_eq!(definition.script, script);
+
+    let written = registry.to_toml();
+    let reloaded = MacroRegistry::from_toml(&written).expect("written script macro parses");
+    assert_eq!(reloaded, registry);
+    assert_eq!(reloaded.macros()[0].script, script);
+}
+
+#[test]
+fn registry_accepts_every_interpreter_name() {
+    for name in ["sh", "bash", "python", "powershell", "cmd", "autohotkey"] {
+        let text = script_macro(&format!("interpreter = \"{name}\"\nscript = \"x\""));
+        assert_valid(&text);
+    }
+}
+
+#[test]
+fn registry_rejects_bad_script_macros() {
+    let unknown = invalid_message(&script_macro("interpreter = \"zsh\"\nscript = \"x\""));
+    assert!(unknown.contains("interpreter"), "{unknown}");
+
+    let missing = invalid_message(&script_macro("script = \"x\""));
+    assert!(missing.contains("interpreter is required"), "{missing}");
+
+    let empty = invalid_message(&script_macro("interpreter = \"sh\"\nscript = \"  \\n \""));
+    assert!(empty.contains("script is required"), "{empty}");
+
+    let oversized = "x".repeat(16385);
+    let too_long = invalid_message(&script_macro(&format!(
+        "interpreter = \"sh\"\nscript = \"{oversized}\""
+    )));
+    assert!(
+        too_long.contains("script must be at most 16384 bytes"),
+        "{too_long}"
+    );
+
+    let exact = "x".repeat(16384);
+    assert_valid(&script_macro(&format!(
+        "interpreter = \"sh\"\nscript = \"{exact}\""
+    )));
+
+    let command_with_interpreter =
+        invalid_message(&kind_macro("command = \"echo\"\ninterpreter = \"sh\""));
+    assert!(
+        command_with_interpreter.contains("'interpreter' is not valid for kind 'command'"),
+        "{command_with_interpreter}"
+    );
+
+    let script_with_command = invalid_message(&script_macro(
+        "interpreter = \"sh\"\nscript = \"x\"\ncommand = \"echo\"",
+    ));
+    assert!(
+        script_with_command.contains("'command' is not valid for kind 'script'"),
+        "{script_with_command}"
+    );
+
+    let url_with_script = invalid_message(&kind_macro(
+        "kind = \"url\"\nurl = \"https://example.com\"\nscript = \"x\"",
+    ));
+    assert!(
+        url_with_script.contains("'script' is not valid for kind 'url'"),
+        "{url_with_script}"
+    );
+}
+
+#[test]
+fn script_metadata_never_carries_script_text_or_interpreter() {
+    let registry = assert_valid(&script_macro(
+        "interpreter = \"python\"\nscript = \"print('super-secret-script-text')\"",
+    ));
+    let rendered = format!("{:?}", registry.metadata());
+    assert!(!rendered.contains("super-secret-script-text"), "{rendered}");
+    assert!(!rendered.contains("python"), "{rendered}");
+}
+
+#[test]
+fn available_interpreters_lists_every_interpreter_in_order() {
+    let listed = available_interpreters();
+    let names: Vec<Interpreter> = listed.iter().map(|(name, _)| *name).collect();
+    assert_eq!(
+        names,
+        [
+            Interpreter::Sh,
+            Interpreter::Bash,
+            Interpreter::Python,
+            Interpreter::Powershell,
+            Interpreter::Cmd,
+            Interpreter::Autohotkey,
+        ]
+    );
+    #[cfg(not(windows))]
+    for (name, found) in &listed {
+        if matches!(name, Interpreter::Cmd | Interpreter::Autohotkey) {
+            assert!(!found, "{name:?} is Windows only");
+        }
+    }
+}
+
+#[cfg(unix)]
+fn sh_available() -> bool {
+    std::process::Command::new("sh")
+        .args(["-c", "exit 0"])
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+#[cfg(unix)]
+fn script_run_file(run_id: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("{run_id}.sh"))
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn script_run_succeeds_and_deletes_its_file() {
+    if !sh_available() {
+        eprintln!("sh is missing; skipping script run test");
+        return;
+    }
+    let service = service_with(
+        &script_macro("interpreter = \"sh\"\nscript = \"printf script-ok\\n\""),
+        MacroSettings::default(),
+    );
+    let mut rx = service.subscribe();
+    let ack = service.run("script", false).expect("run accepted");
+    let run = wait_terminal(&mut rx, &ack.run_id).await;
+    assert_eq!(
+        run.state,
+        MacroRunState::Succeeded as i32,
+        "error: {}",
+        run.error
+    );
+    assert_eq!(run.exit_code, Some(0));
+    assert!(
+        run.output_tail.contains("script-ok"),
+        "tail: {}",
+        run.output_tail
+    );
+    assert!(!script_run_file(&ack.run_id).exists());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn script_failure_reports_exit_code_and_deletes_its_file() {
+    if !sh_available() {
+        eprintln!("sh is missing; skipping script run test");
+        return;
+    }
+    let service = service_with(
+        &script_macro("interpreter = \"sh\"\nscript = \"echo oops >&2\\nexit 3\\n\""),
+        MacroSettings::default(),
+    );
+    let mut rx = service.subscribe();
+    let ack = service.run("script", false).expect("run accepted");
+    let run = wait_terminal(&mut rx, &ack.run_id).await;
+    assert_eq!(run.state, MacroRunState::Failed as i32);
+    assert_eq!(run.exit_code, Some(3));
+    assert!(!script_run_file(&ack.run_id).exists());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn script_timeout_kills_the_script_and_deletes_its_file() {
+    if !sh_available() {
+        eprintln!("sh is missing; skipping script run test");
+        return;
+    }
+    let service = service_with(
+        &script_macro("interpreter = \"sh\"\ntimeout_secs = 1\nscript = \"sleep 5\\n\""),
+        MacroSettings::default(),
+    );
+    let mut rx = service.subscribe();
+    let ack = service.run("script", false).expect("run accepted");
+    let run = wait_terminal(&mut rx, &ack.run_id).await;
+    assert_eq!(run.state, MacroRunState::TimedOut as i32);
+    assert!(!script_run_file(&ack.run_id).exists());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn script_with_missing_interpreter_reports_fixed_message() {
+    let service = service_with(
+        &script_macro("interpreter = \"cmd\"\nscript = \"echo hi\""),
+        MacroSettings::default(),
+    );
+    let mut rx = service.subscribe();
+    let ack = service.run("script", false).expect("run accepted");
+    let run = wait_terminal(&mut rx, &ack.run_id).await;
+    assert_eq!(run.state, MacroRunState::Failed as i32);
+    assert_eq!(run.error, "Interpreter not found on this PC");
+    assert!(run.output_tail.is_empty());
 }
