@@ -13,6 +13,7 @@ path = "src/main.rs"
 deck-host = { path = "../host" }
 deck-protocol = { path = "../protocol" }
 dirs = "7"
+image = { version = "0.25", default-features = false, features = ["png"] }
 egui = { version = "0.38.1", features = ["monochrome_emoji_fonts"] }
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "x11", "wayland", "clipboard"] }
 if-addrs = "0.16"

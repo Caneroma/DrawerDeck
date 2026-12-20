@@ -15,4 +15,5 @@ pub mod preview;
 pub mod script_form;
 pub mod script_presets;
 pub mod script_view;
+pub mod site_icon;
 pub mod view;

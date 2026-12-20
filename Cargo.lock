@@ -711,6 +711,7 @@ dependencies = [
  "egui",
  "embed-resource",
  "if-addrs 0.16.0",
+ "image",
  "qrcode",
  "serde_json",
  "tempfile",

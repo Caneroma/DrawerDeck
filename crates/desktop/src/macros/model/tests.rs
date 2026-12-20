@@ -454,3 +454,34 @@ fn host_script_messages_map_to_the_script_fields() {
     assert_eq!(error.field, Field::Script);
     assert_eq!(error.message, "Script must be at most 16384 bytes");
 }
+
+#[test]
+fn a_site_icon_survives_loading_and_saving_a_web_link() {
+    let icon = "0123456789abcdef";
+    let saved = definition(json!({
+        "id": "docs",
+        "label": "Docs",
+        "kind": "url",
+        "url": "https://example.com/docs",
+        "site_icon": icon,
+    }));
+    let form = MacroForm::from_definition(&saved);
+    assert_eq!(form.site_icon.as_deref(), Some(icon));
+    let rebuilt = form.to_definition(&[]);
+    assert_eq!(rebuilt.site_icon.as_deref(), Some(icon));
+}
+
+#[test]
+fn a_site_icon_is_kept_whatever_the_kind() {
+    let form = MacroForm {
+        kind: MacroKind::Command,
+        label: "Open notes".into(),
+        program: "notes".into(),
+        site_icon: Some("0123456789abcdef".into()),
+        ..MacroForm::default()
+    };
+    assert_eq!(
+        form.to_definition(&[]).site_icon.as_deref(),
+        Some("0123456789abcdef")
+    );
+}

@@ -73,6 +73,9 @@ pub struct MacroForm {
     pub timeout: String,
     pub cwd: Option<String>,
     pub env: BTreeMap<String, String>,
+    /// Hash of the stored site icon, `None` for the symbol. Set by the editor's
+    /// icon actions and kept on save; the form does not edit it.
+    pub site_icon: Option<String>,
 }
 
 impl Default for MacroForm {
@@ -95,6 +98,7 @@ impl Default for MacroForm {
             timeout: DEFAULT_TIMEOUT_SECS.to_string(),
             cwd: None,
             env: BTreeMap::new(),
+            site_icon: None,
         }
     }
 }
@@ -119,6 +123,7 @@ impl MacroForm {
             timeout: definition.timeout_secs.to_string(),
             cwd: definition.cwd.clone(),
             env: definition.env.clone(),
+            site_icon: definition.site_icon.clone(),
         }
     }
 
@@ -153,7 +158,7 @@ impl MacroForm {
             url: String::new(),
             interpreter: None,
             script: String::new(),
-            site_icon: None,
+            site_icon: self.site_icon.clone(),
         };
         match self.kind {
             MacroKind::Command => {

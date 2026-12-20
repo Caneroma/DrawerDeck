@@ -348,11 +348,13 @@ async fn run_host(
     } else {
         InputController::new(platform_sink())
     };
-    let macros = MacroService::with_actions(
+    let macros = MacroService::with_icon_dir(
         registry,
         MacroSettings::default(),
         Arc::new(SystemMacroActions::new(input.clone())),
+        data_dir.join("macro-icons"),
     );
+    macros.sweep_icons();
     let _ = slots.macros.set(MacroHandles {
         store: MacroStore::new(macros_path.clone(), macros.clone()),
         service: macros.clone(),
