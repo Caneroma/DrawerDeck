@@ -19,7 +19,9 @@ use deck_host::identity::HostIdentity;
 use deck_host::input::{InputController, InputSink, MockInputSink, platform_sink};
 use deck_host::layout::LayoutStore;
 use deck_host::macros::starter::{STARTER_TEMPLATE, create_macros_file_if_missing};
-use deck_host::macros::{MacroRegistry, MacroService, MacroSettings, SystemMacroActions};
+use deck_host::macros::{
+    MacroRegistry, MacroService, MacroSettings, MacroStore, SystemMacroActions,
+};
 use deck_host::media::{
     MediaBackend, MediaService, MediaSettings, MockMediaBackend, platform_backend,
 };
@@ -113,13 +115,28 @@ impl PairingApprover for GuiApprover {
     }
 }
 
+/// The macro catalog as the window edits it: the file-backed store and the
+/// live service that runs buttons and publishes them to phones.
+pub struct MacroHandles {
+    pub store: MacroStore,
+    pub service: MacroService,
+}
+
+/// Values the host thread publishes once they exist, for the window to use.
+#[derive(Default)]
+struct HostSlots {
+    admin: OnceLock<DeviceAdmin>,
+    macros: OnceLock<MacroHandles>,
+    runtime: OnceLock<tokio::runtime::Handle>,
+}
+
 /// Handle to the host OS thread. Dropping or stopping it signals shutdown and
 /// joins the thread so the listener port is released before a retry.
 pub struct HostRuntime {
     shutdown: Option<oneshot::Sender<()>>,
     join: Option<JoinHandle<()>>,
     /// Filled in by the host thread once the server exists.
-    admin: Arc<OnceLock<DeviceAdmin>>,
+    slots: Arc<HostSlots>,
 }
 
 impl HostRuntime {
@@ -132,8 +149,8 @@ impl HostRuntime {
         approvals_tx: Sender<UiApproval>,
     ) -> Result<Self, String> {
         let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
-        let admin = Arc::new(OnceLock::new());
-        let admin_slot = Arc::clone(&admin);
+        let slots = Arc::new(HostSlots::default());
+        let slots_for_thread = Arc::clone(&slots);
         let join = std::thread::Builder::new()
             .name("deck-host-runtime".to_string())
             .spawn(move || {
@@ -155,7 +172,7 @@ impl HostRuntime {
                     events_tx.clone(),
                     approvals_tx,
                     shutdown_rx,
-                    admin_slot,
+                    slots_for_thread,
                 ));
                 if let Err(message) = result {
                     let _ = events_tx.send(HostEvent::Fatal(message));
@@ -167,7 +184,7 @@ impl HostRuntime {
         Ok(Self {
             shutdown: Some(shutdown_tx),
             join: Some(join),
-            admin,
+            slots,
         })
     }
 
@@ -175,6 +192,7 @@ impl HostRuntime {
     /// authenticate. Returns whether a device with that id existed.
     pub fn revoke_device(&self, device_id: &str) -> Result<bool, String> {
         let admin = self
+            .slots
             .admin
             .get()
             .ok_or_else(|| "Open Deck Host is not running.".to_string())?;
@@ -187,12 +205,24 @@ impl HostRuntime {
     /// them can authenticate again. Returns how many devices were removed.
     pub fn revoke_all_devices(&self) -> Result<usize, String> {
         let admin = self
+            .slots
             .admin
             .get()
             .ok_or_else(|| "Open Deck Host is not running.".to_string())?;
         admin
             .remove_all_devices()
             .map_err(|error| format!("could not update devices.json: {error}"))
+    }
+
+    /// The macro catalog, once the host has started. `None` before that.
+    pub fn macros(&self) -> Option<&MacroHandles> {
+        self.slots.macros.get()
+    }
+
+    /// The host's Tokio runtime. The window enters it around calls that start
+    /// macro runs, because those spawn tasks on the current runtime.
+    pub fn runtime_handle(&self) -> Option<tokio::runtime::Handle> {
+        self.slots.runtime.get().cloned()
     }
 
     /// Ask the host to stop and wait for the thread to finish. Any pending
@@ -222,7 +252,7 @@ async fn run_host(
     events_tx: Sender<HostEvent>,
     approvals_tx: Sender<UiApproval>,
     mut shutdown_rx: oneshot::Receiver<()>,
-    admin_slot: Arc<OnceLock<DeviceAdmin>>,
+    slots: Arc<HostSlots>,
 ) -> Result<(), String> {
     ensure_crypto_provider();
 
@@ -290,6 +320,10 @@ async fn run_host(
         MacroSettings::default(),
         Arc::new(SystemMacroActions::new(input.clone())),
     );
+    let _ = slots.macros.set(MacroHandles {
+        store: MacroStore::new(macros_path.clone(), macros.clone()),
+        service: macros.clone(),
+    });
     let media_backend: Arc<dyn MediaBackend> = if dev {
         Arc::new(MockMediaBackend::new())
     } else {
@@ -315,7 +349,8 @@ async fn run_host(
     };
     let server = Server::new(deps);
     let pairing = server.pairing();
-    let _ = admin_slot.set(server.device_admin());
+    let _ = slots.admin.set(server.device_admin());
+    let _ = slots.runtime.set(tokio::runtime::Handle::current());
 
     let listener = TcpListener::bind(&bind)
         .await

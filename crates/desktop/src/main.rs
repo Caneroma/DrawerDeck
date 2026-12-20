@@ -14,6 +14,8 @@ mod macros;
 mod pages_model;
 mod palettes;
 mod right_column;
+mod sections;
+mod segmented;
 mod settings;
 mod settings_card;
 mod theme;

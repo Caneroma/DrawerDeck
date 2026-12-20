@@ -29,7 +29,7 @@ pub const PRESETS: [Preset; 7] = [
         id: "play-pause",
         title: "Play / Pause",
         group: "Media",
-        icon: "⏯",
+        icon: "▶",
         colour: "#5EEAD4",
         action: PresetAction::Hotkey(&["play_pause"]),
     },
@@ -37,7 +37,7 @@ pub const PRESETS: [Preset; 7] = [
         id: "next-track",
         title: "Next track",
         group: "Media",
-        icon: "⏭",
+        icon: "»",
         colour: "#60A5FA",
         action: PresetAction::Hotkey(&["next_track"]),
     },
@@ -45,7 +45,7 @@ pub const PRESETS: [Preset; 7] = [
         id: "previous-track",
         title: "Previous track",
         group: "Media",
-        icon: "⏮",
+        icon: "«",
         colour: "#60A5FA",
         action: PresetAction::Hotkey(&["prev_track"]),
     },
@@ -53,7 +53,7 @@ pub const PRESETS: [Preset; 7] = [
         id: "volume-up",
         title: "Volume up",
         group: "Volume",
-        icon: "🔊",
+        icon: "+",
         colour: "#FBBF24",
         action: PresetAction::Hotkey(&["volume_up"]),
     },
@@ -61,7 +61,7 @@ pub const PRESETS: [Preset; 7] = [
         id: "volume-down",
         title: "Volume down",
         group: "Volume",
-        icon: "🔉",
+        icon: "−",
         colour: "#FBBF24",
         action: PresetAction::Hotkey(&["volume_down"]),
     },
@@ -69,7 +69,7 @@ pub const PRESETS: [Preset; 7] = [
         id: "mute",
         title: "Mute",
         group: "Volume",
-        icon: "🔇",
+        icon: "×",
         colour: "#F87171",
         action: PresetAction::Hotkey(&["mute"]),
     },
@@ -77,19 +77,21 @@ pub const PRESETS: [Preset; 7] = [
         id: "open-website",
         title: "Open a website",
         group: "Web",
-        icon: "🌐",
+        icon: "@",
         colour: "#C4B5FD",
         action: PresetAction::Website,
     },
 ];
 
-/// Symbols offered in the icon grid, eight to a row. Each is 1 to 4 characters.
+/// Symbols offered in the icon grid, eight to a row. Each is 1 to 4 characters
+/// and is drawn in the monospace face, which the window ships. Emoji are left
+/// out: the window has no emoji font, so they would show as empty boxes.
 pub const ICON_ROWS: [[&str; 8]; 5] = [
-    ["▶", "⏸", "⏹", "⏭", "⏮", "🔊", "🔉", "🔇"],
-    ["⌨", "🖱", "🖥", "💻", "📁", "📝", "🔒", "🔓"],
-    ["🌐", "🔗", "✉", "💬", "📞", "📷", "🎵", "🎬"],
-    ["★", "♥", "⚡", "✓", "✕", "+", "−", "↻"],
-    ["⌘", "⌥", "⇧", "⏻", "☀", "🌙", "⚙", ">_"],
+    ["▶", "◀", "»", "«", "+", "−", "×", "○"],
+    ["■", "●", "◉", "◇", "◆", "▲", "▼", "▸"],
+    ["↑", "↓", "⬆", "⬇", "⇧", "⇥", "↵", "↻"],
+    [">_", "@", "#", "$", "%", "&", "*", "/"],
+    ["?", "!", "=", "~", "^", "|", "▤", "▣"],
 ];
 
 /// `title`, or `title` with a number added when its id is in `existing_ids`,

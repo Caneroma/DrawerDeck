@@ -43,7 +43,7 @@ pub const SCRIPT_PRESETS: [ScriptPreset; 3] = [
         id: "open-home-sh",
         title: "Open home folder",
         group: "Files",
-        icon: "📁",
+        icon: "▤",
         colour: "#FBBF24",
         os: TargetOs::Linux,
         interpreter: Interpreter::Sh,
@@ -53,7 +53,7 @@ pub const SCRIPT_PRESETS: [ScriptPreset; 3] = [
         id: "open-home-powershell",
         title: "Open home folder",
         group: "Files",
-        icon: "📁",
+        icon: "▤",
         colour: "#FBBF24",
         os: TargetOs::Windows,
         interpreter: Interpreter::Powershell,
@@ -63,7 +63,7 @@ pub const SCRIPT_PRESETS: [ScriptPreset; 3] = [
         id: "send-chord-autohotkey",
         title: "Send Ctrl+Shift+M",
         group: "Keys",
-        icon: "⌨",
+        icon: "⇧",
         colour: "#5EEAD4",
         os: TargetOs::Windows,
         interpreter: Interpreter::Autohotkey,
@@ -217,7 +217,7 @@ mod tests {
         assert_eq!(form.interpreter, Some(Interpreter::Sh));
         assert_eq!(form.script, SCRIPT_PRESETS[0].text);
         assert_eq!(form.group, "Files");
-        assert_eq!(form.icon, "📁");
+        assert_eq!(form.icon, "▤");
         assert_eq!(form.colour, "#FBBF24");
         assert!(form.program.is_empty());
     }

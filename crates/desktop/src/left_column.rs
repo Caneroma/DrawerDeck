@@ -8,6 +8,7 @@ use crate::app::Screen;
 use crate::checks::ChecksCard;
 use crate::devices_card::{self, DeviceAction, DevicesState, RemovalState};
 use crate::helpers::mode_label;
+use crate::sections::{self, Section};
 use crate::settings_card::SettingsCard;
 use crate::theme::{self, accent, danger, display, muted, warning};
 use crate::widgets::{brand_mark, micro_label, mode_chip, status_dot, status_pill};
@@ -16,6 +17,7 @@ use crate::widgets::{brand_mark, micro_label, mode_chip, status_dot, status_pill
 pub struct LeftColumn<'a> {
     pub screen: &'a Screen,
     pub launch_dev: bool,
+    pub section: Section,
     pub checks: &'a mut ChecksCard,
     pub settings: &'a mut SettingsCard,
     pub devices: &'a DevicesState,
@@ -24,14 +26,27 @@ pub struct LeftColumn<'a> {
     pub brand: &'a egui::TextureHandle,
 }
 
-/// Draws the wide left column body. Returns the paired-devices request, which
-/// the caller applies.
-pub fn show(ui: &mut egui::Ui, column: LeftColumn<'_>) -> DeviceAction {
+/// Draws the wide left column: the header and section switcher, then the
+/// section's own cards. Returns the section picked in the switcher, and the
+/// paired-devices request, which the caller applies. The Macros section adds
+/// its list below this, from the caller.
+pub fn show(ui: &mut egui::Ui, column: LeftColumn<'_>) -> (Option<Section>, DeviceAction) {
     header(ui, column.screen, column.launch_dev, column.brand);
     ui.add_space(14.0);
-    column.checks.show(ui, true);
-    column.settings.show(ui);
-    devices_card::show(ui, column.devices, column.removal, column.just_paired)
+    let picked = sections::switcher(ui, column.section);
+    ui.add_space(14.0);
+    let device_action = match column.section {
+        Section::Connect => {
+            column.checks.show(ui, true);
+            devices_card::show(ui, column.devices, column.removal, column.just_paired)
+        }
+        Section::Settings => {
+            column.settings.show(ui);
+            DeviceAction::None
+        }
+        Section::Macros => DeviceAction::None,
+    };
+    (picked, device_action)
 }
 
 /// Brand row, host name, status row and mode chip.

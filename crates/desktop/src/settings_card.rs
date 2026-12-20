@@ -55,6 +55,19 @@ impl SettingsCard {
         self.settings.keep_running_on_close
     }
 
+    /// The section the window last showed, as stored in `desktop.json`.
+    pub fn last_section(&self) -> &str {
+        &self.settings.last_section
+    }
+
+    /// Saves the section the window now shows, so the next start opens on it.
+    pub fn remember_section(&mut self, section_id: &str) {
+        if self.settings.last_section != section_id {
+            self.settings.last_section = section_id.to_string();
+            self.persist();
+        }
+    }
+
     pub fn show(&mut self, ui: &mut egui::Ui) {
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -202,7 +215,7 @@ fn switch_row(ui: &mut egui::Ui, label: &str, detail: &str, value: &mut bool) ->
 
 /// Painted switch: lime track with an ink knob when on, outlined track with a
 /// muted knob when off. It presses to 0.97 scale and takes the lime focus ring.
-fn switch(ui: &mut egui::Ui, label: &str, value: &mut bool) -> bool {
+pub(crate) fn switch(ui: &mut egui::Ui, label: &str, value: &mut bool) -> bool {
     let (rect, response) =
         ui.allocate_exact_size(vec2(SWITCH_WIDTH, SWITCH_HEIGHT), Sense::click());
     let mut changed = false;

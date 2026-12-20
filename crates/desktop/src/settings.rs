@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 use crate::palettes::{self, DEFAULT_ID};
 
 pub const SETTINGS_FILE_NAME: &str = "desktop.json";
+/// Section shown when the file names none or an unknown one.
+pub const DEFAULT_SECTION: &str = "connect";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesktopSettings {
@@ -23,6 +25,8 @@ pub struct DesktopSettings {
     pub start_at_login: bool,
     /// Id of the colour theme. Always an id from `palettes::ALL`.
     pub theme_id: String,
+    /// Id of the section the window last showed. Unknown ids are mapped by the window.
+    pub last_section: String,
 }
 
 impl Default for DesktopSettings {
@@ -31,6 +35,7 @@ impl Default for DesktopSettings {
             keep_running_on_close: true,
             start_at_login: false,
             theme_id: DEFAULT_ID.to_string(),
+            last_section: DEFAULT_SECTION.to_string(),
         }
     }
 }
@@ -60,6 +65,11 @@ pub fn load(data_dir: &Path) -> DesktopSettings {
         keep_running_on_close: flag("keep_running_on_close", defaults.keep_running_on_close),
         start_at_login: flag("start_at_login", defaults.start_at_login),
         theme_id: palettes::by_id(theme_id).id.to_string(),
+        last_section: value
+            .get("last_section")
+            .and_then(Value::as_str)
+            .unwrap_or(DEFAULT_SECTION)
+            .to_string(),
     }
 }
 
@@ -70,6 +80,7 @@ pub fn save(data_dir: &Path, settings: &DesktopSettings) -> Result<(), String> {
         "keep_running_on_close": settings.keep_running_on_close,
         "start_at_login": settings.start_at_login,
         "theme_id": settings.theme_id,
+        "last_section": settings.last_section,
     });
     let text = serde_json::to_string_pretty(&document)
         .map_err(|error| format!("couldn't encode {SETTINGS_FILE_NAME}: {error}"))?;
@@ -122,6 +133,7 @@ mod tests {
             keep_running_on_close: false,
             start_at_login: true,
             theme_id: "nord".to_string(),
+            last_section: "macros".to_string(),
         };
         save(dir.path(), &settings).expect("save");
         assert_eq!(load(dir.path()), settings);
@@ -164,6 +176,7 @@ mod tests {
                 keep_running_on_close: true,
                 start_at_login: true,
                 theme_id: DEFAULT_ID.to_string(),
+                last_section: DEFAULT_SECTION.to_string(),
             }
         );
 
@@ -180,6 +193,7 @@ mod tests {
                 keep_running_on_close: false,
                 start_at_login: false,
                 theme_id: DEFAULT_ID.to_string(),
+                last_section: DEFAULT_SECTION.to_string(),
             },
         )
         .expect("first save");
@@ -189,6 +203,7 @@ mod tests {
                 keep_running_on_close: true,
                 start_at_login: true,
                 theme_id: DEFAULT_ID.to_string(),
+                last_section: DEFAULT_SECTION.to_string(),
             },
         )
         .expect("second save");
@@ -198,6 +213,7 @@ mod tests {
                 keep_running_on_close: true,
                 start_at_login: true,
                 theme_id: DEFAULT_ID.to_string(),
+                last_section: DEFAULT_SECTION.to_string(),
             }
         );
     }
@@ -208,6 +224,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let settings = DesktopSettings {
             theme_id: "catppuccin-mocha".to_string(),
+            last_section: DEFAULT_SECTION.to_string(),
             ..DesktopSettings::default()
         };
         save(dir.path(), &settings).expect("save");

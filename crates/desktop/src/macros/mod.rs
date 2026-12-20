@@ -1,10 +1,18 @@
-//! Macro editor model: form state, validation, key capture and presets. The
-//! editor window draws on these; nothing here depends on egui drawing. Until
-//! the window uses every item, the non-test build leaves some unused.
-#![cfg_attr(not(test), allow(dead_code))]
-
+//! Macro editor: the Macros section of the window. The model (form state,
+//! validation, presets, key capture, script rules) has no egui types; the
+//! other files draw it and call the host's `MacroStore` for every change.
+pub mod editor_state;
+pub mod fields;
+pub mod form;
 pub mod hotkey;
+pub mod keys_view;
+pub mod layout;
+pub mod list;
 pub mod model;
+pub mod ops;
 pub mod presets;
+pub mod preview;
 pub mod script_form;
 pub mod script_presets;
+pub mod script_view;
+pub mod view;

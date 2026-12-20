@@ -23,7 +23,9 @@ use crate::helpers::{QrMatrix, load_paired_devices};
 use crate::host::{HostEvent, HostInfo, HostRuntime, LaunchConfig, UiApproval};
 use crate::layout::{COLUMN_GAP, LayoutMode, column_widths, layout_mode};
 use crate::left_column::{self, LeftColumn};
+use crate::macros::view::MacrosView;
 use crate::right_column::{self, ApprovalDisplay, PairingLayout, PairingView};
+use crate::sections::{self, Section};
 use crate::settings;
 use crate::settings_card::SettingsCard;
 use crate::theme::{self, accent, bg, body, danger, danger_edge, display, muted};
@@ -70,6 +72,9 @@ pub struct DeckApp {
     scroll_to_approval: bool,
     checks: ChecksCard,
     settings: SettingsCard,
+    /// The section shown while the host runs. Starting and error screens ignore it.
+    section: Section,
+    macros: MacrosView,
     removal: RemovalState,
     /// Set by Quit so the window is allowed to close instead of minimising.
     quitting: bool,
@@ -84,6 +89,7 @@ impl DeckApp {
         let theme_id = settings::load(&launch.data_dir).theme_id;
         theme::install(&cc.egui_ctx, &theme_id);
         let settings = SettingsCard::load(&launch.data_dir);
+        let section = Section::from_id(settings.last_section()).unwrap_or(Section::Connect);
         let minimized = launch.minimized;
         let brand = load_brand_mark(&cc.egui_ctx);
         let mut app = Self {
@@ -102,6 +108,8 @@ impl DeckApp {
             scroll_to_approval: false,
             checks: ChecksCard::new(),
             settings,
+            section,
+            macros: MacrosView::new(),
             removal: RemovalState::default(),
             quitting: false,
             background_note_shown: false,
@@ -276,6 +284,9 @@ impl DeckApp {
         if std::mem::take(&mut self.minimize_on_first_frame) {
             ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
         }
+        if let Some(section) = sections::take_shortcut(ctx) {
+            self.select_section(section);
+        }
         let quit_shortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Q);
         if ctx.input_mut(|input| input.consume_shortcut(&quit_shortcut)) {
             self.request_quit(ctx);
@@ -286,6 +297,12 @@ impl DeckApp {
             ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
             self.background_note_shown = true;
         }
+    }
+
+    /// Shows `section` and remembers it for the next start.
+    fn select_section(&mut self, section: Section) {
+        self.section = section;
+        self.settings.remember_section(section.id());
     }
 
     fn request_quit(&mut self, ctx: &egui::Context) {
@@ -452,6 +469,12 @@ impl DeckApp {
         ui.spacing_mut().item_spacing.x = 8.0;
         left_column::header(ui, &self.screen, self.launch.dev, &self.brand);
         ui.add_space(14.0);
+        if matches!(self.screen, Screen::Running(_)) {
+            if let Some(section) = sections::switcher(ui, self.section) {
+                self.select_section(section);
+            }
+            ui.add_space(14.0);
+        }
         match &self.screen {
             Screen::Starting => {
                 self.render_starting(ui);
@@ -540,20 +563,36 @@ impl DeckApp {
         });
     }
 
-    /// Narrow running body: approval, Checks, pairing, paired devices, settings.
+    /// Narrow running body. Connect: Checks, pairing, paired devices. Settings:
+    /// the settings card. Macros: the list, or the editor full width.
     fn render_running(&mut self, ui: &mut egui::Ui, info: &HostInfo, ctx: &egui::Context) {
         self.approval_slot(ui);
-        self.checks.show(ui, true);
-        let view = PairingView {
-            info,
-            code: self.pairing_code(),
-            copied: self.copied_at.is_some(),
-        };
-        if right_column::pairing_card(ui, view, PairingLayout::Stacked) {
-            self.copy_link(ctx);
+        match self.section {
+            Section::Connect => {
+                self.checks.show(ui, true);
+                let view = PairingView {
+                    info,
+                    code: self.pairing_code(),
+                    copied: self.copied_at.is_some(),
+                };
+                if right_column::pairing_card(ui, view, PairingLayout::Stacked) {
+                    self.copy_link(ctx);
+                }
+                self.devices_card(ui);
+            }
+            Section::Settings => self.settings.show(ui),
+            Section::Macros => {
+                let runtime = self.runtime_handle();
+                self.macros.set_runtime(runtime);
+                if let Some(handles) = self.host.as_ref().and_then(HostRuntime::macros) {
+                    self.macros.narrow(ui, handles);
+                }
+            }
         }
-        self.devices_card(ui);
-        self.settings.show(ui);
+    }
+
+    fn runtime_handle(&self) -> Option<tokio::runtime::Handle> {
+        self.host.as_ref().and_then(HostRuntime::runtime_handle)
     }
 
     fn devices_card(&mut self, ui: &mut egui::Ui) {
@@ -663,8 +702,9 @@ impl DeckApp {
             });
     }
 
-    /// Running state in the wide window. Left: controls and status. Right:
-    /// pairing. Each column scrolls on its own.
+    /// Running state in the wide window. Left: header and the section's list or
+    /// cards. Right: approval, then pairing or the macro editor. Each column
+    /// scrolls on its own.
     fn wide_columns(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, info: &HostInfo) {
         let rect = ui.max_rect();
         ui.allocate_rect(rect, Sense::hover());
@@ -681,8 +721,10 @@ impl DeckApp {
                 .id_salt("wide_left_column")
                 .max_rect(left_rect),
         );
+        let runtime = self.runtime_handle();
+        self.macros.set_runtime(runtime);
         let just_paired = self.just_paired.as_ref().map(|(name, _)| name.as_str());
-        let device_action = egui::ScrollArea::vertical()
+        let (picked, device_action) = egui::ScrollArea::vertical()
             .id_salt("wide_left_scroll")
             .auto_shrink([false, false])
             .scroll_bar_visibility(
@@ -690,11 +732,12 @@ impl DeckApp {
             )
             .show(&mut left, |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                left_column::show(
+                let outcome = left_column::show(
                     ui,
                     LeftColumn {
                         screen: &self.screen,
                         launch_dev: self.launch.dev,
+                        section: self.section,
                         checks: &mut self.checks,
                         settings: &mut self.settings,
                         devices: &self.devices,
@@ -702,9 +745,18 @@ impl DeckApp {
                         just_paired,
                         brand: &self.brand,
                     },
-                )
+                );
+                if self.section == Section::Macros
+                    && let Some(handles) = self.host.as_ref().and_then(HostRuntime::macros)
+                {
+                    self.macros.list_column(ui, handles);
+                }
+                outcome
             })
             .inner;
+        if let Some(section) = picked {
+            self.select_section(section);
+        }
         self.apply_device_action(device_action);
 
         let mut right = ui.new_child(
@@ -721,6 +773,12 @@ impl DeckApp {
             .show(&mut right, |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 self.approval_slot(ui);
+                if self.section == Section::Macros {
+                    if let Some(handles) = self.host.as_ref().and_then(HostRuntime::macros) {
+                        self.macros.editor_column(ui, handles);
+                    }
+                    return false;
+                }
                 let view = PairingView {
                     info,
                     code: self.pairing_code(),
