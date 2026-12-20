@@ -45,6 +45,18 @@ file names, crate and package names, install paths and the `deck-host` binary ke
   `packaging/fonts/` (bundled font files, OFL texts, and `static/` instances from `scripts/gen-static-fonts.py`).
 - `scripts/check.sh`: full local verification (includes the web client's Node tests).
 - `scripts/verify-web.sh`: browser check of the web client in Docker (see the commands table).
+- `web/`: the browser client, plain ES modules with no bundler, no CDN and no npm packages. `web/public/` is
+  served by the host; `web/test/` holds the Node tests (`node --test 'web/test/**/*.test.js'`).
+  `scripts/gen-web-fonts.py`, `scripts/gen-web-palettes.py`, `scripts/gen-web-proto.py` generate its files;
+  `scripts/verify-web-driver.mjs` and `scripts/web-screenshot.sh` drive headless Chromium in Docker.
+- `scripts/set-version.sh`, `scripts/release-dry-run.sh`, `scripts/sign-release.sh`,
+  `scripts/verify-release-signature.sh`, `scripts/gen-update-key.sh`: version, release and signing helpers.
+  See [docs/releasing.md](docs/releasing.md).
+- `.github/workflows/`: `ci.yml` (Rust, Android, web and the version check) and `release.yml`.
+- `VERSION` (the one version number the scripts read) and `CHANGELOG.md` (Keep a Changelog; the release
+  workflow copies the section for a tag into the release notes).
+- `crates/host/src/update.rs` and `crates/host/src/update/`: update checks and verified downloads.
+  `crates/host/src/web.rs`: the browser client server (static files, Origin rule, `web.enabled`).
 - `scripts/build-desktop.sh`, `scripts/build-linux-portable.sh`: desktop release builds.
 - `scripts/verify-linux-matrix.sh`, `scripts/verify-windows-wine.sh`: artifact smoke runs in containers.
 - `scripts/process-brand.py`: builds the brand assets. `scripts/gen-static-fonts.py`: static font weights for
@@ -79,6 +91,9 @@ Always put Cargo on PATH first: `export PATH="$HOME/.cargo/bin:$PATH"`.
 | Android vector icons | `python3 scripts/gen-gear-icon.py`, `python3 scripts/gen-refresh-icon.py`, `python3 scripts/gen-media-icons.py` |
 | Linux media backend check | `packaging/verify/run-mpris-check.sh` (Docker; fake MPRIS player on a private session bus) |
 | Browser check of the web client | `./scripts/verify-web.sh` (Docker: Node 22 and headless Chromium; starts a dev host on a random loopback port with `--auto-approve`, drives the pages, writes screenshots to `.superpowers/sdd/.../shots/`) |
+| Web client tests | `node --test 'web/test/**/*.test.js'` (Node 22, built-ins only; `node --test web/test` does not work on Node 22) |
+| Set the version | `scripts/set-version.sh` (reads `VERSION`; `--check` confirms Cargo, Gradle and the web constants agree) |
+| Release dry run | `scripts/release-dry-run.sh` (rehearses the release in a scratch copy; publishes nothing; `--skip-build` skips the builds) |
 
 `scripts/check.sh` runs the Windows GNU target check when `x86_64-w64-mingw32-gcc` is
 available (it passes here with mingw 16.2.0 and is part of the full check) and skips it with
@@ -109,7 +124,9 @@ Do not install, upgrade, downgrade, or modify these without explicit user approv
   (`crates/host`, Windows only: media sessions via `Media_Control`, Core Audio via `Win32_Media_Audio*`),
   the tokio `test-util` feature (dev feature only), and `egui` 0.38.1 as a direct dependency of
   `deck-desktop` with the `monochrome_emoji_fonts` feature (the same version already resolved, one
-  `Cargo.lock` line) so symbols typed in the window draw. `Cargo.lock` was changed by cargo only. See
+  `Cargo.lock` line) so symbols typed in the window draw, and `image` 0.25 as a direct dependency of `deck-desktop` with
+  only the `png` feature (default features off; the same version already resolved, one `Cargo.lock` line)
+  for decoding site icons in the macro editor. `Cargo.lock` was changed by cargo only. See
   [docs/development.md](docs/development.md#dependencies-added-in-the-polish-pass).
 
 ## Security invariants

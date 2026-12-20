@@ -118,6 +118,12 @@ Implementation details and prototype limits:
   window stops the in-process host and releases its listening port; the same core server,
   identity, certificate, `devices.json`, scopes, and data directory are used as the CLI.
 
+### Duplicate devices
+
+Approving a pairing whose device name matches a device already paired replaces that older entry, and
+the old key is revoked. The approval card says so before the owner approves. The device list shows when
+each device was last seen.
+
 ## Scopes
 
 Scopes are granted per device from the phone's requested list during pairing (the Android app
@@ -410,6 +416,9 @@ and reads at most 256 KiB of HTML and 64 KiB of image. The image type comes from
 that is not a PNG, JPEG, GIF, WebP or ICO file is refused. Redirects and icon links that point at loopback or local-network
 addresses are refused unless the owner's own URL already pointed there. Phones never contact the
 site: they receive the stored bytes through `GetMacroIcon`, which needs `SCOPE_MACROS_READ`.
+
+No third-party icon service is used. Known limit: a public name that resolves to a private address
+is not blocked, because only redirects and icon links are checked against local-network addresses.
 
 ## Script macros
 

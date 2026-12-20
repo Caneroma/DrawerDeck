@@ -242,6 +242,14 @@ between them, and the section you were in is remembered as `last_section`.
   About section of the phone. Saving a new name applies it the next time Open Deck starts. A phone refreshes the
   name it shows every time it connects.
 
+### Site icons for web macros
+
+When you save a web macro, the PC contacts that site once to fetch its icon (the touch icon, then the
+largest page icon, then `/favicon.ico`). It keeps the image on the PC and sends it to the phone and the
+browser client. No third-party icon service is used, and phones never contact the site. If the site
+cannot be reached or gives no usable image, the button shows its text symbol. See
+[security.md](security.md#site-icons-for-web-macros) for the limits.
+
 ### Colour themes
 
 Open Deck has ten dark themes. There is no light mode. Each theme is a full palette: background,
@@ -298,6 +306,10 @@ note appears and the phone is listed in **Paired devices**.
 
 The QR code and link are replaced automatically every `max(pairing_ttl_secs - 60, 30)` seconds
 (240 seconds by default). Each code is single-use.
+
+If the same device pairs again under the same name, the approval card says that it replaces the older
+entry. The older entry's key is revoked, so only the new pairing works. If older duplicates are already
+in the list, the device list has one button that removes them.
 
 ### Removing a paired phone
 
