@@ -1,7 +1,7 @@
 # Open Deck development guide
 
-This document is for contributors working on Open Deck. The phone app is Open Deck and the PC app is
-Open Deck Host. For user setup see [setup.md](setup.md); for the security contract see
+This document is for contributors working on Open Deck. The phone app and the PC app are both called
+Open Deck. For user setup see [setup.md](setup.md); for the security contract see
 [security.md](security.md); for the wire contract see [protocol.md](protocol.md).
 
 ## Repository and toolchains
@@ -16,11 +16,14 @@ Repository layout:
 - `crates/host`: `deck-host` binary and library. Modules: `identity`, `qr`, `devices`, `pairing`,
   `usage`, `system`, `media`, `macros`, `input`, `server`, `router`, `config`, `health`,
   `discovery`, `watchers`, `main`. Tests live under `crates/host/tests/`, with fixtures under
-  `crates/host/tests/fixtures/`.
-- `crates/desktop`: `deck-desktop` binary, the Open Deck Host window (`main.rs`, `host.rs`,
-  `app.rs`, `layout.rs`, `left_column.rs`, `right_column.rs`, `helpers.rs`, `theme.rs`,
+  `crates/host/tests/fixtures/`. The page layout is in `layout.rs` (`LayoutStore`, `layout.toml`), and
+  the macro store, script runs and the TOML writer are in `macros/store.rs`, `macros/script.rs` and
+  `macros/writer.rs`.
+- `crates/desktop`: `deck-desktop` binary, the Open Deck window (`main.rs`, `host.rs`,
+  `app.rs`, `sections.rs`, `left_column.rs`, `right_column.rs`, `helpers.rs`, `theme.rs`,
   `palettes.rs`, `widgets.rs`, `checks.rs`, `devices_card.rs`, `settings_card.rs`, `settings.rs`,
-  `autostart.rs`). It is an eframe/egui 0.38.1 GUI host that runs the `deck-host` library
+  `pc_name.rs`, `pages_view.rs`, `pages_model.rs`, `pages_layout.rs`, `page_icons.rs`,
+  `segmented.rs`, `autostart.rs`, and the macro editor in `macros/`). It is an eframe/egui 0.38.1 GUI host that runs the `deck-host` library
   in-process. `build.rs` compiles the Windows resources (`packaging/windows/deck-host.rc`) when the
   target is Windows. Pure unit tests live in the same files (no window needed).
 - `android/`: Gradle project, module `:app`, package and applicationId `com.rijhan.deck`,
@@ -67,7 +70,7 @@ stop and ask the user (status BLOCKED).
 | ML Kit barcode-scanning | 17.3.0 |
 | kotlinx-serialization-json | 1.8.1 |
 | kotlinx-coroutines (android/test) | 1.10.2 |
-| Rust crates | resolved in `Cargo.lock`. Notable: `tokio`, `tokio-rustls`, `tokio-tungstenite`, `prost` 0.14.6, `p256`, `rcgen`, `sysinfo` 0.33, `reqwest` 0.12, `rusqlite` (bundled SQLite), `clap` 4, `toml` 0.8, `mdns-sd` 0.23 (discovery), `zbus` 5.19 (Linux media, `cfg(target_os = "linux")` only), `windows` 0.57 (Windows only, media sessions and Core Audio), `embed-resource` 3.0.12 (desktop build dependency), and the desktop GUI stack `eframe`/`egui` 0.38.1 with `glow`, `default_fonts`, `x11`, `wayland`, `clipboard` |
+| Rust crates | resolved in `Cargo.lock`. Notable: `tokio`, `tokio-rustls`, `tokio-tungstenite`, `prost` 0.14.6, `p256`, `rcgen`, `sysinfo` 0.33, `reqwest` 0.12, `rusqlite` (bundled SQLite), `clap` 4, `toml` 0.8, `mdns-sd` 0.23 (discovery), `zbus` 5.19 (Linux media, `cfg(target_os = "linux")` only), `windows` 0.57 (Windows only, media sessions and Core Audio), `embed-resource` 3.0.12 (desktop build dependency), and the desktop GUI stack `eframe`/`egui` 0.38.1 with `glow`, `default_fonts`, `x11`, `wayland`, `clipboard`, plus `egui` 0.38.1 as a direct dependency with `monochrome_emoji_fonts` |
 
 `android/local.properties` is machine-local and ignored. Do not commit build outputs,
 `target/`, `.deck-dev/`, `android/.gradle/`, `android/**/build/`, `.kotlin/`, `dist/` or
@@ -89,7 +92,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 | Example files | `cargo test -p deck-host --test config_examples` | Validates `examples/*.toml` parse and validate |
 | Media tests only | `cargo test -p deck-host media` | Media unit tests and the media integration tests |
 | Dev host smoke | `cargo run -p deck-host -- --dev --data-dir .deck-dev --bind 127.0.0.1:47653` | Prints QR and link, waits for pairing; Ctrl+C exits |
-| Desktop dev run | `cargo run -p deck-desktop -- --dev --data-dir /tmp/deck-desktop-dev --bind 127.0.0.1:47654` | Opens the Open Deck Host window with simulated providers; use a temp data dir and avoid `.deck-dev` |
+| Desktop dev run | `cargo run -p deck-desktop -- --dev --data-dir /tmp/deck-desktop-dev --bind 127.0.0.1:47654` | Opens the Open Deck window with simulated providers; use a temp data dir and avoid `.deck-dev` |
 | Android tests and APK | `cd android && ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon` | Use `ANDROID_HOME` or untracked `local.properties` |
 | Desktop artifacts | `./scripts/build-desktop.sh --no-smoke` (or `--linux-only`) | Linux artifacts through the portable pipeline in Docker (Debian 11, glibc 2.31 ceiling), Windows exe and NSIS installer. `--no-smoke` avoids opening a window on the current display. `--host-linux-build` builds a non-portable Linux binary on the host instead |
 | Portable Linux artifacts | `./scripts/build-linux-portable.sh` (`--no-appimage`, `--appimage-only`, `--rebuild-image`, `--no-smoke`) | Builds `dist/linux/deck-host`, `DeckHost-x86_64.AppImage` (+ `.sha256`), `deck-host_<version>_amd64.deb` and `deck-host-<version>-linux-x86_64.tar.gz`, and checks each one |
@@ -153,7 +156,7 @@ Pipeline, in order:
 1. The version is read from `crates/desktop/Cargo.toml`.
 2. A payload tree is staged in `target/linux-package/payload` (gitignored): `usr/bin/deck-host`,
    `usr/share/applications/deck-host.desktop` (from `packaging/linux/deck-host.desktop`, which says
-   `Name=Open Deck Host`), the PNG icon ladder from `packaging/brand` (16, 32, 48, 64, 128, 256 and 512
+   `Name=Open Deck`), the PNG icon ladder from `packaging/brand` (16, 32, 48, 64, 128, 256 and 512
    px) under `usr/share/icons/hicolor`, `usr/lib/udev/rules.d/70-deck-uinput.rules` and
    `usr/lib/modules-load.d/deck-uinput.conf`.
 3. The binary is built inside `packaging/linux/Dockerfile.build` (Debian 11 bullseye, glibc 2.31,
@@ -193,8 +196,7 @@ The Windows build is separate: `build-desktop.sh` cross-compiles `deck-desktop.e
 `x86_64-pc-windows-gnu`, checks that the PE subsystem is `Windows GUI` and that a `.rsrc` section
 exists, renames the file to `dist/windows/DeckHost.exe`, and builds `DeckHost-Setup.exe` with NSIS in
 a Debian 12 container from `packaging/windows/installer.nsi`. The resource file embeds
-`packaging/brand/open-deck.ico` and sets `FileDescription` to `Open Deck Host` and `ProductName` to
-`Open Deck`. The version resource is `0.1.0.0`, written by hand in `deck-host.rc` and the manifest. The
+`packaging/brand/open-deck.ico` and sets `FileDescription` and `ProductName` to `Open Deck`. The version resource is `0.1.0.0`, written by hand in `deck-host.rc` and the manifest. The
 release profile in the root `Cargo.toml` sets `strip = true`, `lto = "thin"`, `codegen-units = 4` and
 `panic = "unwind"`.
 
@@ -232,6 +234,10 @@ Dependencies are frozen. The polish pass added the following, each with a reason
   versions sit next to the existing ones (`if-addrs` 0.15.0, `toml` 1.2.3 and `serde_spanned` 1.1.3).
 - `tokio` with the `test-util` feature, as a dev-dependency only. The usage and media service tests use
   a paused clock. It is not part of the normal build.
+- `egui` 0.38.1 as a direct dependency of `crates/desktop`, with the `monochrome_emoji_fonts` feature, added
+  in the 2026-12-20 desktop pass. The
+  same version was already resolved through `eframe`, so `Cargo.lock` gains one line. eframe does not turn
+  this feature on, so symbols typed in the window drew as empty boxes without it.
 - Android adds no Gradle dependency in this pass. Settings use the DataStore library already in the
   project, discovery uses the Android NSD API, and the Media page uses the existing networking stack.
 
@@ -470,6 +476,10 @@ edited by the documentation pass.
 
 ## Known follow-ups
 
+- **Open Deck on the PC, not run on hardware:** the macro editor, script macros with each interpreter, the
+  Pages section, the PC name, the Windows installer folder and Start Menu names, and the phone's pull to refresh
+  and Settings in the bottom bar have not been run on a phone or on Windows. The checklist is section 12 of
+  [smoke-test.md](smoke-test.md), and the mobile findings are in [ui-review.md](ui-review.md#mobile-pass-2026-12-20).
 - **On-device checks of the later screens:** the first Android layouts were checked on one phone. The
   settings sheet, the Media page, the Keyboard page with the keyboard open in landscape, rotation with
   drag lock held and the discovery label have not all been checked on a device. The list is in

@@ -1,5 +1,10 @@
 # Compatibility
 
+Records in this file are dated. Window titles, Start Menu folder names, file names and default PC names quoted
+in the older records are the names of the build that was run at the time (for example "Deck Host"). Current
+names are Open Deck for the window, the Start Menu and the default PC name. File names, paths and the
+Windows install folder and sign-in value keep their earlier names.
+
 Date of the run: 2026-12-19. Build: version 0.1.0 artifacts in `dist/linux` produced by
 `scripts/build-linux-portable.sh` (portable binary built in Debian 11, glibc 2.31 ceiling).
 Windows: `dist/windows/DeckHost.exe` (stripped, with icon, version info and manifest) and
@@ -67,7 +72,7 @@ AppStream upstream metadata (`deck-host.appdata.xml`) is missing. The desktop en
 | Fedora latest (`fedora:latest`) | PASS | PASS | SKIPPED (Debian-family only) | PASS | PASS (headless weston) |
 
 The first Ubuntu 22.04 run was FAIL on all four rows: the harness looked for a window titled "Deck Host",
-and the app now titles its window "Open Deck Host". The harness was fixed in commit `5ad33ef`, and the
+and the app titled its window "Open Deck Host" at that time. The harness was fixed in commit `5ad33ef`, and the
 Ubuntu 22.04 run was repeated and passed. The Debian 12 and Fedora runs used the fixed harness.
 
 Each PASS has the same checks as before: alive 8 s, listening on `127.0.0.1`, a window titled
@@ -128,10 +133,9 @@ its size is the one `check.sh` reported.
 
 ### Known issues found in this pass (not fixed)
 
-- The default host name in `crates/host/src/identity.rs` (`"Deck Host"`, also the discovery fallback in
-  `crates/host/src/discovery.rs` and the desktop's stopped-state label in `crates/desktop/src/left_column.rs`)
-  still says "Deck Host". The dev screenshot shows it as the host name, and the pairing link carries it as `name=Deck Host`.
-  Changing the default affects only new identities, so it needs a rebuild and a decision.
+- The default host name in `crates/host/src/identity.rs` was `"Deck Host"`, with the same name as the discovery
+  fallback and the desktop's stopped-state label. Resolved later, in the 2026-12-20 macros work: the default is the computer's name, with `Open Deck` as the fallback, and stored names
+  `Deck Host` and `Open Deck Host` migrate on load. The dev screenshot above predates that change.
 - The AppStream metadata warning and the desktop-file `Categories` hint (see Build).
 
 ## Current artifacts: recheck (Task 16)

@@ -268,7 +268,9 @@ Details:
 #### Macro stream (`STREAM_MACROS`)
 
 - `MacroList { macros[], runs[] }`. `Macro { id, label, description, group, icon, color,
-  confirm }` never includes command, args, cwd, or env. `MacroRun { run_id, macro_id,
+  confirm }` never includes command, args, cwd, or env. `icon` is a short symbol of at most 4
+  characters (an emoji or a short symbol); the host rejects a longer icon when it loads or saves
+  `macros.toml`. `MacroRun { run_id, macro_id,
   macro_label, state (RUNNING, SUCCEEDED, FAILED, TIMED_OUT), optional exit_code,
   started_at_ms, finished_at_ms, output_tail, error }`.
 - `runs` is newest first, up to 20 recent runs, active runs included. Latest finished render
@@ -306,6 +308,11 @@ Details:
   page enabled. A phone should show the pages in `pages` order and skip disabled ones.
 - Watch semantics match the other streams: `Ack`, then the current `HostConfig`, then each
   newer value.
+- A PC that predates this stream answers the `Watch` with an error. The phone then shows all six
+  pages in the default order, enabled. It does this after 3 seconds without a `HostConfig`, even when
+  the phone has a stored layout for that PC.
+- The phone keeps the last `HostConfig` it received for each paired PC, so its tabs are right at launch
+  and while the PC is offline. A newer live value replaces it.
 
 #### Media stream (`STREAM_MEDIA`)
 
@@ -319,7 +326,7 @@ Events are latest-value: a stale sample never replaces a newer one.
 - `timestamp_ms`: host wall-clock time of the sample.
 - `available` and `unavailable_reason`: when `available` is false, the phone shows the reason
   and the other fields are not meaningful. The reasons the host sends are:
-  - Linux, no session bus reachable: `Media control needs a desktop session. Start Open Deck Host from your desktop.`
+  - Linux, no session bus reachable: `Media control needs a desktop session. Start Open Deck from your desktop.`
   - Windows, media manager not created: `Windows media sessions are not available on this PC.`
   - A platform without a media backend (not Linux or Windows): `Media control is not set up on this PC yet.`
 
@@ -370,8 +377,9 @@ Scope mapping: stream and artwork need `SYSTEM_READ`; every control needs `INPUT
 No new scope was added. Phones paired before this change keep their scopes.
 
 Backward compatibility within version 1: `STREAM_MEDIA`, the `MediaSnapshot` event, the two
-request bodies, the artwork response, and the new enums and fields are additions only. No
-field number or enum value was reused or renumbered. A phone that does not know these
+request bodies, the artwork response, and the new enums and fields are additions only.
+`STREAM_CONFIG`, the `HostConfig` event and the `PageConfig` and `HostConfig` messages follow the same
+rule. No field number or enum value was reused or renumbered. A phone that does not know these
 messages ignores them. An older host answers a `Watch` for `STREAM_MEDIA` with
 `INVALID_ARGUMENT` (Invalid stream) and an unknown request body with `INVALID_ARGUMENT`
 (Invalid request), so a phone can treat media as unavailable on that host.

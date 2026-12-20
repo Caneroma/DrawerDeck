@@ -140,8 +140,13 @@ matching the requested stream; `Unwatch` with a valid stream but missing scope r
 Hotkey macros run under `SCOPE_MACROS_RUN` and do not check `SCOPE_INPUT_CONTROL`. The PC owner
 writes each chord in `macros.toml`, and a phone can only trigger the macros that are defined there.
 A phone with the macro run scope can therefore press any chord that the owner has written, including
-the media keys in the starter file, but it cannot send a chord that is not in `macros.toml`. See
-[Macro kinds and the scopes they need](#macro-kinds-and-the-scopes-they-need).
+the media keys that the owner added from the presets, but it cannot send a chord that is not in `macros.toml`.
+See [Macro kinds and the scopes they need](#macro-kinds-and-the-scopes-they-need).
+
+The page layout stream (`STREAM_CONFIG`) needs no scope. Its message holds only page ids and an enabled
+flag, so there is no secret to protect, and every paired device may watch it. This lets a phone show the
+PC's pages without a scope change for phones paired earlier. No wire message changes the layout. Only the
+desktop window does, through `layout.toml`, so a phone cannot reorder or hide pages on the PC.
 
 ## Credentials and privacy
 
@@ -219,13 +224,15 @@ The data directory defaults to `%LOCALAPPDATA%\deck` on Windows and
 
 ```text
 config.toml          host/usage/system config (created with mode 0600 on Unix)
-macros.toml          host-owned macro definitions (created 0600 on Unix)
+macros.toml          host-owned macro definitions (created 0600 on Unix); the previous version is kept as
+                     macros.toml.bak, and a save writes macros.toml.tmp first (0600 on Unix)
+layout.toml          the PC's page order and enabled flags (created on the first change; 0600 on Unix)
 identity/host.json   host id, name, self-signed cert PEM, private key PEM (0600; dir 0700)
 devices.json         paired device records: device_id, name, public_key_der (base64),
                      scope_numbers, paired_at_ms (0600 on Unix; atomic temp+rename)
 cache/usage.bin      protobuf usage snapshot cache (normalized data, no secrets)
 desktop.json         desktop window settings: keep_running_on_close, start_at_login,
-                     theme_id (0600 on Unix)
+                     theme_id, last_section (0600 on Unix)
 deck-desktop.log     desktop-app diagnostics only (append-only; no tokens, keys, or text)
 ```
 
@@ -392,6 +399,35 @@ not use a provider login for media.
 | `command` | `SCOPE_MACROS_RUN` | Runs the program in `command` with `args`, `cwd` and `env` from `macros.toml`, using an argument array and no shell. Confirmation, busy and concurrency checks apply. | Name, icon, colour and state only. |
 | `hotkey` | `SCOPE_MACROS_RUN` | Presses the chord in `keys` through the host's input controller. Chords are written by the PC owner. No `SCOPE_INPUT_CONTROL` check is made. | Name, icon, colour and state only. The keys are not sent. |
 | `url` | `SCOPE_MACROS_RUN` | Starts the platform opener (`xdg-open`, `open` or `rundll32 url.dll,FileProtocolHandler`) with the link as one argument. Only `http` and `https` links are accepted. | Name, icon, colour and state only. The link, path and query are not logged. The output tail reads `Opened <host>`. |
+| `script` | `SCOPE_MACROS_RUN` | Writes the script text to a new file in the temp directory and runs it with an explicit interpreter argv (see below). | Name, icon, colour and state only. The script text, the interpreter and the file path are not sent or logged. The output tail is sent, as for the other kinds. |
+
+## Script macros
+
+A script macro (`kind = "script"`) is code that the PC owner wrote, so it is treated like a command macro
+with more steps. The points that matter:
+
+- **Who writes scripts.** Only the PC owner, in the Macros section of the desktop window or in `macros.toml`.
+  Phones cannot create, edit or read a script. The `Macro` metadata sent to phones has no script text and no
+  interpreter.
+- **Who can run them.** Any paired device with `SCOPE_MACROS_RUN`. A phone with that scope can run every
+  script macro, and the scripts are the owner's own code. The trust boundary is the same as for command
+  macros, and the owner should give the macro run scope only to devices they trust.
+- **Interpreters.** `sh`, `bash`, `python` (`python3` on Linux), `powershell` (`pwsh` on Linux) are offered
+  where they are installed. `cmd` and `autohotkey` are Windows only. The run is `[interpreter, file]` with no
+  shell in between. A missing interpreter fails the run with "Interpreter not found on this PC".
+- **Temp file.** The script is written with create-new (it never overwrites a file) to
+  `<temp dir>/<run id>.<extension>`. On Unix the file is owner-only (`0600`). On Windows it lives in the
+  per-user temp directory and relies on that directory's permissions, as the rest of the prototype does. The
+  file is removed when the run ends, including after a failed write. If the host process is killed during a
+  run, the file can stay in the temp directory until the system clears it.
+- **Limits.** Script runs use the same timeout, process-tree kill and 8 KiB output tail as command macros.
+  No extra environment variables are added. The script text is capped at 16384 bytes.
+- **Logs.** The host logs the macro id, kind, run id, state and exit code. It does not log the script text, the
+  file path or the output. The output tail, up to 8 KiB, is sent in the run list to every phone that watches
+  the macros stream, as it is for the other kinds. A script that prints a secret sends it to those phones.
+  Scripts should not print secrets.
+- **The desktop Test button.** **Test on this PC** in the editor runs a saved, unchanged script on this PC
+  without the phone's confirmation step. Only someone at the PC can press it.
 
 The reason for the hotkey row is the trust boundary. The PC owner decides which chords exist. The
 phone can only trigger those macros, so it does not need the input scope to press a chord the owner

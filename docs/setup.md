@@ -1,6 +1,6 @@
 # Open Deck setup guide
 
-This guide covers building and running the desktop app, Open Deck Host, on Linux and Windows,
+This guide covers building and running the desktop app, Open Deck, on Linux and Windows,
 the Linux input fix, the Checks card, media control, colour themes, discovery, provider setup,
 building and installing the Android app (Open Deck), pairing, and troubleshooting. For the
 security model and limitations see [security.md](security.md). For what was run on which system
@@ -24,7 +24,7 @@ see [compatibility.md](compatibility.md).
 
 ## 0. Desktop app
 
-The desktop app is the way to run the host on Linux and Windows. It opens the **Open Deck Host**
+The desktop app is the way to run the host on Linux and Windows. It opens the **Open Deck**
 window, starts the host, shows the pairing QR code, and handles approval requests. It does not
 need a terminal, flags, or a separate `deck-host` process. Its file names keep the `DeckHost` and
 `deck-host` names, and its Windows install folder is still `%LOCALAPPDATA%\Programs\Deck Host`.
@@ -72,7 +72,7 @@ SHA-256 at the end.
 | Linux, Debian and Ubuntu family | `dist/linux/deck-host_0.1.0_amd64.deb` | `sudo apt install ./deck-host_0.1.0_amd64.deb`. Installs the binary, menu entry, icons, the udev rule and the modules-load file. The package declares its library dependencies, so apt installs them. Remove it with `sudo apt remove deck-host`. |
 | Linux, any distribution | `dist/linux/deck-host-0.1.0-linux-x86_64.tar.gz` | Unpack it, then run `./install.sh`. It installs into `~/.local` (or `--prefix DIR`) without root. `./uninstall.sh` removes the same files. The installer does not check for desktop libraries. |
 | Linux | `dist/linux/deck-host` | The plain stripped binary. It needs the desktop libraries already installed, and it does not check for them. Use it only when you know the libraries are present. |
-| Windows 10 and 11 (x64) | `dist/windows/DeckHost-Setup.exe` (+ `.sha256`) | Per-user installer. No administrator rights are needed. It installs to `%LOCALAPPDATA%\Programs\Deck Host`, adds an Open Deck Host Start Menu shortcut, and has an unchecked option "Start Open Deck Host when I sign in". Uninstall from Windows Settings, Apps, or run `Uninstall.exe` in the install folder. The uninstaller keeps your data in `%LOCALAPPDATA%\deck`. Silent install: `DeckHost-Setup.exe /S`. The installer does not check whether the app is already running. |
+| Windows 10 and 11 (x64) | `dist/windows/DeckHost-Setup.exe` (+ `.sha256`) | Per-user installer. No administrator rights are needed. It installs to `%LOCALAPPDATA%\Programs\Deck Host`, adds an Open Deck Start Menu shortcut, and has an unchecked option "Start Open Deck when I sign in". Uninstall from Windows Settings, Apps, or run `Uninstall.exe` in the install folder. The uninstaller keeps your data in `%LOCALAPPDATA%\deck`. Silent install: `DeckHost-Setup.exe /S`. The installer does not check whether the app is already running. |
 | Windows 10 and 11 (x64) | `dist/windows/DeckHost.exe` (+ `.sha256`) | Portable copy with no installer. It is a GUI-subsystem executable, so no console window opens. It embeds the app icon, version information and a per-monitor DPI manifest. |
 
 The Windows resource version is `0.1.0.0`. It is written by hand in
@@ -93,10 +93,10 @@ If one is missing, it prints this message to stderr and, when a display is set, 
 distribution:
 
 ```text
-Deck Host cannot start because a required system library is missing:
+Open Deck cannot start because a required system library is missing:
   keyboard support (libxkbcommon.so.0)
 
-Install the packages for your distribution, then start Open Deck Host again.
+Install the packages for your distribution, then start Open Deck again.
 Debian/Ubuntu: libxkbcommon0 libxkbcommon-x11-0 libgl1 libegl1 libwayland-client0 libx11-6 libx11-xcb1 libxcursor1 libxi6
 Fedora: libxkbcommon libxkbcommon-x11 mesa-libGL mesa-libEGL libwayland-client libX11 libX11-xcb libXcursor libXi
 Arch: libxkbcommon libxkbcommon-x11 mesa libglvnd wayland libx11 libxcursor libxi
@@ -108,7 +108,7 @@ missing, the Rust program panics from inside its windowing dependency instead of
 message. The `.deb` declares the same libraries, so apt installs them. Running the AppImage is
 the path that gives the explained message.
 
-Package files: the `.deb` installs the menu entry with `Name=Open Deck Host`, the icon ladder
+Package files: the `.deb` installs the menu entry with `Name=Open Deck`, the icon ladder
 (16 to 512 px PNG files) under `/usr/share/icons/hicolor`, the udev rule and the modules-load
 file. The AppImage uses the 256 px icon as its `.DirIcon`.
 
@@ -166,14 +166,14 @@ sudo udevadm control --reload-rules
 sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput
 ```
 
-Then start Open Deck Host again and check that the row is gone.
+Then start Open Deck again and check that the row is gone.
 
 ### Linux: media control
 
-The Media page reads what the desktop session plays. Start Open Deck Host from your desktop (the app
+The Media page reads what the desktop session plays. Start Open Deck from your desktop (the app
 menu or the autostart entry), not from an SSH session or a root shell. The host connects to the
 session bus named by `DBUS_SESSION_BUS_ADDRESS`, or to `$XDG_RUNTIME_DIR/bus` when that is unset.
-Without a session bus the phone shows "Media control needs a desktop session. Start Open Deck Host
+Without a session bus the phone shows "Media control needs a desktop session. Start Open Deck
 from your desktop."
 
 - **Players.** Any player that publishes MPRIS (the standard media interface on Linux) can show up:
@@ -213,7 +213,7 @@ It has not been run on a Windows PC. See `smoke-test.md`, section 19, for the ch
 - **Closing the window** minimises it. The host keeps running, so a paired phone can still
   connect. This is the default. Turn it off in **Settings** and closing the window stops the host
   and releases TCP 47653 instead.
-- **Quit Open Deck Host** in the window footer, the Quit button on an error card, and Ctrl+Q always
+- **Quit Open Deck** in the window footer, the Quit button on an error card, and Ctrl+Q always
   stop the host.
 - **Start at login** is off by default. Turn it on in **Settings** and the window applies it
   immediately. On Linux it writes `~/.config/autostart/deck-host.desktop`, with an `Exec` line that
@@ -221,7 +221,8 @@ It has not been run on a Windows PC. See `smoke-test.md`, section 19, for the ch
   under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. The value keeps its old name so that
   existing installs are not orphaned. Both start the program with `--minimized`.
 - Settings are stored in `desktop.json` in the data directory. The keys are `keep_running_on_close`
-  (default `true`), `start_at_login` (default `false`) and `theme_id` (default `deck`). An unknown
+  (default `true`), `start_at_login` (default `false`), `theme_id` (default `deck`) and `last_section`, the
+  section that opens at start (default `connect`). An unknown
   theme id loads as the Deck theme. Each key falls back on its own, and an unreadable file gives the
   defaults. The file is written owner-only on Unix.
 - `--minimized` is applied by sending a minimise command on the first frame. The window may flash
@@ -245,10 +246,10 @@ surfaces, text, and an accent colour that marks the controls you act on and the 
 | `rose-pine` | Rosé Pine |
 | `one-dark` | One Dark |
 
-- **On the phone:** open the gear in the header, then pick a theme in the **Appearance** section of
-  the Settings sheet. The theme applies at once and is saved on the phone.
-- **On the PC:** open the **Theme** row in the Settings card and pick a name from the list. Each entry
-  shows three colour swatches. The choice is saved as `theme_id` in `desktop.json`.
+- **On the phone:** open **Settings** from the bottom bar, then pick a theme from the **Colour theme**
+  list under **Appearance**. The theme applies at once and is saved on the phone.
+- **On the PC:** open the **Settings** section, then pick a name from the **Theme** dropdown. The choice
+  is saved as `theme_id` in `desktop.json`.
 
 The phone and the PC use the same ids, names and colour values. Each theme passes the same contrast
 rules in the tests, which are described in [ui-review.md](ui-review.md#colour-themes).
@@ -266,7 +267,7 @@ Retry, after a fix, and every 30 seconds. When every check passes, the card coll
   be controlled. In development mode it reports that input is simulated.
 - **Firewall.** Warns when `firewalld` is running (with a command that opens TCP `<port>`) or when
   `ufw` is enabled (with `sudo ufw allow <port>/tcp`). On Windows, the row is OK and reminds you to
-  allow Open Deck Host on Private networks.
+  allow Open Deck on Private networks.
 
 The network check does not read `advertised_addrs` from `config.toml`. It uses the detected LAN
 addresses only.
@@ -291,7 +292,7 @@ window removes the phone from `devices.json`, closes its live connection, and ma
 fail with the same generic message as any other refused sign-in. The window confirms with "Removed
 <name>" for four seconds. The phone's next sign-in fails. Its app shows **Forget this PC** when the
 host refuses it, and tapping that deletes the pairing on the phone. When two or more phones are
-paired, **Remove all** in the same header removes every phone after one confirmation.
+paired, **Remove all** in the Paired devices card removes every phone after one confirmation.
 
 ### Discovery and its limits
 
@@ -350,7 +351,7 @@ discovery picks the wrong network interface.
 
 **If startup fails** (for example another process already uses TCP 47653, `config.toml` or
 `macros.toml` is invalid, or the data directory is not writable), the window shows "Couldn't start
-Open Deck Host" with the error text and **Retry** and **Quit** buttons. Fix the problem and click Retry.
+Open Deck" with the error text and **Retry** and **Quit** buttons. Fix the problem and click Retry.
 
 ## 1. Windows host prerequisites
 
@@ -385,14 +386,15 @@ By default the host stores everything under the user's local app data directory:
 - **Linux:** `~/.local/share/deck/` (or `$XDG_DATA_HOME/deck` when set)
 - Override with `--data-dir <path>` (for example `.deck-dev` during development).
 - The desktop app also writes `desktop.json` (window settings: keep running on close, start at
-  login) and appends host diagnostics to `deck-desktop.log`.
+  login, theme, and the section that opens) and appends host diagnostics to `deck-desktop.log`.
 
 On first run the host creates missing files in the data directory:
 
 ```text
 config.toml          host/usage/system config
-macros.toml          host-owned macro definitions (six media hotkeys in real mode;
-                     two sample dev macros with --dev)
+macros.toml          host-owned macro definitions (empty in real mode, with a comment header;
+                     two sample macros with --dev)
+layout.toml          the PC's page order and enabled flags (written when the Pages section saves)
 identity/host.json   generated host id, name, self-signed TLS certificate and private key
 devices.json         paired devices (created after the first successful pairing)
 cache/usage.bin      normalized usage snapshot cache
@@ -461,10 +463,12 @@ Behavior notes:
 - Command-line `--bind` overrides config. `--dev` cannot be disabled by config once passed.
 - Logging uses `tracing` and writes to stderr (ANSI colors only when stderr is a
   terminal); set `RUST_LOG=debug` (or `info`, the default) for verbosity.
-- `--config` / `host.name`: `host.name` is only used when the identity file is first
-  created (`COMPUTERNAME`/`HOSTNAME` fallback, then `Deck Host`). Changing it later does not
-  rename an existing identity; edit `identity/host.json` only if you accept re-pairing
-  implications (certificate stays the same if you edit only `host_name`).
+- `--config` / `host.name`: `host.name` is only used when the identity file is first created. When it
+  is not set, the PC's own name is used: `COMPUTERNAME` on Windows, and on Linux the first usable of
+  `/proc/sys/kernel/hostname`, `/etc/hostname`, `HOSTNAME` and `HOST`. `Open Deck` is used when none of
+  these gives a name. Changing `host.name` later does not rename an existing identity. Use the PC name field
+  in the desktop Settings section instead. Edit `identity/host.json` only if you accept re-pairing
+  implications.
 
 ### Config fields
 
@@ -472,7 +476,7 @@ Behavior notes:
 
 ```toml
 [host]
-# name = "Deck Host"           # optional; used when creating a new identity
+# name = "Open Deck"           # optional; used when creating a new identity (default: the PC's name)
 bind = "0.0.0.0:47653"         # listen address
 advertised_addrs = []          # extra addr:port entries shown in the QR
 pairing_ttl_secs = 300         # QR token lifetime; reprint interval = max(ttl - 60, 30)
@@ -508,24 +512,53 @@ sample_interval_ms = 1000
 
 ### Macros file
 
-`macros.toml` defines the buttons the phone can run. Each `[[macros]]` table is one macro.
-Phones only see `id`, `label`, `description`, `group`, `icon`, `color`, and `confirm`. Keys,
-URLs, commands, arguments, working directories, and environment variables stay on the PC.
+Macros are made in Open Deck on the PC, in the **Macros** section. The list is saved to `macros.toml`
+in the data directory, and every paired phone or tablet shows it live. A new install has no macros.
+The phone shows an empty state that says to make them in Open Deck on this PC.
 
-On the first live-mode run the host creates `macros.toml` with six media hotkeys in the
-`Media` group: Play / Pause, Next, Previous, Volume up, Volume down, and Mute. Commented
-examples for a command, a hotkey, and a url macro follow them. The host never overwrites an
-existing file. Edit the file freely, then restart the host to load changes. Delete the file
-and start the host again to get the starter file back. A file that fails validation stops
-the host from starting. The error names the macro and the rule that failed.
+Phones only see `id`, `label`, `description`, `group`, `icon`, `color`, and `confirm`. Keys, URLs,
+commands, arguments, working folders, environment variables and script text stay on the PC.
 
-Every macro has a `kind`. The default is `command`.
+#### Making and editing macros
+
+- **Add macro** makes a blank macro, or adds one of the presets: Play / Pause, Next track, Previous
+  track, Volume up, Volume down, Mute and Open a website. A preset is saved at once and opened for
+  editing. The Open a website preset opens its form first, because it needs an address. Lock screen is not
+  offered.
+- Each macro has a name, a group, an icon (a short symbol of up to four characters, picked from a grid
+  or typed), a colour from eight swatches, an optional description and an **Ask before running** switch.
+  Then the fields for its kind:
+  - **Key combination** records the keys you press, or picks a media key. Record captures Ctrl, Alt and
+    Shift. A Windows or Super key cannot be recorded on this PC.
+  - **Web link** takes an `http://` or `https://` address.
+  - **Program** takes the program name or full path, the arguments (one per line), an optional working
+    folder and a time limit in seconds.
+  - **Script** takes an interpreter and the script text (see below).
+- The up and down buttons move a macro in the list. The more menu duplicates or deletes it. Delete asks
+  a second time.
+- **Save** writes the file, and the phones update. The line under the form reads "Saved. Phones updated."
+  **Revert** drops unsaved changes. **Test on this PC** runs the saved macro on this PC, without the
+  phone's confirmation step.
+- **Reload from file** reads `macros.toml` again. A file that fails validation is refused, the error is
+  shown, and the list stays as it was.
+
+#### The file
+
+- Saving writes `macros.toml` in one step, and the previous version is kept as `macros.toml.bak`.
+- Hand edits still work. They take effect the next time Open Deck starts, or after **Reload from file**.
+- Saving from the window writes the whole file again, so comments written by hand are lost on the first
+  save.
+- A file that fails validation stops Open Deck from starting. The start-up card names the macro and the
+  rule that failed. Fix the file and click **Retry**.
+
+The rules below describe the file format. Every macro has a `kind`. The default is `command`.
 
 | Kind | Required field | What it does |
 |---|---|---|
 | `command` | `command`, optional `args`, `cwd`, `env` | Runs one program with an argument array. No shell is involved. |
 | `hotkey` | `keys` | Presses a key combination on this PC. |
 | `url` | `url` | Opens an `http://` or `https://` link in the default browser. |
+| `script` | `interpreter`, `script` | Runs a script with the chosen interpreter. |
 
 Fields that belong to another kind are an error. For example, `command` on a hotkey macro
 or `keys` on a command macro stops the host from starting.
@@ -534,10 +567,11 @@ Common fields for every kind:
 
 - `id`: required. Lowercase letters, digits, `-` or `_`, up to 64 characters. Ids must be unique.
 - `label`: required. 1 to 48 characters after trimming.
-- `description`, `group`, `icon`: optional text. `icon` is a short glyph such as `>>` or `+`.
+- `description`, `group`: optional text.
+- `icon`: optional. A short symbol of at most 4 characters, such as `>>` or `+`.
 - `color`: optional `#RRGGBB`. Defaults to `#5EEAD4`.
 - `confirm`: optional. When `true`, the phone asks before the macro runs. Defaults to `false`.
-- `timeout_secs`: optional, 1 to 3600. Defaults to 30. Command and url macros stop after this
+- `timeout_secs`: optional, 1 to 3600. Defaults to 30. Command, url and script macros stop after this
   time and their process tree is killed. Hotkey macros accept it but finish immediately.
 
 Hotkey macros (`kind = "hotkey"`):
@@ -550,7 +584,7 @@ Hotkey macros (`kind = "hotkey"`):
   `play_pause`, `next_track`, `prev_track`, `stop_media`.
 - `["volume_up"]` and `["ctrl", "shift", "escape"]` are valid. `["ctrl"]` alone is not, and
   neither is a modifier listed twice.
-- Hotkeys need mouse-and-keyboard access on the PC. On Linux, the Checks card in the Open Deck Host
+- Hotkeys need mouse-and-keyboard access on the PC. On Linux, the Checks card in the Open Deck
   window offers a fix for `/dev/uinput` access. On Windows, keys reach ordinary desktop
   windows only (see troubleshooting).
 - A paired phone with the Macros (run) scope can run hotkey macros. The Mouse & keyboard
@@ -573,6 +607,21 @@ URL macros (`kind = "url"`):
 Command macros (`kind = "command"`) keep the rules they have always had: the `command`
 must not be empty, `args` is an array of strings passed as argv, and `env` maps strings to
 strings. Commands never run through an implicit shell.
+
+Script macros (`kind = "script"`):
+
+- `interpreter` is one of `sh`, `bash`, `python`, `powershell`, `cmd` or `autohotkey`. The editor
+  offers only the interpreters found on this PC. The others are shown disabled, with the reason.
+  `python` runs `python3` on Linux. `powershell` runs `pwsh` on Linux and Windows PowerShell on Windows.
+  `cmd` and `autohotkey` are for Windows only.
+- `script` is the script text, 1 to 16384 bytes of UTF-8. The text is saved in `macros.toml` on this PC
+  and is never sent to a phone or written to the logs.
+- A run writes the script to an owner-only temporary file, runs it with the interpreter, and deletes the
+  file when the run ends. A missing interpreter fails the run with "Interpreter not found on this PC".
+  The rules are in [security.md](security.md#script-macros).
+- The editor offers an example script for each system. On Linux, `sh` runs `xdg-open "$HOME"`. On
+  Windows, PowerShell runs `Start-Process $env:USERPROFILE`, and AutoHotkey v2 sends a key chord.
+- Script macros have not been run on Windows. The checks are in [smoke-test.md](smoke-test.md), section 12.
 
 The complete runnable examples are
 [examples/macros.example.toml](../examples/macros.example.toml).
@@ -670,7 +719,8 @@ watching, there are no provider requests and no `agy` runs.
   errors back off from the poll interval, doubling up to the same cap.
 - **Manual refresh:** each provider can be refreshed once per `manual_cooldown_secs`
   (default 60). A refresh during a backoff does not call the provider; the phone shows the
-  remaining wait instead. Refresh all skips providers that are backing off or not available.
+  remaining wait instead. Pull to refresh on the phone asks for each provider that is not in the Not
+  available state. A provider that is backing off is not called.
 - **Not available:** a provider that is not installed or not signed in, and has no cached
   windows, is checked again after `idle_retry_secs` (default 600), not after every poll
   interval. It is shown on the phone as a compact "Not available" row with the host's reason,
@@ -736,7 +786,7 @@ private LAN and block public networks, create an inbound rule for the Private pr
 **administrator** PowerShell:
 
 ```powershell
-New-NetFirewallRule -DisplayName "Deck Host (Private)" `
+New-NetFirewallRule -DisplayName "Open Deck (Private)" `
   -Direction Inbound -Protocol TCP -LocalPort 47653 `
   -Profile Private -Action Allow
 ```
@@ -861,32 +911,44 @@ loopback or adb reverse; for a physical phone use `--bind 0.0.0.0:47653` (and
 
 ### Phone pages and settings
 
-Tap the **gear** at the top right of the header to open the Settings sheet. The header shows the
-name of the active page on the left. The sheet has these sections, in this order:
+The pages and their order come from the PC. In the **Pages** section of Open Deck on the PC, each
+page can be turned on or off and moved up or down. The phone follows that layout live, and it keeps
+the last layout it received for each paired PC, so its tabs are right at launch and while the PC is
+offline. At least one page must stay on. The six pages are Usage, Macros, Media, System, Touchpad and
+Keyboard. A phone cannot add or remove a page. When the PC turns off the page that is open, the phone
+moves to the first enabled page.
 
-- **Title.** `Settings`, then the PC name and the connection state.
-- **Pages.** One list of pages. Drag a row by its handle, or press and hold the row, to change the
-  order. Each row has a switch that shows or hides the page. The last visible page cannot be hidden.
-  **Reset layout** restores the default order and visibility after a confirmation. The app has six
-  pages (Usage, Macros, Media, System, Touchpad and Keyboard). Pages cannot be added or removed.
+A phone that talks to an older PC, one without the page layout, waits 3 seconds for a layout and then
+shows all six pages in the default order.
+
+**Settings** is the last item of the bottom bar, or the gear at the bottom of the rail in landscape. Its
+dot shows the connection: green when connected, amber while reconnecting and red when offline. While the
+phone is reconnecting or offline, a slim banner slides in over the top of the page with the PC name. The
+banner does not move the page content, and tapping it opens Settings. The Settings sheet has these
+sections, in this order:
+
+- **Appearance.** **Colour theme** shows the current theme. Tapping it opens a list of the ten themes, each
+  with its colours. The theme applies at once and is saved on the phone.
 - **Controls.**
   - **Mouse pointer speed** from 0.5x to 2.5x. It scales touchpad movement on the phone before the
-    pointer is sent to the PC. Stored on the phone only.
+    pointer is sent to the PC.
   - **Natural scroll**, on by default. Two-finger scrolling moves the content with your fingers.
     Turn it off to reverse the direction.
   - **Haptic feedback**, on by default. Short ticks on keyboard keys, macro taps, drag-lock toggles and
-    page reordering.
+    pull to refresh.
   - **Keep screen on while the app is open**, off by default. The screen stays awake while the home
     screen is open.
-- **Appearance.** The colour theme (see [Colour themes](#colour-themes)).
-- **This PC.** The PC name and **Forget this PC**, which asks first.
-- A footer with the app name and version.
+- **Pages.** The PC's pages in order, with the sentence "Pages are set in Open Deck on your PC." There
+  are no switches or reorder controls on the phone.
+- **About.** The Open Deck version, the name of the paired PC (the phone refreshes it on every connect),
+  the connection state in words, and **Forget this PC**, which asks first.
 
-These settings are stored in a separate DataStore file on the phone and are not sent to the PC.
+The phone's own settings are stored in a separate DataStore file and are not sent to the PC. The page
+layout is stored in the phone's `deck_pages` DataStore, under one key for each paired PC.
 
 ## 7. Troubleshooting
 
-- **Desktop window says "Couldn't start Open Deck Host":** the card shows the exact error. For
+- **Desktop window says "Couldn't start Open Deck":** the card shows the exact error. For
   `Couldn't listen on 0.0.0.0:47653: Address already in use`, another host/process owns TCP
   47653. Close it (or set another `bind` in `config.toml`) and click **Retry**. For config or
   macros errors, fix the named file and click **Retry**; no relaunch is needed. Diagnostics
@@ -895,7 +957,7 @@ These settings are stored in a separate DataStore file on the phone and are not 
   `127.0.0.1`, so phones cannot connect. Edit `bind = "0.0.0.0:47653"` in `config.toml` (or
   launch with `--bind 0.0.0.0:47653`), then close and reopen the window (or use **Retry** only
   when the host is in the error state). `--dev` intentionally defaults to loopback.
-- **Desktop pairing request never appears / phone waits:** keep the Open Deck Host window open
+- **Desktop pairing request never appears / phone waits:** keep the Open Deck window open
   and check its **Pairing request** card; the approval gate serializes requests, so answer
   Approve or Deny on the current card first. Closing the window denies a pending request.
 - **Windows shows a warning before `DeckHost-Setup.exe` or `DeckHost.exe` runs:** the files are not
@@ -924,7 +986,7 @@ These settings are stored in a separate DataStore file on the phone and are not 
   from `devices.json` or the stored key no longer matches, the host returns authentication
   failure. If the host identity/certificate was deleted/regenerated, the phone fails the TLS
   pin before opening the socket and keeps reconnecting; there is no separate re-pair flow
-  without Forget. In either case on the phone open the gear, then use **Forget this PC**, then pair again
+  without Forget. In either case on the phone open **Settings** and use **Forget this PC** in About, then pair again
   with a fresh QR. On the host, verify `devices.json` and `identity/host.json` were not
   unintentionally deleted/regenerated.
 - **Provider shows "Sign in needed" / stale:** for Claude, sign in/refresh in Claude Code and
