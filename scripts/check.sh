@@ -29,6 +29,15 @@ else
     WINDOWS_CHECK="skipped (x86_64-w64-mingw32-gcc not installed)"
 fi
 
+echo "==> Web client tests (node --test)"
+if command -v node >/dev/null 2>&1; then
+    node --test 'web/test/**/*.test.js'
+    WEB_TESTS="passed"
+else
+    echo "SKIPPED: web client tests (node not installed)"
+    WEB_TESTS="skipped (node not installed)"
+fi
+
 echo "==> Android JVM tests and debug APK"
 if [[ -z "${ANDROID_HOME:-}" && -d "$HOME/Android/Sdk" ]]; then
     export ANDROID_HOME="$HOME/Android/Sdk"
@@ -51,6 +60,7 @@ echo "==> Deck check summary"
 echo "Rust fmt/clippy: passed"
 echo "Rust workspace tests: passed"
 echo "Windows target checks (host + desktop): $WINDOWS_CHECK"
+echo "Web client tests (node --test): $WEB_TESTS"
 echo "Android JVM tests (:app:testDebugUnitTest): passed"
 echo "Android debug APK (:app:assembleDebug): built"
 echo "APK path: $APK"
