@@ -2,6 +2,7 @@
 //! host's `MacroStore`, which validates the whole set, writes the file and
 //! publishes it to phones. Errors come back as plain sentences.
 
+use deck_host::macros::icons::{SiteIcon, icon_hash};
 use deck_host::macros::{MacroDefinition, MacroError, MacroStore};
 
 use super::model::MacroForm;
@@ -56,6 +57,20 @@ pub fn move_by(
     };
     ids.swap(index, target);
     store.reorder(&ids).map_err(describe)
+}
+
+/// Stores a fetched site icon for the saved macro `id`. Returns the icon's hash,
+/// which the form keeps.
+pub fn set_icon(store: &MacroStore, id: &str, icon: &SiteIcon) -> Result<String, String> {
+    store
+        .set_site_icon(id, &icon.data, icon.mime_type)
+        .map_err(describe)?;
+    Ok(icon_hash(&icon.data))
+}
+
+/// Removes the site icon of the saved macro `id`; the symbol shows again.
+pub fn clear_icon(store: &MacroStore, id: &str) -> Result<(), String> {
+    store.clear_site_icon(id).map_err(describe)
 }
 
 pub fn duplicate(store: &MacroStore, id: &str) -> Result<String, String> {
@@ -181,6 +196,66 @@ mod tests {
         remove(&store, &copy).expect("remove");
         assert_eq!(store.list().len(), 1);
         assert!(remove(&store, "missing").is_err());
+    }
+
+    fn png_icon() -> SiteIcon {
+        let mut data = Vec::new();
+        image::RgbaImage::new(2, 2)
+            .write_to(
+                &mut std::io::Cursor::new(&mut data),
+                image::ImageFormat::Png,
+            )
+            .expect("encode png");
+        SiteIcon {
+            mime_type: "image/png",
+            data,
+        }
+    }
+
+    fn store_with_icons(dir: &std::path::Path) -> MacroStore {
+        use deck_host::macros::MacroService;
+        use deck_host::macros::registry::MacroRegistry as Registry;
+        let registry = Registry::from_definitions(Vec::new()).expect("empty registry");
+        let service = MacroService::with_icon_dir(
+            registry,
+            MacroSettings::default(),
+            std::sync::Arc::new(deck_host::macros::SystemMacroActions::without_input()),
+            dir.join("macro-icons"),
+        );
+        MacroStore::new(dir.join("macros.toml"), service)
+    }
+
+    #[test]
+    fn a_site_icon_is_stored_kept_by_the_form_and_removed_with_its_file() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let store = store_with_icons(dir.path());
+        let web = MacroForm {
+            label: "Docs".into(),
+            kind: deck_host::macros::MacroKind::Url,
+            url: "https://example.com/docs".into(),
+            ..MacroForm::default()
+        };
+        let id = save(&store, &web, &[]).expect("saved");
+
+        let icon = png_icon();
+        let hash = set_icon(&store, &id, &icon).expect("icon stored");
+        assert_eq!(store.list()[0].site_icon.as_deref(), Some(hash.as_str()));
+        let icon_file = dir.path().join("macro-icons").join(format!("{hash}.bin"));
+        assert!(icon_file.exists());
+
+        // Saving the form again with the icon it was given keeps the icon.
+        let mut edited = MacroForm::from_definition(&store.list()[0]);
+        edited.label = "Docs page".into();
+        save(&store, &edited, &store.list()).expect("saved again");
+        assert_eq!(store.list()[0].site_icon.as_deref(), Some(hash.as_str()));
+
+        clear_icon(&store, &id).expect("cleared");
+        assert_eq!(store.list()[0].site_icon, None);
+        assert!(!icon_file.exists());
+
+        set_icon(&store, &id, &icon).expect("stored again");
+        remove(&store, &id).expect("removed");
+        assert!(!icon_file.exists(), "removing a macro deletes its icon");
     }
 
     #[test]

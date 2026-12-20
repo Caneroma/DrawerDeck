@@ -8,6 +8,7 @@ use super::editor_state::{Editor, error_for};
 use super::fields::{
     colour_field, error_line, field_label, group_field, icon_field, text_line, toggle,
 };
+use super::icon_row::{IconAction, IconRow, show as show_icon_row};
 use super::keys_view::chord_field;
 use super::model::{Field, FieldError, MacroForm};
 use super::preview::phone_preview;
@@ -16,6 +17,7 @@ use crate::theme::{accent, danger, muted};
 use crate::widgets::{Tone, card, pill_button};
 use deck_host::macros::MacroKind;
 use deck_host::macros::script::Interpreter;
+use eframe::egui::TextureHandle;
 
 /// What the person asked for this frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +26,10 @@ pub enum FormAction {
     Save,
     Revert,
     Test,
+    /// Fetch the site's icon for the saved web link.
+    FetchIcon,
+    /// Remove the stored icon, so the symbol shows.
+    RemoveIcon,
 }
 
 /// Everything the form reads besides the editor itself.
@@ -37,6 +43,14 @@ pub struct FormInputs<'a> {
     pub note: Option<(&'a str, bool)>,
     /// The Test button needs the button saved and no run in progress.
     pub can_test: bool,
+    /// Whether the button is saved. Icons attach to saved buttons only.
+    pub saved: bool,
+    /// The stored site icon, decoded, when the saved button has one.
+    pub icon: Option<&'a TextureHandle>,
+    /// A site icon fetch for this button is running.
+    pub fetching: bool,
+    /// A failed icon fetch, to show on the Icon row.
+    pub icon_note: Option<&'a str>,
 }
 
 const KINDS: [(MacroKind, &str); 4] = [
@@ -51,13 +65,16 @@ pub fn show(ui: &mut egui::Ui, editor: &mut Editor, mut inputs: FormInputs<'_>) 
     card()
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            phone_preview(ui, &editor.form);
+            phone_preview(ui, &editor.form, inputs.icon);
             ui.add_space(18.0);
             details(ui, &mut editor.form, &mut inputs, &errors);
             ui.add_space(18.0);
-            action_block(ui, &mut editor.form, &mut inputs, &errors);
+            let icon_action = action_block(ui, &mut editor.form, &mut inputs, &errors);
             ui.add_space(18.0);
-            footer(ui, editor, &inputs)
+            match icon_action {
+                FormAction::None => footer(ui, editor, &inputs),
+                requested => requested,
+            }
         })
         .inner
 }
@@ -99,12 +116,14 @@ fn details(
     );
 }
 
+/// Draws the action. Returns an icon request made on the Icon row, if any.
 fn action_block(
     ui: &mut egui::Ui,
     form: &mut MacroForm,
     inputs: &mut FormInputs<'_>,
     errors: &[FieldError],
-) {
+) -> FormAction {
+    let mut requested = FormAction::None;
     field_label(ui, "Action");
     let before = form.kind;
     let current = KINDS
@@ -144,6 +163,8 @@ fn action_block(
             field_label(ui, "Web address");
             text_line(ui, &mut form.url, "https://example.com");
             error_line(ui, error_for(errors, Field::Url));
+            ui.add_space(12.0);
+            requested = icon_row(ui, form, inputs, errors);
         }
         MacroKind::Command => command_fields(ui, form, errors),
         MacroKind::Script => {
@@ -159,6 +180,27 @@ fn action_block(
         });
     });
     error_line(ui, error_for(errors, Field::Timeout));
+    requested
+}
+
+fn icon_row(
+    ui: &mut egui::Ui,
+    form: &MacroForm,
+    inputs: &FormInputs<'_>,
+    errors: &[FieldError],
+) -> FormAction {
+    let row = IconRow {
+        texture: inputs.icon,
+        symbol: &form.icon,
+        saved: inputs.saved,
+        fetching: inputs.fetching,
+        note: inputs.icon_note.or(error_for(errors, Field::Icon)),
+    };
+    match show_icon_row(ui, row) {
+        IconAction::None => FormAction::None,
+        IconAction::Fetch => FormAction::FetchIcon,
+        IconAction::Remove | IconAction::UseSymbol => FormAction::RemoveIcon,
+    }
 }
 
 fn command_fields(ui: &mut egui::Ui, form: &mut MacroForm, errors: &[FieldError]) {

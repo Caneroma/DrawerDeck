@@ -1,20 +1,24 @@
 //! The Macros section: the state that the list and the editor share, and the
 //! actions that change the file. The wide window draws the list and the editor
 
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, vec2};
+use eframe::egui::{self, TextureHandle, vec2};
 
 use super::editor_state::Editor;
 use super::form::{FormAction, FormInputs, show as show_form};
+use super::icon_job::IconJob;
 use super::list::{ListAction, ListInputs, show as show_list};
 use super::model::MacroForm;
 use super::ops::{self, SAVED_NOTE};
 use super::script_presets::{TargetOs, offered_script_presets};
+use super::site_icon::{self, NO_ICON};
 use crate::host::MacroHandles;
 use crate::theme::muted;
 use crate::widgets::{Tone, card, pill_button, section_title};
 use deck_host::macros::MacroDefinition;
+use deck_host::macros::icons::fetch_site_icon_blocking;
 use deck_host::macros::script::{Interpreter, available_interpreters};
 use deck_protocol::MacroRunState;
 
@@ -64,6 +68,12 @@ pub struct MacrosView {
     list_note: Option<Note>,
     form_note: Option<Note>,
     available: Vec<(Interpreter, bool)>,
+    /// Site icon fetches running now, one per button at most.
+    jobs: Vec<IconJob>,
+    /// A failed icon fetch, shown on the Icon row of the open button.
+    icon_note: Option<Note>,
+    /// Decoded site icons by hash, so each is uploaded to the GPU once.
+    textures: HashMap<String, TextureHandle>,
 }
 
 impl Default for MacrosView {
@@ -83,6 +93,9 @@ impl MacrosView {
             list_note: None,
             form_note: None,
             available: available_interpreters(),
+            jobs: Vec::new(),
+            icon_note: None,
+            textures: HashMap::new(),
         }
     }
 
@@ -94,6 +107,8 @@ impl MacrosView {
     /// Wide window, left column: the list.
     pub fn list_column(&mut self, ui: &mut egui::Ui, handles: &MacroHandles) {
         self.expire_notes(Instant::now());
+        self.poll_icon_jobs(handles);
+        let ctx = ui.ctx().clone();
         let macros = handles.store.list();
         let script_presets = offered_script_presets(TargetOs::current(), &self.available);
         let action = show_list(
@@ -110,7 +125,7 @@ impl MacrosView {
             },
         );
         if let Some(action) = action {
-            self.apply_list(action, handles);
+            self.apply_list(action, handles, &ctx);
         }
     }
 
@@ -168,11 +183,32 @@ impl MacrosView {
 
     fn form_screen(&mut self, ui: &mut egui::Ui, handles: &MacroHandles) {
         self.expire_notes(Instant::now());
+        self.poll_icon_jobs(handles);
+        let ctx = ui.ctx().clone();
         let existing = handles.store.list();
         let runtime_ready = self.runtime.is_some();
+        let Some(editor) = self.editor.as_ref() else {
+            return;
+        };
+        let stored = editor
+            .form
+            .site_icon
+            .clone()
+            .zip(editor.original_id.clone());
+        let fetching = editor
+            .original_id
+            .as_ref()
+            .is_some_and(|id| self.jobs.iter().any(|job| &job.macro_id == id));
+        let texture = stored.and_then(|(hash, id)| self.icon_texture(&ctx, handles, &hash, &id));
+        let icon_note = self
+            .icon_note
+            .as_ref()
+            .filter(|note| note.visible(Instant::now()))
+            .map(|note| note.text.as_str());
         let Some(editor) = self.editor.as_mut() else {
             return;
         };
+        let saved = !editor.is_new();
         let errors = editor.errors(&existing);
         let groups = group_names(&existing);
         let running = editor
@@ -196,12 +232,16 @@ impl MacrosView {
                 group_typing: &mut self.group_typing,
                 note,
                 can_test,
+                saved,
+                icon: texture.as_ref(),
+                fetching,
+                icon_note,
             },
         );
-        self.apply_form(action, handles, &existing);
+        self.apply_form(action, handles, &existing, &ctx);
     }
 
-    fn apply_list(&mut self, action: ListAction, handles: &MacroHandles) {
+    fn apply_list(&mut self, action: ListAction, handles: &MacroHandles, ctx: &egui::Context) {
         let existing = handles.store.list();
         let leaving = matches!(
             action,
@@ -215,8 +255,12 @@ impl MacrosView {
         }
         match action {
             ListAction::Blank => self.open(Editor::blank()),
-            ListAction::Preset(preset) => self.add_form(preset.to_form(&ids(&existing)), handles),
-            ListAction::Script(preset) => self.add_form(preset.to_form(&ids(&existing)), handles),
+            ListAction::Preset(preset) => {
+                self.add_form(preset.to_form(&ids(&existing)), handles, ctx);
+            }
+            ListAction::Script(preset) => {
+                self.add_form(preset.to_form(&ids(&existing)), handles, ctx);
+            }
             ListAction::Reload => match ops::reload(&handles.store) {
                 Ok(()) => {
                     self.list_note = Some(Note::ok("Reloaded from macros.toml."));
@@ -282,9 +326,12 @@ impl MacrosView {
         action: FormAction,
         handles: &MacroHandles,
         existing: &[MacroDefinition],
+        ctx: &egui::Context,
     ) {
         match action {
             FormAction::None => {}
+            FormAction::FetchIcon => self.fetch_icon(handles, ctx),
+            FormAction::RemoveIcon => self.remove_icon(handles),
             FormAction::Revert => {
                 if let Some(editor) = self.editor.as_mut() {
                     editor.revert();
@@ -295,8 +342,12 @@ impl MacrosView {
                 let Some(editor) = self.editor.as_mut() else {
                     return;
                 };
+                let was_new = editor.is_new();
                 match ops::save(&handles.store, &editor.form, existing) {
                     Ok(id) => {
+                        if site_icon::tries_icon_on_first_save(&editor.form, was_new) {
+                            start_icon_job(&mut self.jobs, ctx, handles, &id, true);
+                        }
                         editor.mark_saved(id);
                         self.group_typing = false;
                         self.form_note = Some(Note::ok(SAVED_NOTE));
@@ -330,7 +381,7 @@ impl MacrosView {
         self.form_note = Some(note);
     }
 
-    fn add_form(&mut self, form: MacroForm, handles: &MacroHandles) {
+    fn add_form(&mut self, form: MacroForm, handles: &MacroHandles, ctx: &egui::Context) {
         let existing = handles.store.list();
         let editor = Editor::unsaved(form);
         if !editor.errors(&existing).is_empty() {
@@ -339,6 +390,9 @@ impl MacrosView {
         }
         match ops::save(&handles.store, &editor.form, &existing) {
             Ok(id) => {
+                if site_icon::tries_icon_on_first_save(&editor.form, true) {
+                    start_icon_job(&mut self.jobs, ctx, handles, &id, true);
+                }
                 let label = editor.form.label.trim().to_string();
                 if let Some(definition) = handles.store.list().into_iter().find(|d| d.id == id) {
                     self.open(Editor::editing(&definition));
@@ -352,8 +406,103 @@ impl MacrosView {
         }
     }
 
+    /// Asks the site of the open web link for its icon. The fetch runs on a
+    /// thread; `poll_icon_jobs` stores the result.
+    fn fetch_icon(&mut self, handles: &MacroHandles, ctx: &egui::Context) {
+        let Some(id) = self
+            .editor
+            .as_ref()
+            .and_then(|editor| editor.original_id.clone())
+        else {
+            return;
+        };
+        self.icon_note = None;
+        start_icon_job(&mut self.jobs, ctx, handles, &id, false);
+    }
+
+    fn remove_icon(&mut self, handles: &MacroHandles) {
+        let Some(id) = self
+            .editor
+            .as_ref()
+            .and_then(|editor| editor.original_id.clone())
+        else {
+            return;
+        };
+        match ops::clear_icon(&handles.store, &id) {
+            Ok(()) => {
+                if let Some(editor) = self.editor.as_mut() {
+                    editor.set_site_icon(None);
+                }
+                self.icon_note = None;
+            }
+            Err(message) => self.icon_note = Some(Note::error(message)),
+        }
+    }
+
+    /// Stores the fetches that have finished. A failure is shown unless the
+    /// fetch was the silent try on the first save.
+    fn poll_icon_jobs(&mut self, handles: &MacroHandles) {
+        let mut finished = Vec::new();
+        self.jobs.retain(|job| match job.poll() {
+            Some(result) => {
+                finished.push((job.macro_id.clone(), job.silent, result));
+                false
+            }
+            None => true,
+        });
+        for (id, silent, result) in finished {
+            let stored = match result {
+                Ok(icon) if site_icon::decode(&icon.data).is_some() => {
+                    ops::set_icon(&handles.store, &id, &icon)
+                }
+                _ => Err(NO_ICON.to_string()),
+            };
+            match stored {
+                Ok(hash) => {
+                    if let Some(editor) = self
+                        .editor
+                        .as_mut()
+                        .filter(|editor| editor.original_id.as_deref() == Some(id.as_str()))
+                    {
+                        editor.set_site_icon(Some(hash));
+                    }
+                    self.icon_note = None;
+                }
+                Err(message) if !silent => self.icon_note = Some(Note::error(message)),
+                Err(_) => {}
+            }
+        }
+    }
+
+    /// The decoded icon for a stored hash, uploaded once and then reused.
+    fn icon_texture(
+        &mut self,
+        ctx: &egui::Context,
+        handles: &MacroHandles,
+        hash: &str,
+        id: &str,
+    ) -> Option<TextureHandle> {
+        if let Some(texture) = self.textures.get(hash) {
+            return Some(texture.clone());
+        }
+        let icon = handles.service.site_icon(id).ok()?;
+        let decoded = site_icon::decode(&icon.data)?;
+        let image = egui::ColorImage::from_rgba_unmultiplied(
+            [decoded.width, decoded.height],
+            &decoded.rgba,
+        );
+        let texture = ctx.load_texture(
+            format!("site-icon-{hash}"),
+            image,
+            egui::TextureOptions::LINEAR,
+        );
+        self.textures.insert(hash.to_string(), texture.clone());
+        Some(texture)
+    }
+
     fn open(&mut self, editor: Editor) {
         self.editor = Some(editor);
+        self.icon_note = None;
         self.confirm_delete = None;
         self.recording = false;
         self.group_typing = false;
@@ -362,6 +511,7 @@ impl MacrosView {
 
     fn close_editor(&mut self) {
         self.editor = None;
+        self.icon_note = None;
         self.recording = false;
         self.group_typing = false;
         self.form_note = None;
@@ -395,6 +545,33 @@ impl MacrosView {
             self.form_note = None;
         }
     }
+}
+
+/// Starts a fetch of the saved web link `id`'s site icon. The window is asked
+/// to redraw when it finishes, so the result shows without a mouse move.
+fn start_icon_job(
+    jobs: &mut Vec<IconJob>,
+    ctx: &egui::Context,
+    handles: &MacroHandles,
+    id: &str,
+    silent: bool,
+) {
+    let Some(url) = handles
+        .store
+        .list()
+        .into_iter()
+        .find(|definition| definition.id == id)
+        .map(|definition| definition.url)
+    else {
+        return;
+    };
+    let repaint = ctx.clone();
+    jobs.push(IconJob::start(
+        id.to_string(),
+        silent,
+        move || fetch_site_icon_blocking(&url),
+        move || repaint.request_repaint(),
+    ));
 }
 
 fn ids(definitions: &[MacroDefinition]) -> Vec<String> {

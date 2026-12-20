@@ -61,6 +61,13 @@ impl Editor {
         self.form.validate(&others)
     }
 
+    /// Sets the stored site icon after an icon action. Both the form and the
+    /// saved copy change, so the icon alone does not make the form dirty.
+    pub fn set_site_icon(&mut self, hash: Option<String>) {
+        self.form.site_icon = hash.clone();
+        self.saved.site_icon = hash;
+    }
+
     /// Records a successful save under `id`: the form now matches the file.
     pub fn mark_saved(&mut self, id: String) {
         self.form.id = id.clone();
@@ -157,6 +164,17 @@ mod tests {
             .expect("a website preset");
         let editor = Editor::unsaved(website.to_form(&[]));
         assert!(!editor.errors(&[]).is_empty());
+    }
+
+    #[test]
+    fn an_icon_change_is_saved_without_making_the_form_dirty() {
+        let definition = saved_definition("Mute mic", "mute-mic");
+        let mut editor = Editor::editing(&definition);
+        editor.set_site_icon(Some("0123456789abcdef".into()));
+        assert!(!editor.is_dirty());
+        editor.form.label = "Changed".into();
+        editor.revert();
+        assert_eq!(editor.form.site_icon.as_deref(), Some("0123456789abcdef"));
     }
 
     #[test]
