@@ -302,7 +302,6 @@ fun MediaTrack(
                     if (value != null) {
                         volumeDrag = null
                         volumeHeld = volumeThrottle.onRelease(value)
-                        haptic(HapticFeedbackType.TextHandleMove)
                         onControl(mediaVolumeRequest(value))
                     }
                 },
@@ -334,7 +333,7 @@ fun MediaTrack(
                     transport(Modifier.fillMaxWidth().height(plan.playButtonDp.dp))
                     if (plan.volumeInline) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().height(TouchRow),
+                            modifier = Modifier.fillMaxWidth().height(plan.volumeRowDp.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(LandscapeSkipGap),
                         ) {

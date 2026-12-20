@@ -260,7 +260,7 @@ fun MediaSkipButtons(
 }
 
 /**
- * Mute button that reflects [shownMuted], then a volume slider with the percentage in mono. When
+ * Mute button that reflects [shownMuted], then the volume wheel with the percentage in mono. When
  * the PC cannot report its volume, two buttons send the volume key chords instead.
  */
 @Composable
@@ -298,10 +298,11 @@ fun MediaVolumeRow(
             )
         }
         if (shownVolume != null) {
-            MediaSlider(
+            VolumeWheel(
                 fraction = shownVolume.toFloat(),
+                muted = shownMuted == true,
                 enabled = enabled,
-                label = "Volume",
+                haptic = haptic,
                 onChange = onVolumeChange,
                 onChangeFinished = onVolumeChangeFinished,
                 modifier = Modifier.weight(1f),

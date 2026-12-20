@@ -64,7 +64,7 @@ fun sliderFractionAt(x: Float, widthPx: Int): Float {
 }
 
 /**
- * Thin custom slider for the seek bar and the volume. Stateless about the value: the caller
+ * Thin custom slider for the seek bar. Stateless about the value: the caller
  * owns it and gets every move through [onChange] (live, while dragging or on a tap) and
  * [onChangeFinished] when the finger lifts. The lime fill shows the value. The cream thumb grows
  * while the finger is down, and [valueLabel] draws a bubble above it with the value at the finger.

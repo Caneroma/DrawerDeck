@@ -32,6 +32,14 @@ class ContrastTest {
     }
 
     @Test
+    fun volumeWheelMarkerReadsOnTheRaisedFillInEveryPalette() {
+        // The centre marker of the volume wheel is a line, so it needs 3:1 rather than text contrast.
+        forEachPalette { p ->
+            assertAtLeast(3.0, p.primary, p.raised, "${p.id}: wheel marker on raised")
+        }
+    }
+
+    @Test
     fun onAccentReadsOnAccent() {
         forEachPalette { p ->
             assertAtLeast(4.5, p.onPrimary, p.primary, "${p.id}: on-accent on accent")
