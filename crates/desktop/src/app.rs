@@ -30,6 +30,7 @@ use crate::settings;
 use crate::settings_card::SettingsCard;
 use crate::sidebar::{self, SidebarStatus, SidebarView};
 use crate::theme::{self, bg, danger, success, warning};
+use crate::update_ui::UpdateUi;
 use crate::widgets::load_brand_mark;
 
 const REPAINT_INTERVAL: Duration = Duration::from_millis(150);
@@ -72,6 +73,7 @@ pub struct DeckApp {
     pub(crate) scroll_to_approval: bool,
     pub(crate) checks: ChecksCard,
     pub(crate) settings: SettingsCard,
+    pub(crate) updates: UpdateUi,
     /// The section shown while the host runs. Starting and error screens ignore it.
     pub(crate) section: Section,
     pub(crate) macros: MacrosView,
@@ -91,6 +93,7 @@ impl DeckApp {
         let section = Section::from_id(settings.last_section()).unwrap_or(Section::Connect);
         let minimized = launch.minimized;
         let browsers_allowed = settings::load(&launch.data_dir).web_enabled;
+        let updates = UpdateUi::new(&launch.data_dir, settings.auto_update_check());
         let brand = load_brand_mark(&cc.egui_ctx);
         crate::scroll::apply(&cc.egui_ctx);
         let mut app = Self {
@@ -113,6 +116,7 @@ impl DeckApp {
             scroll_to_approval: false,
             checks: ChecksCard::new(),
             settings,
+            updates,
             section,
             macros: MacrosView::new(),
             pages: PagesView::default(),
@@ -126,7 +130,7 @@ impl DeckApp {
 
     /// Deny pending approvals (closing a dropped reply also denies), stop the
     /// host thread, and release the listener port.
-    fn shutdown_host(&mut self) {
+    pub(crate) fn shutdown_host(&mut self) {
         for approval in self.pending.drain(..) {
             let _ = approval.reply.send(false);
         }
@@ -170,6 +174,7 @@ impl DeckApp {
     }
 
     fn poll(&mut self, ctx: &egui::Context) {
+        self.updates.poll();
         let mut events = Vec::new();
         if let Some(rx) = &self.events_rx {
             while let Ok(event) = rx.try_recv() {
@@ -312,7 +317,7 @@ impl DeckApp {
 
     /// Shows `section` and remembers it for the next start. Unsaved page changes
     /// keep the Pages section open, with a line saying so.
-    fn select_section(&mut self, section: Section) {
+    pub(crate) fn select_section(&mut self, section: Section) {
         if self.section == Section::Pages && section != Section::Pages && !self.pages.can_leave() {
             return;
         }
@@ -572,7 +577,10 @@ impl DeckApp {
             .inner_margin(egui::Margin::same(PAGE_MARGIN));
         egui::CentralPanel::default()
             .frame(page_frame)
-            .show(ui, |ui| self.render_content(ui, ctx));
+            .show(ui, |ui| {
+                self.show_update_banner(ui, ctx);
+                self.render_content(ui, ctx);
+            });
     }
 }
 

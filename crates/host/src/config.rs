@@ -78,6 +78,11 @@ sample_interval_ms = 1000
 # Serve the browser app on this port and accept browser pairing. Turn off to
 # refuse browsers; phone apps are not affected.
 enabled = true
+
+[update]
+# Check GitHub for a newer Open Deck about once a day. Turn off to never check;
+# nothing is installed without a click either way.
+check = true
 "#;
 
 /// Top-level host configuration file.
@@ -88,6 +93,21 @@ pub struct HostConfig {
     pub usage: UsageConfig,
     pub system: SystemConfig,
     pub web: WebSection,
+    pub update: UpdateSection,
+}
+
+/// Update checks for the PC app.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct UpdateSection {
+    /// When false, the PC app never asks GitHub for a newer release.
+    pub check: bool,
+}
+
+impl Default for UpdateSection {
+    fn default() -> Self {
+        Self { check: true }
+    }
 }
 
 /// Browser access to this PC (the web app on the same port).
@@ -194,6 +214,7 @@ mod tests {
         assert_eq!(config.system.sample_interval_ms, 1000);
         assert_eq!(config.system.lhm_url, None);
         assert!(config.web.enabled);
+        assert!(config.update.check);
 
         let parsed = HostConfig::from_toml(DEFAULT_CONFIG_TOML).expect("default kernel parses");
         assert_eq!(parsed.host.bind, config.host.bind);
@@ -201,6 +222,7 @@ mod tests {
         assert!(!parsed.host.dev);
         assert_eq!(parsed.system.sample_interval_ms, 1000);
         assert!(parsed.web.enabled);
+        assert!(parsed.update.check);
         assert_eq!(parsed.usage.opencode.api_key_env, "OPENCODE_API_KEY");
         assert_eq!(parsed.usage.opencode.credentials_db, None);
         assert_eq!(parsed.usage.manual_cooldown_secs, 60);
@@ -272,6 +294,14 @@ lhm_url = "http://127.0.0.1:8085/data.json"
         assert!(defaults.web.enabled);
         let off = HostConfig::from_toml("[web]\nenabled = false\n").expect("web section parses");
         assert!(!off.web.enabled);
+    }
+
+    #[test]
+    fn update_checks_default_on_and_can_be_turned_off() {
+        let defaults = HostConfig::from_toml("").expect("empty config parses");
+        assert!(defaults.update.check);
+        let off = HostConfig::from_toml("[update]\ncheck = false\n").expect("update parses");
+        assert!(!off.update.check);
     }
 
     #[test]

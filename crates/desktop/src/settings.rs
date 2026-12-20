@@ -32,6 +32,9 @@ pub struct DesktopSettings {
     /// Whether browsers may open the web app on this PC. The host reads it when
     /// it starts, so a change applies the next time Open Deck starts.
     pub web_enabled: bool,
+    /// Whether Open Deck checks GitHub for a newer version about once a day.
+    /// Nothing is installed without a click either way.
+    pub auto_update_check: bool,
 }
 
 impl Default for DesktopSettings {
@@ -42,6 +45,7 @@ impl Default for DesktopSettings {
             theme_id: DEFAULT_ID.to_string(),
             last_section: DEFAULT_SECTION.to_string(),
             web_enabled: true,
+            auto_update_check: true,
         }
     }
 }
@@ -77,6 +81,7 @@ pub fn load(data_dir: &Path) -> DesktopSettings {
             .unwrap_or(DEFAULT_SECTION)
             .to_string(),
         web_enabled: flag("web_enabled", defaults.web_enabled),
+        auto_update_check: flag("auto_update_check", defaults.auto_update_check),
     }
 }
 
@@ -95,6 +100,7 @@ pub fn save(data_dir: &Path, settings: &DesktopSettings) -> Result<(), String> {
         "theme_id": settings.theme_id,
         "last_section": settings.last_section,
         "web_enabled": settings.web_enabled,
+        "auto_update_check": settings.auto_update_check,
     });
     let text = serde_json::to_string_pretty(&document)
         .map_err(|error| format!("couldn't encode {SETTINGS_FILE_NAME}: {error}"))?;
@@ -149,6 +155,7 @@ mod tests {
             theme_id: "nord".to_string(),
             last_section: "macros".to_string(),
             web_enabled: false,
+            auto_update_check: false,
         };
         save(dir.path(), &settings).expect("save");
         assert_eq!(load(dir.path()), settings);
@@ -165,6 +172,22 @@ mod tests {
         assert!(!load(dir.path()).web_enabled);
         fs::write(settings_path(dir.path()), r#"{"web_enabled": "no"}"#).expect("write");
         assert!(load(dir.path()).web_enabled);
+    }
+
+    #[test]
+    fn automatic_update_checks_default_on_and_persist() {
+        assert!(DesktopSettings::default().auto_update_check);
+        let dir = tempfile::tempdir().expect("temp dir");
+        fs::write(settings_path(dir.path()), r#"{"start_at_login": true}"#).expect("write");
+        assert!(load(dir.path()).auto_update_check);
+        let off = DesktopSettings {
+            auto_update_check: false,
+            ..DesktopSettings::default()
+        };
+        save(dir.path(), &off).expect("save");
+        assert!(!load(dir.path()).auto_update_check);
+        let text = fs::read_to_string(settings_path(dir.path())).expect("read");
+        assert!(text.contains("\"auto_update_check\": false"));
     }
 
     #[test]
@@ -221,6 +244,7 @@ mod tests {
                 theme_id: DEFAULT_ID.to_string(),
                 last_section: DEFAULT_SECTION.to_string(),
                 web_enabled: true,
+                auto_update_check: true,
             }
         );
 
@@ -239,6 +263,7 @@ mod tests {
                 theme_id: DEFAULT_ID.to_string(),
                 last_section: DEFAULT_SECTION.to_string(),
                 web_enabled: true,
+                auto_update_check: true,
             },
         )
         .expect("first save");
@@ -250,6 +275,7 @@ mod tests {
                 theme_id: DEFAULT_ID.to_string(),
                 last_section: DEFAULT_SECTION.to_string(),
                 web_enabled: true,
+                auto_update_check: true,
             },
         )
         .expect("second save");
@@ -261,6 +287,7 @@ mod tests {
                 theme_id: DEFAULT_ID.to_string(),
                 last_section: DEFAULT_SECTION.to_string(),
                 web_enabled: true,
+                auto_update_check: true,
             }
         );
     }

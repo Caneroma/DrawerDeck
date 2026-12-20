@@ -222,6 +222,12 @@ impl UpdateChecker {
         download::download_verified(&self.client, trust, info, asset_name, target, progress).await
     }
 
+    /// False while the embedded signing key is the placeholder. Such a build
+    /// still reads releases, but every download fails closed.
+    pub fn is_configured(&self) -> bool {
+        self.trust.is_ok()
+    }
+
     /// The persisted check state (last check, last seen and dismissed versions).
     pub fn state(&self) -> Result<UpdateState, UpdateError> {
         Ok(state::load(&self.data_dir))

@@ -105,6 +105,7 @@ impl DeckApp {
                     dev: info.dev,
                 };
                 self.settings.show(ui, &view);
+                self.show_updates_group(ui, ctx);
             }
         }
     }

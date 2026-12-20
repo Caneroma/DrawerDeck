@@ -278,6 +278,16 @@ impl SettingsCard {
         self.persist();
     }
 
+    /// Whether automatic update checks are wanted (the config file can still turn them off).
+    pub fn auto_update_check(&self) -> bool {
+        self.settings.auto_update_check
+    }
+
+    pub fn set_auto_update_check(&mut self, value: bool) {
+        self.settings.auto_update_check = value;
+        self.persist();
+    }
+
     fn set_web_enabled(&mut self, value: bool) {
         self.settings.web_enabled = value;
         self.persist();

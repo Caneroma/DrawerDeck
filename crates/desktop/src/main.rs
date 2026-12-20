@@ -30,6 +30,9 @@ mod sidebar;
 mod support_details;
 mod switch;
 mod theme;
+mod update_model;
+mod update_ui;
+mod update_worker;
 mod widgets;
 
 use std::path::{Path, PathBuf};

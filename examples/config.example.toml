@@ -47,3 +47,8 @@ sample_interval_ms = 1000
 # Serve the browser app at https://<this PC>:47653/ and accept browser pairing.
 # Turn off to refuse browsers; phone apps are not affected.
 enabled = true
+
+[update]
+# Check GitHub for a newer Open Deck about once a day. Set to false to never
+# check. Nothing is installed without a click either way.
+check = true
