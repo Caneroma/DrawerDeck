@@ -19,7 +19,7 @@ use thiserror::Error;
 pub const SERVICE_TYPE: &str = "_deck._tcp.local.";
 
 /// Instance name used when the host name has no printable characters.
-const FALLBACK_INSTANCE_NAME: &str = "Deck Host";
+const FALLBACK_INSTANCE_NAME: &str = "Open Deck";
 
 /// A DNS label holds at most 63 bytes.
 const MAX_INSTANCE_BYTES: usize = 63;
@@ -180,7 +180,7 @@ fn refresh_loop(
             Ok(()) => {
                 tracing::debug!(
                     addresses = current.len(),
-                    "re-advertising Deck Host on the current LAN addresses"
+                    "re-advertising Open Deck on the current LAN addresses"
                 );
                 registered = current;
             }
@@ -227,7 +227,7 @@ pub fn start_best_effort(
     let lan_addrs = ips_from_addresses(addresses);
     match Advertiser::start(host_id, host_name, local_addr.port(), &lan_addrs) {
         Ok(advertiser) => {
-            tracing::info!(port = local_addr.port(), "advertising Deck Host on the LAN");
+            tracing::info!(port = local_addr.port(), "advertising Open Deck on the LAN");
             Some(advertiser)
         }
         Err(error) => {
@@ -335,6 +335,7 @@ mod tests {
 
     #[test]
     fn instance_name_falls_back_when_nothing_printable_is_left() {
+        assert_eq!(FALLBACK_INSTANCE_NAME, "Open Deck");
         assert_eq!(instance_name(""), FALLBACK_INSTANCE_NAME);
         assert_eq!(instance_name("   "), FALLBACK_INSTANCE_NAME);
         assert_eq!(instance_name("\n\t"), FALLBACK_INSTANCE_NAME);

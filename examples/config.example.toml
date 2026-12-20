@@ -5,7 +5,7 @@
 # Command-line flags override matching values in this file.
 
 [host]
-name = "Deck Host"
+name = "Open Deck"
 bind = "0.0.0.0:47653"
 advertised_addrs = []
 pairing_ttl_secs = 300

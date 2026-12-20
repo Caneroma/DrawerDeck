@@ -33,7 +33,7 @@ pub use service::{MEDIA_RESAMPLE_DELAY, MEDIA_SAMPLE_INTERVAL, MediaService, Med
 pub const UNSUPPORTED_REASON: &str = "Media control is not set up on this PC yet.";
 /// Reason shown when the Linux session bus cannot be reached.
 pub const SESSION_REASON: &str =
-    "Media control needs a desktop session. Start Open Deck Host from your desktop.";
+    "Media control needs a desktop session. Start Open Deck from your desktop.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum MediaError {
@@ -399,7 +399,7 @@ mod tests {
     fn session_reason_names_the_product() {
         assert_eq!(
             SESSION_REASON,
-            "Media control needs a desktop session. Start Open Deck Host from your desktop."
+            "Media control needs a desktop session. Start Open Deck from your desktop."
         );
     }
 
