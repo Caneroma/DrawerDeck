@@ -230,6 +230,22 @@ button {
   overflow-x: hidden;
 }
 
+/* A fade at the edge the page list can still scroll toward (set by nav.js). Touches pass through. */
+.app[data-nav="rail"] .nav-pages[data-more-below] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+}
+
+.app[data-nav="rail"] .nav-pages[data-more-above] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px);
+  mask-image: linear-gradient(to bottom, transparent, #000 28px);
+}
+
+.app[data-nav="rail"] .nav-pages[data-more-above][data-more-below] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+}
+
 .app[data-nav="rail"] .nav-pinned {
   flex-direction: column;
   width: 100%;

@@ -14,6 +14,16 @@ export function navMode({ width, height }) {
   return 'bottom';
 }
 
+// Which fades the rail shows: one above when the page list is scrolled down, one below while more
+// pages are under the bottom edge. Sub-pixel rounding is ignored. Pure, so it is tested.
+export function railScrollHints({ scrollTop, scrollHeight, clientHeight }) {
+  const slack = 1;
+  return {
+    above: scrollTop > slack,
+    below: scrollTop + clientHeight < scrollHeight - slack,
+  };
+}
+
 // Short names for the default page titles, used only when the full title does not fit the
 // slot under the selected tab. Same idea as TabLabelFit.kt on Android.
 export const NAV_SHORT_TITLES = Object.freeze({ Keyboard: 'Keys', Touchpad: 'Touch' });
@@ -44,6 +54,7 @@ const DOT = { live: 'status-dot--live', warn: 'status-dot--warn', off: 'status-d
 // status: { level, label } once paired, or null before pairing (no dot is shown then).
 export function renderNav(nav, { pages, activePage, status, settingsOpen = false, fullscreenNode = null }) {
   const scroller = el('div', { className: 'nav-pages' }, pages.map((page) => pageLink(page, page.id === activePage)));
+  watchRailHints(scroller);
   const settings = el('a', {
     className: `nav-item nav-settings${settingsOpen ? ' is-current' : ''}`,
     attrs: { href: routeHash('settings'), 'aria-label': status ? t('nav.settingsWithStatus', { status: status.label }) : t('nav.settings'), 'aria-current': settingsOpen ? 'page' : null },
@@ -78,6 +89,28 @@ function fitActiveLabel(nav, scroller, pages, activePage) {
 }
 
 let revealedPage = null;
+
+// The rail's page list marks its fades with data-more-above and data-more-below (see base.css).
+// The list is rebuilt on each render, so the newest list is the one the resize listener updates.
+let railList = null;
+let railListWatched = false;
+
+function updateRailHints(list) {
+  const hints = railScrollHints({ scrollTop: list.scrollTop, scrollHeight: list.scrollHeight, clientHeight: list.clientHeight });
+  list.toggleAttribute('data-more-above', hints.above);
+  list.toggleAttribute('data-more-below', hints.below);
+}
+
+function watchRailHints(list) {
+  railList = list;
+  list.addEventListener('scroll', () => updateRailHints(list), { passive: true });
+  if (!railListWatched && typeof window !== 'undefined') {
+    railListWatched = true;
+    window.addEventListener('resize', () => { if (railList) updateRailHints(railList); });
+  }
+  // The list is laid out once it is in the page; check then, and again on the next frame.
+  requestAnimationFrame(() => updateRailHints(list));
+}
 
 function pageLink(page, active) {
   return el('a', {

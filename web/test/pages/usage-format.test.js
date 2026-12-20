@@ -81,7 +81,7 @@ test('lock seconds round up and never go negative', () => {
 
 test('status labels and tones map every state', () => {
   assert.equal(statusLabel('USAGE_STATE_OK'), 'Live');
-  assert.equal(statusLabel('USAGE_STATE_STALE'), 'Stale');
+  assert.equal(statusLabel('USAGE_STATE_STALE'), 'Out of date');
   assert.equal(statusLabel('USAGE_STATE_AUTH_REQUIRED'), 'Sign in needed');
   assert.equal(statusLabel('USAGE_STATE_UNAVAILABLE'), 'Unavailable');
   assert.equal(statusLabel('USAGE_STATE_ERROR'), 'Error');

@@ -28,7 +28,7 @@ test('the sample usage shows two cards and the not available provider as a compa
   assert.equal(model.values['c0.plan'], 'Pro');
   assert.equal(model.values['c0.plan-hidden'], false);
   assert.equal(model.values['c1.plan-hidden'], true);
-  assert.equal(model.values['c1.status'], 'Stale');
+  assert.equal(model.values['c1.status'], 'Out of date');
   assert.equal(model.values['c1.banner'], 'Showing the last reading.');
   assert.equal(model.values['c1.banner-hidden'], false);
   assert.equal(model.values['c1.banner-level'], 'warn');

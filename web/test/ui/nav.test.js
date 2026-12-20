@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fitNavLabel, navMode, revealOffset } from '../../public/js/ui/nav.js';
+import { fitNavLabel, navMode, railScrollHints, revealOffset } from '../../public/js/ui/nav.js';
 
 test('phones in portrait get the bottom bar', () => {
   assert.equal(navMode({ width: 390, height: 844 }), 'bottom');
@@ -46,4 +46,20 @@ test('the scroll offset reveals an item that sits past the visible edge', () => 
 test('the scroll offset stays put when the item is already visible', () => {
   assert.equal(revealOffset({ itemLeft: 50, itemWidth: 60, viewWidth: 200, scrollLeft: 0 }), 0);
   assert.equal(revealOffset({ itemLeft: 150, itemWidth: 40, viewWidth: 200, scrollLeft: 0 }), 0);
+});
+
+test('the rail shows a fade only on the side the page list can still scroll to', () => {
+  // A 300 px list in a 240 px view can scroll 60 px in total.
+  assert.deepEqual(railScrollHints({ scrollTop: 0, scrollHeight: 300, clientHeight: 240 }), { above: false, below: true });
+  assert.deepEqual(railScrollHints({ scrollTop: 30, scrollHeight: 300, clientHeight: 240 }), { above: true, below: true });
+  assert.deepEqual(railScrollHints({ scrollTop: 60, scrollHeight: 300, clientHeight: 240 }), { above: true, below: false });
+});
+
+test('sub-pixel rounding at either end does not show a fade', () => {
+  assert.deepEqual(railScrollHints({ scrollTop: 59.5, scrollHeight: 300, clientHeight: 240.5 }), { above: true, below: false });
+  assert.deepEqual(railScrollHints({ scrollTop: 59.6, scrollHeight: 300, clientHeight: 240 }), { above: true, below: false });
+});
+
+test('a list that fits shows no fade at all', () => {
+  assert.deepEqual(railScrollHints({ scrollTop: 0, scrollHeight: 240, clientHeight: 240 }), { above: false, below: false });
 });

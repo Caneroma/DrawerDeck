@@ -3,7 +3,7 @@
 
 const LIVE_STATES = Object.freeze({
   USAGE_STATE_OK: 'Live',
-  USAGE_STATE_STALE: 'Stale',
+  USAGE_STATE_STALE: 'Out of date',
   USAGE_STATE_AUTH_REQUIRED: 'Sign in needed',
   USAGE_STATE_UNAVAILABLE: 'Unavailable',
   USAGE_STATE_ERROR: 'Error',
