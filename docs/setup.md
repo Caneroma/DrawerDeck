@@ -886,6 +886,45 @@ timeout.
    so the foreground connection notification can be displayed. The app starts a foreground
    service (`connectedDevice`) with an ongoing notification while paired.
 
+## Use Open Deck in a browser
+
+The PC also serves the phone pages as a web app on the same port. Any browser on the same network
+can use it, with no app to install. Browser access is switched on by default. It can be turned off
+in Settings on the PC window (the same setting as `web.enabled` in the config file). When it is off,
+browsers get a short "off" page and cannot pair.
+
+1. Start Open Deck on the PC and open the browser link from the PC window. It has the form
+   `https://<PC address>:<port>/#pair=<token>`. The token is single-use and expires, so use the
+   link that is showing now.
+2. Open the link in the phone's browser. The first visit shows a certificate warning (see below).
+   Continue past it.
+3. The PC asks "Approve this browser?". Approve only when you just opened the link from this PC.
+   Say no to anything you did not expect.
+4. The browser shows the same pages as the phone app: Usage, System, Macros, Media, Keyboard,
+   Touchpad and Settings.
+
+**The certificate warning.** Open Deck makes its own certificate on the PC, and no browser trusts
+that certificate, so the browser warns once for this PC. The warning means the connection is
+encrypted but the browser cannot check who the PC is. That check is why the PC asks you to approve
+the browser, and why you should only continue when the link came from your own PC window.
+
+**Full screen.** Browsers do not show a full screen mode on their own. Use Add to Home Screen in
+the browser menu, then open Open Deck from the home screen. The full screen button in the page
+works where the browser allows it. Headless tests cover the button, but a real phone browser has
+not been checked for this (see [smoke-test.md](smoke-test.md)).
+
+**Browser limits.**
+
+- The PC must be running and reachable. The pages do nothing offline, and a dropped connection
+  shows a reconnecting state.
+- Pairing is kept by this browser: a random device key stays in the browser's storage and cannot
+  be exported, and the PC identity is remembered. Clearing site data forgets the pairing, and so
+  does Forget this PC in the page's Settings. Forgetting only clears this browser. The PC still
+  lists the browser until it is removed on the PC.
+- Keyboard and touchpad input use the browser's own events, so some keys and gestures a phone's
+  own keyboard or the Android app handles may behave differently.
+- Only the pages the PC has switched on appear.
+
 ## 6. Build and install the Android app
 
 The app is a native Kotlin/Compose project with pinned versions (Gradle wrapper 9.3.1, AGP

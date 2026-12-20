@@ -720,3 +720,23 @@ referenced, not repeated.
       crowded.
 - [ ] Resize back to 1120 by 700. The columns regain their widths, and the QR code stays the largest element on
       the right.
+
+## 15. Web client in a real browser (pending hardware)
+
+Headless Chromium in Docker is covered by `scripts/verify-web.sh`, which runs with a dev host.
+It does not replace these steps on a real phone or PC browser. Status: **pending**. Record the
+browser, the OS and the date next to each step.
+
+1. Turn browser access on in Settings on the PC window. Open the browser link on a phone on the same
+   network. Expect a certificate warning once, then the pairing prompt on the PC.
+2. Approve the browser on the PC. Expect the Usage and System pages to show real readings.
+3. Run one macro from the Macros page. Expect the key to show it ran or failed.
+4. On the Media page, drag the volume wheel. Expect the volume to change on the PC.
+5. Type on the Keyboard page and press Send. Expect the text to appear in the focused PC app.
+6. Use the Touchpad page: move, tap, two-finger scroll. Expect the pointer to move on the PC.
+7. Add to Home Screen, open from the home screen, and press the full screen button. Expect full
+   screen where the browser allows it.
+8. Switch the PC layout (turn a page off) while the phone is connected. Expect the page list to change.
+9. Forget this PC on the Settings page. Expect the pairing screen. Expect the PC still lists the browser
+   until it is removed there.
+10. Turn browser access off in Settings and reload the phone page. Expect the "off" page.
