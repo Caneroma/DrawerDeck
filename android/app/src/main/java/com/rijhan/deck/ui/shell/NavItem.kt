@@ -53,8 +53,8 @@ internal val TabLabelStyle = TextStyle(
 
 /**
  * One item of the bottom bar or the rail. The icon is drawn by [icon] with the tint for the
- * selection state. Only the selected item draws its [title] under the icon. [description] is what
- * TalkBack reads.
+ * selection state. A selected item draws its [title] under the icon when [labelled] is true.
+ * [description] is what TalkBack reads.
  */
 @Composable
 internal fun NavItem(
@@ -64,6 +64,7 @@ internal fun NavItem(
     edge: IndicatorEdge,
     onClick: () -> Unit,
     modifier: Modifier,
+    labelled: Boolean = true,
     icon: @Composable (tint: Color) -> Unit,
 ) {
     val interaction = remember(title) { MutableInteractionSource() }
@@ -110,8 +111,8 @@ internal fun NavItem(
                         .height(TabLabelSlotHeight),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (selected) {
-                        val fit = fitTabLabel(title, slotWidthDp, fontScale)
+                    val fit = tabLabelFor(title, selected, labelled, slotWidthDp, fontScale)
+                    if (fit != null) {
                         Text(
                             text = fit.text,
                             style = TabLabelStyle.copy(

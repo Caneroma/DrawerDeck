@@ -14,6 +14,18 @@ private val LabelSteps = listOf(10f to 0.3f, 9f to 0f)
 /** Conservative advance of one uppercase mono character, in em. */
 private const val LABEL_CHAR_EM = 0.7f
 
+/**
+ * The label under a tab, or null when the tab draws no text. Only a selected tab with a label
+ * draws one. The Settings item is icon only, so it is never labelled.
+ */
+internal fun tabLabelFor(
+    title: String,
+    selected: Boolean,
+    labelled: Boolean,
+    slotWidthDp: Float,
+    fontScale: Float,
+): TabLabelFit? = if (selected && labelled) fitTabLabel(title, slotWidthDp, fontScale) else null
+
 /** Width estimate for [text] without a text measurer. Scales with the system font scale. */
 internal fun tabLabelWidthDp(text: String, sizeSp: Float, trackingSp: Float, fontScale: Float): Float =
     text.length * (sizeSp * LABEL_CHAR_EM + trackingSp) * fontScale

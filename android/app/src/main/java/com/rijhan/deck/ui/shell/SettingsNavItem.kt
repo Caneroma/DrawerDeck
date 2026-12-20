@@ -26,8 +26,9 @@ import com.rijhan.deck.ui.theme.toFiniteSpec
 
 /**
  * The settings gear as a page-like item. It is not a page: it opens the settings sheet and is
- * selected only while the sheet is open. A small dot on the gear shows the connection level. The
- * dot is never the only signal: the item description names the state in words.
+ * selected only while the sheet is open. It has no text label, only the icon. A small dot on the
+ * gear shows the connection level. The dot is never the only signal: the item description names
+ * the state in words.
  */
 @Composable
 internal fun SettingsNavItem(
@@ -44,6 +45,7 @@ internal fun SettingsNavItem(
         edge = edge,
         onClick = onClick,
         modifier = modifier,
+        labelled = false,
     ) { tint ->
         GearWithLinkDot(level = indicator.level, tint = tint)
     }

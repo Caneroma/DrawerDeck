@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TabLabelFitTest {
-    private val defaultTitles = listOf("Touchpad", "Keyboard", "Macros", "Media", "Usage", "System", "Settings")
+    private val defaultTitles = listOf("Touchpad", "Keyboard", "Macros", "Media", "Usage", "System")
 
     /** Slot widths for a bar with seven items: 320 dp scrolls at 64 dp, 360 dp and 411 dp share the bar. */
     private val slotWidths = listOf(64f, 51f, 58f)
@@ -47,7 +47,32 @@ class TabLabelFitTest {
 
     @Test
     fun aTitleWithoutAShortNameFallsBackToTheSmallestStep() {
-        val fit = fitTabLabel("Settings", slotWidthDp = 10f, fontScale = 1f)
-        assertEquals(TabLabelFit("SETTINGS", 9f, 0f), fit)
+        val fit = fitTabLabel("Usage", slotWidthDp = 10f, fontScale = 1f)
+        assertEquals(TabLabelFit("USAGE", 9f, 0f), fit)
+    }
+
+    @Test
+    fun aSelectedPageShowsItsLabel() {
+        assertEquals(
+            fitTabLabel("Media", 58f, 1f),
+            tabLabelFor("Media", selected = true, labelled = true, slotWidthDp = 58f, fontScale = 1f),
+        )
+    }
+
+    @Test
+    fun anUnselectedPageShowsNoLabel() {
+        assertEquals(null, tabLabelFor("Media", selected = false, labelled = true, slotWidthDp = 58f, fontScale = 1f))
+    }
+
+    @Test
+    fun theSettingsItemIsIconOnlyEvenWhenSelectedAtAnySize() {
+        for (slot in slotWidths + listOf(10f, 120f)) {
+            for (scale in listOf(1f, 1.3f, 1.5f)) {
+                assertEquals(
+                    null,
+                    tabLabelFor("Settings", selected = true, labelled = false, slotWidthDp = slot, fontScale = scale),
+                )
+            }
+        }
     }
 }
