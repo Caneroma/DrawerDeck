@@ -43,7 +43,6 @@ import com.rijhan.deck.ui.theme.DeckSurfaceRaised
 import com.rijhan.deck.ui.theme.DeckText
 
 private const val DUPLICATE_TAP_WINDOW_MS = 600L
-private const val OTHER_GROUP = "Other"
 
 @Composable
 fun MacrosPage(
@@ -79,26 +78,26 @@ fun MacrosPage(
         if (latest == null) showRunDetails = false
     }
 
-    when {
-        macros == null -> EmptyBox(
+    when (macrosPageState(macros, groupFilter)) {
+        MacrosPageState.LOADING -> EmptyBox(
             title = "Loading macros",
-            body = "Keys appear once your PC sends its macro list.",
+            body = "Waiting for your PC to send its macro list.",
             modifier = modifier,
         )
 
-        catalog.isEmpty() -> EmptyBox(
+        MacrosPageState.EMPTY -> EmptyBox(
             title = "No macros on this PC yet",
-            body = "Add a [[macros]] entry to macros.toml on the host, then reopen this page.",
+            body = "Make buttons in Open Deck on your PC. They show up here right away.",
             modifier = modifier,
         )
 
-        visibleMacros.isEmpty() -> EmptyBox(
+        MacrosPageState.GROUP_EMPTY -> EmptyBox(
             title = "No macros in this group",
-            body = "This page only shows macros whose group matches its name. Open Pages to pick another group, or change the group in macros.toml.",
+            body = "Only macros in this group show on this page. Change a macro's group in Open Deck on your PC.",
             modifier = modifier,
         )
 
-        else -> MacroKeyGrid(
+        MacrosPageState.GRID -> MacroKeyGrid(
             macros = visibleMacros,
             runs = runs,
             ready = ready,
@@ -171,13 +170,12 @@ private fun MacroKeyGrid(
     onOpenRun: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val groups = macros.groupBy { macro -> macro.group.ifBlank { OTHER_GROUP } }
-    val showHeaders = groups.size > 1
+    val sections = macroSections(macros)
+    val reduceMotion = rememberMacroReduceMotion()
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val spec = macroGridSpec(
             widthDp = maxWidth.value.toInt(),
             heightDp = maxHeight.value.toInt(),
-            count = macros.size,
             gutterDp = DeckSpacing.screenGutter.value.toInt(),
         )
         val gridWidth = (spec.columns * spec.keySizeDp + spec.gapDp * (spec.columns - 1)).dp
@@ -196,24 +194,22 @@ private fun MacroKeyGrid(
                 horizontalArrangement = Arrangement.spacedBy(gap),
                 verticalArrangement = Arrangement.spacedBy(gap),
             ) {
-                if (showHeaders) {
-                    groups.forEach { (name, groupMacros) ->
+                sections.forEach { section ->
+                    if (section.group.isNotEmpty()) {
                         item(
-                            key = "header:$name",
+                            key = "header:${section.group}",
                             span = { GridItemSpan(maxLineSpan) },
                         ) {
                             DeckMicroLabel(
-                                text = name,
+                                text = section.group,
                                 color = DeckMuted,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(top = DeckSpacing.xs),
                             )
                         }
-                        keysFor(groupMacros, runs, ready, onTap)
                     }
-                } else {
-                    keysFor(macros, runs, ready, onTap)
+                    keysFor(section.macros, runs, ready, spec.keySizeDp, reduceMotion, onTap)
                 }
             }
             latest?.let { run ->
@@ -233,6 +229,8 @@ private fun LazyGridScope.keysFor(
     macros: List<Macro>,
     runs: List<MacroRun>,
     ready: Boolean,
+    keySizeDp: Int,
+    reduceMotion: Boolean,
     onTap: (Macro) -> Unit,
 ) {
     items(
@@ -243,8 +241,11 @@ private fun LazyGridScope.keysFor(
             macro = macro,
             ready = ready,
             running = MacrosFormat.isRunning(runs, macro.id),
+            keySizeDp = keySizeDp,
             onClick = { onTap(macro) },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(macroKeyMotion(reduceMotion)),
         )
     }
 }

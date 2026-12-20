@@ -1,43 +1,54 @@
 package com.rijhan.deck.ui.pages.macros
 
-private const val MIN_KEY_DP = 84
+import kotlin.math.min
+
 private const val MAX_KEY_DP = 120
-private const val MIN_COLUMNS = 3
-private const val MAX_COLUMNS = 8
+private const val TABLET_MIN_DP = 600
+private const val TABLET_PITCH_DP = 112
+private const val PHONE_LANDSCAPE_WIDE_DP = 800
+private const val PHONE_PORTRAIT_COLUMNS = 3
+private const val PHONE_LANDSCAPE_COLUMNS = 5
+private const val PHONE_LANDSCAPE_WIDE_COLUMNS = 6
+private const val TABLET_MIN_COLUMNS = 4
+private const val TABLET_MAX_COLUMNS = 6
 
 /** Column count, square key edge and gap for the macro key grid, in dp. */
 data class MacroGridSpec(
     val columns: Int,
     val keySizeDp: Int,
     val gapDp: Int,
-)
-
-/**
- * Picks a column count and square key size for the space the page has.
- * Columns follow the width so keys stay near [MIN_KEY_DP] and never pass
- * [MAX_KEY_DP]. [heightDp] and [count] are accepted so callers pass the space
- * they have, but the grid scrolls vertically, so neither changes the result.
- */
-@Suppress("UNUSED_PARAMETER")
-fun macroGridSpec(
-    widthDp: Int,
-    heightDp: Int,
-    count: Int,
-    gutterDp: Int = 16,
-    gapDp: Int = 10,
-): MacroGridSpec {
-    val usableDp = widthDp - 2 * gutterDp
-    val columns = ((usableDp + gapDp) / (MIN_KEY_DP + gapDp)).coerceIn(MIN_COLUMNS, MAX_COLUMNS)
-    val keySizeDp = ((usableDp - gapDp * (columns - 1)) / columns).coerceIn(1, MAX_KEY_DP)
-    return MacroGridSpec(columns = columns, keySizeDp = keySizeDp, gapDp = gapDp)
+) {
+    companion object {
+        /**
+         * Column count for the space the grid has. A device is a tablet when its
+         * shorter side is at least 600dp. Phones get three columns in portrait and
+         * five or six in landscape. Tablets get four to six, following the width.
+         */
+        fun columns(widthDp: Int, heightDp: Int): Int {
+            val tablet = min(widthDp, heightDp) >= TABLET_MIN_DP
+            return when {
+                tablet -> (widthDp / TABLET_PITCH_DP).coerceIn(TABLET_MIN_COLUMNS, TABLET_MAX_COLUMNS)
+                widthDp > heightDp && widthDp >= PHONE_LANDSCAPE_WIDE_DP -> PHONE_LANDSCAPE_WIDE_COLUMNS
+                widthDp > heightDp -> PHONE_LANDSCAPE_COLUMNS
+                else -> PHONE_PORTRAIT_COLUMNS
+            }
+        }
+    }
 }
 
 /**
- * Icon glyph size in dp. Short host icons such as `>_` stay large; longer
- * text steps down so it stays on one line inside a key.
+ * Picks the grid for the space the page has. Keys are square and fill the
+ * width between the gutters, capped at [MAX_KEY_DP]. The grid scrolls
+ * vertically, so the height only decides orientation.
  */
-fun macroIconSizeDp(icon: String): Int = when (icon.codePointCount(0, icon.length)) {
-    in 0..2 -> 24
-    3 -> 18
-    else -> 14
+fun macroGridSpec(
+    widthDp: Int,
+    heightDp: Int,
+    gutterDp: Int = 16,
+    gapDp: Int = 10,
+): MacroGridSpec {
+    val columns = MacroGridSpec.columns(widthDp, heightDp)
+    val usableDp = widthDp - 2 * gutterDp
+    val keySizeDp = ((usableDp - gapDp * (columns - 1)) / columns).coerceIn(1, MAX_KEY_DP)
+    return MacroGridSpec(columns = columns, keySizeDp = keySizeDp, gapDp = gapDp)
 }

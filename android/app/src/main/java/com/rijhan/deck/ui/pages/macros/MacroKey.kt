@@ -49,7 +49,6 @@ import com.rijhan.deck.ui.theme.DeckSurfaceHighest
 import com.rijhan.deck.ui.theme.DeckSurfaceRaised
 import com.rijhan.deck.ui.theme.DeckText
 import com.rijhan.deck.ui.theme.DeckAccentLabel
-import java.util.Locale
 
 /**
  * One square macro key for the Stream Deck style grid. The grid gives it an
@@ -60,6 +59,7 @@ fun MacroKey(
     macro: Macro,
     ready: Boolean,
     running: Boolean,
+    keySizeDp: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -78,10 +78,10 @@ fun MacroKey(
         animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
         label = "macroKeyAlpha",
     )
-    val iconText = macro.icon.ifBlank { macro.label.take(1).uppercase(Locale.US) }
+    val iconText = macroIconText(macro.icon, macro.label, macro.id)
     val density = LocalDensity.current
     val iconStyle = with(density) {
-        val size = macroIconSizeDp(iconText).dp.toSp()
+        val size = macroIconSizeDp(iconText, keySizeDp).dp.toSp()
         TextStyle(
             fontFamily = DeckMono,
             fontWeight = FontWeight.Medium,
