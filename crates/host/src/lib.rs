@@ -15,6 +15,7 @@ pub mod qr;
 pub mod router;
 pub mod server;
 pub mod system;
+pub mod update;
 pub mod usage;
 pub mod watchers;
 pub mod web;

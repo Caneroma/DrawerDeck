@@ -477,6 +477,22 @@ Limits: a browser keeps whatever the page script can read, so anyone who can run
 browser origin can use a paired browser session. Use a browser profile you trust. The web client is
 verified in headless Chromium only (see [smoke-test.md](smoke-test.md)).
 
+## Update checks and trust
+
+- The PC app asks `api.github.com` for the latest release at most once every 24 hours on its own
+  (the timestamp lives in `update.json` in the data folder); a manual check ignores that limit.
+- Only https requests to `api.github.com`, `github.com`, `objects.githubusercontent.com` and
+  `release-assets.githubusercontent.com` are made, and redirects are followed only to those hosts.
+- A download is trusted only when `SHA256SUMS` verifies against `SHA256SUMS.sig` with the public
+  key embedded in the app (`crates/host/src/update_key.pem`, ECDSA P-256 SHA-256, DER or raw). The
+  file's SHA-256 must appear in that signed list. Nothing is replaced or run before both checks pass.
+- Size caps: 64 KiB for `SHA256SUMS`, 200 MiB for an asset. The file is written to a temp file in the
+  same folder, synced, then renamed over the target; an existing file keeps its mode.
+- Nothing installs without a click. The embedded key is a placeholder until the owner embeds the
+  output of `scripts/gen-update-key.sh`; while it is present, downloads fail closed.
+- Update errors are plain sentences with no URLs, paths or tokens. Tokens and full URLs with query
+  strings are never logged.
+
 ## Known limitations
 
 - **No remote access or VPN built in.** Phone and PC control traffic is LAN-only with no
