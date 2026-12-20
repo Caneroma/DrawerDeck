@@ -55,6 +55,7 @@ fun SettingsSheet(
     pages: List<PageConfig>,
     hostName: String,
     connection: ConnectionState,
+    rttMs: Long?,
     onDismiss: () -> Unit,
     onForgetHost: () -> Unit,
     settings: InputSettings = InputSettings(),
@@ -136,6 +137,8 @@ fun SettingsSheet(
 
                 AboutSection(
                     hostName = hostName,
+                    connection = connection,
+                    rttMs = rttMs,
                     onForgetHost = onForgetHost,
                 )
                 Spacer(modifier = Modifier.height(DeckSpacing.lg))

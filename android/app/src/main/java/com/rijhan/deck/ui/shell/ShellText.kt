@@ -3,7 +3,7 @@ package com.rijhan.deck.ui.shell
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.core.pages.PageConfig
 
-/** Header title for the active page. Falls back to the app name when no page is visible. */
+/** Name of the active page, read by TalkBack as the page heading. Falls back to the app name. */
 fun headerTitle(page: PageConfig?): String =
     page?.title?.takeIf { it.isNotBlank() } ?: "Open Deck"
 

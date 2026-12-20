@@ -78,7 +78,7 @@ fun SystemPage(
             contentPadding = PaddingValues(
                 start = DeckSpacing.screenGutter,
                 end = DeckSpacing.screenGutter,
-                top = DeckSpacing.md,
+                top = DeckSpacing.sm,
                 bottom = DeckSpacing.xxl,
             ),
             horizontalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),

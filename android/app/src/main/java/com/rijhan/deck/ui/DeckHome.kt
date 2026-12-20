@@ -112,6 +112,7 @@ fun DeckHomeScreen(
 
     val activePage = PageConfigOps.selectedOrDefault(pages, selectedPageId)
     val ready = state.connection is ConnectionState.Ready
+    val hostName = state.pairedHost?.hostName?.takeIf { it.isNotBlank() } ?: "PC"
     val usageTargets = UsageFormat.refreshTargets(state.usage?.providersList.orEmpty())
     val usageCooldownUntil = pullCooldownUntil(usageTargets, state.usageRefreshLocks, System.currentTimeMillis())
     val onPullSkipped: (RefreshDecision.Skip) -> Unit = { skip ->
@@ -142,10 +143,11 @@ fun DeckHomeScreen(
     ) {
         DeckShell(
             title = headerTitle(activePage),
+            hostName = hostName,
             connection = state.connection,
-            rttMs = state.rttMs,
             tabs = pages,
-            selectedId = activePage?.id,
+            selectedId = if (showSettingsSheet) null else activePage?.id,
+            settingsOpen = showSettingsSheet,
             onSelect = { page -> selectedPageId = page.id },
             onOpenSettings = { showSettingsSheet = true },
         ) {
@@ -320,8 +322,9 @@ fun DeckHomeScreen(
     if (showSettingsSheet) {
         SettingsSheet(
             pages = pages,
-            hostName = state.pairedHost?.hostName?.takeIf { it.isNotBlank() } ?: "PC",
+            hostName = hostName,
             connection = state.connection,
+            rttMs = state.rttMs,
             onDismiss = { showSettingsSheet = false },
             onForgetHost = {
                 showSettingsSheet = false

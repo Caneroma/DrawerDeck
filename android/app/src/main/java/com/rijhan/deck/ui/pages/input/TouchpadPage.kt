@@ -353,7 +353,7 @@ fun TouchpadPage(
             .padding(
                 start = DeckSpacing.screenGutter,
                 end = DeckSpacing.screenGutter,
-                top = DeckSpacing.md,
+                top = DeckSpacing.sm,
                 bottom = DeckSpacing.lg,
             ),
     ) {

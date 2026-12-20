@@ -169,7 +169,7 @@ fun KeyboardPage(
                     .padding(
                         start = DeckSpacing.screenGutter,
                         end = DeckSpacing.screenGutter,
-                        top = DeckSpacing.md,
+                        top = DeckSpacing.sm,
                         bottom = DeckSpacing.xxl,
                     ),
                 horizontalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),
@@ -201,7 +201,7 @@ fun KeyboardPage(
                     .padding(
                         start = DeckSpacing.screenGutter,
                         end = DeckSpacing.screenGutter,
-                        top = DeckSpacing.md,
+                        top = DeckSpacing.sm,
                         bottom = DeckSpacing.xxl,
                     ),
                 verticalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),

@@ -190,7 +190,7 @@ private fun MacroKeyGrid(
                 modifier = Modifier
                     .weight(1f)
                     .width(gridWidth),
-                contentPadding = PaddingValues(vertical = DeckSpacing.md),
+                contentPadding = PaddingValues(top = DeckSpacing.sm, bottom = DeckSpacing.md),
                 horizontalArrangement = Arrangement.spacedBy(gap),
                 verticalArrangement = Arrangement.spacedBy(gap),
             ) {

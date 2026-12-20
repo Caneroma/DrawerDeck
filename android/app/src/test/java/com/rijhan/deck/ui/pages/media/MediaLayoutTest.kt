@@ -149,4 +149,26 @@ class MediaLayoutTest {
         assertTrue(p.gapDp >= 12f)
         assertTrue(p.gapDp <= 12f + 16f + 0.01f)
     }
+
+    // ---- Top bar removed: the page gets the full height under the status bar and above the tab bar ----
+
+    @Test
+    fun phonePortraitPageFitsTheHeightLeftWithoutATopBar() {
+        // 640 dp screen, 24 dp status bar, 56 dp tab bar. There is no header row any more.
+        val height = 640f - 24f - 56f
+        for (multiple in listOf(false, true)) {
+            for (secondary in listOf(false, true)) {
+                val p = plan(360f to height, landscape = false, secondary = secondary, multiplePlayers = multiple)
+                assertTrue("used=${p.usedHeightDp} at $height", p.usedHeightDp <= height + 0.01f)
+                assertTrue(p.artworkDp >= 120f - 0.01f)
+            }
+        }
+    }
+
+    @Test
+    fun removingTheHeaderGivesTheArtworkMoreHeight() {
+        val withHeader = plan(360f to (640f - 24f - 56f - 56f), landscape = false, multiplePlayers = true)
+        val withoutHeader = plan(360f to (640f - 24f - 56f), landscape = false, multiplePlayers = true)
+        assertTrue(withoutHeader.artworkDp >= withHeader.artworkDp)
+    }
 }

@@ -18,8 +18,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.ui.components.DeckButtonTone
 import com.rijhan.deck.ui.components.DeckQuietButton
+import com.rijhan.deck.ui.shell.connectionSummary
 import com.rijhan.deck.ui.theme.DeckMonoNumeric
 import com.rijhan.deck.ui.theme.DeckMuted
 import com.rijhan.deck.ui.theme.DeckSpacing
@@ -32,6 +34,8 @@ import com.rijhan.deck.ui.theme.DeckText
 @Composable
 fun AboutSection(
     hostName: String,
+    connection: ConnectionState,
+    rttMs: Long?,
     onForgetHost: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -48,6 +52,12 @@ fun AboutSection(
             ReadOnlyRow(
                 label = "Paired PC",
                 value = hostName,
+                valueStyle = MaterialTheme.typography.bodyLarge,
+            )
+            SettingsDivider()
+            ReadOnlyRow(
+                label = "Connection",
+                value = connectionSummary(connection, rttMs),
                 valueStyle = MaterialTheme.typography.bodyLarge,
             )
         }
