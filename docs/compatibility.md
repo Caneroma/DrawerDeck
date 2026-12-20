@@ -19,9 +19,145 @@ driver, and no session services. A PASS below means the binary started, listened
 its window in that environment. It does not mean the app works on that distribution's
 desktop.
 
-## Final build and verification (2026-12-20)
+## Host macros build and verification (2026-12-20, Task 10a)
 
-This section is the record for the final Open Deck build. The sections after it (Task 16 and the
+This section is the current record for the Open Deck desktop host with the PC-owned macros, Pages, PC name and
+the Open Deck names. The older sections below it are kept as history.
+
+Build under test: the working tree at commit `96b5f06` (clean). The commits after it (`81a496e` to `4e19ad1`)
+change only `android/` and `docs/`, so the Rust sources and the artifacts match the tree at `4e19ad1`.
+The Android build was not run for this record (another task was using Gradle).
+
+### Build
+
+`./scripts/build-desktop.sh --no-smoke`, run once, exit 0. Docker and mingw were present. The builder image was
+rebuilt from `packaging/linux/Dockerfile.build` (its Docker cache was current, so the image build took 0 s). The
+portable binary was compiled in Debian 11 (GLIBC ceiling GLIBC_2.30, limit 2.31). The `desktop-file-validate`
+checks passed, the `.deb` payload check passed, the AppImage extract check passed, the Windows exe is a GUI
+subsystem binary, and the NSIS installer was built in a Debian 12 container. No build script needed a fix. The
+launch smoke test was skipped by the `--no-smoke` flag, so no window was opened on the host.
+
+Warnings seen in the build (not errors, not changed in this pass):
+
+- AppImage: AppStream upstream metadata (`deck-host.appdata.xml`) is missing.
+- NSIS: version information for the installer has no `LegalCopyright` key (warning 9100).
+- The desktop entry validates with one hint: `Categories=Utility;Network;` lists more than one main category.
+
+Artifacts (bytes and SHA-256 of each file in `dist/`, checked with `sha256sum`):
+
+| Artifact | Bytes | SHA-256 |
+|---|---|---|
+| `dist/linux/deck-host` | 23849336 | `0c3847fd90213ad9fe79a5bc3df3307f5023d8f60450876d434ebfc8aea8fb64` |
+| `dist/linux/deck-host_0.1.0_amd64.deb` | 7496936 | `647adb1aae409174f3dafb83bc33086129ddff0bd3ae87ab045febccc1f7eb9c` |
+| `dist/linux/deck-host-0.1.0-linux-x86_64.tar.gz` | 10249413 | `067c2af0f276dc1dcf76216a2f13565b4ff8d3045d4e429fe50adcf892bdb137` |
+| `dist/linux/DeckHost-x86_64.AppImage` | 10373624 | `cc72b196d17b11f5c3b8677debf47050d4b808bafa94c944cd3d6d7a6fba74ba` |
+| `dist/linux/DeckHost-x86_64.AppImage.sha256` | 91 | `517af1b720e2ae5105977b15d5fdc1c23f6d1349f7b148fb2d679f0b3502c579` |
+| `dist/windows/DeckHost.exe` | 19124224 | `69111fc2d80cda8b62ac8b115b02191599892c515b7d53e37e1b1cd22e7a9825` |
+| `dist/windows/DeckHost.exe.sha256` | 79 | `07224e441484f63fde18b035ea106bbba57de79604aa3e7ce8c0e1660d663e32` |
+| `dist/windows/DeckHost-Setup.exe` | 6543264 | `3652ed6c10131da4be20ee3976847789c237f8d1412a50944dd8f8000690e9a4` |
+| `dist/windows/DeckHost-Setup.exe.sha256` | 85 | `10336e7ac37e31be9b20bd2b87119647b69e3851d3d26668effbed96d3b8cb23` |
+
+The three `.sha256` sidecars were checked from their own directories with `sha256sum -c`: all OK.
+
+### Rust gate and Windows target checks
+
+| Step | Result |
+|---|---|
+| `cargo fmt --all -- --check` | PASS (exit 0) |
+| `cargo clippy --workspace --all-targets -- -D warnings` | PASS (exit 0) |
+| `cargo test --workspace` | PASS: 712 passed, 0 failed, 22 test binaries |
+| `cargo check -p deck-host --target x86_64-pc-windows-gnu` | PASS (exit 0) |
+| `cargo check -p deck-desktop --target x86_64-pc-windows-gnu` | PASS (exit 0) |
+
+### Checks of the artifacts (no real desktop)
+
+| Check | Result | Reason |
+|---|---|---|
+| AppImage extract (`APPIMAGE_EXTRACT_AND_RUN=1 ... --appimage-extract`) | PASS | Contains `AppRun`, `deck-host.desktop`, `deck-host.png`, `.DirIcon` and `usr/bin/deck-host`. `deck-host.png` and `.DirIcon` are byte-identical (256x256 RGBA), and their SHA-256 equals `packaging/brand/open-deck-256.png`. |
+| AppImage desktop entry | PASS | `Name=Open Deck`, `Icon=deck-host`. `desktop-file-validate` exit 0, with the `Categories` hint above. |
+| `.deb` contents (`dpkg-deb --info` and `--contents`, Debian 12 container) | PASS | The binary, `deck-host.desktop`, the udev rule, the modules-load file, and the icons for 16, 32, 48, 64, 128, 256 and 512 px. Depends: `libc6 (>= 2.31)`, `libxkbcommon0`, `libxkbcommon-x11-0`, `libgl1 | libegl1`, `libwayland-client0 | libx11-6`, `libx11-xcb1`, `libxcursor1`, `libxi6`. |
+| Tarball contents | PASS | `usr/bin/deck-host`, desktop entry, icon set, udev rule, modules-load file, `install.sh` and `uninstall.sh`. |
+| Windows exe | PASS | PE32+ for x86-64, GUI subsystem. `Open Deck` appears in the UTF-16 version strings. |
+| Windows installer | PASS | PE32 NSIS self-extracting archive. `Open Deck` appears in the UTF-16 version strings. |
+
+### Linux matrix (`scripts/verify-linux-matrix.sh`, all 8 default images and all 4 artifacts)
+
+Result: 31 PASS, 0 FAIL, 3 SKIPPED (the `.deb` on Fedora, openSUSE and Arch, by design). Exit 0.
+
+| Distro (image tag) | portable | appimage | deb | tarball | portable-wayland |
+|---|---|---|---|---|---|
+| Ubuntu 20.04 (`ubuntu:20.04`) | PASS | PASS | PASS | PASS | not run |
+| Ubuntu 22.04 (`ubuntu:22.04`) | PASS | PASS | PASS | PASS | not run |
+| Ubuntu 24.04 (`ubuntu:24.04`) | PASS | PASS | PASS | PASS | PASS (headless weston) |
+| Debian 11 (`debian:11`) | PASS | PASS | PASS | PASS | not run |
+| Debian 12 (`debian:12`) | PASS | PASS | PASS | PASS | not run |
+| Fedora latest (`fedora:latest`) | PASS | PASS | SKIPPED (Debian-family only) | PASS | PASS (headless weston) |
+| openSUSE Leap 15.6 (`opensuse/leap:15.6`) | PASS | PASS | SKIPPED (Debian-family only) | PASS | not run |
+| Arch Linux latest (`archlinux:latest`) | PASS | PASS | SKIPPED (Debian-family only) | PASS | not run |
+
+Each PASS: alive 8 s, listening on `127.0.0.1`, a window titled "Open Deck" found on the display (or, for the
+Wayland rows, a toplevel titled "Open Deck"), and a screenshot written to `.superpowers/matrix/` (untracked). The
+Wayland rows are headless weston with the pixman renderer, not a desktop. The image tags were already present
+locally, so no image was pulled. The local image IDs match the digests recorded in the older sections for the
+same tags. This run covers every row that the older sections had marked as not valid for the current artifacts.
+
+### Windows under Wine (`scripts/verify-windows-wine.sh`, default image)
+
+Image `archlinux:latest`, Wine 11.23, Xvfb, software GL, a throwaway prefix. Result: exit 0.
+
+| Check | Result | Reason |
+|---|---|---|
+| `DeckHost.exe --dev --data-dir <tmp> --bind 127.0.0.1:47781` | PASS | Listening on 127.0.0.1:47781 and alive at 10 s. Window "Open Deck" found. Screenshot `.superpowers/matrix/windows-wine-archlinux-latest.png` (untracked). |
+| `DeckHost-Setup.exe /S`, then `Uninstall.exe /S` | PASS | Silent install and uninstall. The uninstall key was present, and there was no Run value. The uninstall removed the files, the shortcut and the key, and kept the data directory. |
+
+Wine is not Windows. The Debian 12 Wine 8.0 fallback was not run in this pass.
+
+### MPRIS media check (`packaging/verify/run-mpris-check.sh`)
+
+Exit 0. The probe was built in the Debian 11 builder image (glibc 2.31) and ran in a Debian 12 container with a
+private session bus and the fake player. The probe read the snapshot, then sent Next, PlayPause, SeekTo, SetShuffle
+and SetRepeat (track). The fake player logged each call (`Next`, `PlayPause`, `Seek`, `SetPosition`, `Set Shuffle`,
+`Set LoopStatus`). This is the Linux media backend against a fake player only.
+
+### Screenshots of the AppImage (Xvfb, Ubuntu 24.04 container)
+
+Run inside `ubuntu:24.04` on Xvfb with software GL. The AppImage was run with `APPIMAGE_EXTRACT_AND_RUN=1 --dev`, a
+temporary data directory, and the demo macros file `.superpowers/shot/macros/macros-demo.toml` for the Macros shots.
+Each screen was set to its size and captured. Files are in `.superpowers/sdd/2026-12-20-open-deck-host-macros/shots/`
+(untracked).
+
+| File | What it shows |
+|---|---|
+| `final-connect-1280x800.png` | Connect in the two-column layout. The sidebar has the Open Deck mark, the PC name (the container hostname, `5826ea642366`), the Running badge, the four section tabs, the Checks card (Needs attention, loopback bind and development mode notes), and the paired devices card. The right column has the pairing QR code, the numbered steps and the `deck://pair` link. Quit button bottom right. No page-name row. |
+| `final-macros-1280x800.png` | Macros in the wide layout. The top row holds the PC name, the four section tabs and the Running badge. The left column has the Buttons list with Add macro and Reload from file, grouped Calls, Media and Links. The right column shows the empty "Edit a button" panel. |
+| `final-macros-480x800.png` | Macros at phone width. The section tabs sit in one row, and the button list stacks in one column. The first row (Mute mic) is highlighted, probably by the pointer. No clipping seen. |
+| `final-pages-1280x800.png` | Pages: six rows (Usage, System, Macros, Media, Keyboard, Touchpad) with toggles and up and down controls. Save and Revert are disabled. |
+| `final-settings-1280x800.png` | Settings: PC name field with Save (disabled), keep running on close (on), start at sign-in (off), theme Deck. |
+| `final-settings-480x800.png` | The same settings at phone width. The PC name field, toggles and the Quit button stack in one column. |
+
+Concerns seen in the screenshots: the lower parts of the Connect paired devices card and the Macros list continue
+below the visible area in the wide layout. They scroll, and no content is clipped mid-row in the saved shots.
+The Connect shot shows the loopback-only and simulated-input notes, which are expected in `--dev` mode.
+
+### Not run, and why
+
+- Windows: no real Windows run, no UAC or SmartScreen prompt, no Start Menu icon check, no Windows media or `SendInput` check.
+- Real desktop sessions: no window manager, tray, notifications or desktop-entry integration.
+- The AppImage mounted through FUSE (all AppImage runs used `APPIMAGE_EXTRACT_AND_RUN=1`).
+- `.deb` install, upgrade and removal on a real system.
+- The Debian 12 Wine 8.0 fallback (not part of the default Wine check).
+- Real phone pairing, mDNS, LAN reachability and firewall behaviour, and the Android app (Gradle was in use by another task).
+- A launch smoke test of the artifacts on the host (`--no-smoke`, by the brief). The containers did the launch checks.
+- Screenshots at 880x560 and of the Connect page at phone width (not in the brief's list).
+
+### Known issues found in this pass (not fixed)
+
+- The `.deb` control file still names the maintainer `Deck <noreply@localhost>`. Packaging metadata, not changed here.
+- The AppImage AppStream metadata and the desktop `Categories` hint (see Build).
+
+## Earlier final build and verification (2026-12-20, polish pass)
+
+This section is the record for the polish-pass build. The sections after it (Task 16 and the
 earlier Task 7 and Task 8 runs) describe earlier builds and are kept as history.
 
 Build under test: the working tree at commit `d6cd7cb` (CLI wording). Commit `5ad33ef` changed only
