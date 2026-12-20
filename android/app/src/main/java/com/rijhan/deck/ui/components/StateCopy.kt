@@ -70,6 +70,33 @@ object StateCopy {
         noPagesVisible,
     )
 
+    val pairingFailedTitle = "Pairing failed"
+    val pairingStepOne = "Open Deck on your PC."
+    val pairingStepTwo = "Scan the code it shows, then approve this phone on the PC."
+    val pairingFooter = "Pairing uses a one-time link over your local network."
+    val pairingConnecting = "Connecting to your PC..."
+    val pairingSecuring = "Securing the pairing..."
+    val pairingAwaitingApproval = "Waiting for approval on your PC..."
+    val pairingSigningIn = "Signing in..."
+    val pairingApprovalHint = "Approve this phone in Open Deck on your PC."
+    val pairingLinkNotRead = "Open Deck could not read that link. Copy the pairing link again from Open Deck on your PC."
+    val pairingFailureUnreachable =
+        "Could not reach your PC. Check that Open Deck is open on it and that both are on the same network."
+    val pairingFailureSecurity = "The PC did not match the code you scanned. Scan a new code from Open Deck on your PC."
+    val pairingFailureRefused = "Open Deck on your PC did not approve this phone. Scan a new code and approve it on the PC."
+    val pairingFailureProtocol =
+        "The PC and this phone could not agree on a pairing. Restart Open Deck on your PC, then scan a new code."
+    val pairingFailureUnknown = "Pairing did not finish. Scan a new code from Open Deck on your PC and try again."
+
+    val scanHint = "Scanning. Point the camera at the code Open Deck shows on your PC."
+    val scanNotPairingCode = "Open Deck could not read that code. Scan the code shown by Open Deck on your PC."
+    val cameraAllowTitle = "Allow camera access"
+    val cameraDeniedTitle = "Camera access is off"
+    val cameraDeniedBody =
+        "Open Deck needs the camera to scan the pairing code. Allow camera access in system settings, or enter the pairing link manually."
+    val cameraRationale = "Open Deck uses the camera to scan the one-time pairing code shown on your PC. Nothing is uploaded."
+    val cameraStartFailed = "Could not start the camera. Enter the pairing link manually instead."
+
     /** Single lines shown inside a page, not as a whole empty state. */
     val lines: List<String> = listOf(
         mediaWaitingForPc,
@@ -77,6 +104,25 @@ object StateCopy {
         systemWaitingForPc,
         systemNoDisks,
         openSettings,
+        pairingStepOne,
+        pairingStepTwo,
+        pairingFooter,
+        pairingConnecting,
+        pairingSecuring,
+        pairingAwaitingApproval,
+        pairingSigningIn,
+        pairingApprovalHint,
+        pairingLinkNotRead,
+        pairingFailureUnreachable,
+        pairingFailureSecurity,
+        pairingFailureRefused,
+        pairingFailureProtocol,
+        pairingFailureUnknown,
+        scanHint,
+        scanNotPairingCode,
+        cameraDeniedBody,
+        cameraRationale,
+        cameraStartFailed,
     )
 }
 

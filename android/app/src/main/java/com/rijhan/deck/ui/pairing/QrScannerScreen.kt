@@ -61,6 +61,7 @@ import com.rijhan.deck.ui.components.DeckButtonTone
 import com.rijhan.deck.ui.components.DeckPrimaryButton
 import com.rijhan.deck.ui.components.DeckQuietButton
 import com.rijhan.deck.ui.components.DeckSecondaryButton
+import com.rijhan.deck.ui.components.StateCopy
 import com.rijhan.deck.ui.theme.DeckDanger
 import com.rijhan.deck.ui.theme.DeckScrim
 import com.rijhan.deck.ui.theme.DeckShapes
@@ -72,7 +73,6 @@ import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-private const val INVALID_QR_MESSAGE = "That QR code is not an Open Deck pairing code."
 
 @Composable
 fun QrScannerScreen(
@@ -108,7 +108,7 @@ fun QrScannerScreen(
                     qrError = null
                     onPayload(payload)
                 },
-                onInvalidQr = { qrError = INVALID_QR_MESSAGE },
+                onInvalidQr = { qrError = StateCopy.scanNotPairingCode },
                 onCameraError = { qrError = it },
                 modifier = Modifier.fillMaxSize(),
             )
@@ -173,7 +173,7 @@ fun QrScannerScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            text = "Point the camera at the QR code shown by deck-host.",
+                            text = StateCopy.scanHint,
                             style = MaterialTheme.typography.bodyMedium,
                             color = DeckText,
                             modifier = Modifier.padding(
@@ -230,12 +230,12 @@ fun QrScannerScreen(
                 ) {
                     if (permissionDenied) {
                         Text(
-                            text = "Camera access was denied",
+                            text = StateCopy.cameraDeniedTitle,
                             style = MaterialTheme.typography.headlineMedium,
                             color = DeckText,
                         )
                         Text(
-                            text = "Open Deck needs the camera to scan the pairing QR code. Allow camera access in system settings, or enter the pairing link manually.",
+                            text = StateCopy.cameraDeniedBody,
                             style = MaterialTheme.typography.bodyLarge,
                             color = DeckMuted,
                         )
@@ -251,12 +251,12 @@ fun QrScannerScreen(
                         )
                     } else {
                         Text(
-                            text = "Allow camera access",
+                            text = StateCopy.cameraAllowTitle,
                             style = MaterialTheme.typography.headlineMedium,
                             color = DeckText,
                         )
                         Text(
-                            text = "Open Deck uses the camera to scan the one-time pairing QR code shown on your PC. Nothing is uploaded.",
+                            text = StateCopy.cameraRationale,
                             style = MaterialTheme.typography.bodyLarge,
                             color = DeckMuted,
                         )
@@ -383,7 +383,7 @@ private fun CameraPreview(
             } catch (_: Exception) {
                 if (!disposed.get()) {
                     currentOnCameraError(
-                        "Could not start the camera. Enter the pairing link manually instead.",
+                        StateCopy.cameraStartFailed,
                     )
                 }
             }

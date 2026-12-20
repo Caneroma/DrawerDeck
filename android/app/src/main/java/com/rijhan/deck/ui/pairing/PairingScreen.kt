@@ -43,6 +43,7 @@ import com.rijhan.deck.ui.components.DeckPrimaryButton
 import com.rijhan.deck.ui.components.DeckQuietButton
 import com.rijhan.deck.ui.components.DeckSecondaryButton
 import com.rijhan.deck.ui.components.DeckSpinner
+import com.rijhan.deck.ui.components.StateCopy
 import com.rijhan.deck.ui.components.deckTextFieldColors
 import com.rijhan.deck.ui.theme.DeckDanger
 import com.rijhan.deck.ui.theme.DeckMonoSmall
@@ -53,8 +54,6 @@ import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckPrimaryDim
 import com.rijhan.deck.ui.theme.DeckText
 import com.rijhan.deck.ui.theme.DeckAccentLabel
-
-private const val INVALID_LINK_MESSAGE = "That is not a valid Open Deck pairing link."
 
 @Composable
 fun PairingScreen(
@@ -124,7 +123,7 @@ fun PairingScreen(
                         )
                         if (state.connection is ConnectionState.AwaitingApproval) {
                             Text(
-                                text = "Approve this phone in the deck-host terminal or window on your PC.",
+                                text = StateCopy.pairingApprovalHint,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = DeckMuted,
                             )
@@ -142,10 +141,9 @@ fun PairingScreen(
 
         if (failure != null) {
             DeckInfoBanner(
-                text = failure,
+                text = pairingFailureMessage(pairingFailureKind(failure)),
                 color = DeckDanger,
-                title = "Pairing failed",
-                supporting = "Check that deck-host --dev is running on your PC, then try again.",
+                title = StateCopy.pairingFailedTitle,
             )
         }
 
@@ -199,7 +197,7 @@ fun PairingScreen(
                     onClick = {
                         val payload = parsePairingUri(linkText.trim())
                         if (payload == null) {
-                            pasteError = INVALID_LINK_MESSAGE
+                            pasteError = StateCopy.pairingLinkNotRead
                         } else {
                             pasteError = null
                             controller.pair(payload)
@@ -219,19 +217,19 @@ fun PairingScreen(
             Column(verticalArrangement = Arrangement.spacedBy(DeckSpacing.sm)) {
                 PcStep(
                     number = "01",
-                    text = "Run deck-host --dev",
+                    text = StateCopy.pairingStepOne,
                     monospaceCommand = true,
                 )
                 PcStep(
                     number = "02",
-                    text = "Scan the QR it shows, then approve this phone on the PC.",
+                    text = StateCopy.pairingStepTwo,
                     monospaceCommand = false,
                 )
             }
         }
 
         Text(
-            text = "Pairing uses a one-time link over your local network.",
+            text = StateCopy.pairingFooter,
             style = MaterialTheme.typography.bodySmall,
             color = DeckMuted,
             modifier = Modifier.fillMaxWidth(),
@@ -275,9 +273,9 @@ private fun PcStep(
 }
 
 private fun pairingStatusText(connection: ConnectionState): String? = when (connection) {
-    ConnectionState.Connecting -> "Connecting to host..."
-    ConnectionState.Pairing -> "Securing the pairing..."
-    ConnectionState.AwaitingApproval -> "Waiting for approval on your PC..."
-    ConnectionState.Authenticating -> "Signing in..."
+    ConnectionState.Connecting -> StateCopy.pairingConnecting
+    ConnectionState.Pairing -> StateCopy.pairingSecuring
+    ConnectionState.AwaitingApproval -> StateCopy.pairingAwaitingApproval
+    ConnectionState.Authenticating -> StateCopy.pairingSigningIn
     else -> null
 }
