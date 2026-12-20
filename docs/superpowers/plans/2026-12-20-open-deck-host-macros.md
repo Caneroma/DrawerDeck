@@ -50,6 +50,8 @@ The PC app is the one configuration place for every phone and tablet. Two additi
    - Update `docs/protocol.md` (new stream, messages, page ids, no scope) and `protocol/` docs comments. Update `crates/protocol` tests if any enumerate streams. Rebuild must keep the Android build generating from the same proto (the Android task consumes it later; run no Android gate here, but run `cargo test -p deck-protocol`).
    - Tests: default layout, set_pages normalisation, revision bump, persistence round trip, loopback TLS integration test that a watching device receives the initial config and then the update, no-scope access.
 
+3. Host icon rule. `validate_definition` rejects an `icon` longer than 4 characters (count `chars()`), message `icon must be at most 4 characters`; update any fixture that breaks. The desktop model already enforces the same limit.
+
 Files: `protocol/deck/v1/deck.proto`, `crates/protocol`, `crates/host/src/{macros/*,layout.rs,router.rs,lib.rs,main.rs}`, `crates/desktop/src/host.rs`, tests, `docs/protocol.md`.
 
 ### Task 2: Desktop macro editor model (logic only)
