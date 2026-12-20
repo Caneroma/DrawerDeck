@@ -189,6 +189,23 @@ The bottom bar already names the page, so the header row (page title, Settings g
 
 Files: `ui/shell/*`, `ui/DeckHome.kt`, `ui/settings/SettingsSheet.kt` (open trigger only), pages' top padding, tests.
 
+### Task 11a: PC name defaults to the computer's real name (host)
+
+In `crates/host/src/identity.rs` (it already has a testable `default_host_name_from(env)` seam):
+- Default host name = the machine's name: Windows `COMPUTERNAME`; Unix first non-empty of `/proc/sys/kernel/hostname`, `/etc/hostname`, env `HOSTNAME`, `HOST`; trimmed, control characters removed, cut to 40 characters; an empty result or `localhost` falls back to `Open Deck`. No new crate (read env and files only; the file reads go behind the existing seam so tests never read the real machine).
+- `load_or_create` migrates a stored name that is exactly `Deck Host`, `Open Deck Host` or `Open Deck` to the computer's name (or stays `Open Deck` when no name is found) and persists it. Any other stored name (the owner renamed it) is kept. `set_host_name` still lets the owner change it in the PC window.
+- The name is what phones show and what the LAN advertisement and pairing QR carry; check `discovery.rs` still produces a valid service instance name for names with spaces or dots, cut to the 63 byte DNS label limit; add a test.
+- Update `examples/config.example.toml` and the comment in `crates/host/src/config.rs` (default is now the computer's name).
+- Tests: seam with each env source and fallback, sanitising, migration of the three legacy names and a custom name kept, persistence, discovery label length.
+
+Files: `crates/host/src/{identity,discovery,config}.rs`, `examples/config.example.toml`, tests.
+
+### Task 11b: Phone refreshes the PC name on every connect (Android)
+
+The phone shows `pairedHost.hostName`, stored when pairing. After the PC is renamed the phone keeps the old name. On each successful handshake (the hello the host sends, `hello.hostName` in `core/net/DeckConnection.kt`), if the host name is not blank and differs from the stored one, update the stored paired host (same id and fingerprint, only the name) and let the UI state follow. Pure function `PairedHostNames.refreshed(stored, announced)` unit tested (blank announced keeps stored, whitespace trimmed, same name no write). Never change the fingerprint or id here. Add a controller test that the stored name updates and the About row shows the new name.
+
+Files: `core/net/DeckConnection.kt`, `core/` store for the paired host, tests.
+
 ### Task 8: Android design pass (whole app)
 
 Apple-style rectification of the Android app. Work from this checklist and record every finding and fix in `.superpowers/sdd/2026-12-20-open-deck-host-macros/task-8-findings.md` (Task 9 merges it into `docs/ui-review.md` under "Mobile pass, 2026-12-20"; do not edit `docs/ui-review.md` yourself).
@@ -220,7 +237,7 @@ Files: `android/app/src/main/java/com/rijhan/deck/ui/**`, `docs/ui-review.md`, t
 
 ### Task 9: Docs and README for the new concept
 
-- `README.md`, `docs/setup.md`, `docs/development.md`, `docs/security.md`, `docs/protocol.md` (no wire change; note that the macro catalog is live and `icon` is a short symbol), `docs/smoke-test.md` (add steps: make a macro on the PC, see it on the phone, edit it, delete it, empty state, Media page one screen, theme dropdown), `docs/brand.md`, `AGENTS.md` layout section (new files, `macros/store.rs`, desktop `macros/`), `examples/macros.example.toml` header. Explain: Open Deck on the PC is the one configuration place (macros, scripts and the page layout); the phone keeps only its own look and input settings. Macros are made on the PC, phones pull them from the PC they are connected to, hand editing still works, backups, validation. Remove claims about the six starter media macros. Keep the honest verification section accurate: nothing new is claimed as device tested.
+- Mention that the PC name defaults to the computer's own name and can be changed in the PC window, and that the name is visible on the local network (pairing QR and discovery). `README.md`, `docs/setup.md`, `docs/development.md`, `docs/security.md`, `docs/protocol.md` (no wire change; note that the macro catalog is live and `icon` is a short symbol), `docs/smoke-test.md` (add steps: make a macro on the PC, see it on the phone, edit it, delete it, empty state, Media page one screen, theme dropdown), `docs/brand.md`, `AGENTS.md` layout section (new files, `macros/store.rs`, desktop `macros/`), `examples/macros.example.toml` header. Explain: Open Deck on the PC is the one configuration place (macros, scripts and the page layout); the phone keeps only its own look and input settings. Macros are made on the PC, phones pull them from the PC they are connected to, hand editing still works, backups, validation. Remove claims about the six starter media macros. Keep the honest verification section accurate: nothing new is claimed as device tested.
 - No mention of store publishing. No em dashes.
 
 ### Task 10: Final build and verification
