@@ -78,6 +78,7 @@ class DeckConnection(
     private var currentAttemptId: Long = 0L
     private var activeSocket: WebSocket? = null
     private var socketOpened: Boolean = false
+    private var announcedHostName: String = ""
     private var backoffJob: Job? = null
     private var watchdogJob: Job? = null
     private var watchdogToken: Long = 0L
@@ -515,6 +516,7 @@ class DeckConnection(
                     handlePairedProtocolFailureLocked(gen, attemptId)
                     return
                 }
+                announcedHostName = hello.hostName
                 val clientNonce = ByteArray(NONCE_SIZE)
                 val signature: ByteArray
                 try {
@@ -563,7 +565,7 @@ class DeckConnection(
                 reconnectAttempt = 0
                 remainingInPass = host.addresses.size
                 setStateLocked(ConnectionState.Ready(rttMs = null))
-                eventChannel.trySend(ConnectionEvent.Authenticated(host))
+                eventChannel.trySend(ConnectionEvent.Authenticated(host, announcedHostName))
             }
 
             Phase.Ready -> {

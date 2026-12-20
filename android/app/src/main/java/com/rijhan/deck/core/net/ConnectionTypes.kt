@@ -16,6 +16,9 @@ sealed interface ConnectionState {
 sealed interface ConnectionEvent {
     data class StateChanged(val state: ConnectionState) : ConnectionEvent
     data class Paired(val host: PairedHost) : ConnectionEvent
-    data class Authenticated(val host: PairedHost) : ConnectionEvent
+    data class Authenticated(
+        val host: PairedHost,
+        val announcedHostName: String = host.hostName,
+    ) : ConnectionEvent
     data class EnvelopeReceived(val envelope: Envelope) : ConnectionEvent
 }

@@ -7,6 +7,7 @@ import com.rijhan.deck.core.net.HostLocator
 import com.rijhan.deck.core.net.PairedHost
 import com.rijhan.deck.core.net.PairingPayload
 import com.rijhan.deck.core.pages.HostLayoutCache
+import com.rijhan.deck.core.storage.PairedHostNames
 import com.rijhan.deck.core.storage.PairedHostStore
 import com.rijhan.deck.proto.Envelope
 import com.rijhan.deck.proto.GetMediaArtworkRequest
@@ -524,7 +525,7 @@ class DeckController(
             }
 
             is ConnectionEvent.Paired -> onPaired(event.host)
-            is ConnectionEvent.Authenticated -> onAuthenticated(event.host)
+            is ConnectionEvent.Authenticated -> onAuthenticated(event.host, event.announcedHostName)
             is ConnectionEvent.EnvelopeReceived -> onEnvelope(event.envelope)
         }
     }
@@ -543,9 +544,23 @@ class DeckController(
         transport.connect(host)
     }
 
-    private fun onAuthenticated(host: PairedHost) {
-        synchronized(lock) {
-            _state.update { it.copy(pairedHost = host) }
+    private suspend fun onAuthenticated(host: PairedHost, announcedHostName: String) {
+        val refreshed = PairedHostNames.refreshed(host, announcedHostName)
+        if (refreshed === host) {
+            synchronized(lock) {
+                _state.update { it.copy(pairedHost = host) }
+            }
+        } else {
+            try {
+                store.save(refreshed)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The live session keeps the new name even if persistence failed.
+            }
+            synchronized(lock) {
+                _state.update { it.copy(pairedHost = refreshed) }
+            }
         }
         ping()
     }

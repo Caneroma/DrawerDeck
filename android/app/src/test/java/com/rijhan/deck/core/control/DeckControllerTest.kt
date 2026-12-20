@@ -32,6 +32,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -970,6 +971,47 @@ class DeckControllerTest {
         assertTrue(sentRequests.single().hasPing())
         assertEquals(5_000L, sentRequests.single().ping.clientTimeMs)
         assertEquals(2L, sentRequests.single().id)
+    }
+
+    @Test
+    fun authenticatedWithANewPcNameUpdatesStoredHostAndState() = runTest {
+        val transport = FakeTransport()
+        val store = FakeStore(initial = host())
+        val controller = newController(transport, store)
+        controller.start()
+        advanceUntilIdle()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+        store.saves.clear()
+
+        transport.emit(ConnectionEvent.Authenticated(host(), announcedHostName = "  Studio PC "))
+        advanceUntilIdle()
+
+        val renamed = host().copy(hostName = "Studio PC")
+        assertEquals(listOf(renamed), store.saves)
+        assertEquals(renamed, store.host.first())
+        assertEquals("Studio PC", controller.state.value.pairedHost?.hostName)
+        assertEquals(host().fingerprintHex, controller.state.value.pairedHost?.fingerprintHex)
+        assertEquals(host().hostId, controller.state.value.pairedHost?.hostId)
+    }
+
+    @Test
+    fun authenticatedWithBlankOrUnchangedNameDoesNotWriteTheStore() = runTest {
+        val transport = FakeTransport()
+        val store = FakeStore(initial = host())
+        val controller = newController(transport, store)
+        controller.start()
+        advanceUntilIdle()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+        store.saves.clear()
+
+        transport.emit(ConnectionEvent.Authenticated(host(), announcedHostName = "   "))
+        transport.emit(ConnectionEvent.Authenticated(host(), announcedHostName = "Desk"))
+        advanceUntilIdle()
+
+        assertTrue(store.saves.isEmpty())
+        assertEquals(host(), controller.state.value.pairedHost)
     }
 
     @Test
