@@ -139,6 +139,18 @@ Concerns seen in the screenshots: the lower parts of the Connect paired devices 
 below the visible area in the wide layout. They scroll, and no content is clipped mid-row in the saved shots.
 The Connect shot shows the loopback-only and simulated-input notes, which are expected in `--dev` mode.
 
+### Android build and tests (2026-12-20, Task 10b, `./scripts/check.sh`)
+
+`./scripts/check.sh` exited 0 on the combined code: Rust format and clippy, Rust workspace tests, the Windows target
+checks for `deck-host` and `deck-desktop`, the Android JVM tests (512 tests, 0 failures, 0 errors) and the debug APK build.
+
+| Artifact | Size | sha256 |
+|---|---|---|
+| `android/app/build/outputs/apk/debug/app-debug.apk` | 36,872,299 bytes | `fb345a3276b7ffd71050457b2ea4902200f1a5a1c402a8c8e83a4a1b537d4d0d` |
+
+The Android screens were seen on one phone only for the Task 7c build (Usage, Macros, Media, System, Keyboard). The volume
+wheel, the Settings sheet, pull to refresh and the pairing screens have not been seen on a device.
+
 ### Not run, and why
 
 - Windows: no real Windows run, no UAC or SmartScreen prompt, no Start Menu icon check, no Windows media or `SendInput` check.
