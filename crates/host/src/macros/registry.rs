@@ -514,8 +514,16 @@ fn validate_hotkey(keys: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// Modifier names accepted in a hotkey chord, in the order the editor lists them.
+pub const MODIFIER_NAMES: [&str; 4] = ["ctrl", "alt", "shift", "meta"];
+
+/// The modifier names a hotkey chord may start with.
+pub fn accepted_modifier_names() -> &'static [&'static str] {
+    &MODIFIER_NAMES
+}
+
 fn is_modifier(key: &str) -> bool {
-    matches!(key, "ctrl" | "alt" | "shift" | "meta")
+    MODIFIER_NAMES.contains(&key)
 }
 
 fn validate_url(url: &str) -> Result<(), String> {
@@ -575,4 +583,20 @@ fn valid_color(color: &str) -> bool {
     color.len() == 7
         && color.starts_with('#')
         && color[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{accepted_modifier_names, validate_hotkey};
+
+    #[test]
+    fn accepted_modifier_names_are_the_only_modifiers_a_chord_may_start_with() {
+        assert_eq!(accepted_modifier_names(), ["ctrl", "alt", "shift", "meta"]);
+        for name in accepted_modifier_names() {
+            assert!(validate_hotkey(&[(*name).to_string(), "a".to_string()]).is_ok());
+        }
+        for name in ["super", "win", "cmd", "control", "Ctrl"] {
+            assert!(validate_hotkey(&[name.to_string(), "a".to_string()]).is_err());
+        }
+    }
 }

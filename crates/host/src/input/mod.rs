@@ -46,6 +46,45 @@ pub trait InputSink: Send + Sync {
 
 const MAX_TEXT_BYTES: usize = 4096;
 
+/// Named logical keys accepted by `KeyChord`, besides single lowercase letters
+/// and digits (`a`-`z`, `0`-`9`).
+const NAMED_KEYS: &[&str] = &[
+    "enter",
+    "escape",
+    "tab",
+    "backspace",
+    "delete",
+    "insert",
+    "home",
+    "end",
+    "page_up",
+    "page_down",
+    "up",
+    "down",
+    "left",
+    "right",
+    "space",
+    "f1",
+    "f2",
+    "f3",
+    "f4",
+    "f5",
+    "f6",
+    "f7",
+    "f8",
+    "f9",
+    "f10",
+    "f11",
+    "f12",
+    "volume_up",
+    "volume_down",
+    "mute",
+    "play_pause",
+    "next_track",
+    "prev_track",
+    "stop_media",
+];
+
 /// Logical key names accepted by `KeyChord`.
 pub fn validate_key(key: &str) -> bool {
     if key.len() == 1 {
@@ -53,43 +92,16 @@ pub fn validate_key(key: &str) -> bool {
         return byte.is_ascii_lowercase() || byte.is_ascii_digit();
     }
 
-    matches!(
-        key,
-        "enter"
-            | "escape"
-            | "tab"
-            | "backspace"
-            | "delete"
-            | "insert"
-            | "home"
-            | "end"
-            | "page_up"
-            | "page_down"
-            | "up"
-            | "down"
-            | "left"
-            | "right"
-            | "space"
-            | "f1"
-            | "f2"
-            | "f3"
-            | "f4"
-            | "f5"
-            | "f6"
-            | "f7"
-            | "f8"
-            | "f9"
-            | "f10"
-            | "f11"
-            | "f12"
-            | "volume_up"
-            | "volume_down"
-            | "mute"
-            | "play_pause"
-            | "next_track"
-            | "prev_track"
-            | "stop_media"
-    )
+    NAMED_KEYS.contains(&key)
+}
+
+/// Every key name `validate_key` accepts: `a`-`z`, `0`-`9`, then the named keys.
+pub fn accepted_key_names() -> Vec<String> {
+    ('a'..='z')
+        .chain('0'..='9')
+        .map(String::from)
+        .chain(NAMED_KEYS.iter().map(|name| (*name).to_string()))
+        .collect()
 }
 
 /// Validates UTF-8 text length (1..=4096 bytes) without echoing its contents.
@@ -229,7 +241,7 @@ pub fn platform_sink() -> Arc<dyn InputSink> {
 
 #[cfg(test)]
 mod tests {
-    use super::validate_key;
+    use super::{accepted_key_names, validate_key};
 
     #[test]
     fn validate_key_accepts_exact_set_and_rejects_boundaries() {
@@ -298,5 +310,18 @@ mod tests {
         ] {
             assert!(!validate_key(key), "expected {key:?} to be rejected");
         }
+    }
+
+    #[test]
+    fn accepted_key_names_are_exactly_the_names_validate_key_accepts() {
+        let names = accepted_key_names();
+        assert_eq!(names.len(), 26 + 10 + 34);
+        for name in &names {
+            assert!(validate_key(name), "expected {name:?} to be valid");
+        }
+        assert!(names.contains(&"a".to_string()));
+        assert!(names.contains(&"9".to_string()));
+        assert!(names.contains(&"stop_media".to_string()));
+        assert!(!names.contains(&"A".to_string()));
     }
 }
