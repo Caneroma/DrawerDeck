@@ -179,7 +179,7 @@ class DeckControllerTest {
 
     private fun subscribeNotices(controller: DeckController): MutableList<String> {
         val notices = mutableListOf<String>()
-        controllerScopes.last().launch { controller.notices.collect { notices += it } }
+        controllerScopes.last().launch { controller.notices.collect { notices += it.message } }
         return notices
     }
 
@@ -624,6 +624,40 @@ class DeckControllerTest {
         assertEquals(newerUsage, controller.state.value.usage)
         assertEquals(system, controller.state.value.system)
         assertEquals(macros, controller.state.value.macros)
+    }
+
+    @Test
+    fun noticesCarryErrorKindForFailuresAndInfoKindForRateLimits() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport)
+        controller.start()
+        advanceUntilIdle()
+        val kinds = mutableListOf<NoticeKind>()
+        controllerScopes.last().launch { controller.notices.collect { kinds += it.kind } }
+        runCurrent()
+
+        controller.runMacro("open_terminal", confirmAcknowledged = true)
+        advanceUntilIdle()
+        assertEquals(listOf(NoticeKind.ERROR), kinds)
+
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+        transport.sent.clear()
+        controller.refreshUsage("claude")
+        advanceUntilIdle()
+        val request = requests(transport).single()
+        emitEnvelope(
+            transport,
+            responseEnvelope(
+                id = request.id,
+                ok = false,
+                errorCode = "RATE_LIMITED",
+                errorMessage = "Refresh rate limited; try again in 42s.",
+            ),
+        )
+        advanceUntilIdle()
+        assertEquals(NoticeKind.INFO, kinds.last())
+        assertEquals(2, kinds.size)
     }
 
     @Test

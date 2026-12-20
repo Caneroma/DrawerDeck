@@ -32,6 +32,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rijhan.deck.DeckApplication
 import com.rijhan.deck.core.control.DeckController
 import com.rijhan.deck.core.control.DeckState
+import com.rijhan.deck.core.control.Notice
+import com.rijhan.deck.core.control.NoticeClock
+import com.rijhan.deck.core.control.NoticeKind
+import com.rijhan.deck.core.control.NoticePolicy
 import com.rijhan.deck.core.control.RefreshDecision
 import com.rijhan.deck.core.control.RefreshPage
 import com.rijhan.deck.core.control.RefreshPolicy
@@ -53,6 +57,7 @@ import com.rijhan.deck.ui.components.DeckPrimaryButton
 import com.rijhan.deck.ui.components.DeckQuietButton
 import com.rijhan.deck.ui.components.DeckSecondaryButton
 import com.rijhan.deck.ui.components.EmptyState
+import com.rijhan.deck.ui.components.NoticeVisuals
 import com.rijhan.deck.ui.components.StateCopy
 import com.rijhan.deck.ui.pages.input.KeyboardPage
 import com.rijhan.deck.ui.pages.input.TouchpadPage
@@ -74,6 +79,7 @@ import com.rijhan.deck.ui.theme.DeckSurfaceHighest
 import com.rijhan.deck.ui.theme.DeckSurfaceRaised
 import com.rijhan.deck.ui.theme.DeckText
 import com.rijhan.deck.ui.theme.DeckAccentLabel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 internal fun streamsFor(type: PageType): Set<Stream> = when (type) {
@@ -107,6 +113,8 @@ fun DeckHomeScreen(
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
+    // Lives with this screen, not with the Macros page, so a run notice does not restart when the page is reopened.
+    val runNoticeClock = remember { NoticeClock() }
     var selectedPageId by rememberSaveable { mutableStateOf<String?>(null) }
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
     var showForgetDialog by rememberSaveable { mutableStateOf(false) }
@@ -120,15 +128,17 @@ fun DeckHomeScreen(
         if (skip.reason == RefreshSkip.COOLDOWN) {
             scope.launch {
                 snackbarHostState.showSnackbar(
-                    rateLimitedNotice(RefreshPolicy.cooldownSeconds(skip.waitMs)),
+                    NoticeVisuals(
+                        Notice(rateLimitedNotice(RefreshPolicy.cooldownSeconds(skip.waitMs)), NoticeKind.INFO),
+                    ),
                 )
             }
         }
     }
 
     LaunchedEffect(controller) {
-        controller.notices.collect { message ->
-            snackbarHostState.showSnackbar(message)
+        controller.notices.collect { notice ->
+            snackbarHostState.showSnackbar(NoticeVisuals(notice))
         }
     }
 
@@ -216,6 +226,7 @@ fun DeckHomeScreen(
                             connection = state.connection,
                             onRun = { macro, confirmed -> controller.runMacro(macro.id, confirmed) },
                             groupFilter = null,
+                            noticeClock = runNoticeClock,
                             haptics = settings.haptics,
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -308,6 +319,12 @@ fun DeckHomeScreen(
                     .align(Alignment.BottomCenter)
                     .padding(DeckSpacing.md),
             ) { data ->
+                // Every notice leaves on its own clock, even if the snackbar never reports a timeout.
+                val kind = (data.visuals as? NoticeVisuals)?.notice?.kind ?: NoticeKind.INFO
+                LaunchedEffect(data) {
+                    delay(NoticePolicy.lifetimeMs(kind))
+                    data.dismiss()
+                }
                 Snackbar(
                     snackbarData = data,
                     shape = DeckShapes.inset,

@@ -82,8 +82,8 @@ class DeckController(
     private val _state = MutableStateFlow(DeckState())
     val state: StateFlow<DeckState> = _state.asStateFlow()
 
-    private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 16)
-    val notices: SharedFlow<String> = _notices.asSharedFlow()
+    private val _notices = MutableSharedFlow<Notice>(extraBufferCapacity = 16)
+    val notices: SharedFlow<Notice> = _notices.asSharedFlow()
 
     private val nextRequestId = AtomicLong(0L)
     private val pending = mutableMapOf<Long, PendingRequest>()
@@ -212,7 +212,7 @@ class DeckController(
         synchronized(lock) {
             if (providerIds.isEmpty()) return
             if (!isTransportReady()) {
-                _notices.tryEmit(NOT_CONNECTED_NOTICE)
+                _notices.tryEmit(Notice(NOT_CONNECTED_NOTICE, NoticeKind.ERROR))
                 return
             }
             for (providerId in providerIds) {
@@ -236,7 +236,7 @@ class DeckController(
 
     private fun sendRefreshUsageLocked(providerId: String) {
         if (!isTransportReady()) {
-            _notices.tryEmit(NOT_CONNECTED_NOTICE)
+            _notices.tryEmit(Notice(NOT_CONNECTED_NOTICE, NoticeKind.ERROR))
             return
         }
         val id = nextRequestId.incrementAndGet()
@@ -255,14 +255,14 @@ class DeckController(
                 it.copy(usageRefreshLocks = it.usageRefreshLocks + (providerId to lockedUntil))
             }
         } else {
-            _notices.tryEmit(NOT_CONNECTED_NOTICE)
+            _notices.tryEmit(Notice(NOT_CONNECTED_NOTICE, NoticeKind.ERROR))
         }
     }
 
     fun runMacro(macroId: String, confirmAcknowledged: Boolean) {
         synchronized(lock) {
             if (!isTransportReady()) {
-                _notices.tryEmit(NOT_CONNECTED_NOTICE)
+                _notices.tryEmit(Notice(NOT_CONNECTED_NOTICE, NoticeKind.ERROR))
                 return
             }
             val id = nextRequestId.incrementAndGet()
@@ -278,7 +278,7 @@ class DeckController(
             if (transport.send(requestEnvelope(request))) {
                 pending[id] = PendingRequest(PendingKind.RUN_MACRO)
             } else {
-                _notices.tryEmit(NOT_CONNECTED_NOTICE)
+                _notices.tryEmit(Notice(NOT_CONNECTED_NOTICE, NoticeKind.ERROR))
             }
         }
     }
@@ -291,7 +291,7 @@ class DeckController(
     fun mediaControl(request: MediaControlRequest) {
         synchronized(lock) {
             if (!isTransportReady()) {
-                _notices.tryEmit(NOT_CONNECTED_NOTICE)
+                _notices.tryEmit(Notice(NOT_CONNECTED_NOTICE, NoticeKind.ERROR))
                 return
             }
             val addressed = if (request.playerId.isEmpty()) {
@@ -307,7 +307,7 @@ class DeckController(
             if (transport.send(requestEnvelope(envelope))) {
                 pending[id] = PendingRequest(PendingKind.MEDIA_CONTROL)
             } else {
-                _notices.tryEmit(NOT_CONNECTED_NOTICE)
+                _notices.tryEmit(Notice(NOT_CONNECTED_NOTICE, NoticeKind.ERROR))
             }
         }
     }
@@ -359,7 +359,7 @@ class DeckController(
     fun ping() {
         synchronized(lock) {
             if (!isTransportReady()) {
-                _notices.tryEmit(NOT_CONNECTED_NOTICE)
+                _notices.tryEmit(Notice(NOT_CONNECTED_NOTICE, NoticeKind.ERROR))
                 return
             }
             val id = nextRequestId.incrementAndGet()
@@ -371,7 +371,7 @@ class DeckController(
             if (transport.send(requestEnvelope(request))) {
                 pending[id] = PendingRequest(PendingKind.PING, clientTimeMs)
             } else {
-                _notices.tryEmit(NOT_CONNECTED_NOTICE)
+                _notices.tryEmit(Notice(NOT_CONNECTED_NOTICE, NoticeKind.ERROR))
             }
         }
     }
@@ -665,7 +665,7 @@ class DeckController(
                     val lockedUntil = lockUntilAfterRateLimit(now, seconds, current)
                     state.copy(usageRefreshLocks = state.usageRefreshLocks + (pendingRequest.lockKey to lockedUntil))
                 }
-                _notices.tryEmit(rateLimitedNotice(seconds))
+                _notices.tryEmit(Notice(rateLimitedNotice(seconds), NoticeKind.INFO))
                 return
             }
             val message = error.message.ifBlank { error.code }
@@ -681,7 +681,7 @@ class DeckController(
                 // Artwork responses are handled above; the page shows its placeholder instead.
                 PendingKind.MEDIA_ARTWORK -> return
             }
-            _notices.tryEmit(notice)
+            _notices.tryEmit(Notice(notice, NoticeKind.ERROR))
         }
     }
 

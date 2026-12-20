@@ -27,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.unit.dp
+import com.rijhan.deck.core.control.NoticeClock
+import com.rijhan.deck.core.control.RunNotice
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.proto.Macro
 import com.rijhan.deck.proto.MacroList
@@ -43,6 +45,7 @@ import com.rijhan.deck.ui.theme.DeckShapes
 import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckSurfaceRaised
 import com.rijhan.deck.ui.theme.DeckText
+import kotlinx.coroutines.delay
 
 private const val DUPLICATE_TAP_WINDOW_MS = 600L
 
@@ -51,6 +54,7 @@ fun MacrosPage(
     macros: MacroList?,
     connection: ConnectionState,
     onRun: (Macro, Boolean) -> Unit,
+    noticeClock: NoticeClock,
     groupFilter: String? = null,
     modifier: Modifier = Modifier,
     haptics: Boolean = true,
@@ -79,6 +83,24 @@ fun MacrosPage(
     LaunchedEffect(latest == null) {
         if (latest == null) showRunDetails = false
     }
+    LaunchedEffect(runs) {
+        noticeClock.keepOnly(runs.map(RunNotice::key).toSet())
+    }
+
+    // The run notice leaves at its deadline. The deadline comes from the phone's clock, so a
+    // finished run never comes back when the page is reopened.
+    val nowMs = System.currentTimeMillis()
+    val noticeKey = latest?.let(RunNotice::key)
+    val noticeDeadline = latest?.let { RunNotice.expiresAtMs(it, noticeClock, nowMs) }
+    var expiredKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(noticeKey, noticeDeadline) {
+        val deadline = noticeDeadline ?: return@LaunchedEffect
+        delay((deadline - System.currentTimeMillis()).coerceAtLeast(0L))
+        expiredKey = noticeKey
+    }
+    val noticeRun = latest?.takeIf {
+        noticeDeadline != null && noticeDeadline > nowMs && noticeKey != expiredKey
+    }
 
     when (macrosPageState(macros, groupFilter)) {
         MacrosPageState.LOADING -> EmptyBox(StateCopy.macrosLoading, modifier)
@@ -91,7 +113,7 @@ fun MacrosPage(
             macros = visibleMacros,
             runs = runs,
             ready = ready,
-            latest = latest,
+            latest = noticeRun,
             onTap = { macro ->
                 if (ready && !MacrosFormat.isRunning(runs, macro.id)) {
                     haptic(HapticFeedbackType.TextHandleMove)
