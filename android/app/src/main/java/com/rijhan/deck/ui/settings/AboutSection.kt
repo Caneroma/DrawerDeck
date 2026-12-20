@@ -19,6 +19,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rijhan.deck.core.net.ConnectionState
+import com.rijhan.deck.core.update.UpdateUiState
 import com.rijhan.deck.ui.components.DeckButtonTone
 import com.rijhan.deck.ui.components.DeckQuietButton
 import com.rijhan.deck.ui.shell.connectionSummary
@@ -37,6 +38,9 @@ fun AboutSection(
     connection: ConnectionState,
     rttMs: Long?,
     onForgetHost: () -> Unit,
+    update: UpdateUiState = UpdateUiState(),
+    onCheckUpdates: () -> Unit = {},
+    onOpenRelease: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val version = remember(context) { installedVersionName(context) }
@@ -44,9 +48,15 @@ fun AboutSection(
     Column(verticalArrangement = Arrangement.spacedBy(DeckSpacing.sm)) {
         SettingsGroup(title = "ABOUT") {
             ReadOnlyRow(
-                label = "Open Deck version",
+                label = "Version",
                 value = aboutVersionText(version),
                 valueStyle = DeckMonoNumeric,
+            )
+            SettingsDivider()
+            UpdateRows(
+                state = update,
+                onCheck = onCheckUpdates,
+                onGetUpdate = { update.available?.let { onOpenRelease(it.pageUrl) } },
             )
             SettingsDivider()
             ReadOnlyRow(

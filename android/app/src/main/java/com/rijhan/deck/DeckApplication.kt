@@ -10,10 +10,15 @@ import com.rijhan.deck.core.net.DeckConnection
 import com.rijhan.deck.core.net.NsdHostLocator
 import com.rijhan.deck.core.pages.PageConfigStore
 import com.rijhan.deck.core.settings.InputSettingsStore
+import com.rijhan.deck.core.update.AppVersion
+import com.rijhan.deck.core.update.OkHttpReleaseHttp
+import com.rijhan.deck.core.update.UpdateRepository
+import com.rijhan.deck.core.update.UpdateStore
 import com.rijhan.deck.core.storage.DataStorePairedHostStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Process-wide owner of the connection controller and its background scope.
@@ -38,10 +43,22 @@ class DeckApplication : Application() {
 
     val settingsStore: InputSettingsStore by lazy { InputSettingsStore(this) }
 
+    val updateRepository: UpdateRepository by lazy {
+        UpdateRepository(
+            store = UpdateStore(this),
+            http = OkHttpReleaseHttp(),
+            repo = BuildConfig.UPDATE_REPO,
+            current = AppVersion.parse(BuildConfig.VERSION_NAME),
+            scope = appScope,
+        )
+    }
+
     override fun onCreate() {
         super.onCreate()
         createConnectionChannel(this)
         controller.start()
+        // At most one automatic check per day, and never a visible error for it.
+        appScope.launch { updateRepository.autoCheckIfDue() }
     }
 
     private fun deviceName(): String {

@@ -49,6 +49,7 @@ import com.rijhan.deck.core.pages.PageConfigOps
 import com.rijhan.deck.core.pages.PageLayout
 import com.rijhan.deck.core.pages.PageType
 import com.rijhan.deck.core.settings.InputSettings
+import com.rijhan.deck.core.update.UpdateUiState
 import com.rijhan.deck.proto.Stream
 import com.rijhan.deck.ui.components.DeckButtonTone
 import com.rijhan.deck.ui.components.DeckPullToRefresh
@@ -67,6 +68,7 @@ import com.rijhan.deck.ui.pages.system.SystemPage
 import com.rijhan.deck.ui.pages.usage.UsageFormat
 import com.rijhan.deck.ui.pages.usage.UsagePage
 import com.rijhan.deck.ui.settings.SettingsSheet
+import com.rijhan.deck.ui.settings.openReleasePage
 import com.rijhan.deck.ui.shell.DeckShell
 import com.rijhan.deck.ui.shell.headerTitle
 import com.rijhan.deck.ui.theme.DeckBackground
@@ -103,6 +105,10 @@ fun DeckHomeScreen(
         initialValue = InputSettings(),
     )
     val scope = rememberCoroutineScope()
+    val updateState by app.updateRepository.state.collectAsStateWithLifecycle(
+        initialValue = UpdateUiState(),
+    )
+    val context = LocalContext.current
     val saveSettings: (InputSettings) -> Unit = { updated ->
         scope.launch { app.settingsStore.save(updated) }
     }
@@ -161,6 +167,7 @@ fun DeckHomeScreen(
             settingsOpen = showSettingsSheet,
             onSelect = { page -> selectedPageId = page.id },
             onOpenSettings = { showSettingsSheet = true },
+            updateAvailable = updateState.available != null,
         ) {
             when (val page = activePage) {
                 null -> {
@@ -352,6 +359,9 @@ fun DeckHomeScreen(
             },
             settings = settings,
             onSettingsChange = saveSettings,
+            update = updateState,
+            onCheckUpdates = { scope.launch { app.updateRepository.checkNow() } },
+            onOpenRelease = { url -> openReleasePage(context, url) },
         )
     }
 

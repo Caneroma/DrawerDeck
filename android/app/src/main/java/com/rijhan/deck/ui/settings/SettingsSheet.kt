@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.core.pages.PageConfig
 import com.rijhan.deck.core.settings.InputSettings
+import com.rijhan.deck.core.update.UpdateUiState
 import com.rijhan.deck.ui.shell.shortStatusLabel
 import com.rijhan.deck.ui.theme.DeckHairlineStrong
 import com.rijhan.deck.ui.theme.DeckMuted
@@ -60,6 +61,9 @@ fun SettingsSheet(
     onForgetHost: () -> Unit,
     settings: InputSettings = InputSettings(),
     onSettingsChange: (InputSettings) -> Unit = {},
+    update: UpdateUiState = UpdateUiState(),
+    onCheckUpdates: () -> Unit = {},
+    onOpenRelease: (String) -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     // Local draft makes rapid toggles immediate. It is not re-keyed on incoming
@@ -140,6 +144,9 @@ fun SettingsSheet(
                     connection = connection,
                     rttMs = rttMs,
                     onForgetHost = onForgetHost,
+                    update = update,
+                    onCheckUpdates = onCheckUpdates,
+                    onOpenRelease = onOpenRelease,
                 )
                 Spacer(modifier = Modifier.height(DeckSpacing.lg))
             }

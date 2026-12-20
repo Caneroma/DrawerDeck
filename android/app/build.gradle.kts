@@ -21,6 +21,8 @@ android {
         targetSdk = 36
         versionCode = 100
         versionName = "0.1.0"
+        // Where About looks for new releases. Plain owner/name, no URL.
+        buildConfigField("String", "UPDATE_REPO", "\"Caneroma/deck\"")
     }
 
     compileOptions {
@@ -30,6 +32,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     sourceSets {

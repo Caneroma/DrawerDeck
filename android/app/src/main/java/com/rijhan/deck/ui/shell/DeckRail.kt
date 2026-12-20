@@ -33,6 +33,7 @@ internal fun DeckRail(
     tabs: List<PageConfig>,
     selectedId: String?,
     settingsOpen: Boolean,
+    updateAvailable: Boolean = false,
     indicator: ConnectionIndicator,
     onSelect: (PageConfig) -> Unit,
     onOpenSettings: () -> Unit,
@@ -78,6 +79,7 @@ internal fun DeckRail(
             )
             SettingsNavItem(
                 indicator = indicator,
+                updateAvailable = updateAvailable,
                 selected = settingsOpen,
                 edge = IndicatorEdge.START,
                 onClick = onOpenSettings,

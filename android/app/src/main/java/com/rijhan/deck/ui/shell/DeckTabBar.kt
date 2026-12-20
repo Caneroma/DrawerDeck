@@ -45,6 +45,7 @@ internal fun DeckTabBar(
     tabs: List<PageConfig>,
     selectedId: String?,
     settingsOpen: Boolean,
+    updateAvailable: Boolean = false,
     indicator: ConnectionIndicator,
     onSelect: (PageConfig) -> Unit,
     onOpenSettings: () -> Unit,
@@ -106,6 +107,7 @@ internal fun DeckTabBar(
                     }
                     SettingsNavItem(
                         indicator = indicator,
+                        updateAvailable = updateAvailable,
                         selected = settingsOpen,
                         edge = IndicatorEdge.TOP,
                         onClick = onOpenSettings,
@@ -124,6 +126,7 @@ internal fun DeckTabBar(
                     }
                     SettingsNavItem(
                         indicator = indicator,
+                        updateAvailable = updateAvailable,
                         selected = settingsOpen,
                         edge = IndicatorEdge.TOP,
                         onClick = onOpenSettings,
