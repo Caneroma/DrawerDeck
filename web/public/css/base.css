@@ -1,0 +1,331 @@
+/* Reset, the app shell layout and the navigation placement. The shell sets data-nav on .app:
+   "bottom" (portrait phones) or "rail" (landscape and widths above 700 px). */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 400 16px/1.45 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overflow: hidden;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.boot-note {
+  padding: calc(var(--safe-top) + 24px) var(--gutter) 0;
+  color: var(--muted);
+}
+
+.app {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  overflow: hidden;
+}
+
+.app[data-nav="bottom"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.app[data-nav="bottom"] .content {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.app[data-nav="bottom"] .nav {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.app[data-nav="rail"] {
+  grid-template-columns: var(--rail-w) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.app[data-nav="rail"] .content {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.app[data-nav="rail"] .nav {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.content {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-top: var(--safe-top);
+}
+
+.page-host {
+  min-height: 100%;
+}
+
+.page {
+  position: relative;
+  min-height: 100%;
+  padding: var(--s-4) max(var(--gutter), var(--safe-right)) var(--s-6) max(var(--gutter), var(--safe-left));
+}
+
+/* Navigation: bottom bar. The pages scroll; Settings and full screen stay pinned at the end. */
+.nav {
+  display: flex;
+  align-items: stretch;
+  gap: var(--s-2);
+  min-height: 0;
+  padding: var(--s-2) max(var(--s-2), var(--safe-right)) calc(var(--s-2) + var(--safe-bottom)) max(var(--s-2), var(--safe-left));
+  background: var(--surface);
+  border-top: 1px solid var(--hairline);
+}
+
+.nav-brand {
+  display: none;
+}
+
+.nav-pages {
+  display: flex;
+  flex: 1 1 auto;
+  gap: var(--s-2);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.nav-pages::-webkit-scrollbar {
+  display: none;
+}
+
+.nav-pinned {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.nav-item {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: var(--target);
+  min-height: 52px;
+  padding: var(--s-1) var(--s-2);
+  border-radius: var(--r-12);
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.nav-item[aria-current="page"] {
+  color: var(--text);
+  background: var(--raised);
+  box-shadow: var(--key-top), var(--key-shadow);
+}
+
+.nav-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+}
+
+.nav-label {
+  font: 500 12px/1.1 var(--font-sans);
+  white-space: nowrap;
+}
+
+.app[data-nav="bottom"] .nav-item:not([aria-current="page"]) .nav-label {
+  display: none;
+}
+
+.nav-settings .status-dot {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+/* Navigation: rail. A column on the left, with the brand mark and labels. */
+.app[data-nav="rail"] .nav {
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-3) var(--s-2) calc(var(--s-3) + var(--safe-bottom));
+  border-top: 0;
+  border-right: 1px solid var(--hairline);
+  overflow: hidden;
+}
+
+.app[data-nav="rail"] .nav-brand {
+  display: block;
+  width: 40px;
+  height: 40px;
+  margin: var(--s-1) 0 var(--s-3);
+  border-radius: 12px;
+}
+
+.app[data-nav="rail"] .nav-pages {
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.app[data-nav="rail"] .nav-pinned {
+  flex-direction: column;
+  width: 100%;
+  margin-top: auto;
+}
+
+.app[data-nav="rail"] .nav-item {
+  width: 100%;
+  min-height: 60px;
+}
+
+.app[data-nav="rail"] .nav-label {
+  display: block;
+}
+
+/* Settings is icon only in both layouts, with its connection dot. */
+.app .nav-settings .nav-label {
+  display: none;
+}
+
+@media (max-height: 520px) {
+  .app[data-nav="rail"] .nav-label {
+    display: none;
+  }
+
+  /* Six pages, Settings and the rail padding must fit a 390 px high landscape phone. */
+  .app[data-nav="rail"] .nav-pages {
+    gap: 2px;
+  }
+
+  /* Too short for the full screen button in the rail. Settings has the same control. */
+  .app[data-nav="rail"] .fs-btn {
+    display: none;
+  }
+
+  .app[data-nav="rail"] .nav-brand {
+    display: none;
+  }
+
+  .app[data-nav="rail"] .nav-item {
+    min-height: var(--target);
+  }
+}
+
+/* Connection banner, laid over the top of the page without moving it. */
+.banner {
+  position: absolute;
+  top: calc(var(--safe-top) + var(--s-2));
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  width: min(560px, calc(100% - 2 * var(--gutter)));
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: var(--target);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--outline);
+  border-radius: 14px;
+  background: var(--raised);
+  color: var(--text);
+  font: 500 15px/1.3 var(--font-sans);
+  text-align: left;
+  box-shadow: var(--float-shadow);
+}
+
+.banner-text {
+  min-width: 0;
+}
+
+/* Toasts sit above the bottom bar, or at the foot of the content in the rail layout. */
+.toasts {
+  position: fixed;
+  z-index: 60;
+  left: 50%;
+  bottom: calc(var(--nav-h) + var(--safe-bottom) + var(--s-3));
+  transform: translateX(-50%);
+  width: min(calc(100vw - 32px), 420px);
+  display: grid;
+  gap: var(--s-2);
+  pointer-events: none;
+}
+
+.app[data-nav="rail"] .toasts {
+  bottom: var(--s-4);
+  left: calc(50% + var(--rail-w) / 2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
