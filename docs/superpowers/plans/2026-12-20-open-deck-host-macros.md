@@ -165,6 +165,20 @@ The header refresh icon that refreshes all providers (`UsageHeaderAction.kt`, `o
 
 Files: `ui/components/`, `ui/pages/{usage,system,macros,media}/*`, `ui/DeckHome.kt`, `ui/shell/*` (header), `core/control/*`, tests.
 
+### Task 7c: Remove the phone's top bar, give the pages the space
+
+The bottom bar already names the page, so the header row (page title, Settings gear, refresh) goes. Pages start at the top of the screen, below the status bar inset only.
+
+- Delete the header row in portrait and landscape. Keep a visually hidden heading per page for TalkBack (`semantics { heading() }` with the page name).
+- Settings moves into the navigation itself: portrait bottom bar gets Settings as the last item (gear icon, label for accessibility, opens the existing Settings sheet and does not become a page, selected state only while the sheet is open); landscape rail has the gear at the bottom of the rail, separated from the page items. The bar shows at most the enabled PC pages plus Settings; at 320dp with six pages plus Settings the icons must still be 48dp targets (compute in a pure function and unit test widths 320, 360, 411, 600).
+- Connection state used to live in the header. Replace it with: a small dot on the Settings icon (green connected, amber reconnecting, red offline, never colour alone: the Settings sheet About section also states it in words and names the PC), and a slim banner that slides in at the top of the content only while offline or reconnecting (does not shift page content: overlay with a scrim-free translucent surface, auto-hides when connected, tap opens Settings).
+- Any per-page header action that still exists (check Usage, Macros, System, Media, Keyboard, Touchpad) moves into the page body where it is needed or is removed if redundant; Usage keeps per-provider refresh icons.
+- Pages that padded for the header (Usage, System, Macros, Media layout plans, Keyboard, Touchpad) get their top padding re-based on the status bar inset plus 8dp; the Media layout plan and Macros grid use the extra height; update their unit tests for the new available height.
+- Edge to edge: content draws under a transparent status bar with correct inset padding, light/dark status bar icons follow the theme (all 10 palettes are dark, keep icons light).
+- Tests: tab bar item sizing function, connection indicator state mapping, any changed layout plan tests. Update `docs/smoke-test.md` where it mentions the header.
+
+Files: `ui/shell/*`, `ui/DeckHome.kt`, `ui/settings/SettingsSheet.kt` (open trigger only), pages' top padding, tests.
+
 ### Task 8: Android design pass (whole app)
 
 Apple-style rectification of the Android app. Work from this checklist and record every finding and fix in `docs/ui-review.md` under "Mobile pass, 2026-12-20".
