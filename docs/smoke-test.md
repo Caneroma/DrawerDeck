@@ -623,8 +623,7 @@ host open and a phone on the Media page.
 - [ ] With two players, the one that is playing is the active one. Select the other player on the
       phone and confirm it becomes active until it stops.
 - [ ] Volume: drag the thumbwheel on the phone, from any point of the wheel. The ridges follow the finger, a flick keeps coasting, a touch stops it, and a firm tick is felt at 0 and 100. Dragging while muted unmutes.
-- [ ] Volume (continued): the PC output volume follows. The PC output volume (Settings, System, Sound) changes to match,
-      and the level shown on the phone follows it.
+- [ ] The PC output volume (Settings, System, Sound) changes to match, and the level shown on the phone follows it.
 - [ ] Mute: the phone mute control mutes the PC output and the phone shows it. Unmute restores it.
 - [ ] Shuffle and repeat, where the player offers them, change on the PC and on the phone.
 - [ ] Close every media app. The Media page shows no active player and no error. Starting Spotify
