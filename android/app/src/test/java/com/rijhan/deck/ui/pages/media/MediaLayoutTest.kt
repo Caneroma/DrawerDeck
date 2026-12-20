@@ -64,7 +64,7 @@ class MediaLayoutTest {
     fun portraitArtworkFillsTheRemainingHeightWhenNoCapApplies() {
         // 320x568 has the least room: the artwork is whatever height the stack leaves.
         val p = plan(320f to 568f, landscape = false, multiplePlayers = true)
-        assertEquals(218f, p.artworkDp, 0.5f)
+        assertEquals(210f, p.artworkDp, 0.5f)
         assertEquals(0f, p.spareHeightDp, 0.5f)
     }
 
@@ -123,6 +123,48 @@ class MediaLayoutTest {
         assertFalse(plan(640f to 360f, landscape = true, secondary = true).volumeInline)
         assertFalse(plan(568f to 320f, landscape = true, secondary = false).volumeInline)
         assertFalse(plan(360f to 792f, landscape = false, secondary = true).volumeInline)
+    }
+
+    // ---- Volume wheel: 56 dp row, inline only with room for a 120 dp wheel ----
+
+    @Test
+    fun volumeRowIsFiftySixDpInEveryLayout() {
+        for ((size, landscape) in allCases()) {
+            for (secondary in listOf(false, true)) {
+                assertEquals(56f, plan(size, landscape, secondary).volumeRowDp, 0.01f)
+            }
+        }
+    }
+
+    @Test
+    fun inlineVolumeKeepsTheWheelAtLeastOneHundredTwentyDpWide() {
+        for ((size, landscape) in allCases()) {
+            val p = plan(size, landscape, secondary = true)
+            if (!p.volumeInline) continue
+            val contentWidth = size.first - 2f * MediaLayout.GUTTER_DP
+            val columnWidth = contentWidth - p.artworkDp - MediaLayout.LANDSCAPE_COLUMN_GAP_DP
+            val wheel = columnWidth - MediaLayout.INLINE_VOLUME_FIXED_DP
+            assertTrue("wheel $wheel at ${size.first}x${size.second}", wheel >= 120f - 0.01f)
+        }
+    }
+
+    @Test
+    fun smallLandscapeWithSkipButtonsStillFitsWithTheWheelInline() {
+        // 568x320 has too little height for a separate skip row, so the wheel shares the row.
+        val p = plan(568f to 320f, landscape = true, secondary = true)
+        assertTrue(p.volumeInline)
+        assertTrue(p.showSkipButtons)
+        assertEquals(140f, p.artworkDp, 0.01f)
+        assertTrue(p.usedHeightDp <= 320f + 0.01f)
+    }
+
+    @Test
+    fun skipButtonsAreDroppedBeforeThePageWouldScroll() {
+        // A landscape column too narrow for an inline wheel and too short for a skip row.
+        val p = plan(500f to 300f, landscape = true, secondary = true)
+        assertFalse(p.volumeInline)
+        assertFalse(p.showSkipButtons)
+        assertTrue(p.usedHeightDp <= 300f + 0.01f)
     }
 
     // ---- Player row and album ----

@@ -66,7 +66,16 @@ object MediaLayout {
     const val TOUCH_DP = 48f
     const val PLAY_DP = 72f
     const val PLAY_TABLET_DP = 80f
-    const val VOLUME_ROW_DP = 48f
+    /** The volume thumbwheel is 56 dp tall, and its row is the same height. */
+    const val VOLUME_ROW_DP = 56f
+    /** Narrowest the volume wheel may be when it shares a row with the skip buttons. */
+    const val WHEEL_MIN_DP = 120f
+    /**
+     * Width of an inline volume row without the wheel: the two skip buttons (48 dp each, 16 dp
+     * apart), the gap to the mute button, the mute button (48 dp), two 12 dp gaps, and the 48 dp
+     * percentage.
+     */
+    const val INLINE_VOLUME_FIXED_DP = 244f
     /** Previous, next, and the shuffle and repeat slots on each edge. Play is the extra item. */
     const val TRANSPORT_SLOTS = 4
     const val TRANSPORT_GAPS = 4
@@ -160,21 +169,26 @@ object MediaLayout {
         secondary: Boolean,
     ): MediaLayoutPlan {
         val gap = if (contentHeight < COMPACT_HEIGHT_DP) GAP_COMPACT_DP else GAP_DP
-        // The player row sits above the artwork in the left column.
-        val artwork = min(contentHeight - playerRow - gap, contentWidth * LANDSCAPE_ARTWORK_SHARE)
-            .coerceAtLeast(ARTWORK_MIN_DP)
-        val leftStack = playerRow + gap + artwork
-        val columnWidth = contentWidth - artwork - LANDSCAPE_COLUMN_GAP_DP
         val showAlbum = contentHeight >= ALBUM_MIN_LANDSCAPE_DP
         val info = infoHeight(showAlbum)
-        val skipRow = if (secondary) TOUCH_DP else 0f
-        // Info, scrubber, transport, optional skip row, volume.
-        val fullStack = info + SCRUBBER_DP + play + skipRow + VOLUME_ROW_DP + (if (secondary) 4 else 3) * gap
-        val inline = secondary && fullStack > contentHeight
-        val stack = if (inline) {
-            info + SCRUBBER_DP + play + TOUCH_DP + 3f * gap
-        } else {
-            fullStack
+        // Info, scrubber, transport, skip row, volume: all in separate rows.
+        val fullStack = info + SCRUBBER_DP + play + TOUCH_DP + VOLUME_ROW_DP + 4f * gap
+        val fullStackFits = fullStack <= contentHeight
+        // Skip buttons and the volume share one row only when the wheel keeps its minimum width.
+        // The artwork gives up width to make room for that, so the wheel never shrinks below it.
+        val wheelRoom = contentWidth - LANDSCAPE_COLUMN_GAP_DP - INLINE_VOLUME_FIXED_DP - WHEEL_MIN_DP
+        val inline = secondary && !fullStackFits && wheelRoom >= ARTWORK_MIN_DP
+        val artworkCap = if (inline) min(contentWidth * LANDSCAPE_ARTWORK_SHARE, wheelRoom) else contentWidth * LANDSCAPE_ARTWORK_SHARE
+        // The player row sits above the artwork in the left column.
+        val artwork = min(contentHeight - playerRow - gap, artworkCap).coerceAtLeast(ARTWORK_MIN_DP)
+        val leftStack = playerRow + gap + artwork
+        val columnWidth = contentWidth - artwork - LANDSCAPE_COLUMN_GAP_DP
+        // Without room for the skip row, the skip buttons go before the volume row is squeezed.
+        val showSkip = secondary && (inline || fullStackFits)
+        val stack = when {
+            inline -> info + SCRUBBER_DP + play + VOLUME_ROW_DP + 3f * gap
+            showSkip -> fullStack
+            else -> info + SCRUBBER_DP + play + VOLUME_ROW_DP + 3f * gap
         }
         val used = max(leftStack, stack) + 2f * VERTICAL_PAD_DP
         return MediaLayoutPlan(
@@ -190,7 +204,7 @@ object MediaLayout {
             playButtonDp = play,
             sideButtonDp = TOUCH_DP,
             transportGapDp = transportGap(columnWidth, play),
-            showSkipButtons = secondary,
+            showSkipButtons = showSkip,
             volumeInline = inline,
             volumeRowDp = VOLUME_ROW_DP,
             usedHeightDp = used,
