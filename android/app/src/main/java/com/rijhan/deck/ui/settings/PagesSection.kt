@@ -1,51 +1,67 @@
 package com.rijhan.deck.ui.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.rijhan.deck.core.pages.PageConfig
-import com.rijhan.deck.ui.components.DeckButtonTone
 import com.rijhan.deck.ui.components.DeckMicroLabel
-import com.rijhan.deck.ui.components.DeckQuietButton
+import com.rijhan.deck.ui.theme.DeckHairline
 import com.rijhan.deck.ui.theme.DeckMuted
+import com.rijhan.deck.ui.theme.DeckShapes
 import com.rijhan.deck.ui.theme.DeckSpacing
+import com.rijhan.deck.ui.theme.DeckSurfaceRaised
+import com.rijhan.deck.ui.theme.DeckText
 
 /**
- * PAGES section of the settings sheet: the reorderable page list and the reset action.
- * [pages] is the sheet's draft. Changes are reported as whole lists or visibility edits.
+ * PAGES section of the settings sheet. Read only: the PC decides which pages exist and in
+ * what order. [pages] are the pages the phone shows, in the PC's order.
  */
 @Composable
-fun PagesSection(
-    pages: List<PageConfig>,
-    haptics: Boolean,
-    onOrderChange: (List<PageConfig>) -> Unit,
-    onVisibleChange: (id: String, visible: Boolean) -> Unit,
-    onResetLayout: () -> Unit,
-) {
+fun PagesSection(pages: List<PageConfig>) {
     Column(verticalArrangement = Arrangement.spacedBy(DeckSpacing.sm)) {
         DeckMicroLabel(text = "PAGES")
         Text(
-            text = "Drag the handle to reorder. Hidden pages stay in the list.",
+            text = "Pages are set in Open Deck on your PC.",
             style = MaterialTheme.typography.bodySmall,
             color = DeckMuted,
         )
-        PageRows(
-            pages = pages,
-            haptics = haptics,
-            onOrderChange = onOrderChange,
-            onVisibleChange = onVisibleChange,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        DeckQuietButton(
-            text = "Reset layout",
-            onClick = onResetLayout,
-            tone = DeckButtonTone.Neutral,
-            compact = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(DeckShapes.inset)
+                .background(DeckSurfaceRaised),
+        ) {
+            pages.forEachIndexed { index, page ->
+                if (index > 0) HorizontalDivider(color = DeckHairline, thickness = 1.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .padding(horizontal = DeckSpacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = page.title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = DeckText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
     }
 }

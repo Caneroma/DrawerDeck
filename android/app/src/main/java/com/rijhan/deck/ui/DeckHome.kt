@@ -33,8 +33,8 @@ import com.rijhan.deck.DeckApplication
 import com.rijhan.deck.core.control.DeckController
 import com.rijhan.deck.core.control.DeckState
 import com.rijhan.deck.core.control.pairedFailureMessage
-import com.rijhan.deck.core.pages.PageConfig
 import com.rijhan.deck.core.pages.PageConfigOps
+import com.rijhan.deck.core.pages.PageLayout
 import com.rijhan.deck.core.pages.PageType
 import com.rijhan.deck.core.settings.InputSettings
 import com.rijhan.deck.proto.Stream
@@ -81,20 +81,12 @@ fun DeckHomeScreen(
     modifier: Modifier = Modifier,
 ) {
     val app = LocalContext.current.applicationContext as DeckApplication
-    // Keep null until the page store emits its first real value so a restored
-    // settings sheet never initializes from default pages and overwrites the
-    // persisted layout.
-    val storedPages by app.pageStore.pages.collectAsStateWithLifecycle(
-        initialValue = null,
-    )
-    val pages = storedPages ?: PageConfigOps.defaults()
+    // The PC decides the pages. Until a layout is known, the cached one or the defaults are shown.
+    val pages = PageLayout.resolve(state.hostConfig, state.cachedHostConfig, PageConfigOps.defaults())
     val settings by app.settingsStore.settings.collectAsStateWithLifecycle(
         initialValue = InputSettings(),
     )
     val scope = rememberCoroutineScope()
-    val savePages: (List<PageConfig>) -> Unit = { updated ->
-        scope.launch { app.pageStore.save(updated) }
-    }
     val saveSettings: (InputSettings) -> Unit = { updated ->
         scope.launch { app.settingsStore.save(updated) }
     }
@@ -109,7 +101,6 @@ fun DeckHomeScreen(
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
     var showForgetDialog by rememberSaveable { mutableStateOf(false) }
 
-    val visiblePages = PageConfigOps.visible(pages)
     val activePage = PageConfigOps.selectedOrDefault(pages, selectedPageId)
     val pageAction: (@Composable () -> Unit)? = when (activePage?.type) {
         PageType.USAGE -> {
@@ -146,7 +137,7 @@ fun DeckHomeScreen(
             title = headerTitle(activePage),
             connection = state.connection,
             rttMs = state.rttMs,
-            tabs = visiblePages,
+            tabs = pages,
             selectedId = activePage?.id,
             onSelect = { page -> selectedPageId = page.id },
             onOpenSettings = { showSettingsSheet = true },
@@ -264,13 +255,11 @@ fun DeckHomeScreen(
         }
     }
 
-    val persistedPages = storedPages
-    if (showSettingsSheet && persistedPages != null) {
+    if (showSettingsSheet) {
         SettingsSheet(
-            pages = persistedPages,
+            pages = pages,
             hostName = state.pairedHost?.hostName?.takeIf { it.isNotBlank() } ?: "PC",
             connection = state.connection,
-            onPagesChange = savePages,
             onDismiss = { showSettingsSheet = false },
             onForgetHost = {
                 showSettingsSheet = false

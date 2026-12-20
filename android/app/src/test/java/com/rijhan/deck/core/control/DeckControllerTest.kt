@@ -4,10 +4,12 @@ import com.rijhan.deck.core.net.ConnectionEvent
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.core.net.PairedHost
 import com.rijhan.deck.core.net.PairingPayload
+import com.rijhan.deck.core.pages.HostLayoutCache
 import com.rijhan.deck.core.storage.PairedHostStore
 import com.google.protobuf.ByteString
 import com.rijhan.deck.proto.Envelope
 import com.rijhan.deck.proto.Event
+import com.rijhan.deck.proto.HostConfig
 import com.rijhan.deck.proto.InputEvent
 import com.rijhan.deck.proto.Macro
 import com.rijhan.deck.proto.MacroList
@@ -16,6 +18,7 @@ import com.rijhan.deck.proto.MediaArtwork
 import com.rijhan.deck.proto.MediaControlRequest
 import com.rijhan.deck.proto.MediaPlayer
 import com.rijhan.deck.proto.MediaSnapshot
+import com.rijhan.deck.proto.PageConfig as PcPage
 import com.rijhan.deck.proto.PlaybackState
 import com.rijhan.deck.proto.PointerMove
 import com.rijhan.deck.proto.ProtocolError
@@ -110,6 +113,16 @@ class DeckControllerTest {
         }
     }
 
+    private class FakeLayoutCache(initial: Map<String, HostConfig> = emptyMap()) : HostLayoutCache {
+        val layouts = initial.toMutableMap()
+
+        override suspend fun load(hostId: String): HostConfig? = layouts[hostId]
+
+        override suspend fun save(hostId: String, layout: HostConfig) {
+            layouts[hostId] = layout
+        }
+    }
+
     private val fingerprint = "ab".repeat(32)
     private val token = "cd".repeat(32)
 
@@ -152,6 +165,7 @@ class DeckControllerTest {
         now: () -> Long = { 1_000L },
         deviceName: String = "Test Phone",
         locator: FakeHostLocator = FakeHostLocator(),
+        layoutCache: HostLayoutCache = HostLayoutCache.None,
     ): DeckController = DeckController(
         transport = transport,
         store = store,
@@ -159,6 +173,7 @@ class DeckControllerTest {
         scope = newControllerScope(),
         deviceName = deviceName,
         nowMs = now,
+        layoutCache = layoutCache,
     )
 
     private fun subscribeNotices(controller: DeckController): MutableList<String> {
@@ -272,8 +287,10 @@ class DeckControllerTest {
         controller.watch(setOf(Stream.STREAM_USAGE))
         advanceUntilIdle()
 
-        assertEquals(1, requests(transport).size)
-        assertEquals(Stream.STREAM_USAGE, requests(transport).single().watch.stream)
+        assertEquals(
+            listOf(Stream.STREAM_CONFIG, Stream.STREAM_USAGE),
+            requests(transport).map { it.watch.stream },
+        )
     }
 
     @Test
@@ -378,15 +395,15 @@ class DeckControllerTest {
 
         val sentRequests = requests(transport)
         assertEquals(
-            listOf(Stream.STREAM_USAGE, Stream.STREAM_SYSTEM),
+            listOf(Stream.STREAM_USAGE, Stream.STREAM_SYSTEM, Stream.STREAM_CONFIG),
             sentRequests.map { it.watch.stream },
         )
-        assertEquals(listOf(1L, 2L), sentRequests.map { it.id })
+        assertEquals(listOf(1L, 2L, 3L), sentRequests.map { it.id })
         assertTrue(transport.sent.all { it.protocolVersion == 1 })
     }
 
     @Test
-    fun readyWithNoDesiredStreamsSendsNothing() = runTest {
+    fun readyWithNoDesiredStreamsWatchesOnlyTheConfigStream() = runTest {
         val transport = FakeTransport()
         val controller = newController(transport)
         controller.start()
@@ -395,7 +412,7 @@ class DeckControllerTest {
         transport.setState(ConnectionState.Ready())
         advanceUntilIdle()
 
-        assertTrue(transport.sent.isEmpty())
+        assertEquals(listOf(Stream.STREAM_CONFIG), requests(transport).map { it.watch.stream })
     }
 
     @Test
@@ -406,6 +423,7 @@ class DeckControllerTest {
         advanceUntilIdle()
         transport.setState(ConnectionState.Ready())
         advanceUntilIdle()
+        transport.sent.clear()
 
         controller.watch(setOf(Stream.STREAM_USAGE, Stream.STREAM_SYSTEM))
         advanceUntilIdle()
@@ -421,7 +439,7 @@ class DeckControllerTest {
         assertEquals(Stream.STREAM_USAGE, sentRequests[0].unwatch.stream)
         assertTrue(sentRequests[1].hasWatch())
         assertEquals(Stream.STREAM_MACROS, sentRequests[1].watch.stream)
-        assertEquals(listOf(3L, 4L), sentRequests.map { it.id })
+        assertEquals(listOf(4L, 5L), sentRequests.map { it.id })
 
         // Calling watch with the same set again is a no-op.
         transport.sent.clear()
@@ -447,10 +465,10 @@ class DeckControllerTest {
 
         val sentRequests = requests(transport)
         assertEquals(
-            listOf(Stream.STREAM_SYSTEM, Stream.STREAM_MACROS),
+            listOf(Stream.STREAM_SYSTEM, Stream.STREAM_MACROS, Stream.STREAM_CONFIG),
             sentRequests.map { it.watch.stream },
         )
-        assertEquals(listOf(1L, 2L), sentRequests.map { it.id })
+        assertEquals(listOf(1L, 2L, 3L), sentRequests.map { it.id })
     }
 
     @Test
@@ -461,6 +479,7 @@ class DeckControllerTest {
         advanceUntilIdle()
         transport.setState(ConnectionState.Ready())
         advanceUntilIdle()
+        transport.sent.clear()
         controller.watch(setOf(Stream.STREAM_USAGE))
         advanceUntilIdle()
         assertEquals(1, transport.sent.size)
@@ -478,8 +497,7 @@ class DeckControllerTest {
         advanceUntilIdle()
 
         val sentRequests = requests(transport)
-        assertEquals(1, sentRequests.size)
-        assertEquals(Stream.STREAM_USAGE, sentRequests.single().watch.stream)
+        assertEquals(listOf(Stream.STREAM_USAGE, Stream.STREAM_CONFIG), sentRequests.map { it.watch.stream })
     }
 
     @Test
@@ -490,6 +508,7 @@ class DeckControllerTest {
         advanceUntilIdle()
         transport.setState(ConnectionState.Ready())
         advanceUntilIdle()
+        transport.sent.clear()
 
         controller.watch(
             setOf(
@@ -513,6 +532,7 @@ class DeckControllerTest {
         advanceUntilIdle()
         transport.setState(ConnectionState.Ready())
         advanceUntilIdle()
+        transport.sent.clear()
 
         transport.sendResult = { false }
         controller.watch(setOf(Stream.STREAM_USAGE))
@@ -526,8 +546,8 @@ class DeckControllerTest {
         val sentRequests = requests(transport)
         assertEquals(1, sentRequests.size)
         assertEquals(Stream.STREAM_USAGE, sentRequests.single().watch.stream)
-        // The failed attempt consumed id 1; the retry gets the next id.
-        assertEquals(2L, sentRequests.single().id)
+        // The config watch took id 1 at Ready and the failed attempt took id 2; the retry gets id 3.
+        assertEquals(3L, sentRequests.single().id)
     }
 
     @Test
@@ -545,10 +565,10 @@ class DeckControllerTest {
 
         val sentRequests = requests(transport)
         assertEquals(
-            listOf(Stream.STREAM_USAGE, Stream.STREAM_SYSTEM),
+            listOf(Stream.STREAM_USAGE, Stream.STREAM_SYSTEM, Stream.STREAM_CONFIG),
             sentRequests.map { it.watch.stream },
         )
-        assertEquals(listOf(1L, 2L), sentRequests.map { it.id })
+        assertEquals(listOf(1L, 2L, 3L), sentRequests.map { it.id })
     }
 
     @Test
@@ -615,6 +635,7 @@ class DeckControllerTest {
         runCurrent()
         transport.setState(ConnectionState.Ready())
         advanceUntilIdle()
+        transport.sent.clear()
 
         controller.runMacro("open_terminal", confirmAcknowledged = true)
         advanceUntilIdle()
@@ -669,6 +690,7 @@ class DeckControllerTest {
         runCurrent()
         transport.setState(ConnectionState.Ready())
         advanceUntilIdle()
+        transport.sent.clear()
 
         controller.refreshUsage()
         controller.refreshUsage("claude")
@@ -678,7 +700,7 @@ class DeckControllerTest {
         assertEquals(2, sentRequests.size)
         assertEquals("", sentRequests[0].refreshUsage.providerId)
         assertEquals("claude", sentRequests[1].refreshUsage.providerId)
-        assertEquals(listOf(1L, 2L), sentRequests.map { it.id })
+        assertEquals(listOf(2L, 3L), sentRequests.map { it.id })
 
         val errorEnvelope = responseEnvelope(
             id = sentRequests[0].id,
@@ -749,6 +771,7 @@ class DeckControllerTest {
         runCurrent()
         transport.setState(ConnectionState.Ready())
         advanceUntilIdle()
+        transport.sent.clear()
 
         controller.refreshUsage("claude")
         advanceUntilIdle()
@@ -778,6 +801,7 @@ class DeckControllerTest {
         runCurrent()
         transport.setState(ConnectionState.Ready())
         advanceUntilIdle()
+        transport.sent.clear()
 
         controller.refreshUsage("opencode")
         advanceUntilIdle()
@@ -805,6 +829,7 @@ class DeckControllerTest {
         advanceUntilIdle()
         transport.setState(ConnectionState.Ready())
         advanceUntilIdle()
+        transport.sent.clear()
 
         controller.refreshUsageProviders(listOf("claude", "antigravity"))
         controller.refreshUsageProviders(emptyList())
@@ -847,13 +872,14 @@ class DeckControllerTest {
         advanceUntilIdle()
         transport.setState(ConnectionState.Ready())
         advanceUntilIdle()
+        transport.sent.clear()
 
         controller.ping()
         advanceUntilIdle()
         val firstPing = requests(transport).single()
         assertTrue(firstPing.hasPing())
         assertEquals(1_000L, firstPing.ping.clientTimeMs)
-        assertEquals(1L, firstPing.id)
+        assertEquals(2L, firstPing.id)
 
         now = 1_042L
         emitEnvelope(
@@ -875,7 +901,7 @@ class DeckControllerTest {
         controller.ping()
         advanceUntilIdle()
         val secondPing = requests(transport).last()
-        assertEquals(2L, secondPing.id)
+        assertEquals(3L, secondPing.id)
         now = 1_900L
         emitEnvelope(
             transport,
@@ -900,6 +926,7 @@ class DeckControllerTest {
         advanceUntilIdle()
         transport.setState(ConnectionState.Ready())
         advanceUntilIdle()
+        transport.sent.clear()
 
         transport.emit(ConnectionEvent.Authenticated(host()))
         advanceUntilIdle()
@@ -909,7 +936,7 @@ class DeckControllerTest {
         assertEquals(1, sentRequests.size)
         assertTrue(sentRequests.single().hasPing())
         assertEquals(5_000L, sentRequests.single().ping.clientTimeMs)
-        assertEquals(1L, sentRequests.single().id)
+        assertEquals(2L, sentRequests.single().id)
     }
 
     @Test
@@ -929,6 +956,7 @@ class DeckControllerTest {
 
         transport.setState(ConnectionState.Ready())
         advanceUntilIdle()
+        transport.sent.clear()
         controller.sendInput(input)
         advanceUntilIdle()
 
@@ -947,6 +975,7 @@ class DeckControllerTest {
         advanceUntilIdle()
         transport.setState(ConnectionState.Ready())
         advanceUntilIdle()
+        transport.sent.clear()
 
         controller.watch(setOf(Stream.STREAM_USAGE))
         controller.refreshUsage()
@@ -957,7 +986,7 @@ class DeckControllerTest {
         advanceUntilIdle()
 
         val sentRequests = requests(transport)
-        assertEquals(listOf(1L, 2L, 3L, 4L, 5L, 6L), sentRequests.map { it.id })
+        assertEquals(listOf(2L, 3L, 4L, 5L, 6L, 7L), sentRequests.map { it.id })
         assertEquals(Stream.STREAM_USAGE, sentRequests[0].watch.stream)
         assertTrue(sentRequests[1].hasRefreshUsage())
         assertEquals("m1", sentRequests[2].runMacro.macroId)
@@ -996,6 +1025,7 @@ class DeckControllerTest {
 
         transport.setState(ConnectionState.Ready())
         advanceUntilIdle()
+        transport.sent.clear()
         transport.sendResult = { false }
         controller.refreshUsage()
         controller.runMacro("m1", confirmAcknowledged = false)
@@ -1060,6 +1090,7 @@ class DeckControllerTest {
 
         transport.setState(ConnectionState.Ready())
         advanceUntilIdle()
+        transport.sent.clear()
         transport.sendResult = { false }
         controller.ping()
         advanceUntilIdle()
@@ -1069,13 +1100,13 @@ class DeckControllerTest {
         )
         assertTrue(transport.sent.isEmpty())
 
-        // The failed attempt consumed id 1 without creating a pending entry;
-        // a late response for it is ignored.
+        // The config watch took id 1 and the failed attempt took id 2. The failed attempt
+        // left no pending entry, so a late response for it is ignored.
         transport.sendResult = { true }
         emitEnvelope(
             transport,
             responseEnvelope(
-                id = 1L,
+                id = 2L,
                 ok = false,
                 errorCode = "INTERNAL",
                 errorMessage = "stale",
@@ -1089,7 +1120,7 @@ class DeckControllerTest {
         controller.ping()
         advanceUntilIdle()
         val sentRequest = requests(transport).single()
-        assertEquals(2L, sentRequest.id)
+        assertEquals(3L, sentRequest.id)
         assertTrue(sentRequest.hasPing())
         assertEquals(1_000L, sentRequest.ping.clientTimeMs)
 
@@ -1158,6 +1189,162 @@ class DeckControllerTest {
     }
 
     // ---- Media ----
+
+    // ---- PC page layout (STREAM_CONFIG) ----
+
+    private fun hostConfig(revision: Long, vararg pages: Pair<String, Boolean>): HostConfig {
+        val builder = HostConfig.newBuilder().setRevision(revision)
+        pages.forEach { (id, enabled) ->
+            builder.addPages(PcPage.newBuilder().setId(id).setEnabled(enabled).build())
+        }
+        return builder.build()
+    }
+
+    private fun configEvent(config: HostConfig): Event = Event.newBuilder().setHostConfig(config).build()
+
+    @Test
+    fun readyWatchesTheConfigStreamWhileNoPageIsOpen() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport)
+        controller.start()
+        advanceUntilIdle()
+
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+
+        assertEquals(listOf(Stream.STREAM_CONFIG), requests(transport).map { it.watch.stream })
+    }
+
+    @Test
+    fun pageWatchesAreAddedAndRemovedAroundAlwaysOnConfig() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport)
+        controller.start()
+        advanceUntilIdle()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+
+        controller.watch(setOf(Stream.STREAM_USAGE))
+        advanceUntilIdle()
+        assertEquals(
+            listOf(Stream.STREAM_CONFIG, Stream.STREAM_USAGE),
+            requests(transport).map { it.watch.stream },
+        )
+
+        controller.watch(emptySet())
+        advanceUntilIdle()
+        assertEquals(Stream.STREAM_USAGE, requests(transport).last().unwatch.stream)
+        assertTrue(requests(transport).none { it.hasUnwatch() && it.unwatch.stream == Stream.STREAM_CONFIG })
+    }
+
+    @Test
+    fun hostConfigIsLiveCachedAndSavedPerPairedPc() = runTest {
+        val transport = FakeTransport()
+        val layouts = FakeLayoutCache()
+        val controller = newController(transport, FakeStore(initial = host()), layoutCache = layouts)
+        controller.start()
+        advanceUntilIdle()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+
+        val config = hostConfig(1L, "media" to true, "usage" to false)
+        emitEvent(transport, configEvent(config))
+        advanceUntilIdle()
+
+        assertEquals(config, controller.state.value.hostConfig)
+        assertEquals(config, controller.state.value.cachedHostConfig)
+        assertEquals(config, layouts.layouts["host-1"])
+    }
+
+    @Test
+    fun olderRevisionDoesNotReplaceANewerLayout() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport, FakeStore(initial = host()))
+        controller.start()
+        advanceUntilIdle()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+
+        val newer = hostConfig(3L, "system" to true)
+        emitEvent(transport, configEvent(newer))
+        emitEvent(transport, configEvent(hostConfig(2L, "usage" to true)))
+        advanceUntilIdle()
+
+        assertEquals(newer, controller.state.value.hostConfig)
+        assertEquals(newer, controller.state.value.cachedHostConfig)
+    }
+
+    @Test
+    fun disconnectClearsTheLiveLayoutAndKeepsTheCachedOne() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport, FakeStore(initial = host()))
+        controller.start()
+        advanceUntilIdle()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+        val config = hostConfig(1L, "keyboard" to true)
+        emitEvent(transport, configEvent(config))
+        advanceUntilIdle()
+
+        transport.setState(ConnectionState.Disconnected)
+        advanceUntilIdle()
+
+        assertNull(controller.state.value.hostConfig)
+        assertEquals(config, controller.state.value.cachedHostConfig)
+    }
+
+    @Test
+    fun storedHostStartsWithTheCachedLayoutBeforeAnyLiveOne() = runTest {
+        val cached = hostConfig(4L, "keyboard" to true, "touchpad" to false)
+        val transport = FakeTransport()
+        val controller = newController(
+            transport,
+            FakeStore(initial = host()),
+            layoutCache = FakeLayoutCache(mapOf("host-1" to cached)),
+        )
+        controller.start()
+        advanceUntilIdle()
+
+        assertEquals(cached, controller.state.value.cachedHostConfig)
+        assertNull(controller.state.value.hostConfig)
+    }
+
+    @Test
+    fun noLayoutWithinThreeSecondsOfReadyMarksTheSessionAsDefaults() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport, FakeStore(initial = host()))
+        controller.start()
+        advanceUntilIdle()
+
+        transport.setState(ConnectionState.Ready())
+        runCurrent()
+        advanceTimeBy(2_999L)
+        assertNull(controller.state.value.hostConfig)
+
+        advanceTimeBy(1L)
+        runCurrent()
+        val fallback = controller.state.value.hostConfig
+        assertNotNull(fallback)
+        assertEquals(0, fallback!!.pagesCount)
+    }
+
+    @Test
+    fun layoutArrivingInTimeCancelsTheFallback() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport, FakeStore(initial = host()))
+        controller.start()
+        advanceUntilIdle()
+
+        transport.setState(ConnectionState.Ready())
+        runCurrent()
+        advanceTimeBy(1_000L)
+        val config = hostConfig(1L, "system" to true)
+        emitEvent(transport, configEvent(config))
+        advanceTimeBy(10_000L)
+        advanceUntilIdle()
+
+        assertEquals(config, controller.state.value.hostConfig)
+    }
 
     private fun mediaSnapshot(
         title: String,

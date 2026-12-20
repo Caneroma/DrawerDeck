@@ -1,6 +1,13 @@
 package com.rijhan.deck.ui.shell
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
@@ -18,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -63,6 +71,7 @@ import com.rijhan.deck.ui.layout.rememberDeckLayout
 import com.rijhan.deck.ui.layout.tabScrollTarget
 import com.rijhan.deck.ui.layout.TAB_SCROLL_WIDTH_DP
 import com.rijhan.deck.ui.layout.tabsFitEqualWeight
+import com.rijhan.deck.ui.pages.macros.rememberMacroReduceMotion
 import com.rijhan.deck.ui.theme.DeckHairline
 import com.rijhan.deck.ui.theme.DeckMono
 import com.rijhan.deck.ui.theme.DeckMonoSmall
@@ -292,6 +301,8 @@ private fun DeckTabBar(
 ) {
     val density = LocalDensity.current
     val scrollState = rememberScrollState()
+    val reduceMotion = rememberMacroReduceMotion()
+    val slots = rememberTabSlots(tabs, reduceMotion)
     Column(modifier = Modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
@@ -305,10 +316,10 @@ private fun DeckTabBar(
                 .background(DeckSurface),
         ) {
             val availableDp = maxWidth.value.toInt()
-            val fits = tabsFitEqualWeight(tabs.size, availableDp)
+            val fits = tabsFitEqualWeight(slots.size, availableDp)
             val availablePx = with(density) { maxWidth.roundToPx() }
             val scrollTabPx = with(density) { TAB_SCROLL_WIDTH_DP.dp.roundToPx() }
-            val selectedIndex = tabs.indexOfFirst { it.id == selectedId }
+            val selectedIndex = slots.indexOfFirst { it.page.id == selectedId }
             LaunchedEffect(selectedIndex, fits, availablePx) {
                 if (!fits && selectedIndex >= 0) {
                     scrollState.scrollTo(
@@ -316,7 +327,7 @@ private fun DeckTabBar(
                             tabStartPx = selectedIndex * scrollTabPx,
                             tabWidthPx = scrollTabPx,
                             viewportPx = availablePx,
-                            contentPx = tabs.size * scrollTabPx,
+                            contentPx = slots.size * scrollTabPx,
                         ),
                     )
                 }
@@ -327,20 +338,42 @@ private fun DeckTabBar(
                     .height(TabBarHeight)
                     .then(if (fits) Modifier else Modifier.horizontalScroll(scrollState)),
             ) {
-                tabs.forEach { page ->
-                    DeckTab(
-                        page = page,
-                        selected = page.id == selectedId,
+                slots.forEach { slot ->
+                    DeckTabSlot(
+                        slot = slot,
+                        selected = slot.page.id == selectedId,
                         onSelect = onSelect,
-                        modifier = if (fits) {
-                            Modifier.weight(1f)
-                        } else {
-                            Modifier.width(TAB_SCROLL_WIDTH_DP.dp)
-                        },
+                        fits = fits,
+                        reduceMotion = reduceMotion,
                     )
                 }
             }
         }
+    }
+}
+
+/** One tab that fades and resizes in or out when the PC adds or removes its page. */
+@Composable
+private fun RowScope.DeckTabSlot(
+    slot: TabSlot,
+    selected: Boolean,
+    onSelect: (PageConfig) -> Unit,
+    fits: Boolean,
+    reduceMotion: Boolean,
+) {
+    AnimatedVisibility(
+        visible = slot.present,
+        modifier = if (fits) Modifier.weight(1f) else Modifier.width(TAB_SCROLL_WIDTH_DP.dp),
+        enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(TAB_EXIT_MS)) + expandHorizontally(),
+        exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(TAB_EXIT_MS)) + shrinkHorizontally(),
+        label = "tabPresence",
+    ) {
+        DeckTab(
+            page = slot.page,
+            selected = selected,
+            onSelect = onSelect,
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }
 

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -36,7 +35,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.core.pages.PageConfig
-import com.rijhan.deck.core.pages.PageConfigOps
 import com.rijhan.deck.core.settings.InputSettings
 import com.rijhan.deck.ui.components.DeckButtonTone
 import com.rijhan.deck.ui.components.DeckMicroLabel
@@ -50,16 +48,15 @@ import com.rijhan.deck.ui.theme.DeckSheetScrim
 import com.rijhan.deck.ui.theme.DeckShapes
 import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckSurface
-import com.rijhan.deck.ui.theme.DeckSurfaceRaised
 import com.rijhan.deck.ui.theme.DeckText
 
 /** Settings sheets are capped at this width so landscape phones keep a readable column. */
 private val SheetMaxWidth = 560.dp
 
 /**
- * The one settings sheet. Sections, top to bottom: PAGES, CONTROLS, APPEARANCE,
- * THIS PC, then the footer. [pages] and [settings] are the drafts this
- * sheet edits; each change is reported immediately through the commit callbacks.
+ * The one settings sheet. Sections, top to bottom: PAGES (read only, set on the PC), CONTROLS,
+ * APPEARANCE, THIS PC, then the footer. [settings] is the draft this sheet edits; each change is
+ * reported immediately through [onSettingsChange].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,23 +64,15 @@ fun SettingsSheet(
     pages: List<PageConfig>,
     hostName: String,
     connection: ConnectionState,
-    onPagesChange: (List<PageConfig>) -> Unit,
     onDismiss: () -> Unit,
     onForgetHost: () -> Unit,
     settings: InputSettings = InputSettings(),
     onSettingsChange: (InputSettings) -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    // Local draft makes rapid reorder/toggle actions immediate. It is not
-    // re-keyed on incoming flow updates while the sheet is open, so async
-    // DataStore writes cannot overwrite newer edits with stale state.
-    var draft by remember { mutableStateOf(pages) }
-    val commit: (List<PageConfig>) -> Unit = { updated ->
-        if (updated != draft) {
-            draft = updated
-            onPagesChange(updated)
-        }
-    }
+    // Local draft makes rapid toggles immediate. It is not re-keyed on incoming
+    // flow updates while the sheet is open, so async DataStore writes cannot
+    // overwrite newer edits with stale state.
     var settingsDraft by remember { mutableStateOf(settings) }
     val commitSettings: (InputSettings) -> Unit = { updated ->
         if (updated != settingsDraft) {
@@ -91,7 +80,6 @@ fun SettingsSheet(
             onSettingsChange(updated)
         }
     }
-    var showResetConfirm by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -143,15 +131,7 @@ fun SettingsSheet(
                     )
                 }
 
-                PagesSection(
-                    pages = draft,
-                    haptics = settingsDraft.haptics,
-                    onOrderChange = commit,
-                    onVisibleChange = { id, visible ->
-                        commit(PageConfigOps.setVisible(draft, id, visible))
-                    },
-                    onResetLayout = { showResetConfirm = true },
-                )
+                PagesSection(pages = pages)
 
                 ControlsSection(
                     settings = settingsDraft,
@@ -173,48 +153,6 @@ fun SettingsSheet(
                 Spacer(modifier = Modifier.height(DeckSpacing.lg))
             }
         }
-    }
-
-    if (showResetConfirm) {
-        AlertDialog(
-            onDismissRequest = { showResetConfirm = false },
-            shape = DeckShapes.dialog,
-            containerColor = DeckSurfaceRaised,
-            tonalElevation = 0.dp,
-            titleContentColor = DeckText,
-            textContentColor = DeckMuted,
-            title = {
-                Text(
-                    text = "Reset layout?",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = DeckText,
-                )
-            },
-            text = {
-                Text(
-                    text = "Restore the default page order and visibility?",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = DeckMuted,
-                )
-            },
-            confirmButton = {
-                DeckQuietButton(
-                    text = "Reset",
-                    onClick = {
-                        commit(PageConfigOps.defaults())
-                        showResetConfirm = false
-                    },
-                    tone = DeckButtonTone.Danger,
-                )
-            },
-            dismissButton = {
-                DeckQuietButton(
-                    text = "Cancel",
-                    onClick = { showResetConfirm = false },
-                    compact = true,
-                )
-            },
-        )
     }
 }
 

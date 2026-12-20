@@ -2,6 +2,7 @@ package com.rijhan.deck.core.control
 
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.core.net.PairedHost
+import com.rijhan.deck.proto.HostConfig
 import com.rijhan.deck.proto.MacroList
 import com.rijhan.deck.proto.MediaSnapshot
 import com.rijhan.deck.proto.SystemSnapshot
@@ -18,6 +19,13 @@ data class DeckState(
     val usage: UsageSnapshot? = null,
     val system: SystemSnapshot? = null,
     val macros: MacroList? = null,
+    /**
+     * The PC's page layout from the live session. Null until it arrives, and again while
+     * disconnected. An empty layout means the PC sent none, so the phone shows the defaults.
+     */
+    val hostConfig: HostConfig? = null,
+    /** The last layout this PC sent, kept on the phone. The tabs use it while offline. */
+    val cachedHostConfig: HostConfig? = null,
     val media: MediaSnapshot? = null,
     /** Local clock (epoch ms) when [media] arrived. Position estimates extrapolate from here, never from the PC clock. */
     val mediaReceivedAtMs: Long = 0L,

@@ -14,13 +14,12 @@ enum class PageType {
 }
 
 /**
- * One tab in the phone's layout. Layout is local to this phone and persisted
- * as JSON in DataStore.
+ * One tab in the phone's layout. The PC decides which pages exist and their
+ * order; see [PageLayout].
  */
 @Serializable
 data class PageConfig(
     val id: String,
     val type: PageType,
     val title: String,
-    val visible: Boolean = true,
 )

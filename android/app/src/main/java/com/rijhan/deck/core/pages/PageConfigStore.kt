@@ -3,72 +3,47 @@ package com.rijhan.deck.core.pages
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.rijhan.deck.proto.HostConfig
 import java.io.IOException
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import java.util.Base64
+import kotlinx.coroutines.flow.first
 
 // File-private extension so the DataStore name never clashes with the pairing store.
 private val Context.deckPagesDataStore: DataStore<Preferences> by
     preferencesDataStore(name = "deck_pages")
 
-private val PAGE_CONFIG_JSON_KEY = stringPreferencesKey("page_config_json")
-
-/** Set once the Media page migration has run, or once the user has saved a layout. */
-private val MEDIA_PAGE_ADDED_KEY = booleanPreferencesKey("media_page_added")
-
-/** Persists the per-phone page layout as a JSON list in DataStore Preferences. */
-class PageConfigStore(context: Context) {
+/**
+ * Stores the last page layout of each paired PC, keyed by host id, as the protobuf bytes in
+ * base64. The PC is the owner of the layout; this copy only serves the tabs before a live
+ * layout arrives and while offline.
+ */
+class PageConfigStore(context: Context) : HostLayoutCache {
     private val appContext = context.applicationContext
 
-    /**
-     * The layout as the UI should see it. The Media page migration is applied in memory
-     * here too, so the first emission already has the page and nothing flickers.
-     */
-    val pages: Flow<List<PageConfig>> = appContext.deckPagesDataStore.data
-        .catch { error ->
-            if (error is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw error
-            }
+    override suspend fun load(hostId: String): HostConfig? {
+        val preferences = try {
+            appContext.deckPagesDataStore.data.first()
+        } catch (_: IOException) {
+            return null
         }
-        .map { preferences ->
-            PageConfigOps.migrateMediaPage(
-                pages = PageConfigOps.decode(preferences[PAGE_CONFIG_JSON_KEY]),
-                alreadyMigrated = preferences[MEDIA_PAGE_ADDED_KEY] == true,
-            ).pages
-        }
-        .distinctUntilChanged()
+        return preferences[layoutKey(hostId)]?.let(::decode)
+    }
 
-    /**
-     * Writes the Media page migration once, so the stored layout and the flag are final
-     * and a later hide or removal is never overridden. Safe to call on every start.
-     */
-    suspend fun migrateMediaPageOnce() {
+    override suspend fun save(hostId: String, layout: HostConfig) {
+        val encoded = Base64.getEncoder().encodeToString(layout.toByteArray())
         appContext.deckPagesDataStore.edit { preferences ->
-            if (preferences[MEDIA_PAGE_ADDED_KEY] == true) return@edit
-            val migration = PageConfigOps.migrateMediaPage(
-                pages = PageConfigOps.decode(preferences[PAGE_CONFIG_JSON_KEY]),
-                alreadyMigrated = false,
-            )
-            preferences[PAGE_CONFIG_JSON_KEY] = PageConfigOps.encode(migration.pages)
-            preferences[MEDIA_PAGE_ADDED_KEY] = migration.migrated
+            preferences[layoutKey(hostId)] = encoded
         }
     }
 
-    suspend fun save(pages: List<PageConfig>) {
-        val encoded = PageConfigOps.encode(pages)
-        appContext.deckPagesDataStore.edit { preferences ->
-            preferences[PAGE_CONFIG_JSON_KEY] = encoded
-            // A saved layout is the user's explicit choice, so the migration must not touch it.
-            preferences[MEDIA_PAGE_ADDED_KEY] = true
-        }
+    private fun layoutKey(hostId: String) = stringPreferencesKey("pc_layout_$hostId")
+
+    private fun decode(raw: String): HostConfig? = try {
+        HostConfig.parseFrom(Base64.getDecoder().decode(raw))
+    } catch (_: Exception) {
+        null
     }
 }

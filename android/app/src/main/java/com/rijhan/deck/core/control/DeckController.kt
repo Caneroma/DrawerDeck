@@ -6,9 +6,11 @@ import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.core.net.HostLocator
 import com.rijhan.deck.core.net.PairedHost
 import com.rijhan.deck.core.net.PairingPayload
+import com.rijhan.deck.core.pages.HostLayoutCache
 import com.rijhan.deck.core.storage.PairedHostStore
 import com.rijhan.deck.proto.Envelope
 import com.rijhan.deck.proto.GetMediaArtworkRequest
+import com.rijhan.deck.proto.HostConfig
 import com.rijhan.deck.proto.InputEvent
 import com.rijhan.deck.proto.MediaControlRequest
 import com.rijhan.deck.proto.PingRequest
@@ -48,6 +50,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * controller synchronously; it publishes states/events through its flows,
  * which are collected on [scope].
  *
+ * The PC's page layout is watched on every Ready session, whatever page is open.
+ *
  * Pure JVM: no Android imports. Tests inject a fake transport/store, a test
  * dispatcher scope, and a deterministic clock.
  */
@@ -58,6 +62,7 @@ class DeckController(
     private val scope: CoroutineScope,
     private val deviceName: String = "Android phone",
     private val nowMs: () -> Long = System::currentTimeMillis,
+    private val layoutCache: HostLayoutCache = HostLayoutCache.None,
 ) {
     private enum class PendingKind { REFRESH_USAGE, RUN_MACRO, PING, MEDIA_CONTROL, MEDIA_ARTWORK }
 
@@ -93,6 +98,9 @@ class DeckController(
     private var discoveryJob: Job? = null
     private var desiredStreams: Set<Stream> = emptySet()
     private var subscribedStreams: Set<Stream> = emptySet()
+
+    /** Fires once per Ready session; if no layout arrived by then, the phone shows the defaults. */
+    private var configFallbackJob: Job? = null
 
     // True once the current Ready session's subscription bookkeeping has been
     // established. Prevents watch() and the state collector from both sending
@@ -173,13 +181,13 @@ class DeckController(
                 resubscribeOnReadyLocked()
                 return
             }
-            val toUnwatch = (subscribedStreams - desiredStreams).sortedBy { it.number }
+            val toUnwatch = (subscribedStreams - effectiveStreams()).sortedBy { it.number }
             for (stream in toUnwatch) {
                 if (sendWatchLocked(stream, watch = false)) {
                     subscribedStreams = subscribedStreams - stream
                 }
             }
-            val toWatch = (desiredStreams - subscribedStreams).sortedBy { it.number }
+            val toWatch = (effectiveStreams() - subscribedStreams).sortedBy { it.number }
             for (stream in toWatch) {
                 if (sendWatchLocked(stream, watch = true)) {
                     subscribedStreams = subscribedStreams + stream
@@ -368,9 +376,18 @@ class DeckController(
         } catch (_: Exception) {
             null
         } ?: return
+        val cached = try {
+            layoutCache.load(stored.hostId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
         val shouldConnect = synchronized(lock) {
             if (_state.value.pairedHost == null) {
-                _state.update { it.copy(pairedHost = stored, pairingError = null) }
+                _state.update {
+                    it.copy(pairedHost = stored, pairingError = null, cachedHostConfig = cached)
+                }
                 true
             } else {
                 false
@@ -395,11 +412,15 @@ class DeckController(
                 if (!readyHandled) {
                     resubscribeOnReadyLocked()
                 }
+                startConfigFallbackLocked()
             } else {
                 val wasReady = previous is ConnectionState.Ready
                 subscribedStreams = emptySet()
                 readyHandled = false
                 clearPendingLocked()
+                cancelConfigFallbackLocked()
+                // The live layout belongs to the session. The cached copy takes over.
+                _state.update { it.copy(hostConfig = null) }
                 if (wasReady) {
                     _state.update { it.copy(rttMs = null) }
                 }
@@ -536,6 +557,7 @@ class DeckController(
                 event.hasUsage() -> _state.update { it.copy(usage = event.usage) }
                 event.hasSystem() -> _state.update { it.copy(system = event.system) }
                 event.hasMacroList() -> _state.update { it.copy(macros = event.macroList) }
+                event.hasHostConfig() -> acceptHostConfigLocked(event.hostConfig)
                 // Latest value wins. The receive time anchors the local position estimate.
                 event.hasMedia() -> _state.update {
                     it.copy(media = event.media, mediaReceivedAtMs = nowMs())
@@ -545,6 +567,43 @@ class DeckController(
                 }
             }
         }
+    }
+
+    /** Newer layouts replace older ones. The layout is kept on the phone for the next offline start. */
+    private fun acceptHostConfigLocked(config: HostConfig) {
+        val current = _state.value.hostConfig
+        if (current != null && config.revision < current.revision) return
+        _state.update { it.copy(hostConfig = config, cachedHostConfig = config) }
+        cancelConfigFallbackLocked()
+        val hostId = _state.value.pairedHost?.hostId ?: return
+        scope.launch {
+            try {
+                layoutCache.save(hostId, config)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The cache is best effort. The live layout is already on screen.
+            }
+        }
+    }
+
+    private fun startConfigFallbackLocked() {
+        if (configFallbackJob != null) return
+        configFallbackJob = scope.launch {
+            val self = currentCoroutineContext()[Job]
+            delay(CONFIG_FALLBACK_MS)
+            synchronized(lock) {
+                if (configFallbackJob === self) configFallbackJob = null
+                if (_state.value.connection is ConnectionState.Ready && _state.value.hostConfig == null) {
+                    _state.update { it.copy(hostConfig = HostConfig.getDefaultInstance()) }
+                }
+            }
+        }
+    }
+
+    private fun cancelConfigFallbackLocked() {
+        configFallbackJob?.cancel()
+        configFallbackJob = null
     }
 
     private fun onResponse(response: Response) {
@@ -641,13 +700,16 @@ class DeckController(
     private fun resubscribeOnReadyLocked() {
         subscribedStreams = emptySet()
         readyHandled = true
-        val wanted = desiredStreams.sortedBy { it.number }
+        val wanted = effectiveStreams().sortedBy { it.number }
         for (stream in wanted) {
             if (sendWatchLocked(stream, watch = true)) {
                 subscribedStreams = subscribedStreams + stream
             }
         }
     }
+
+    /** Streams the session watches: the page's streams plus the PC layout, which is never off. */
+    private fun effectiveStreams(): Set<Stream> = desiredStreams + Stream.STREAM_CONFIG
 
     private fun sendWatchLocked(stream: Stream, watch: Boolean): Boolean {
         val request = Request.newBuilder()
@@ -679,5 +741,8 @@ class DeckController(
 
         /** Artwork bytes kept on the phone, one entry per id. */
         const val MEDIA_ARTWORK_CACHE_SIZE = 8
+
+        /** How long a Ready session may go without a PC layout before the phone shows the defaults. */
+        const val CONFIG_FALLBACK_MS = 3_000L
     }
 }
