@@ -735,3 +735,32 @@ coasting and slows to a stop (reduced motion: no coasting), a touch stops it. Th
 so they follow the finger and also move when the PC changes the volume. Haptic tick every 2 points, firmer at 0 and 100.
 Dragging while muted sends an explicit unmute once per gesture, then the volume writes. The mute button stays. The row is
 56 dp tall. The wheel is unit tested (`WheelMathTest`, `MediaLayoutTest`) and has not been seen or felt on a device.
+
+## Desktop pass, round 2, 2026-12-20
+
+Covers the Connect page from F4, the macro editor icons from F5, the update banner and Settings Updates group from R2a,
+and the audit fixes of F9b. Captures: Docker archlinux under Xvfb, debug build, temporary data folder, `--dev`, loopback
+bind, DISPLAY and WAYLAND_DISPLAY unset outside the container.
+
+Fixes made in this round:
+
+- Connect at 880 x 560 (narrow, stacked): the QR shrinks with the window to a floor of 240 px (was 340), so the Copy buttons
+  and the "Pair a browser instead" control are on screen without scrolling. The buttons now sit right under the QR; the
+  three steps and the refresh note follow them. Tall windows keep the QR up to 460 px.
+- Approval card: the "This replaces the earlier ..." line sits under the device name, so it reads with the device it concerns.
+- Device rows: "online now" is now "seen just now" (still a two-minute heuristic: the desktop does not see live connections).
+- Settings: "Allow browsers to connect" explains in plain words what it allows and that it takes effect at the next start. The
+  PC name helper says what the name is for: "The name phones and browsers show for this PC."
+- Details for support: the labels and values are left-aligned in their columns (they were centred by `add_sized`).
+- Macros: the list header counts in words ("0 buttons", "1 button"), not a bare number. "macros.toml" is no longer
+  named in the editor copy.
+- Pages: "Usage windows for your AI providers" is now "Your AI usage limits and how much of each is left".
+- Focus: keyboard focus shows a cream ring on macro rows, preset rows and the row icon buttons, the same ring as the
+  sidebar, switches and buttons (one shared `widgets::focus_ring`). Sidebar comes first in Tab order, then the page.
+- Dependency: the unused `time` crate is removed from `crates/desktop/Cargo.toml` (`Cargo.lock` loses one line).
+
+Checked and left as they were: the sidebar (fixed, Ready word and Quit icon), the Settings switches and theme dropdown,
+the Pages list (switches and move buttons), the Macros layout at 1280 x 800.
+
+Not verified: the browser approval card and a replacing pairing on screen (no pending request was seeded; wording is
+unit tested); the Details for support alignment in a capture (checked by code); keyboard Tab order by hand; Windows runtime.
