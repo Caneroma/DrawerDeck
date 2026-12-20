@@ -15,7 +15,7 @@ any failures beside the checklist when you run it.
 
 Use a build from the current commit (`scripts/check.sh` passes; note APK path, size and SHA-256 from its output).
 
-Names: the phone app is **Open Deck**, and the PC app is **Open Deck Host**. Executable, archive and
+Names: the phone app and the PC app are both **Open Deck**. Executable, archive and
 identifier names (`DeckHost.exe`, `DeckHost-x86_64.AppImage`, `deck-host`, `deck://pair`) are unchanged.
 
 ## 1. Windows host build and startup
@@ -251,32 +251,73 @@ identifier names (`DeckHost.exe`, `DeckHost-x86_64.AppImage`, `deck-host`, `deck
       UAC/secure desktop) and Linux compositor/locked-session limits (expected limitations;
       document actual behavior, do not treat as a bug unless different).
 
-## 12. Settings sheet, page order and layout persistence
+## 12. Open Deck on the PC: macros, pages and the phone
 
-The Pages sheet of the prototype was replaced by the Settings sheet, opened from the Settings item at the end of the bottom bar (or the bottom of the rail in landscape).
-The page layout has no add or remove options.
+Everything in this section is pending hardware verification. None of it has been run on a phone or on a
+Windows PC. Use a build from the current commit, with the PC running Open Deck and a phone paired to it.
 
-- [ ] Defaults are Usage, Macros, Media, System, Touchpad and Keyboard, all visible, in that order.
-- [ ] There is no header row. The page starts directly under the status bar. The Settings item is the last
-      item of the bottom bar, with a gear icon and a dot: green when connected, amber while reconnecting, red
-      when offline. The dot is never the only signal: open Settings and About states the connection in words.
-- [ ] Disconnect the PC (or switch off its network). A slim banner slides in over the top of the page
-      (Reconnecting to <PC name>, or Offline. <PC name> is not connected). The page does not move. Tap the banner:
-      Settings opens. The banner goes away once the phone is connected again.
-- [ ] Drag a page row by its handle; the row lifts, the others slide, and the new order applies on release.
-      Long press on a row works too. The tab bar and the rail follow the new order.
-- [ ] Hide and show a page with its switch. Hiding the last visible page is refused. Hiding the active page
-      falls back to the first visible page.
-- [ ] **Reset layout** asks for confirmation and restores the default order and visibility.
-- [ ] PC-owned pages: with the phone paired and on any page, turn **Media** off in Open Deck on the PC.
-      The Media tab disappears on the phone within one second, and the phone opens the first enabled page
-      if Media was selected. Turn Media on again and the tab returns in the PC's order. The phone's
-      Settings sheet lists the PC's pages with "Pages are set in Open Deck on your PC.".
-- [ ] Rotate the device with the Settings sheet open, and background and restore the process while it is
-      open: layout edits are preserved, and the sheet does not overwrite a persisted layout with defaults.
-- [ ] Kill and relaunch the app: page layout persists in DataStore while pairing persists.
-- [ ] **Forget this PC** asks for confirmation, clears the paired-host record, stops the service,
-      and returns to onboarding; layout remains stored for the next pairing.
+**Macros made on the PC**
+
+- [ ] With no macros on the PC, the phone's Macros page shows the empty state, which says to make macros in
+      Open Deck on this PC.
+- [ ] Add a macro in the Macros section (Blank, or a preset) and Save. The line "Saved. Phones updated." shows,
+      and the new key appears on the phone within one second, without a restart.
+- [ ] Edit the label, icon and colour and Save. The key on the phone changes within one second.
+- [ ] Move a macro up and down and Save. The phone's grid follows the new order.
+- [ ] Duplicate a macro. Delete one, confirming on the second step. The key disappears from the phone within one
+      second, and the list is empty again when every macro is gone.
+- [ ] Save writes `macros.toml`, and `macros.toml.bak` holds the previous version. Hand-written comments are gone
+      after the first save from the window.
+- [ ] Edit `macros.toml` in a text editor and click **Reload from file**. The list changes. Save an invalid file and
+      click **Reload from file**. The error shows, and the list stays as it was.
+- [ ] Script macro: pick an interpreter that the editor shows as found (sh on Linux, or PowerShell and cmd on
+      Windows), write a one-line script, Save, then press **Test on this PC**. Record the output shown. The script
+      text does not appear on the phone.
+- [ ] Interpreters the editor shows as not found are disabled. A script macro whose interpreter is missing fails
+      with "Interpreter not found on this PC".
+- [ ] Windows: each of `powershell`, `cmd` and `autohotkey` runs a short script. The temporary script file is
+      removed when the run ends.
+- [ ] A script macro with **Ask before running** asks on the phone before it runs.
+
+**Pages made on the PC**
+
+- [ ] The Pages section lists Usage, System, Macros, Media, Keyboard and Touchpad, all on, in that order, and the
+      phone shows the same order.
+- [ ] Turn **Media** off and Save. The Media tab disappears on the phone within one second. If the phone was on
+      Media, it moves to the first enabled page.
+- [ ] Turn Media back on and Save. The tab returns in the PC's order.
+- [ ] The last page that is on cannot be turned off. Its switch is faded and the tooltip reads "At least one page
+      stays on."
+- [ ] Move a page up and down and Save. The phone's tab order follows.
+- [ ] With unsaved changes, leaving the Pages section, or switching to another section, is refused until the
+      changes are saved or reverted.
+- [ ] The phone's Settings sheet lists the PC's pages with "Pages are set in Open Deck on your PC." and has no
+      switches or reorder controls.
+- [ ] With the phone closed and the PC off, relaunch the phone app: the tabs match the last layout the PC sent.
+      Record the result.
+
+**Phone shell and Settings**
+
+- [ ] No page has a header row. The page starts directly under the status bar.
+- [ ] The bottom bar (the rail in landscape) shows the enabled pages, and Settings is the last item, with a gear
+      icon. At 320 dp with six pages, Settings stays at the end of the bar and is never scrolled out of view.
+- [ ] The dot on the Settings icon is green when connected, amber while reconnecting and red when offline. About
+      says the same in words.
+- [ ] Switch the PC's network off. A slim banner slides in at the top of the page with "Reconnecting to <PC name>"
+      or "Offline. <PC name> is not connected". The page content does not move. Tapping the banner opens Settings.
+      The banner goes away when the phone is connected again.
+- [ ] Media fits one screen with no scrolling, in portrait and landscape, at 360 by 640 dp and on the owner's
+      phone. With more than one player, the player is chosen from a dropdown.
+- [ ] Settings, then Colour theme: the list shows all ten themes with their colours, and the current theme has a
+      check. Picking one applies it at once. Close the app and open it again: the theme is kept.
+- [ ] Pull to refresh works on Usage, System, Macros and Media as described in section 3, and does nothing on
+      Keyboard, Touchpad and Settings.
+- [ ] The Settings sheet sections are Appearance, Controls, Pages and About, in that order.
+- [ ] About shows the PC name. Rename the PC in the Settings section of the window and Save. The phone shows the
+      new name after its next connect. The PC's name is applied when Open Deck next starts.
+- [ ] Forget this PC asks for confirmation. After Forget, the tabs keep the last PC layout until the next pairing
+      replaces it.
+- [ ] Haptics on: a tick when a pull reaches the threshold and a soft tick when it finishes. Haptics off: no ticks.
 
 ## 13. Pairing lifecycle / host device removal
 
@@ -372,18 +413,18 @@ link, Retry, Remove, Remove all, Fix or the window close button with a mouse on 
       `dist/linux/deck-host`, `dist/linux/DeckHost-x86_64.AppImage`,
       `dist/linux/deck-host_0.1.0_amd64.deb`, `dist/linux/deck-host-0.1.0-linux-x86_64.tar.gz`,
       `dist/windows/DeckHost.exe` and `dist/windows/DeckHost-Setup.exe`.
-- [ ] Double-click the AppImage (or `chmod +x` it and run it). The Open Deck Host window opens with no
+- [ ] Double-click the AppImage (or `chmod +x` it and run it). The Open Deck window opens with no
       terminal. Without FUSE, `APPIMAGE_EXTRACT_AND_RUN=1 ./DeckHost-x86_64.AppImage` also starts it.
-- [ ] The Open Deck Host window opens at 1120x700 (resizable, minimum 880x560). Two columns show at this width,
-      and the content scrolls in each column. The Open Deck mark, the `OPEN DECK HOST` label, the Running status
+- [ ] The Open Deck window opens at 1120x700 (resizable, minimum 880x560). Two columns show at this width,
+      and the content scrolls in each column. The Open Deck mark, the `OPEN DECK` label, the Running status
       and the mode chip `Live: real providers and PC sensors` are visible.
 - [ ] `~/.local/share/deck` (or `$XDG_DATA_HOME/deck`) gets `config.toml` (mode 0600,
-      `bind = "0.0.0.0:47653"`), `macros.toml` (0600) with the six media hotkeys, `identity/host.json`
+      `bind = "0.0.0.0:47653"`), `macros.toml` (0600) with no macros, `identity/host.json`
       (0600 in a 0700 directory), `desktop.json` and `deck-desktop.log`. `.deck-dev` is not used.
 - [ ] No amber loopback banner appears with the default bind. With `--dev` or
       `--bind 127.0.0.1:47653` the banner appears, and it says phones cannot reach this PC.
 - [ ] `sudo apt install ./dist/linux/deck-host_0.1.0_amd64.deb` on a Debian or Ubuntu system installs
-      the binary, the menu entry (named Open Deck Host), the icons, the udev rule and the modules-load file. The
+      the binary, the menu entry (named Open Deck), the icons, the udev rule and the modules-load file. The
       menu entry starts the app. `sudo apt remove deck-host` removes them.
 - [ ] `./install.sh` from the unpacked tarball installs into `~/.local` without a password prompt,
       the menu entry starts the app, and `./uninstall.sh` removes the files it installed.
@@ -415,24 +456,25 @@ link, Retry, Remove, Remove all, Fix or the window close button with a mouse on 
       button minimises the window. The host still listens on TCP 47653 (`ss -ltn | grep 47653`), and
       a paired phone can still connect.
 - [ ] With that setting off, the close button stops the host, and TCP 47653 is released.
-- [ ] Quit Open Deck Host and Ctrl+Q stop the host and release TCP 47653, with the setting on or off.
-- [ ] With another process on TCP 47653, the window shows "Couldn't start Open Deck Host" with the exact
+- [ ] Quit Open Deck and Ctrl+Q stop the host and release TCP 47653, with the setting on or off.
+- [ ] With another process on TCP 47653, the window shows "Couldn't start Open Deck" with the exact
       error, and Retry works once the port is free.
 - [ ] A broken `macros.toml` shows the exact error on the card, and Retry works after the file is fixed.
 
 **Windows executable and installer (Windows 10 and 11, x64)**
 
 - [ ] `DeckHost-Setup.exe` runs as a normal user without a UAC prompt, installs to
-      `%LOCALAPPDATA%\Programs\Deck Host`, and the Start Menu shortcut `Open Deck Host` starts the app.
-- [ ] The "Start Open Deck Host when I sign in" option is unchecked by default. When checked, the
-      `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value `Deck Host` is written.
+      `%LOCALAPPDATA%\Programs\Deck Host`, and the Start Menu shortcut `Open Deck` starts the app.
+- [ ] The "Start Open Deck when I sign in" option is unchecked by default. When checked, the
+      `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value `Deck Host` is written (the value keeps
+      its old name on purpose).
 - [ ] Uninstall from Settings, Apps removes the files, the shortcut and the Run value, and keeps
       `%LOCALAPPDATA%\deck`.
 - [ ] Silent install and uninstall (`DeckHost-Setup.exe /S`, then `Uninstall.exe /S`) work.
-- [ ] Run the installer while `Open Deck Host` is open. Record what happens. The installer does not check
+- [ ] Run the installer while `Open Deck` is open. Record what happens. The installer does not check
       for a running copy, so a locked file may make the copy fail.
 - [ ] `DeckHost.exe` opens without a console window and shows the Open Deck mark in Explorer. The file
-      properties show the product name Open Deck and the description Open Deck Host.
+      properties show the product name Open Deck and the description Open Deck.
 - [ ] The window renders correctly at 100, 125 and 150 percent scaling.
 - [ ] The Windows Firewall rule for TCP 47653 on the Private profile lets a phone on the same Wi-Fi
       connect (see section 4).
@@ -446,7 +488,7 @@ a real desktop session or real Windows.
 
 - [ ] Usage, Macros, Media, System, Touchpad and Keyboard in portrait and landscape on a phone about 360 dp
       wide. Tab bar and rail icons fit, nothing clips, and the content starts under the status bar with no header
-      row. The rail shows the pages down the side and the Settings gear alone at the bottom.
+      row. The rail shows the pages down the side, with the Settings gear at the bottom.
 - [ ] Landscape on a short phone (height below 480 dp): the rail still shows the Settings gear at its bottom and
       the page content still scrolls.
 - [ ] Font scale 1.3 on Touchpad and Keyboard: the hint line and key labels do not overlap. The tab
@@ -473,7 +515,7 @@ a real desktop session or real Windows.
 
 **Settings sheet**
 
-- [ ] Open Settings. The settings are below the page list. The **Mouse pointer speed** slider runs from
+- [ ] Open Settings. The Controls section is below Appearance. The **Mouse pointer speed** slider runs from
       0.5x to 2.5x and its value label updates while you drag.
 - [ ] After you release the slider, close the app fully and open it again. The speed is kept.
 - [ ] At 2.0x a 100 dp movement on the phone moves the PC pointer about twice as far as at 1.0x.
@@ -490,8 +532,8 @@ a real desktop session or real Windows.
 - [ ] The same six keys on Windows, with a player open.
 - [ ] Record any key the desktop does not handle. The host maps the keys to uinput or SendInput, and
       the desktop decides what they do.
-- [ ] The six media hotkey macros in the starter `macros.toml` press the same keys from the Macros
-      page.
+- [ ] The six media preset macros (Add macro, then the presets in the Macros section of Open Deck) press the
+      same keys from the phone's Macros page.
 
 **Macros of each kind**
 
@@ -598,34 +640,32 @@ referenced, not repeated.
 
 - [ ] Usage, Macros, Media, System, Touchpad and Keyboard in portrait and landscape at about 360 dp wide
       (section 18 has the details).
-- [ ] Each page opens from its tab, and the selected tab shows its icon and title. The Media page is the
-      third tab by default.
+- [ ] Each page opens from its tab, and the selected tab shows its icon and title. The tab order follows the
+      Pages section on the PC.
 
 **Bottom bar at 320 dp**
 
-- [ ] At 320 dp width, on Usage, the bottom bar scrolls with every target at least 48 dp, the Settings item
-      reaches by scrolling, and nothing overlaps. Record the page you used.
+- [ ] At 320 dp width, on Usage, the bottom bar scrolls with every target at least 48 dp. The Settings item
+      stays pinned at the end of the bar and does not scroll away, and nothing overlaps. Record the page you used.
 
 **Settings sheet with TalkBack**
 
-- [ ] With TalkBack on, open Settings. The sheet title, the PAGES list, the CONTROLS switches, the APPEARANCE
-      list and the THIS PC section are read in order.
-- [ ] Focus a page row. The drag handle is announced as `Reorder <page title>`. The row offers `Move up` and
-      `Move down`. Using them moves the page one place, and TalkBack announces the new position.
-- [ ] The switch of each page is labelled with the page title. The switch of the last visible page cannot be
-      turned off.
-- [ ] Drag reorder by touch (section 12) still works with the sheet open.
+- [ ] With TalkBack on, open Settings. The sheet's sections are read in order: Appearance, Controls, Pages and
+      About.
+- [ ] The Pages section is read as a list of the PC's pages. Its rows have no switches and no move actions.
+- [ ] The Colour theme row is announced with the current theme name, and it opens the list of themes.
 
 **Theme switching on the phone**
 
-- [ ] Open Settings, then Appearance. Pick each of the ten themes in turn. The screen restyles as each one is
+- [ ] Open Settings, then Colour theme. Pick each of the ten themes in turn. The screen restyles as each one is
       picked, with no restart.
-- [ ] The selected card shows a check and is announced as selected. The theme name is readable on each card.
+- [ ] The selected entry shows a check and is announced as selected. The theme name and its swatches are
+      readable in the list.
 - [ ] Close the app fully and open it again. The last chosen theme is still applied on the first frame.
 
 **Theme switching on the PC**
 
-- [ ] Open the Theme dropdown in the Settings card and pick each theme. The window restyles without a restart.
+- [ ] Open the Theme dropdown in the Settings section and pick each theme. The window restyles without a restart.
 - [ ] After a pick, `desktop.json` holds the new `theme_id`. Restarting the app keeps that theme.
 - [ ] The Quiet buttons (Remove, Cancel, Retry and Copy link where they are secondary) remain readable in
       each theme.
@@ -653,7 +693,7 @@ referenced, not repeated.
 **Remove one and remove all phones**
 
 - [ ] With one paired phone, Remove and Remove again removes it. The card shows "Removed <name>".
-- [ ] With two or more paired phones, the header of Paired devices shows **Remove all**. Pressing it turns into
+- [ ] With two or more paired phones, the Paired devices card shows **Remove all**. Pressing it turns into
       `Remove all N phones?` with a Remove all button and a Cancel button. Escape cancels.
 - [ ] Confirming removes every phone. The card shows `Removed N phones` for a few seconds. Every phone's next
       sign-in fails, and each shows the Forget this PC message.
@@ -666,7 +706,7 @@ referenced, not repeated.
 
 **Windows installer and uninstaller**
 
-- [ ] Section 17 has the steps. Also check that the uninstaller removes the `Open Deck Host` Start Menu shortcut,
+- [ ] Section 17 has the steps. Also check that the uninstaller removes the `Open Deck` Start Menu shortcut,
       the uninstall entry, and the `Deck Host` Run value when start at login was on.
 
 **Usage Not available rows and the refresh lock**
@@ -675,8 +715,8 @@ referenced, not repeated.
 
 **Desktop window at the minimum size**
 
-- [ ] Resize the Open Deck Host window to 880 by 560. The two columns stay side by side, nothing is cut off, and
-      the header label `OPEN DECK HOST` does not overlap the Running pill. Record the widths where it becomes
+- [ ] Resize the Open Deck window to 880 by 560. The two columns stay side by side, nothing is cut off, and
+      the header label `OPEN DECK` does not overlap the Running pill. Record the widths where it becomes
       crowded.
 - [ ] Resize back to 1120 by 700. The columns regain their widths, and the QR code stays the largest element on
       the right.
