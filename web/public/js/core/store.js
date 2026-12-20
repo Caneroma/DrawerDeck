@@ -57,11 +57,6 @@ function rememberArtwork(cache, id, value) {
   }
 }
 
-/** Icons for web macros need a protocol message the PC does not send yet. */
-function macroIconsSupported() {
-  return SCHEMA.messages.Request.fields.some((field) => field.name === "getMacroIcon");
-}
-
 /**
  * Creates a store. `deps` exists for tests: storage, keys, clock, location, history,
  * eventTarget, socketFactory, url, random and deviceName. The app uses `store` below.
@@ -359,14 +354,16 @@ export function createStore(deps = {}) {
     return pending;
   }
 
-  async function getMacroIcon(macroId) {
-    if (!macroId || !isReady() || !macroIconsSupported()) return null;
-    if (iconCache.has(macroId)) return iconCache.get(macroId);
+  /** The site icon for a macro, or null. Cached per icon hash, so a changed icon is asked for again. */
+  async function getMacroIcon(macroId, iconHash = "") {
+    if (!macroId || !iconHash || !isReady()) return null;
+    const key = macroId + "\n" + iconHash;
+    if (iconCache.has(key)) return iconCache.get(key);
     const result = await connection.request({ getMacroIcon: { macroId } });
     const icon = result.ok ? result.response.macroIcon : null;
     if (!icon || !icon.data || icon.data.length === 0) return null;
     const value = { mime: icon.mimeType, data: icon.data };
-    iconCache.set(macroId, value);
+    iconCache.set(key, value);
     return value;
   }
 

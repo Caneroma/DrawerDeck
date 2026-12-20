@@ -28,8 +28,10 @@ export function mount(container, ctx) {
   let connection = null;
   let catalog = null;
   const lastTap = new Map();
+  // Object URLs for site icons, by macro id, and the icon hash each one was asked for.
   const iconUrls = new Map();
-  const iconRequested = new Set();
+  const iconHashes = new Map();
+  let mounted = true;
 
   function press(id) {
     const state = store.getState();
@@ -108,9 +110,7 @@ export function mount(container, ctx) {
         notice = tracked.label;
       }
     }
-    for (const macro of catalog.macros) {
-      if (macroIconHasImage(macro) && !iconRequested.has(macro.id)) requestIcon(macro);
-    }
+    syncIcons(catalog.macros);
     view.update({
       macros: catalog.macros,
       runs,
@@ -142,13 +142,38 @@ export function mount(container, ctx) {
     slot.replaceChildren(ui.stateView({ title: copy.title, body: copy.body }));
   }
 
+  // Asks for each icon once per hash. A key whose icon went away drops its image.
+  function syncIcons(macros) {
+    const ids = new Set(macros.map((macro) => macro.id));
+    for (const macro of macros) {
+      if (!macroIconHasImage(macro)) {
+        dropIcon(macro.id);
+      } else if (iconHashes.get(macro.id) !== macro.iconHash) {
+        requestIcon(macro);
+      }
+    }
+    for (const id of [...iconHashes.keys()]) {
+      if (!ids.has(id)) dropIcon(id);
+    }
+  }
+
   function requestIcon(macro) {
-    iconRequested.add(macro.id);
+    iconHashes.set(macro.id, macro.iconHash);
     loadMacroIcon(store, macro).then((icon) => {
+      // A late answer is dropped when the page has gone or the icon has changed since the request.
+      if (!mounted || iconHashes.get(macro.id) !== macro.iconHash) return;
       if (!icon || typeof URL.createObjectURL !== 'function') return;
+      dropIcon(macro.id, false);
       iconUrls.set(macro.id, URL.createObjectURL(new Blob([icon.data], { type: icon.mime })));
       render(true);
     });
+  }
+
+  function dropIcon(id, forget = true) {
+    const url = iconUrls.get(id);
+    if (url) URL.revokeObjectURL?.(url);
+    iconUrls.delete(id);
+    if (forget) iconHashes.delete(id);
   }
 
   const unsubscribe = store.subscribe(() => render());
@@ -163,8 +188,9 @@ export function mount(container, ctx) {
       resize?.disconnect();
       if (wake !== null) clearTimeout(wake);
       view.destroy();
-      for (const url of iconUrls.values()) URL.revokeObjectURL?.(url);
-      iconUrls.clear();
+      mounted = false;
+      for (const id of [...iconUrls.keys()]) dropIcon(id);
+      iconHashes.clear();
       store.unwatch('macros');
       container.replaceChildren();
     },

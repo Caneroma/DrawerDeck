@@ -68,3 +68,19 @@ test('a store that fails leaves the symbol in place', async () => {
   const broken = { async getMacroIcon() { throw new Error('no connection'); } };
   assert.equal(await loadMacroIcon(broken, { id: 'x', iconHash: 'h' }), null);
 });
+
+test('loadMacroIcon passes the icon hash, so a changed icon is looked up again', async () => {
+  const seen = [];
+  const fake = {
+    async getMacroIcon(id, hash) {
+      seen.push([id, hash]);
+      return null;
+    },
+  };
+  await loadMacroIcon(fake, { id: 'git', iconHash: 'aaaaaaaaaaaaaaaa' });
+  await loadMacroIcon(fake, { id: 'git', iconHash: 'bbbbbbbbbbbbbbbb' });
+  assert.deepEqual(seen, [
+    ['git', 'aaaaaaaaaaaaaaaa'],
+    ['git', 'bbbbbbbbbbbbbbbb'],
+  ]);
+});

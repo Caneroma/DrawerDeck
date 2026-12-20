@@ -32,7 +32,7 @@ export function macroIconHasImage(macro) {
 export async function loadMacroIcon(store, macro) {
   if (!macroIconHasImage(macro)) return null;
   try {
-    return (await store.getMacroIcon(macro.id)) ?? null;
+    return (await store.getMacroIcon(macro.id, macro.iconHash)) ?? null;
   } catch {
     return null;
   }

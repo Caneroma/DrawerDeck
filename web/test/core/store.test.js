@@ -338,10 +338,63 @@ test("media artwork is fetched once and then served from the cache", async () =>
   assert.equal(requestsOf(h.socket).filter((r) => r.getMediaArtwork).length, 1);
 });
 
-test("macro icons stay null until the protocol has them", async () => {
+test("macro icons are requested per icon hash, cached, and answered by the PC", async () => {
   const h = await readyStore();
+  const first = h.store.getMacroIcon("open-docs", "0123456789abcdef");
+  const request = lastRequest(h.socket, "getMacroIcon");
+  assert.equal(request.getMacroIcon.macroId, "open-docs");
+  h.socket.serverSend(
+    serverFrame({
+      response: {
+        id: request.id,
+        ok: true,
+        macroIcon: { mimeType: "image/png", data: new Uint8Array([137, 80, 78, 71]) },
+      },
+    }),
+  );
+  const value = await first;
+  assert.equal(value.mime, "image/png");
+  assert.deepEqual(value.data, new Uint8Array([137, 80, 78, 71]));
+  assert.equal(await h.store.getMacroIcon("open-docs", "0123456789abcdef"), value);
+  assert.equal(requestsOf(h.socket).filter((r) => r.getMacroIcon).length, 1);
+});
+
+test("a changed icon hash asks the PC again instead of returning the old icon", async () => {
+  const h = await readyStore();
+  const first = h.store.getMacroIcon("open-docs", "0123456789abcdef");
+  const one = lastRequest(h.socket, "getMacroIcon");
+  h.socket.serverSend(serverFrame({ response: { id: one.id, ok: true, macroIcon: { mimeType: "image/png", data: new Uint8Array([1]) } } }));
+  await first;
+  const second = h.store.getMacroIcon("open-docs", "fedcba9876543210");
+  const two = lastRequest(h.socket, "getMacroIcon");
+  assert.notEqual(two.id, one.id);
+  h.socket.serverSend(serverFrame({ response: { id: two.id, ok: true, macroIcon: { mimeType: "image/png", data: new Uint8Array([2]) } } }));
+  assert.deepEqual((await second).data, new Uint8Array([2]));
+});
+
+test("a macro with no icon hash is not requested", async () => {
+  const h = await readyStore();
+  assert.equal(await h.store.getMacroIcon("open-docs", ""), null);
   assert.equal(await h.store.getMacroIcon("open-docs"), null);
   assert.equal(requestsOf(h.socket).filter((r) => r.getMacroIcon).length, 0);
+});
+
+test("an error or empty icon answer gives null and is not cached", async () => {
+  const h = await readyStore();
+  const failed = h.store.getMacroIcon("open-docs", "0123456789abcdef");
+  const one = lastRequest(h.socket, "getMacroIcon");
+  h.socket.serverSend(
+    serverFrame({
+      response: { id: one.id, ok: false, error: { code: "NOT_FOUND", message: "Icon not found.", retryable: false } },
+    }),
+  );
+  assert.equal(await failed, null);
+  const empty = h.store.getMacroIcon("open-docs", "0123456789abcdef");
+  const two = lastRequest(h.socket, "getMacroIcon");
+  assert.notEqual(two.id, one.id);
+  h.socket.serverSend(serverFrame({ response: { id: two.id, ok: true, macroIcon: { mimeType: "image/png", data: new Uint8Array() } } }));
+  assert.equal(await empty, null);
+  assert.equal(requestsOf(h.socket).filter((r) => r.getMacroIcon).length, 2);
 });
 
 test("refreshUsage locks each provider for a minute, or for the wait the PC names", async () => {
