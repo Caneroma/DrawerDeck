@@ -4,6 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 
+/** Width of the rail that sits beside the content in landscape, in dp. */
+const val RAIL_WIDTH_DP = 88
+
 /** Window size in dp plus the shell rules derived from it. */
 data class DeckLayout(val widthDp: Int, val heightDp: Int) {
     val isLandscape: Boolean

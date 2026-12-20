@@ -16,11 +16,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.rijhan.deck.core.pages.PageConfig
+import com.rijhan.deck.ui.layout.RAIL_WIDTH_DP
 import com.rijhan.deck.ui.theme.DeckHairline
 import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckSurface
 
-private val RailWidth = 88.dp
+private val RailWidth = RAIL_WIDTH_DP.dp
 private val RailTabHeight = 48.dp
 
 /**

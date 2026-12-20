@@ -2,7 +2,7 @@ package com.rijhan.deck.ui.pages.usage
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -39,7 +39,9 @@ import com.rijhan.deck.ui.components.StateCopy
 import com.rijhan.deck.ui.components.Meter
 import com.rijhan.deck.ui.components.StatusBadge
 import com.rijhan.deck.ui.components.usageLevelColor
-import com.rijhan.deck.ui.layout.columnsFor
+import com.rijhan.deck.ui.layout.cardGridColumns
+import com.rijhan.deck.ui.layout.USAGE_CARD_MIN_DP
+import com.rijhan.deck.ui.layout.rememberDeckLayout
 import com.rijhan.deck.ui.theme.DeckDanger
 import com.rijhan.deck.ui.theme.DeckFaintMuted
 import com.rijhan.deck.ui.theme.DeckHairline
@@ -52,7 +54,6 @@ import com.rijhan.deck.ui.theme.DeckText
 import com.rijhan.deck.ui.theme.DeckWarning
 import kotlinx.coroutines.delay
 
-private val ProviderCardMinWidthDp = 300
 private val CompactRowShape = RoundedCornerShape(16.dp)
 
 /** Epoch milliseconds that tick once a second while a usage snapshot is shown. */
@@ -80,11 +81,9 @@ fun UsagePage(
     val providers = usage?.providersList.orEmpty()
     val sorted = UsageFormat.sortProviders(providers)
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val columns = columnsFor(
-            contentWidthDp = (maxWidth - DeckSpacing.screenGutter * 2).value.toInt(),
-            minCardDp = ProviderCardMinWidthDp,
-        )
+    val layout = rememberDeckLayout()
+    Box(modifier = modifier.fillMaxSize()) {
+        val columns = cardGridColumns(layout, USAGE_CARD_MIN_DP)
 
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),

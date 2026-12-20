@@ -3,7 +3,7 @@ package com.rijhan.deck.ui.pages.system
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,7 +33,8 @@ import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.proto.SystemSnapshot
 import com.rijhan.deck.ui.components.EmptyState
 import com.rijhan.deck.ui.components.StateCopy
-import com.rijhan.deck.ui.layout.columnsFor
+import com.rijhan.deck.ui.layout.SYSTEM_SECTION_MIN_DP
+import com.rijhan.deck.ui.layout.cardGridColumns
 import com.rijhan.deck.ui.layout.rememberDeckLayout
 import com.rijhan.deck.ui.theme.DeckHairlineStrong
 import com.rijhan.deck.ui.theme.DeckMonoHero
@@ -43,7 +44,6 @@ import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckText
 
 private const val SpanUnits = 6
-private const val SectionMinWidthDp = 300
 private val SparklineHeightPortrait = 40.dp
 private val SparklineHeightLandscape = 64.dp
 
@@ -69,9 +69,8 @@ fun SystemPage(
         }
     }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val contentWidthDp = (maxWidth - DeckSpacing.screenGutter * 2).value.toInt()
-        val columns = columnsFor(contentWidthDp, SectionMinWidthDp)
+    Box(modifier = modifier.fillMaxSize()) {
+        val columns = cardGridColumns(layout, SYSTEM_SECTION_MIN_DP)
         val cardSpan = SpanUnits / columns
 
         LazyVerticalGrid(
