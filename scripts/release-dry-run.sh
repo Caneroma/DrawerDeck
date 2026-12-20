@@ -9,8 +9,9 @@
 #   scripts/release-dry-run.sh               build everything, then stage, sign and verify
 #   scripts/release-dry-run.sh --skip-build  stage, sign and verify artifacts already in dist/
 #
-# Output: dist/release-dry-run/ (untracked). The throwaway key there is not a release key:
-# delete the directory when done. Set DECK_ROOT to run against another checkout.
+# Output: dist/release-dry-run/ (untracked). The throwaway key is generated in a temporary
+# directory outside the repository, not in dist/; neither is a release key. Delete both when
+# done. Set DECK_ROOT to run against another checkout.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -19,14 +20,13 @@ SKIP_BUILD=0
 case "${1:-}" in
     "") ;;
     --skip-build) SKIP_BUILD=1 ;;
-    -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "ERROR: unknown argument: $1" >&2; exit 2 ;;
 esac
 
 VERSION="$(tr -d '[:space:]' < "$ROOT_DIR/VERSION")"
 OUT="$ROOT_DIR/dist/release-dry-run"
 ASSETS="$OUT/assets"
-KEY="$OUT/throwaway-key.pem"
 
 if [[ "$SKIP_BUILD" -eq 0 ]]; then
     echo "==> Desktop artifacts (Linux portable pipeline, Windows exe and installer)"
@@ -49,12 +49,12 @@ stage "$ROOT_DIR/dist/linux/deck-host_${VERSION}_amd64.deb" "deck-host_${VERSION
 stage "$ROOT_DIR/dist/linux/deck-host-${VERSION}-linux-x86_64.tar.gz" "deck-host-${VERSION}-linux-x86_64.tar.gz"
 stage "$APK_SRC" "OpenDeck-android-debug-signed.apk"
 
-if [[ ! -f "$KEY" ]]; then
-    "$SCRIPT_DIR/gen-update-key.sh" --out "$KEY" >/dev/null
-fi
+KEY_DIR="$(mktemp -d)"
+KEY="$KEY_DIR/throwaway-key.pem"
+"$SCRIPT_DIR/gen-update-key.sh" --out "$KEY" >/dev/null
 "$SCRIPT_DIR/sign-release.sh" "$ASSETS" "$VERSION" "$KEY"
 
 echo
 echo "==> Dry run complete for $VERSION"
 echo "Assets and signatures: $ASSETS"
-echo "Throwaway key (not a release key, delete when done): $KEY"
+echo "Throwaway key (not a release key, temporary directory outside the repository): $KEY"

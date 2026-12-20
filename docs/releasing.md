@@ -130,7 +130,9 @@ release.
 - `scripts/release-dry-run.sh`: builds the desktop artifacts and the debug APK, stages them under
   the release names in `dist/release-dry-run/`, signs with a throwaway key and verifies.
   `scripts/release-dry-run.sh --skip-build` does the staging, signing and verification only. The
-  throwaway key lives in `dist/release-dry-run/`; delete the directory when done.
+  throwaway key is generated in a fresh temporary directory outside the repository (`mktemp -d`,
+  not a release key); the temp key directory is disposable. `dist/release-dry-run/` keeps only
+  the staged assets, `SHA256SUMS` and `SHA256SUMS.sig`; nothing secret is inside the repository.
 - Workflow YAML: parse it with `python3 -c "import yaml; yaml.safe_load(open('.github/workflows/release.yml'))"`.
   `act` is not required and is not assumed.
 - The workflows themselves run only on GitHub. Their first real run is the first push and tag, which
