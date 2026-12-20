@@ -1,3 +1,4 @@
+use crate::devices::DeviceSummary;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use deck_protocol::{PairRequest, Scope};
 use p256::ecdsa::{Signature, VerifyingKey, signature::Verifier};
@@ -57,6 +58,9 @@ pub struct ApprovalRequest {
     pub scopes: Vec<Scope>,
     pub remote_addr: Option<String>,
     pub kind: ClientKind,
+    /// The newest stored device with the same name, which approval replaces.
+    /// Its record and its live connections go when the pairing is accepted.
+    pub replaces: Option<DeviceSummary>,
 }
 
 pub trait PairingApprover: Send + Sync {

@@ -531,6 +531,7 @@ mod tests {
             ],
             remote_addr: addr.map(str::to_string),
             kind: ClientKind::Native,
+            replaces: None,
         }
     }
 

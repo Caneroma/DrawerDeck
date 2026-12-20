@@ -18,7 +18,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::{WebSocketStream, accept_async_with_config};
 
-use crate::devices::DeviceStore;
+use crate::devices::{DeviceStore, DeviceSummary};
 use crate::error::HostError;
 pub use crate::error::ServerError;
 use crate::identity::HostIdentity;
@@ -87,6 +87,28 @@ impl DeviceAdmin {
     /// empty by then. Returns how many devices were removed.
     pub fn remove_all_devices(&self) -> Result<usize, HostError> {
         let removed = lock_devices(&self.devices).remove_all()?;
+        let count = removed.len();
+        for device_id in removed {
+            // With no connection open there is no receiver, which is fine.
+            let _ = self.revoked.send(device_id);
+        }
+        Ok(count)
+    }
+
+    /// Groups of two or more paired devices that share a name. Each group lists
+    /// the newest sighting first.
+    pub fn duplicates(&self) -> Vec<Vec<DeviceSummary>> {
+        lock_devices(&self.devices)
+            .duplicate_groups()
+            .iter()
+            .map(|group| group.iter().map(DeviceSummary::from).collect())
+            .collect()
+    }
+
+    /// Remove every device that is not the newest sighting of its name. The
+    /// live connections of removed devices close. Returns how many were removed.
+    pub fn remove_older_duplicates(&self) -> Result<usize, HostError> {
+        let removed = lock_devices(&self.devices).remove_older_duplicates()?;
         let count = removed.len();
         for device_id in removed {
             // With no connection open there is no receiver, which is fine.
@@ -413,11 +435,16 @@ async fn handle_pair(
     send_envelope_sink(sink, &pending).await?;
 
     let approver = Arc::clone(&server.approver);
+    let replaces = lock_devices(&server.devices)
+        .find_by_name(&verified.device_name)
+        .first()
+        .map(DeviceSummary::from);
     let approval_request = ApprovalRequest {
         device_name: verified.device_name.clone(),
         scopes: verified.scopes.clone(),
         remote_addr: Some(peer_addr.to_string()),
         kind,
+        replaces,
     };
     let approved = tokio::task::spawn_blocking(move || approver.approve(&approval_request))
         .await
@@ -428,13 +455,19 @@ async fn handle_pair(
         return Ok(());
     }
 
-    let added = lock_devices(&server.devices).add(
+    let added = lock_devices(&server.devices).add_replacing_name(
         verified.device_name.clone(),
         verified.public_key_der.clone(),
         &verified.scopes,
     );
     let record = match added {
-        Ok(record) => record,
+        Ok(outcome) => {
+            for old in &outcome.removed {
+                // With no connection open there is no receiver, which is fine.
+                let _ = server.revoked.send(old.device_id.clone());
+            }
+            outcome.record
+        }
         Err(error) => {
             tracing::error!(
                 device_name = ?verified.device_name,
@@ -514,6 +547,11 @@ async fn handle_auth(
         tracing::warn!(device_id = ?auth.device_id, reason = ?error, "authentication failed");
         send_auth_failure(sink).await?;
         return Ok(None);
+    }
+
+    // Recording the sighting is best effort: a failed write must not block the phone.
+    if let Err(error) = lock_devices(&server.devices).touch_last_seen(&auth.device_id, now_ms()) {
+        tracing::warn!(device_id = ?auth.device_id, error = %error, "could not record last seen");
     }
 
     let result = Envelope {
@@ -664,6 +702,42 @@ fn now_ms() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+    #[test]
+    fn device_admin_lists_duplicates_and_announces_pruned_ids() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let key = STANDARD.encode([9u8]);
+        let json = format!(
+            r#"[{{"device_id":"older","name":"Pixel 9","public_key_der":"{key}","scope_numbers":[1],"paired_at_ms":1000,"last_seen_ms":2000}},{{"device_id":"newer","name":"pixel 9","public_key_der":"{key}","scope_numbers":[1],"paired_at_ms":1500,"last_seen_ms":9000}},{{"device_id":"solo","name":"Tablet","public_key_der":"{key}","scope_numbers":[1],"paired_at_ms":1500}}]"#
+        );
+        std::fs::write(dir.path().join("devices.json"), json).expect("write devices file");
+        let store = DeviceStore::load(dir.path()).expect("load");
+        let (revoked, mut revocations) = broadcast::channel(8);
+        let admin = DeviceAdmin {
+            devices: Arc::new(std::sync::Mutex::new(store)),
+            revoked,
+        };
+
+        let groups = admin.duplicates();
+        assert_eq!(groups.len(), 1);
+        let ids: Vec<&str> = groups[0].iter().map(|d| d.device_id.as_str()).collect();
+        assert_eq!(ids, vec!["newer", "older"]);
+        assert_eq!(groups[0][1].last_seen_ms, Some(2000));
+
+        assert_eq!(admin.remove_older_duplicates().expect("prune"), 1);
+        assert_eq!(revocations.try_recv().expect("older announced"), "older");
+        assert!(
+            revocations.try_recv().is_err(),
+            "only the pruned id is announced"
+        );
+        assert!(admin.duplicates().is_empty());
+
+        let reloaded = DeviceStore::load(dir.path()).expect("reload");
+        let mut left: Vec<String> = reloaded.list().into_iter().map(|d| d.device_id).collect();
+        left.sort();
+        assert_eq!(left, vec!["newer".to_string(), "solo".to_string()]);
+    }
 
     #[tokio::test]
     async fn websocket_upgrade_times_out_when_http_request_never_arrives() {

@@ -961,6 +961,7 @@ mod tests {
             ],
             remote_addr: Some("192.168.100.200:51234".to_string()),
             kind: ClientKind::Native,
+            replaces: None,
         });
         assert_lines_within_width(&approval);
         assert!(approval.contains("客厅"));
@@ -1158,6 +1159,7 @@ mod tests {
             ],
             remote_addr: Some("192.168.1.50:51234".to_string()),
             kind: ClientKind::Native,
+            replaces: None,
         };
         let prompt = format_approval_request(&request);
 
@@ -1191,6 +1193,7 @@ mod tests {
             scopes: vec![Scope::UsageRead, Scope::InputControl],
             remote_addr: Some("10.0.0.5:1234\nDevice            Fake\r\t".to_string()),
             kind: ClientKind::Native,
+            replaces: None,
         });
         assert_eq!(
             prompt
@@ -1228,6 +1231,7 @@ mod tests {
             scopes: vec![],
             remote_addr: None,
             kind: ClientKind::Native,
+            replaces: None,
         });
         assert!(prompt.contains("unknown address"));
         assert!(prompt.contains("Requested access  None"));
@@ -1237,6 +1241,7 @@ mod tests {
             scopes: vec![Scope::Unspecified],
             remote_addr: Some("10.0.0.5:1234".to_string()),
             kind: ClientKind::Native,
+            replaces: None,
         });
         assert!(unspecified.contains("Unspecified access"));
     }
@@ -1248,6 +1253,7 @@ mod tests {
             scopes: vec![Scope::UsageRead],
             remote_addr: Some("10.0.0.7:4000".to_string()),
             kind: ClientKind::Browser,
+            replaces: None,
         });
         assert!(prompt.contains("A BROWSER ASKS TO PAIR"));
         assert!(prompt.contains("Browsers cannot check this PC's identity."));

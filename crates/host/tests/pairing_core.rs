@@ -280,6 +280,7 @@ fn pairing_accepts_valid_signature_and_returns_scopes() {
         scopes: verified.scopes,
         remote_addr: Some("192.168.1.5:50000".into()),
         kind: ClientKind::Native,
+        replaces: None,
     }));
 }
 
