@@ -191,7 +191,17 @@ Files: `ui/shell/*`, `ui/DeckHome.kt`, `ui/settings/SettingsSheet.kt` (open trig
 
 ### Task 8: Android design pass (whole app)
 
-Apple-style rectification of the Android app. Work from this checklist and record every finding and fix in `docs/ui-review.md` under "Mobile pass, 2026-12-20".
+Apple-style rectification of the Android app. Work from this checklist and record every finding and fix in `.superpowers/sdd/2026-12-20-open-deck-host-macros/task-8-findings.md` (Task 9 merges it into `docs/ui-review.md` under "Mobile pass, 2026-12-20"; do not edit `docs/ui-review.md` yourself).
+
+Findings from looking at the real phone (OnePlus, 1440x3168, 640dpi) with the Task 7c build, to fix first:
+- A. The selected tab label for Keyboard is cut to "KEYBOA…". Every selected label must show in full at 320, 360 and 411dp (shorten the tracking and size for the label, or use the short label "Keys"; pick one, unit test the label fits using the text measurer-free width estimate already used by TabBarSizing).
+- B. At 320dp with six pages the Settings item scrolls out of view. Pin Settings at the end of the bar: only the page items scroll, Settings never does; update TabBarSizing and its tests.
+- C. Usage cards repeat the provider name: "Claude" title then a "CLAUDE" group label, "OpenCode Go" then "OPENCODE GO". Hide the group label when it equals the provider name ignoring case.
+- D. System: the CPU card has a large empty gap between the big percentage and the sparkline and the sparkline sits on the card bottom; tighten the card so the sparkline follows the value with a fixed gap and a sensible height.
+- E. Media: lots of spare space between the artist line and the scrubber while the volume row sits close to the tab bar; redistribute the spare height (the plan gives all spare space to the gaps; keep artwork large, add a little space under the volume row first).
+- F. Settings Pages rows are 48dp, raise to 56dp.
+- G. Remove dead code left by earlier tasks: `tabsFitEqualWeight`, `TAB_EQUAL_MIN_DP`, `ConnectionPill` and their tests if nothing calls them.
+- H. Macros keys with old ASCII glyphs (">||", ">>") are the owner's old data and not a bug; make sure an icon of up to 4 ASCII characters still renders centred and legible.
 
 1. Touch targets at least 48dp everywhere; spacing on a 4dp grid; one primary action per screen; screen titles short.
 2. Press feedback on pointer down for every tappable surface using one shared modifier; no ripple-only buttons left.
