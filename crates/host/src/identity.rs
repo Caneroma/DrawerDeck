@@ -10,9 +10,9 @@ use uuid::Uuid;
 
 /// Display name used when no name is configured and no computer name is set.
 pub const DEFAULT_HOST_NAME: &str = "Open Deck";
-/// Names written by earlier builds. A stored name equal to one of these is
-/// migrated to `DEFAULT_HOST_NAME` when the identity loads.
-const LEGACY_HOST_NAMES: [&str; 2] = ["Deck Host", "Open Deck Host"];
+/// Default names written by earlier builds. A stored name equal to one of these
+/// is replaced by the computer's name when the identity loads.
+const LEGACY_HOST_NAMES: [&str; 3] = ["Deck Host", "Open Deck Host", DEFAULT_HOST_NAME];
 const MAX_HOST_NAME_CHARS: usize = 40;
 
 /// Persisted host identity: a generated id, display name, and self-signed
@@ -28,22 +28,37 @@ pub struct HostIdentity {
 impl HostIdentity {
     /// Load `identity/host.json` under `data_dir`, creating a new identity if
     /// none exists yet. An existing identity keeps its original host name,
-    /// except that a legacy default name is migrated and saved.
+    /// except that a legacy default name is replaced by the computer's name
+    /// and saved.
     pub fn load_or_create(data_dir: &Path, host_name: Option<&str>) -> Result<Self, HostError> {
+        Self::load_or_create_with(data_dir, host_name, default_host_name)
+    }
+
+    /// Same as [`Self::load_or_create`], with the computer name supplied by the
+    /// caller. The closure runs only when a name is needed, so a stored custom
+    /// name never reads the machine's name.
+    fn load_or_create_with(
+        data_dir: &Path,
+        host_name: Option<&str>,
+        computer_name: impl Fn() -> String,
+    ) -> Result<Self, HostError> {
         let identity_dir = data_dir.join("identity");
         let path = identity_path(data_dir);
 
         match read_identity(&path)? {
             Some(mut identity) => {
                 if LEGACY_HOST_NAMES.contains(&identity.host_name.as_str()) {
-                    identity.host_name = DEFAULT_HOST_NAME.to_string();
-                    save_identity(&path, &identity)?;
+                    let migrated = computer_name();
+                    if migrated != identity.host_name {
+                        identity.host_name = migrated;
+                        save_identity(&path, &identity)?;
+                    }
                 }
                 Ok(identity)
             }
             None => {
                 create_private_dir(&identity_dir)?;
-                let identity = Self::generate(host_name)?;
+                let identity = Self::generate(host_name, computer_name)?;
                 save_identity(&path, &identity)?;
                 Ok(identity)
             }
@@ -61,13 +76,16 @@ impl HostIdentity {
         Ok(identity)
     }
 
-    fn generate(host_name: Option<&str>) -> Result<Self, HostError> {
+    fn generate(
+        host_name: Option<&str>,
+        computer_name: impl Fn() -> String,
+    ) -> Result<Self, HostError> {
         let host_id = Uuid::new_v4().to_string();
         let host_name = host_name
             .map(str::trim)
             .filter(|name| !name.is_empty())
             .map(str::to_owned)
-            .unwrap_or_else(default_host_name);
+            .unwrap_or_else(computer_name);
 
         let now = time::OffsetDateTime::now_utc();
         let mut params = CertificateParams::new(Vec::<String>::new())
@@ -175,21 +193,50 @@ fn validate_host_name(name: &str) -> Result<String, HostError> {
     Ok(trimmed.to_owned())
 }
 
+/// Files that hold the Linux machine name, in lookup order.
+const UNIX_HOSTNAME_FILES: [&str; 2] = ["/proc/sys/kernel/hostname", "/etc/hostname"];
+/// Environment variables that hold the machine name on Unix, after the files.
+const UNIX_HOSTNAME_ENV: [&str; 2] = ["HOSTNAME", "HOST"];
+
 fn default_host_name() -> String {
-    default_host_name_from(|var| std::env::var(var).ok())
+    default_host_name_from(
+        cfg!(windows),
+        |var| std::env::var(var).ok(),
+        |path| fs::read_to_string(path).ok(),
+    )
 }
 
-/// The computer name from the first variable that has one, else the default name.
-fn default_host_name_from(lookup: impl Fn(&str) -> Option<String>) -> String {
-    for var in ["COMPUTERNAME", "HOSTNAME"] {
-        if let Some(value) = lookup(var) {
-            let trimmed = value.trim();
-            if !trimmed.is_empty() {
-                return trimmed.to_owned();
-            }
-        }
-    }
-    DEFAULT_HOST_NAME.into()
+/// The computer's name: `COMPUTERNAME` on Windows; on Unix the first usable
+/// value from the hostname files, then `HOSTNAME` and `HOST`. The value is
+/// trimmed, stripped of control characters and cut to 40 characters. An empty
+/// value or `localhost` gives `DEFAULT_HOST_NAME`.
+fn default_host_name_from(
+    windows: bool,
+    lookup: impl Fn(&str) -> Option<String>,
+    read_file: impl Fn(&Path) -> Option<String>,
+) -> String {
+    let raw: Vec<Option<String>> = if windows {
+        vec![lookup("COMPUTERNAME")]
+    } else {
+        UNIX_HOSTNAME_FILES
+            .iter()
+            .map(|path| read_file(Path::new(path)))
+            .chain(UNIX_HOSTNAME_ENV.iter().map(|var| lookup(var)))
+            .collect()
+    };
+    raw.into_iter()
+        .flatten()
+        .find_map(|value| sanitise_computer_name(&value))
+        .filter(|name| !name.eq_ignore_ascii_case("localhost"))
+        .unwrap_or_else(|| DEFAULT_HOST_NAME.to_string())
+}
+
+/// Trimmed, control-free and at most 40 characters. `None` when nothing is left.
+fn sanitise_computer_name(value: &str) -> Option<String> {
+    let cleaned: String = value.chars().filter(|ch| !ch.is_control()).collect();
+    let cut: String = cleaned.trim().chars().take(MAX_HOST_NAME_CHARS).collect();
+    let cut = cut.trim_end().to_string();
+    (!cut.is_empty()).then_some(cut)
 }
 
 fn create_private_dir(path: &Path) -> Result<(), HostError> {
@@ -264,30 +311,120 @@ mod tests {
         fs::write(identity_file(dir), json).expect("write identity");
     }
 
+    /// Fake Unix environment: `files` maps a path to its contents, `env` maps a variable.
+    fn unix_name(files: &[(&str, &str)], env: &[(&str, &str)]) -> String {
+        default_host_name_from(
+            false,
+            |var| {
+                env.iter()
+                    .find(|(name, _)| *name == var)
+                    .map(|(_, value)| value.to_string())
+            },
+            |path| {
+                files
+                    .iter()
+                    .find(|(name, _)| Path::new(name) == path)
+                    .map(|(_, value)| value.to_string())
+            },
+        )
+    }
+
+    fn windows_name(env: &[(&str, &str)]) -> String {
+        default_host_name_from(
+            true,
+            |var| {
+                env.iter()
+                    .find(|(name, _)| *name == var)
+                    .map(|(_, value)| value.to_string())
+            },
+            |_| Some("should not be read on Windows".to_string()),
+        )
+    }
+
     #[test]
-    fn fallback_name_is_open_deck_when_no_host_name_is_set() {
-        assert_eq!(default_host_name_from(|_| None), "Open Deck");
+    fn unix_name_prefers_proc_hostname_then_etc_hostname_then_env() {
+        let proc = "/proc/sys/kernel/hostname";
+        let etc = "/etc/hostname";
         assert_eq!(
-            default_host_name_from(|_| Some("   \t".to_string())),
-            "Open Deck"
+            unix_name(
+                &[(proc, "kernel-name\n"), (etc, "etc-name")],
+                &[("HOSTNAME", "env")]
+            ),
+            "kernel-name"
         );
         assert_eq!(
-            default_host_name_from(|name| (name == "HOSTNAME").then(|| " desk ".to_string())),
-            "desk"
+            unix_name(&[(etc, " etc-name\n")], &[("HOSTNAME", "env")]),
+            "etc-name"
+        );
+        assert_eq!(unix_name(&[], &[("HOSTNAME", " desk ")]), "desk");
+        assert_eq!(unix_name(&[], &[("HOST", "laptop")]), "laptop");
+        assert_eq!(
+            unix_name(&[], &[("HOSTNAME", "first"), ("HOST", "second")]),
+            "first"
         );
     }
 
     #[test]
-    fn stored_deck_host_names_migrate_to_open_deck_and_persist() {
-        for legacy in ["Deck Host", "Open Deck Host"] {
+    fn unix_name_skips_empty_sources_before_a_real_name() {
+        let proc = "/proc/sys/kernel/hostname";
+        assert_eq!(
+            unix_name(&[(proc, "  \n")], &[("HOST", "laptop")]),
+            "laptop"
+        );
+    }
+
+    #[test]
+    fn windows_name_reads_only_computername() {
+        assert_eq!(
+            windows_name(&[("COMPUTERNAME", " STUDIO-PC ")]),
+            "STUDIO-PC"
+        );
+        assert_eq!(windows_name(&[("HOSTNAME", "desk")]), "Open Deck");
+        assert_eq!(windows_name(&[]), "Open Deck");
+    }
+
+    #[test]
+    fn computer_name_strips_control_characters_and_cuts_to_forty_characters() {
+        assert_eq!(unix_name(&[], &[("HOST", "Desk\tTop\u{7}")]), "DeskTop");
+        let long = "é".repeat(50);
+        let cut = unix_name(&[], &[("HOST", long.as_str())]);
+        assert_eq!(cut.chars().count(), 40);
+        assert_eq!(cut, "é".repeat(40));
+    }
+
+    #[test]
+    fn empty_localhost_or_missing_computer_name_falls_back_to_open_deck() {
+        assert_eq!(unix_name(&[], &[]), "Open Deck");
+        assert_eq!(unix_name(&[("/etc/hostname", "   \t")], &[]), "Open Deck");
+        assert_eq!(unix_name(&[], &[("HOSTNAME", "\u{1}\u{2}")]), "Open Deck");
+        assert_eq!(unix_name(&[], &[("HOSTNAME", "localhost")]), "Open Deck");
+        assert_eq!(unix_name(&[], &[("HOSTNAME", "LocalHost")]), "Open Deck");
+    }
+
+    #[test]
+    fn stored_custom_name_does_not_read_the_computer_name() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        create(dir.path());
+        let loaded = HostIdentity::load_or_create_with(dir.path(), Some("Other"), || {
+            panic!("computer name must not be read")
+        })
+        .expect("loads");
+        assert_eq!(loaded.host_name, "Studio PC");
+    }
+
+    #[test]
+    fn stored_legacy_names_migrate_to_the_computer_name_and_persist() {
+        for legacy in ["Deck Host", "Open Deck Host", "Open Deck"] {
             let dir = tempfile::tempdir().expect("temp dir");
             let before = create(dir.path());
             rewrite_name(dir.path(), legacy);
 
-            let loaded = HostIdentity::load_or_create(dir.path(), None).expect("loads");
-            assert_eq!(loaded.host_name, "Open Deck", "from {legacy:?}");
+            let loaded =
+                HostIdentity::load_or_create_with(dir.path(), None, || "Studio-PC".to_string())
+                    .expect("loads");
+            assert_eq!(loaded.host_name, "Studio-PC", "from {legacy:?}");
             let saved = read_file(dir.path());
-            assert_eq!(saved.host_name, "Open Deck", "persisted from {legacy:?}");
+            assert_eq!(saved.host_name, "Studio-PC", "persisted from {legacy:?}");
             assert_eq!(saved.host_id, before.host_id);
             assert_eq!(saved.cert_pem, before.cert_pem);
             assert_eq!(saved.key_pem, before.key_pem);
@@ -295,13 +432,49 @@ mod tests {
     }
 
     #[test]
+    fn legacy_name_without_a_computer_name_becomes_open_deck() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        create(dir.path());
+        rewrite_name(dir.path(), "Deck Host");
+        let loaded =
+            HostIdentity::load_or_create_with(dir.path(), None, || DEFAULT_HOST_NAME.to_string())
+                .expect("loads");
+        assert_eq!(loaded.host_name, "Open Deck");
+        assert_eq!(read_file(dir.path()).host_name, "Open Deck");
+    }
+
+    #[test]
+    fn new_identity_uses_the_computer_name_when_no_config_name_is_set() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let created =
+            HostIdentity::load_or_create_with(dir.path(), None, || "Studio-PC".to_string())
+                .expect("created");
+        assert_eq!(created.host_name, "Studio-PC");
+        assert_eq!(read_file(dir.path()).host_name, "Studio-PC");
+    }
+
+    #[test]
     fn other_stored_names_are_kept_and_not_rewritten() {
         let dir = tempfile::tempdir().expect("temp dir");
         create(dir.path());
         let before = fs::read(identity_file(dir.path())).expect("read");
-        let loaded = HostIdentity::load_or_create(dir.path(), Some("Other")).expect("loads");
+        let loaded = HostIdentity::load_or_create_with(dir.path(), Some("Other"), || {
+            "Studio-PC".to_string()
+        })
+        .expect("loads");
         assert_eq!(loaded.host_name, "Studio PC");
         assert_eq!(fs::read(identity_file(dir.path())).expect("read"), before);
+    }
+
+    #[test]
+    fn a_renamed_legacy_looking_name_is_kept_when_the_owner_chose_it() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        create(dir.path());
+        HostIdentity::set_host_name(dir.path(), "Open Deck Pro").expect("renamed");
+        let loaded =
+            HostIdentity::load_or_create_with(dir.path(), None, || "Studio-PC".to_string())
+                .expect("loads");
+        assert_eq!(loaded.host_name, "Open Deck Pro");
     }
 
     #[test]

@@ -23,8 +23,9 @@ pub const DEFAULT_CONFIG_TOML: &str = r#"# Open Deck configuration.
 # See examples/config.example.toml for an example configuration.
 
 [host]
-# Display name for this PC; used only when the identity is first created.
-# name = "Open Deck"
+# Display name for this PC. Left out, it is this computer's name. Used only when
+# the identity is first created; later changes are made in the PC window.
+# name = "My PC"
 # Address the host listens on. Use 0.0.0.0:47653 to accept LAN phones.
 bind = "0.0.0.0:47653"
 # Extra address:port entries advertised to phones (also --advertise).

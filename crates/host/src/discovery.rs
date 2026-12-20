@@ -281,6 +281,7 @@ pub fn instance_name(host_name: &str) -> String {
         }
         name.push(ch);
     }
+    let name = name.trim_end().to_string();
     if name.is_empty() {
         FALLBACK_INSTANCE_NAME.to_string()
     } else {
@@ -351,6 +352,32 @@ mod tests {
         let trimmed = instance_name(&accented);
         assert_eq!(trimmed.len(), 62);
         assert_eq!(trimmed.chars().count(), 31);
+    }
+
+    #[test]
+    fn instance_name_keeps_spaces_and_dots_within_the_label_limit() {
+        let name = "Studio. Main PC v2.1";
+        assert_eq!(instance_name(name), name);
+
+        let long = format!("{}. {}", "Desk.".repeat(10), "Tower".repeat(10));
+        let label = instance_name(&long);
+        assert!(label.len() <= MAX_INSTANCE_BYTES, "{label:?}");
+        assert!(!label.ends_with(' '), "{label:?}");
+    }
+
+    #[test]
+    fn registration_with_spaces_and_dots_builds_a_service_record() {
+        let registration = Registration {
+            instance: instance_name("Studio. Main PC v2.1"),
+            hostname: hostname_label(HOST_ID),
+            port: 47653,
+            txt: txt_records(HOST_ID),
+        };
+        let info = registration
+            .info(&[v4(192, 168, 1, 20)])
+            .expect("record with spaces and dots");
+        assert_eq!(info.get_port(), 47653);
+        assert!(info.get_fullname().ends_with(SERVICE_TYPE));
     }
 
     #[test]

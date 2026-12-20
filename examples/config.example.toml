@@ -5,6 +5,7 @@
 # Command-line flags override matching values in this file.
 
 [host]
+# Display name for this PC. Leave this line out to use the computer's own name.
 name = "Open Deck"
 bind = "0.0.0.0:47653"
 advertised_addrs = []
