@@ -511,17 +511,15 @@ fn initial_provider(
     let id = adapter.provider_id();
     let display_name = adapter.display_name().to_string();
     let Some(entry) = cached else {
-        return ProviderUsage {
-            id: id.to_string(),
-            display_name,
-            state: UsageState::Stale as i32,
-            message: "Waiting for first refresh".into(),
-            groups: Vec::new(),
-            updated_at_ms: 0,
-            next_refresh_at_ms: now,
-            plan: String::new(),
-        };
+        return waiting_for_first_refresh(id, display_name, now);
     };
+    // A failure without windows may come from an older build, so it is asked again at once.
+    let failed = entry.state == UsageState::Error as i32
+        || entry.state == UsageState::Unavailable as i32
+        || entry.state == UsageState::AuthRequired as i32;
+    if failed && !has_windows(entry) {
+        return waiting_for_first_refresh(id, display_name, now);
+    }
     if entry.state == UsageState::Ok as i32 {
         let fresh_until = if entry.updated_at_ms > 0 {
             entry
@@ -561,6 +559,19 @@ fn initial_provider(
         updated_at_ms: entry.updated_at_ms,
         next_refresh_at_ms: entry.next_refresh_at_ms,
         plan: entry.plan.clone(),
+    }
+}
+
+fn waiting_for_first_refresh(id: &str, display_name: String, now: u64) -> ProviderUsage {
+    ProviderUsage {
+        id: id.to_string(),
+        display_name,
+        state: UsageState::Stale as i32,
+        message: "Waiting for first refresh".into(),
+        groups: Vec::new(),
+        updated_at_ms: 0,
+        next_refresh_at_ms: now,
+        plan: String::new(),
     }
 }
 

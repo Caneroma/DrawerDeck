@@ -1118,6 +1118,122 @@ async fn startup_honours_cached_rate_limit_penalty() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn startup_retries_cached_error_without_windows_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache_path = dir.path().join("usage.pb");
+    let now = now_ms();
+    write_cache(
+        &cache_path,
+        vec![cached_usage(
+            "antigravity",
+            UsageState::Error,
+            "Antigravity CLI could not read usage (exit code 2).",
+            Vec::new(),
+            now - 60_000,
+            now + 3_600_000,
+        )],
+    );
+    let adapter = test_adapter(
+        "antigravity",
+        "Antigravity",
+        sample_groups(9.0),
+        Duration::from_secs(300),
+    );
+    let fetches = adapter.fetches.clone();
+    let service =
+        UsageService::start(vec![Box::new(adapter)], Some(cache_path), test_settings()).await;
+
+    let snapshot = service.snapshot();
+    let p = provider(&snapshot, "antigravity");
+    assert_eq!(p.state, UsageState::Stale as i32);
+    assert_eq!(p.message, "Waiting for first refresh");
+    assert!(p.groups.is_empty());
+    assert!(p.next_refresh_at_ms <= now_ms());
+
+    let _watcher = service.watcher_guard();
+    settle().await;
+    assert_eq!(fetches.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        provider(&service.snapshot(), "antigravity").state,
+        UsageState::Ok as i32
+    );
+}
+
+#[test]
+fn cached_failures_without_windows_start_as_waiting_for_first_refresh() {
+    for state in [
+        UsageState::Error,
+        UsageState::Unavailable,
+        UsageState::AuthRequired,
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let cache_path = dir.path().join("usage.pb");
+        let now = now_ms();
+        write_cache(
+            &cache_path,
+            vec![cached_usage(
+                "claude",
+                state,
+                "Old message from an earlier build.",
+                Vec::new(),
+                0,
+                now + 3_600_000,
+            )],
+        );
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let adapter = test_adapter("claude", "Claude", Vec::new(), Duration::from_secs(300));
+            let service =
+                UsageService::start(vec![Box::new(adapter)], Some(cache_path), test_settings())
+                    .await;
+            let snapshot = service.snapshot();
+            let p = provider(&snapshot, "claude");
+            assert_eq!(p.state, UsageState::Stale as i32, "cached {state:?}");
+            assert_eq!(p.message, "Waiting for first refresh", "cached {state:?}");
+            assert!(p.next_refresh_at_ms <= now_ms(), "cached {state:?}");
+        });
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn startup_keeps_cached_stale_penalty_when_windows_are_present() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache_path = dir.path().join("usage.pb");
+    let now = now_ms();
+    write_cache(
+        &cache_path,
+        vec![cached_usage(
+            "claude",
+            UsageState::Stale,
+            "Claude usage could not be refreshed.",
+            sample_groups(5.0),
+            now - 600_000,
+            now + 3_600_000,
+        )],
+    );
+    let adapter = test_adapter(
+        "claude",
+        "Claude",
+        sample_groups(9.0),
+        Duration::from_secs(300),
+    );
+    let fetches = adapter.fetches.clone();
+    let service =
+        UsageService::start(vec![Box::new(adapter)], Some(cache_path), test_settings()).await;
+    let _watcher = service.watcher_guard();
+    settle().await;
+    assert_eq!(fetches.load(Ordering::SeqCst), 0);
+    let snapshot = service.snapshot();
+    let p = provider(&snapshot, "claude");
+    assert_eq!(p.state, UsageState::Stale as i32);
+    assert_eq!(p.message, "Claude usage could not be refreshed.");
+    assert_eq!(p.groups, sample_groups(5.0));
+}
+
+#[tokio::test(start_paused = true)]
 async fn rate_limit_penalty_doubles_per_consecutive_limit_and_caps() {
     let limited = test_adapter(
         "claude",
