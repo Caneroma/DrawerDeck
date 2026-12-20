@@ -235,6 +235,22 @@ Fix everything that is cheap and safe. Anything larger goes in `docs/ui-review.m
 
 Files: `android/app/src/main/java/com/rijhan/deck/ui/**`, `docs/ui-review.md`, tests.
 
+### Task 12: Media volume thumbwheel
+
+Replace the Media page volume slider with a horizontal textured thumbwheel (like the wheel on headphone cables). The mute button stays at its left; the percentage stays readable. The seek scrubber stays a slider.
+
+- Behaviour: relative drag. A horizontal drag anywhere on the wheel changes volume by `dragDp * 0.18` percentage points (about 330dp of drag for the full range), no need to land on a thumb. Release with speed continues with momentum using Apple's projection form (decelerationRate 0.998, `project(v) = (v/1000) * d / (1 - d)` in dp, converted to percentage points with the same ratio), stopping at 0 or 100 (clamped; the ridges stop, with a short rubber-band of at most 12dp of ridge travel that springs back, critically damped). Touching the wheel while it coasts stops it at once and takes over (interruptible). Tap does nothing (no jump). Reduced motion: no momentum, no rubber band.
+- Look: a rounded pill (28dp radius) 56dp tall, filled with the surface-raised token, vertical ridges every 8dp drawn with Canvas; ridge colour is the cream token at low alpha; ridge alpha and thickness fall off toward both ends and a soft horizontal gradient overlay at the ends gives a cylinder feel; a fixed accent marker (2dp line, rounded) at the centre; the ridge scroll offset is derived from the volume value (`offsetDp = value / 0.18`) so the ridges move exactly with the finger and external volume changes move them too. Percentage text on the right (same style as today). Muted: wheel dimmed to 40 percent alpha and ridges frozen, dragging while muted unmutes through the same call the slider used. All colours from theme tokens; check all 10 palettes with the contrast tests for any text/marker pair.
+- Feel: a light haptic tick each 2 percentage points crossed (rate limited to at most one per 40 ms), a firmer tick on reaching 0 or 100; press feedback on touch down (the pill scales to 1.02 with the spring from `DeckMotion` if it exists in the repo, otherwise a short tween; no bounce).
+- Writes: reuse the existing volume write path of the slider. Send at most about 15 updates per second while dragging and always the final value on release or when the momentum stops; ignore host volume updates for the wheel position while the finger is down or coasting, then follow them again.
+- Accessibility: `progressBarRangeInfo` 0 to 100, `setProgress`, custom actions Increase and Decrease by 5, content description "Volume, 49 percent", state description includes muted.
+- Layout: the volume row is now 56dp tall (was 48dp): update `MediaLayout` constants and plans, keep the no-scroll guarantee at every size already tested (320x568, 360x640, 411x891, 360x792, 600x960 and landscape swaps), and update the tests with the new heights without weakening any assertion; in landscape with the inline volume the wheel needs at least 120dp of width, the plan falls back to a separate row when it does not fit.
+- Pure logic in `ui/pages/media/WheelMath.kt` with unit tests: drag to delta mapping, clamping, momentum projection and stop position, ridge offset from value, haptic step crossing detection (including fast jumps crossing several steps and direction change), update rate limiter, rubber band resistance function.
+- Composable in a new file `ui/pages/media/VolumeWheel.kt`; do not grow `MediaSliders.kt`; keep the scrubber code there.
+- A drag on the wheel must not trigger pull to refresh or tab swipes (consume horizontal drags and block the vertical overscroll while the finger is on the wheel).
+
+Files: `ui/pages/media/{WheelMath,VolumeWheel,MediaLayout,MediaTrack,MediaSliders}.kt` and their tests. Do not edit `MediaMotion.kt` (another task changes it).
+
 ### Task 8b: Android design pass, the larger items
 
 Follow-ups from Task 8 (`.superpowers/sdd/2026-12-20-open-deck-host-macros/task-8-findings.md`, the numbered checklist items marked Follow-up). Do them in this order and stop an item cleanly if it grows past a few files, noting it in the findings file.
