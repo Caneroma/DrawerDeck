@@ -10,9 +10,9 @@ class WheelMathTest {
 
     @Test
     fun dragMovesTheValueByPointEighteenPercentPerDp() {
-        assertEquals(18f, WheelMath.dragDeltaPercent(100f), 0.0001f)
-        assertEquals(-9f, WheelMath.dragDeltaPercent(-50f), 0.0001f)
-        assertEquals(40f, WheelMath.dragTo(22f, 100f), 0.0001f)
+        assertEquals(30f, WheelMath.dragDeltaPercent(100f), 0.0001f)
+        assertEquals(-15f, WheelMath.dragDeltaPercent(-50f), 0.0001f)
+        assertEquals(52f, WheelMath.dragTo(22f, 100f), 0.0001f)
     }
 
     @Test
@@ -25,7 +25,7 @@ class WheelMathTest {
     }
 
     @Test
-    fun fullRangeNeedsAboutFiveHundredFiftyFiveDpOfDrag() {
+    fun fullRangeNeedsAboutThreeHundredThirtyThreeDpOfDrag() {
         assertEquals(100f, WheelMath.dragDeltaPercent(100f / WheelMath.PERCENT_PER_DP), 0.01f)
     }
 
@@ -34,7 +34,7 @@ class WheelMathTest {
     @Test
     fun ridgeOffsetIsTheValueInDp() {
         assertEquals(0f, WheelMath.ridgeOffsetDp(0f), 0.0001f)
-        assertEquals(100f, WheelMath.ridgeOffsetDp(18f), 0.0001f)
+        assertEquals(100f, WheelMath.ridgeOffsetDp(30f), 0.0001f)
         // A drag of d dp moves the ridges d dp, so the offset grows by the same amount.
         val before = WheelMath.ridgeOffsetDp(30f)
         val after = WheelMath.ridgeOffsetDp(WheelMath.dragTo(30f, 25f))
@@ -47,13 +47,13 @@ class WheelMathTest {
     fun projectionIsVelocityTimesRatioOfDeceleration() {
         // (1000 / 1000) * 0.998 / (1 - 0.998) = 499 dp
         assertEquals(499f, WheelMath.projectionDp(1000f), 0.01f)
-        assertEquals(499f * 0.18f, WheelMath.projectionPercent(1000f), 0.01f)
+        assertEquals(499f * 0.30f, WheelMath.projectionPercent(1000f), 0.01f)
         assertEquals(-499f, WheelMath.projectionDp(-1000f), 0.01f)
     }
 
     @Test
     fun momentumStopsInsideTheRangeWhereTheProjectionLands() {
-        assertEquals(10f + 0.2f * 499f * 0.18f, WheelMath.momentumStopPercent(10f, 200f), 0.01f)
+        assertEquals(10f + 0.2f * 499f * 0.30f, WheelMath.momentumStopPercent(10f, 200f), 0.01f)
     }
 
     @Test
@@ -64,8 +64,8 @@ class WheelMathTest {
 
     @Test
     fun excessBeyondTheEndIsReportedInDp() {
-        // 90 plus 89.82 points is 179.82; 79.82 points past the end is 443.5 dp of drag.
-        assertEquals((90f + 499f * 0.18f - 100f) / 0.18f, WheelMath.momentumExcessDp(90f, 1000f), 0.05f)
+        // 90 plus 149.7 points is 239.7; 139.7 points past the end is 465.7 dp of drag.
+        assertEquals((90f + 499f * 0.30f - 100f) / 0.30f, WheelMath.momentumExcessDp(90f, 1000f), 0.05f)
         assertEquals(0f, WheelMath.momentumExcessDp(10f, 200f), 0.0001f)
         assertTrue(WheelMath.momentumExcessDp(10f, -1000f) < 0f)
     }
@@ -76,7 +76,7 @@ class WheelMathTest {
         val near = WheelMath.momentumPercentAt(0f, 1000f, 0.5f)
         val far = WheelMath.momentumPercentAt(0f, 1000f, 2f)
         assertTrue(near > 0f && near < far)
-        assertEquals(499f * 0.18f, WheelMath.momentumPercentAt(0f, 1000f, 30f), 0.01f)
+        assertEquals(499f * 0.30f, WheelMath.momentumPercentAt(0f, 1000f, 30f), 0.01f)
     }
 
     @Test
@@ -150,6 +150,44 @@ class WheelMathTest {
         assertTrue(gate.tryPass(1_000))
         assertFalse(gate.tryPass(1_039))
         assertTrue(gate.tryPass(1_040))
+    }
+
+    // ---- Unmute on drag: one explicit unmute per gesture, before the first volume write ----
+
+    @Test
+    fun aGestureStartedWhileMutedSendsOneUnmuteFirst() {
+        val gesture = WheelGesture()
+        assertEquals(listOf(WheelCommand.Unmute), gesture.onMove(muted = true))
+        // The page now reports unmuted, or the host has not caught up yet: still no second unmute.
+        assertTrue(gesture.onMove(muted = true).isEmpty())
+        assertTrue(gesture.onMove(muted = false).isEmpty())
+        assertTrue(gesture.onMove(muted = true).isEmpty())
+    }
+
+    @Test
+    fun aGestureNotMutedSendsNothing() {
+        val gesture = WheelGesture()
+        repeat(20) { assertTrue(gesture.onMove(muted = false).isEmpty()) }
+    }
+
+    @Test
+    fun draggingToZeroDoesNotMuteByItself() {
+        val gesture = WheelGesture()
+        var volume = 30f
+        repeat(200) {
+            volume = WheelMath.dragTo(volume, -10f)
+            assertTrue(gesture.onMove(muted = false).isEmpty())
+        }
+        assertEquals(0f, volume, 0.0001f)
+        assertEquals(listOf(WheelCommand.Unmute), WheelCommand.values().toList())
+    }
+
+    @Test
+    fun aNewGestureMayUnmuteAgain() {
+        val gesture = WheelGesture()
+        assertEquals(listOf(WheelCommand.Unmute), gesture.onMove(muted = true))
+        gesture.onEnd()
+        assertEquals(listOf(WheelCommand.Unmute), gesture.onMove(muted = true))
     }
 
     // ---- Ridges and accessibility text ----

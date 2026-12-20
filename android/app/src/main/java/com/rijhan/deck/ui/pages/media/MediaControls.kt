@@ -305,6 +305,7 @@ fun MediaVolumeRow(
                 haptic = haptic,
                 onChange = onVolumeChange,
                 onChangeFinished = onVolumeChangeFinished,
+                onUnmute = onMuteToggle,
                 modifier = Modifier.weight(1f),
                 disabledReason = reason,
             )

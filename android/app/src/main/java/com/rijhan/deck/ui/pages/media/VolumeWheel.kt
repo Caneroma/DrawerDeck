@@ -77,7 +77,8 @@ private const val NANOS_PER_SECOND = 1_000_000_000f
  * a touch while it coasts takes over at once. A tap does nothing.
  *
  * [fraction] is the volume from 0 to 1. [onChange] gets each new value from 0 to 1, and
- * [onChangeFinished] comes when the finger lifts or the momentum stops. The ridges follow the
+ * [onChangeFinished] comes when the finger lifts or the momentum stops. A gesture that moves the
+ * wheel while [muted] calls [onUnmute] once, before its first volume change. The ridges follow the
  * value, so they move with the finger and with the PC's own changes.
  */
 @Composable
@@ -88,6 +89,7 @@ fun VolumeWheel(
     haptic: (HapticFeedbackType) -> Unit,
     onChange: (Float) -> Unit,
     onChangeFinished: () -> Unit,
+    onUnmute: () -> Unit,
     modifier: Modifier = Modifier,
     disabledReason: String? = null,
 ) {
@@ -99,6 +101,9 @@ fun VolumeWheel(
     val currentOnChange by rememberUpdatedState(onChange)
     val currentOnFinished by rememberUpdatedState(onChangeFinished)
     val currentHaptic by rememberUpdatedState(haptic)
+    val currentMuted by rememberUpdatedState(muted)
+    val currentOnUnmute by rememberUpdatedState(onUnmute)
+    val gesture = remember { WheelGesture() }
 
     var livePercent by remember { mutableFloatStateOf(externalPercent) }
     var interacting by remember { mutableStateOf(false) }
@@ -134,6 +139,7 @@ fun VolumeWheel(
 
     fun endInteraction() {
         interacting = false
+        gesture.onEnd()
         currentOnFinished()
     }
 
@@ -231,6 +237,7 @@ fun VolumeWheel(
                     val wasCoasting = coast.job != null
                     coast.job?.cancel()
                     coast.job = null
+                    gesture.onEnd()
                     if (!interacting) livePercent = currentExternal
                     interacting = true
                     pressed = true
@@ -251,6 +258,7 @@ fun VolumeWheel(
                                     moved = true
                                     lastMoveMs = change.uptimeMillis
                                     tracker.addPosition(change.uptimeMillis, change.position)
+                                    if (gesture.onMove(currentMuted).isNotEmpty()) currentOnUnmute()
                                     setPercent(WheelMath.dragTo(livePercent, dragDp), change.uptimeMillis)
                                 }
                             }

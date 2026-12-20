@@ -10,6 +10,33 @@ import kotlin.math.sign
 /** What a volume wheel position crossing should feel like. */
 enum class WheelTick { None, Light, Firm }
 
+/** A command the wheel asks the page to send before its volume writes. */
+enum class WheelCommand { Unmute }
+
+/**
+ * Decides what one wheel gesture sends to the PC, for the state the page sends. A gesture that
+ * moves the wheel while muted sends one unmute, through the same path as the mute button, before
+ * its first volume update. Momentum is part of the same gesture, so it sends nothing more. The
+ * wheel never mutes by itself: dragging to zero only changes the volume. [onEnd] starts the next
+ * gesture, which may unmute again.
+ */
+class WheelGesture {
+    private var unmuteSent = false
+
+    /** Commands for a move of the wheel, given whether the page is muted when it happens. */
+    fun onMove(muted: Boolean): List<WheelCommand> =
+        if (muted && !unmuteSent) {
+            unmuteSent = true
+            listOf(WheelCommand.Unmute)
+        } else {
+            emptyList()
+        }
+
+    fun onEnd() {
+        unmuteSent = false
+    }
+}
+
 /** Limits an event to one per [intervalMs]. Used for haptic ticks. */
 class RateGate(private val intervalMs: Long) {
     private var lastPassMs: Long? = null
@@ -27,8 +54,8 @@ class RateGate(private val intervalMs: Long) {
  * travel and velocity are in dp, and velocity is dp per second.
  */
 object WheelMath {
-    /** Volume points moved per dp of horizontal drag. A full range is about 555 dp of drag. */
-    const val PERCENT_PER_DP = 0.18f
+    /** Volume points moved per dp of horizontal drag. A full range is about 333 dp of drag. */
+    const val PERCENT_PER_DP = 0.30f
 
     /** Ridge spacing along the wheel, in dp. */
     const val RIDGE_SPACING_DP = 8f
