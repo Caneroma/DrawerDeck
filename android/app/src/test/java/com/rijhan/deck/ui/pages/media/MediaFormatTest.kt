@@ -278,4 +278,50 @@ class MediaFormatTest {
         assertEquals("volume_up", event.keyChord.key)
         assertEquals(0, event.keyChord.modifiersCount)
     }
+
+    // ---- Why a control is unavailable ----
+
+    @Test
+    fun usableControlHasNoReason() {
+        assertNull(mediaUnavailableReason(ready = true, supported = true, unsupportedText = "No next track"))
+    }
+
+    @Test
+    fun notReadyWinsOverUnsupported() {
+        assertEquals(
+            MEDIA_WAITING_REASON,
+            mediaUnavailableReason(ready = false, supported = false, unsupportedText = "No next track"),
+        )
+    }
+
+    @Test
+    fun unsupportedControlReadsItsOwnReason() {
+        assertEquals(
+            "No next track",
+            mediaUnavailableReason(ready = true, supported = false, unsupportedText = "No next track"),
+        )
+    }
+
+    // ---- Slider value bubble ----
+
+    @Test
+    fun bubbleCentresOnTheFractionInsideTheTrack() {
+        assertEquals(50f, sliderBubbleStart(fraction = 0.5f, trackWidth = 200f, bubbleWidth = 100f), 0.01f)
+    }
+
+    @Test
+    fun bubbleStaysInsideTheTrackAtBothEnds() {
+        assertEquals(0f, sliderBubbleStart(fraction = 0f, trackWidth = 200f, bubbleWidth = 100f), 0.01f)
+        assertEquals(100f, sliderBubbleStart(fraction = 1f, trackWidth = 200f, bubbleWidth = 100f), 0.01f)
+    }
+
+    @Test
+    fun bubbleWiderThanTheTrackSitsAtZero() {
+        assertEquals(0f, sliderBubbleStart(fraction = 0.9f, trackWidth = 80f, bubbleWidth = 100f), 0.01f)
+    }
+
+    @Test
+    fun bubbleIgnoresANonFiniteFraction() {
+        assertEquals(0f, sliderBubbleStart(fraction = Float.NaN, trackWidth = 200f, bubbleWidth = 100f), 0.01f)
+    }
 }

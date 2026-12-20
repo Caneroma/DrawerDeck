@@ -155,6 +155,29 @@ fun mediaTitleText(title: String): String = title.takeIf { it.isNotBlank() } ?: 
 /** Whether the snapshot's player is playing, ignoring any optimistic override. */
 fun isPlaying(media: MediaSnapshot?): Boolean = media?.state == PlaybackState.PLAYBACK_STATE_PLAYING
 
+/** Read by TalkBack on a control while the phone has no ready connection to the PC. */
+const val MEDIA_WAITING_REASON = "Waiting for the connection to this PC"
+
+/**
+ * Why a control cannot be used, for its state description. Null when it can be used. Waiting for
+ * the connection wins over the player's own limits, since nothing can be sent until it is ready.
+ */
+fun mediaUnavailableReason(ready: Boolean, supported: Boolean, unsupportedText: String): String? = when {
+    !ready -> MEDIA_WAITING_REASON
+    !supported -> unsupportedText
+    else -> null
+}
+
+/**
+ * Left edge of a slider's value bubble, centred on [fraction] and kept inside the track. A bubble
+ * wider than the track sits at zero.
+ */
+fun sliderBubbleStart(fraction: Float, trackWidth: Float, bubbleWidth: Float): Float {
+    if (trackWidth <= bubbleWidth) return 0f
+    val clamped = if (fraction.isNaN()) 0f else fraction.coerceIn(0f, 1f)
+    return (clamped * trackWidth - bubbleWidth / 2f).coerceIn(0f, trackWidth - bubbleWidth)
+}
+
 // ---- Control requests. The controller fills player_id from the active player when it is blank. ----
 
 fun mediaActionRequest(action: MediaAction): MediaControlRequest =

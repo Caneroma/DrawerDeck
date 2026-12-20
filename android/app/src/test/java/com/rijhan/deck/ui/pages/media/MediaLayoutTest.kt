@@ -1,0 +1,152 @@
+package com.rijhan.deck.ui.pages.media
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MediaLayoutTest {
+    private val portraitSizes = listOf(320f to 568f, 360f to 640f, 411f to 891f, 360f to 792f, 600f to 960f)
+    private val landscapeSizes = listOf(568f to 320f, 640f to 360f, 891f to 411f, 792f to 360f, 960f to 600f)
+
+    private fun allCases(): List<Pair<Pair<Float, Float>, Boolean>> =
+        portraitSizes.map { it to false } + landscapeSizes.map { it to true }
+
+    private fun plan(
+        size: Pair<Float, Float>,
+        landscape: Boolean,
+        secondary: Boolean = false,
+        multiplePlayers: Boolean = false,
+    ) = MediaLayout.plan(size.first, size.second, landscape, secondary, multiplePlayers)
+
+    // ---- Fit: the page never scrolls ----
+
+    @Test
+    fun everyListedSizeFitsWithoutScrolling() {
+        for ((size, landscape) in allCases()) {
+            for (secondary in listOf(false, true)) {
+                for (multiple in listOf(false, true)) {
+                    val p = plan(size, landscape, secondary, multiple)
+                    assertTrue(
+                        "${size.first}x${size.second} landscape=$landscape secondary=$secondary multiple=$multiple used=${p.usedHeightDp}",
+                        p.usedHeightDp <= size.second + 0.01f,
+                    )
+                    assertTrue("spare must not be negative", p.spareHeightDp >= -0.01f)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun portraitPlanUsesThePillAndNoLandscapeRows() {
+        val p = plan(360f to 792f, landscape = false, multiplePlayers = true)
+        assertFalse(p.isLandscape)
+        assertEquals(40f, p.playerRowDp, 0.01f)
+        assertFalse(p.showSkipButtons)
+        assertFalse(p.volumeInline)
+    }
+
+    // ---- Artwork ----
+
+    @Test
+    fun portraitArtworkIsAtMost44PercentOfHeightAndWidthMinus48() {
+        for (size in portraitSizes) {
+            for (multiple in listOf(false, true)) {
+                val p = plan(size, landscape = false, multiplePlayers = multiple)
+                assertTrue("height cap at ${size.second}", p.artworkDp <= size.second * 0.44f + 0.01f)
+                assertTrue("width cap at ${size.first}", p.artworkDp <= size.first - 48f + 0.01f)
+                assertTrue("minimum at ${size.first}x${size.second}", p.artworkDp >= 120f - 0.01f)
+            }
+        }
+    }
+
+    @Test
+    fun portraitArtworkFillsTheRemainingHeightWhenNoCapApplies() {
+        // 320x568 has the least room: the artwork is whatever height the stack leaves.
+        val p = plan(320f to 568f, landscape = false, multiplePlayers = true)
+        assertEquals(234f, p.artworkDp, 0.5f)
+        assertEquals(0f, p.spareHeightDp, 0.5f)
+    }
+
+    @Test
+    fun landscapeArtworkFitsTheHeightAndTheLeftColumn() {
+        for (size in landscapeSizes) {
+            val p = plan(size, landscape = true)
+            assertTrue(p.isLandscape)
+            assertTrue("artwork height at ${size.first}x${size.second}", p.artworkDp <= size.second - 16f + 0.01f)
+            assertTrue("artwork share at ${size.first}x${size.second}", p.artworkDp <= size.first * 0.42f + 0.01f)
+        }
+    }
+
+    // ---- Transport and touch targets ----
+
+    @Test
+    fun playButtonIsAtLeast72DpAndGrowsOnTablets() {
+        assertEquals(72f, plan(360f to 792f, landscape = false).playButtonDp, 0.01f)
+        assertEquals(80f, plan(600f to 960f, landscape = false).playButtonDp, 0.01f)
+        assertEquals(72f, plan(640f to 360f, landscape = true).playButtonDp, 0.01f)
+    }
+
+    @Test
+    fun sideButtonsAreAtLeast48Dp() {
+        for ((size, landscape) in allCases()) {
+            assertTrue(plan(size, landscape).sideButtonDp >= 48f)
+        }
+    }
+
+    @Test
+    fun transportRowFitsWithToggleSlotsOnBothEdges() {
+        for ((size, landscape) in allCases()) {
+            val p = plan(size, landscape)
+            val rowWidth = if (landscape) size.first - 40f - p.artworkDp - 24f else size.first - 40f
+            // Two toggle slots, previous, next (48 each), play, and four gaps between the five items.
+            val needed = 48f * 4 + p.playButtonDp + 4f * p.transportGapDp
+            assertTrue("transport at ${size.first}x${size.second}", needed <= rowWidth + 0.01f)
+        }
+    }
+
+    // ---- Seek skip buttons: seek support plus room (landscape or tablet) ----
+
+    @Test
+    fun skipButtonsNeedSeekSupportAndRoom() {
+        assertFalse(plan(360f to 792f, landscape = false, secondary = true).showSkipButtons)
+        assertTrue(plan(600f to 960f, landscape = false, secondary = true).showSkipButtons)
+        assertTrue(plan(640f to 360f, landscape = true, secondary = true).showSkipButtons)
+        assertFalse(plan(640f to 360f, landscape = true, secondary = false).showSkipButtons)
+    }
+
+    // ---- Volume row: inline only when the landscape column has no room ----
+
+    @Test
+    fun volumeGoesInlineOnlyWhenTheLandscapeColumnOverflows() {
+        assertTrue(plan(568f to 320f, landscape = true, secondary = true).volumeInline)
+        assertFalse(plan(640f to 360f, landscape = true, secondary = true).volumeInline)
+        assertFalse(plan(568f to 320f, landscape = true, secondary = false).volumeInline)
+        assertFalse(plan(360f to 792f, landscape = false, secondary = true).volumeInline)
+    }
+
+    // ---- Player row and album ----
+
+    @Test
+    fun playerRowIsAPillOnlyWithSeveralPlayers() {
+        assertEquals(40f, plan(360f to 640f, landscape = false, multiplePlayers = true).playerRowDp, 0.01f)
+        assertEquals(24f, plan(360f to 640f, landscape = false, multiplePlayers = false).playerRowDp, 0.01f)
+    }
+
+    @Test
+    fun albumLineOnlyWhenTheHeightHasRoom() {
+        assertFalse(plan(360f to 640f, landscape = false).showAlbum)
+        assertTrue(plan(360f to 792f, landscape = false).showAlbum)
+        assertFalse(plan(640f to 360f, landscape = true).showAlbum)
+        assertTrue(plan(960f to 600f, landscape = true).showAlbum)
+    }
+
+    // ---- Gaps ----
+
+    @Test
+    fun gapsSpreadLeftoverHeightButStayBounded() {
+        val p = plan(411f to 891f, landscape = false, multiplePlayers = true)
+        assertTrue(p.gapDp >= 12f)
+        assertTrue(p.gapDp <= 12f + 16f + 0.01f)
+    }
+}
