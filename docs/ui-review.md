@@ -1,6 +1,6 @@
 # Open Deck UI review
 
-This file describes the current design of the phone app (Open Deck) and the PC app (Open Deck Host).
+This file describes the current design of the phone app and the PC app, both called Open Deck.
 The earlier passes are kept under [Previous passes](#previous-passes) at the end. Where a value
 changed, the section above is the reference.
 
@@ -13,9 +13,9 @@ changed, the section above is the reference.
 - **Lockup.** The mark with the `Open Deck` wordmark in cream. `packaging/brand/open-deck-lockup.png` is
   transparent, so it is meant for a dark background. The README shows it on an ink panel from
   `docs/brand/open-deck-lockup-on-ink.png`.
-- **Name.** The phone app is Open Deck. The PC app is Open Deck Host, with the window title, the header
-  label `OPEN DECK HOST`, and the Start Menu and menu entries using the same name. File names, commands,
-  package and URI identifiers keep their earlier names.
+- **Name.** The phone app and the PC app are both Open Deck. The PC window title, its header label `OPEN DECK`, and the
+  Start Menu and menu entries use the same name. File names, commands, package and URI identifiers keep their earlier
+  names.
 - **Launcher and notification icons.** The adaptive launcher icon uses the `#0B0C0A` background and the
   mark as its foreground, with a monochrome layer for themed icons. The notification icon is a white
   silhouette in five densities.
@@ -100,15 +100,15 @@ palette table above, and `PalettesTest` checks this. `DeckAccentLabel` equals th
 
 **Phone.** `DeckPaletteState.current` holds the active palette. The root in `MainActivity` writes it from the
 saved theme id in a `SideEffect` above `DeckTheme`. `DeckTheme` builds the Material colour scheme from it.
-The Appearance section of the Settings sheet shows one full width card per theme with the name, three
-swatches (accent, surface, text) and a check on the selected card. Each card is a radio button with the
-theme name as its description. Tapping a card applies the theme at once and saves it. The saved id is also
+The Appearance section of the Settings sheet has one **Colour theme** row. Tapping it opens a dropdown with the ten
+themes, each with its name, four swatches (background, surface, text, accent) and a check on the selected one. Choosing
+a theme applies it at once and saves it. The saved id is also
 copied to the `deck_theme_cache` shared preferences file, so the first frame after a cold start uses the
 saved theme.
 
 **Desktop.** `crates/desktop/src/palettes.rs` holds the same ten palettes with the same ids, names and
 values. A unit test parses `Palettes.kt` and fails when an id, a name, a colour or an outline alpha differs.
-The Settings card has a Theme dropdown. Each entry shows three swatches. Picking a theme applies it at once
+The Settings section has a Theme dropdown. Each entry shows swatches. Picking a theme applies it at once
 and saves it as `theme_id` in `desktop.json`. An unknown id loads as Deck. `theme::apply_palette` swaps the
 current palette and re-applies the egui visuals. The brand mark keeps its fixed colours in every theme.
 
@@ -134,31 +134,31 @@ draws no symbol that depends on a fallback font: check and cross marks and chevr
 
 ## Phone shell
 
+The phone app has no header row. Each page starts directly under the status bar. The page name is not repeated at
+the top, because the navigation names the page.
+
 Portrait (width at most height):
 
-- **Header**, 56 dp: the title of the active page on the left (titleLarge, one line, ellipsised). On the right,
-  the connection label with its dot (`Connected`, `Connecting`, `Reconnecting`, `Pairing`, `Offline` or
-  `Failed`), the round-trip time in Mono when the connection is ready, and the **settings gear** in a 48 dp
-  outlined circle. The app name and the host name are not in the header. The host name is in the Settings
-  sheet.
-- The page action slot sits between the status and the gear. The Usage page puts its refresh-all icon there.
-- Content fills the remaining height. Page content has no heading of its own, except for micro labels inside
-  the page (for example `MEDIA`, `SPECIAL KEYS` and `CPU`).
-- **Bottom tab bar** on a 1 dp hairline edge: one icon per page (see Icon tabs). The default pages are Usage,
-  Macros, Media, System, Touchpad and Keyboard. When the number of tabs times 56 dp fits the width, every tab
-  takes the same width. Otherwise the bar scrolls horizontally with 64 dp tabs and keeps the selected tab in
-  view. The bar is hidden while the keyboard (IME) is open.
+- **Bottom bar** on a 1 dp hairline edge. It has one item for each enabled page, in the order the PC sets, and
+  **Settings** as the last item. Each item is at least 48 dp. The selected page shows its title under its icon. When
+  the items do not fit the width, the page items scroll and Settings stays at the end. The bar is hidden while the
+  keyboard (IME) is open.
+- **Settings** has a gear icon and an accessible label. A dot on the icon shows the connection: green when connected,
+  amber while reconnecting and red when offline. The Settings sheet names the state in words, so colour is not the
+  only signal.
+- **Banner.** While the phone is reconnecting or offline, a slim banner slides in over the top of the page:
+  `Reconnecting to <PC name>`, or `Offline. <PC name> is not connected`. It is an overlay, so the page does not move.
+  Tapping it opens Settings. It goes away when the phone is connected again.
+- Page content fills the height under the status bar. Pages do not reserve space for a header.
 
 Landscape (width greater than height):
 
-- **Left rail**, 88 dp wide, with the page icons in 48 dp rows and a 2 dp indicator on the left edge. The rail
-  has no settings item.
-- **Status strip** above the content, 36 dp high, or 28 dp when the height is below 480 dp. It holds the page
-  title, the connection label, the round-trip time and the settings gear.
+- **Left rail**, 88 dp wide, with the page icons in 48 dp rows and a 2 dp indicator on the left edge. The Settings gear
+  sits alone at the bottom of the rail, separated from the pages.
 
 Layout decisions are in pure functions with unit tests: `DeckLayout` (`isLandscape`, `isCompactHeight`),
-`tabsFitEqualWeight`, `tabScrollTarget`, `columnsFor`, `touchpadArrangement`, `macroGridSpec` and
-`primarySpans`.
+`TabBarSizing` (the 48 dp target rule and the pinned Settings width), `TabLabelFit`, `tabScrollTarget`, `columnsFor`,
+`touchpadArrangement`, `macroGridSpec` and `primarySpans`.
 
 ## Icon tabs
 
@@ -175,34 +175,29 @@ muted otherwise.
 
 ## Settings sheet
 
-The gear opens one bottom sheet. It scrolls and is capped at 560 dp wide in landscape. The sections, in order,
-each with a micro-label heading:
+The Settings item opens one bottom sheet. It scrolls and is capped at 560 dp wide in landscape. Its sections, in order,
+each with a micro-label heading. Rows are at least 56 dp tall. A switch row is tappable across its full width.
 
-- **Title**: `Settings`, then a muted line with the PC name and the short connection label.
-- **PAGES**: one inset list of 52 dp rows. Each row has a drag handle (a 2 by 3 dot icon in a 48 dp target),
-  the page icon, the page title and a visibility switch. Hidden pages show at 60 percent alpha. Hairlines separate
-  the rows. The last visible page cannot be hidden. `Reset layout` at the end asks first.
-- **CONTROLS**: `Mouse pointer speed` (0.5x to 2.5x), `Natural scroll`, `Haptic feedback`, and
-  `Keep screen on while the app is open`.
-- **APPEARANCE**: the theme list (see Colour themes).
-- **THIS PC**: the PC name and `Forget this PC`, which asks first.
-- Footer: `Open Deck` and the version name in Mono.
+- **APPEARANCE**: one **Colour theme** row with the current theme name and a swatch strip. Tapping it opens a dropdown
+  that lists the ten themes, each with its name, four colour swatches and a check on the selected one (see Colour
+  themes).
+- **CONTROLS**: `Mouse pointer speed` (0.5x to 2.5x), `Natural scroll`, `Haptic feedback`, and `Keep screen on while the
+  app is open`.
+- **PAGES**: the PC's pages in the PC's order, read only, with the sentence `Pages are set in Open Deck on your PC.`
+  There are no reorder or switch controls on the phone. The layout is set in the Pages section of Open Deck on the PC.
+- **ABOUT**: `Open Deck` and its version, the paired PC name (read only), the connection state in words, and `Forget this
+  PC`, which asks first.
 
-Reordering: drag by the handle at once, or press and hold the row. The dragged row lifts (scale 1.03, 8 dp
-shadow) and follows the finger. The other rows slide one row height with a critically damped spring. The new
-order is saved once, on release. Each slot change gives a light tick when haptics are on. Reduced motion (animator
-duration scale 0) uses snaps and no lift. Each row also offers `Move up` and `Move down` as accessibility actions.
-
-The drag state is `PageDragState`, and the maths is `moveItem`, `targetIndex` and `slotOffsetPx` in
-`ReorderMath.kt`, with JVM tests. Pages cannot be added or removed. A stored layout that still has old
-macro-group pages loads without them, and keeps the order of the other pages.
+The phone's own settings are stored on the phone and are not sent to the PC. Page order and visibility are not.
 
 ## Macro key grid
 
-Macros are a grid of square keys, sized by `macroGridSpec`:
+Macros are a grid of square keys, sized by `macroGridSpec`. The macros are grouped by their group name, with a heading
+for each named group, in the order the groups first appear. Macros without a group come first, with no heading.
 
 - Gutters are 16 dp on each side and the gap between keys is 10 dp.
-- Each key is between 84 and 120 dp square. The column count follows the width and stays between 3 and 8.
+- Keys are square and at most 120 dp. Phones get three columns in portrait and five or six in landscape. Tablets get
+  four to six, following the width.
 - Each key has a 22 dp radius, the raised fill and a hairline border. The icon glyph is large and centred. Its size
   steps down for longer text (24 sp for up to two characters, 18 sp for three, 14 sp for longer), so it stays on
   one line. The label sits below in 12 sp, at most two lines.
@@ -234,16 +229,29 @@ Text-only actions remain text when they are not refreshes or the next step. Refr
 
 ## Refresh icons
 
-Refresh is an icon everywhere it appears (`DeckIconButton`, Accent tone), not a text button:
+Refresh is an icon wherever it appears on a card (`DeckIconButton`, Accent tone), not a text button. There is no header
+refresh action.
 
 - **Usage cards.** One refresh icon at the top right of each card header, after the state badge.
-- **Usage header.** The page action slot holds `Refresh all providers`.
 - **Not available rows.** The `Check again` icon. It is disabled with a countdown while the host cooldown runs.
 - **Icon.** `ic_refresh.xml`, a 24 dp outline with two circular arrows (from `scripts/gen-refresh-icon.py`).
   The icon is 40 dp (36 dp compact) with the gear's raised fill and outline, inside a 48 dp touch target.
 - **Lock.** While a lock runs the icon is disabled at 45 percent alpha and its accessible name reads
   `Refresh, available in 42s`, with the state `Locked`. A tap turns the icon once in 600 ms, unless the system
   animator scale is 0. A rate-limited refresh shows the snackbar `Checked recently. Try again in 42s.`
+
+**Pull to refresh.** Usage, System, Macros and Media refresh when the page is pulled down from the top. Keyboard,
+Touchpad and Settings do not use it, because a pull there would clash with their own gestures.
+
+- The indicator sits on the raised surface with the accent arc. A light tick plays when the pull reaches the threshold,
+  and a soft tick when the refresh finishes.
+- Usage asks each provider that is not in the Not available state, one request each. A pull within the manual cooldown
+  ends at once and shows the cooldown message instead of spinning.
+- System and Macros, and Media, ask the PC again for its current state by watching the page's stream again.
+- The spinner ends when fresh data arrives, or after 4 seconds at most. Offline, a pull ends at once and the offline
+  state shows.
+- A vertical drag on a Media slider (volume and seek) moves the slider and does not start a pull.
+- Reduced motion: the indicator fades in while the pull is held, with no stretch.
 
 The cards no longer show `Updated ... ago` or `Next check in` lines. The state badge (`Live`, `Stale`, `Sign in
 needed`, and so on) and the warning banner carry the status. A stale provider keeps its last windows and the
@@ -289,25 +297,33 @@ CPU and GPU row were checked on the owner's phone (see Verification).
 
 ## Media page
 
-- **What it shows.** A square artwork tile (22 dp radius, hairline border, a music glyph while loading or when
-  there is none), the title (two lines), the artist and album (one line each), and a seek bar with the position and
-  total in Martian Mono. Artwork is decoded off the main thread, downsampled to 512 px on its longer side, and kept
-  in an LRU of eight bitmaps. The controller also keeps eight artwork byte arrays by id.
-- **Controls.** Previous, a 64 dp lime play or pause (56 dp on compact screens), and next. Then back 10 s and forward
-  10 s, and shuffle and repeat when the player supports them. Shuffle and repeat are lime when on. Repeat cycles off,
-  all, track. Then mute, and a volume slider with the percentage. When the PC cannot report its volume, the row shows
-  `Vol -` and `Vol +`, which send the volume keys.
+The page fits one screen with no scrolling at phone sizes, in portrait and landscape. The layout comes from a pure
+function, `MediaLayout.plan`, which has JVM tests at the phone sizes and at tablet widths.
+
+- **What it shows.** A square artwork tile (22 dp radius, hairline border, a music glyph while loading or when there is
+  none), the title (two lines), the artist, and the album when there is room. A seek bar shows the position and the
+  total in Martian Mono. Artwork is decoded off the main thread, downsampled to 512 px on its longer side, and kept in an
+  LRU of eight bitmaps. The controller also keeps eight artwork byte arrays by id.
+- **Players.** When more than one player is known, a pill above the artwork shows the active player's name with a
+  chevron. Tapping it opens a dropdown that lists each player with a playing indicator. Choosing one switches the
+  session, as before. A single player shows its name as plain text.
+- **Controls.** The play or pause button is 72 dp (80 dp on tablets), with the glyph morphing between play and pause.
+  Previous and next sit beside it, at least 48 dp each. Shuffle and repeat sit at the edges of the row when the player
+  supports them. Back 10 s and forward 10 s appear only in landscape and on tablets, when the player supports seeking
+  and there is room. Then mute and a volume slider with the percentage. When the PC cannot report its volume, the row
+  shows `Vol -` and `Vol +`, which send the volume keys.
+- **Drags.** The seek thumb grows while it is dragged and shows a time bubble. A seek sends one seek on release. A
+  volume drag sends at most every 80 ms, and the final value on release. Play, pause and mute update at once and yield
+  to the next snapshot.
 - **Position.** While playing, the phone shows the snapshot position plus the time since the snapshot arrived on the
   phone, capped at the duration. A duration of 0 reads `Live`. The phone does not compare host and phone clocks.
-- **Drags.** A seek drag previews the value and sends one seek on release. A volume drag sends at most every 80 ms,
-  and the final value on release. Play, pause and mute update at once and yield to the next snapshot.
-- **Players.** Several players show a chip row above the artwork. The active chip has a lime outline.
 - **States.** `Looking for media on this PC` while loading, the host's reason when media is unavailable, `Nothing
-  playing` with no player, and the last track dimmed when the player is stopped.
-- **Wide and landscape.** The artwork is on the left and the controls on the right. The album line is hidden below
-  400 dp of height.
-- **Verification.** The layout was not seen on a device. It was checked only in the icon contact sheet and by the
-  unit tests.
+  playing` with no player, and the last track dimmed when the player is stopped. A disabled control says why, both on
+  screen and to TalkBack.
+- **Wide and landscape.** The artwork and the player are on the left, and the controls are on the right, vertically
+  centred. On a short phone in landscape (568 by 320 dp) the volume row shares a row with the skip buttons, so the slider is short.
+- **Verification.** The Media page was looked at on the owner's OnePlus in portrait and landscape with the Task 7c build.
+  See the Mobile pass section for what was and was not seen.
 
 ## Desktop window
 
@@ -316,8 +332,9 @@ CPU and GPU row were checked on the owner's phone (see Verification).
   pairing request (when one is waiting), Checks, pairing, paired devices and settings.
 - Cards have an 18 dp radius and a hairline border. Pill buttons are lime for the next step (Approve, Copy link, Fix,
   Retry), outlined for quiet actions, and outlined in red for danger (Deny, the confirm step of Remove).
-- The header has the Open Deck Host mark, the `OPEN DECK HOST` label, the status pill, the host name, a status row
-  with the primary address and a mode chip in the sans face.
+- The header has the Open Deck mark, the `OPEN DECK` label, the status pill, the host name, a status row
+  with the primary address and a mode chip in the sans face. This header is the Connect section's header. The
+  2026-12-20 desktop pass below replaces the compact layout of the other sections, and the section switcher.
 
 Wide layout (two columns):
 
@@ -329,7 +346,7 @@ Wide layout (two columns):
   scrolled into view), then the Pair a phone card. The QR code is the largest element. It is sized to the largest
   whole-module square that fits the column on a white tile with a 4-module quiet zone. From 560 px of column width the
   three steps and the link well sit beside the QR. Below that they sit under it.
-- **Footer** across the full width: the background note on the left and `Quit Open Deck Host` on the right. The
+- **Footer** across the full width: the background note on the left and `Quit Open Deck` on the right. The
   starting and error cards are centred, 640 px wide at most.
 - **Column widths.** The left column is 40 percent of the row, kept between 340 and 460 px, with a 20 px gap and 20 px
   outer padding. The pure rules live in `crates/desktop/src/layout.rs`.
@@ -340,6 +357,9 @@ and a disabled button is drawn at 45 percent alpha. Two transient fills sit belo
 covered by the rules: the pressed quiet fill and the danger wash of the danger hover.
 
 ## Verified and not verified
+
+The phone results below come from earlier builds, unless the Mobile pass section says otherwise. Where a result
+describes the header or the Settings sheet, that layout has since been replaced.
 
 Phone, on the owner's OnePlus CPH2649 (Android 16), by USB with `adb` and screenshots:
 
@@ -362,7 +382,7 @@ Not verified on a device:
 - The Keyboard page with the keyboard open in landscape, and the tab bar hiding while the keyboard is open.
 - Rotation with drag lock held.
 - The usage Not available rows, the Check again icon and the refresh lock timing.
-- TalkBack behaviour of the Settings sheet, the reorder actions and the theme list.
+- TalkBack behaviour of the Settings sheet and the theme list.
 - Font scale 1.3, phones narrower than 360 dp, and the header at 320 dp.
 - The discovery label in the connection pill.
 
@@ -372,7 +392,7 @@ Desktop, captured under Xvfb in an Arch container (no real desktop session, no m
   card, the pairing card and the error card. The fonts were checked against the static weights.
 - The colour themes `deck`, GitHub Dark, Catppuccin Mocha and Gruvbox Dark in the wide layout.
 - Not recorded here: the pending pairing request in the wide layout, the Remove all confirm, and the header label
-  `OPEN DECK HOST` at the minimum width. The final rebuild and its checks are recorded in
+  `OPEN DECK` at the minimum width. The final rebuild and its checks are recorded in
   [compatibility.md](compatibility.md).
 - Not verified: a real desktop session, DPI scaling, multi-monitor setups, and Windows.
 
@@ -428,6 +448,82 @@ Ctrl+4 shortcuts.
 Not verified: the phone side, Windows runtime and tray behaviour, real emoji rendering on Windows, the starting and error
 cards after this pass, keyboard focus rings on every control (the segments, pill buttons and the list controls draw a
 ring; the switches and link fields were not checked with Tab), and any light palette (all ten themes are dark).
+
+## Mobile pass, 2026-12-20
+
+Scope: the Android app (`android/`). This pass fixed the findings from the owner's phone and then ran the Task 8
+checklist and the Task 8b follow-ups. The record is `.superpowers/sdd/2026-12-20-open-deck-host-macros/task-8-findings.md`.
+
+Phone observations. The Task 7c build, which removed the header and moved Settings into the navigation, was looked at on
+the owner's OnePlus CPH2649 (1440 by 3168 px at 640 dpi, about 360 by 792 dp) in portrait and landscape. Only these pages
+were looked at: Usage, Macros, Media, System and Keyboard. Nothing else was looked at on the phone: not the Settings sheet,
+the pairing screens, Touchpad, the empty and error states, or any build after Task 7c. Findings A to H below came from
+those views.
+
+Findings from the phone (Task 8):
+
+- **A. Keyboard tab label cut.** The selected label read "KEYBOA...". Labels step down in size and tracking, then use
+  short names (Keys and Touch) when they still do not fit. The fit is measured against the real slot width.
+  Test: `TabLabelFitTest`.
+- **B. Settings scrolled away at 320 dp.** Settings is pinned at the end of the bar at a fixed width, and only the page
+  items scroll. Test: `TabBarSizingTest`.
+- **C. Usage repeated the provider name.** A group label equal to the provider name, ignoring case and blanks, is hidden.
+  Test: `UsageFormatTest`.
+- **D. System CPU card gap.** The value and the sparkline sit in one column with a 4 dp gap. The sparkline is 40 dp tall in
+  portrait and 64 dp in landscape.
+- **E. Media spare height.** 16 dp of air is kept under the volume row first, and the gaps are capped at 12 dp. The rest of
+  the spare height sits under the volume row. Test: `MediaLayoutTest`. The artwork at 320 by 568 dp is now 218 dp, not 234 dp.
+- **F. Settings page rows.** Raised from 48 dp to 56 dp.
+- **G. Dead code.** Removed `tabsFitEqualWeight`, `TAB_EQUAL_MIN_DP`, `ConnectionPill` and their tests.
+- **H. Old ASCII macro icons.** Up to four ASCII characters stay inside 80 percent of the key width at 84 to 120 dp. A test
+  covers this, and the sizing did not change.
+
+Checklist from the Task 8 brief, and what changed:
+
+- **Touch targets and spacing.** Icon buttons keep a 48 dp outer target, and the connection banner has a 48 dp minimum.
+  Usage and the shared card gap moved onto the 4 dp grid in Task 8b. Off-grid values remain in other screens.
+- **Press feedback.** The expandable headers, the macro run strip and the banner use the same press scale as the shared
+  buttons.
+- **Motion.** One motion set (`ui/theme/DeckMotion.kt`) now covers macro keys, media artwork, sliders, the play glyph, the
+  tab bar and the nav tint. The default is a critically damped spring of 0.35 s. A lightly bouncy spring is defined for
+  flick cases, but no gesture in the app uses it yet. Fades use 160 ms and presses 90 ms. Reduced motion is chosen by
+  one helper. The macro keys, the media controls and the tab bar use the set. Other surfaces, such as the sheets, do not.
+- **Text scale.** Tab labels shrink, or use a short name, at large font scale. Tracking on large text in rows and headers
+  has not been tightened.
+- **Empty, loading, error and offline states.** Every page's empty, loading and error state uses `EmptyState`, with the
+  copy in one file, `ui/components/StateCopy.kt`, and a unit test covers those strings (`StateCopyTest`).
+- **Pairing and connection screens.** The step wording, the scanning hint and the camera copy are in `StateCopy.kt`. Each
+  failure reason maps to one of six kinds, and each kind has a one-sentence next step (`ui/pairing/PairingFailure.kt`).
+  The scanning state has not been looked at on a phone.
+- **Header and tabs.** Icon tabs have labels for accessibility and a selected state that is not colour alone. The Settings
+  item is icon only in the bar and the rail, and it keeps its accessible name and selected state.
+- **Landscape and tablet layouts.** Usage and System use one column rule (`cardGridColumns`), which counts the rail in
+  landscape and never drops below two columns in landscape. A 568 by 320 dp landscape window goes from one column to two.
+  Usage and System use a pure rule with unit tests (`PageGridSpecTest`). The Macros grid and the Media layout plan have
+  their own pure specs. The landscape and tablet widths of the other pages are not written as specs yet.
+- **Contrast.** No new colour pairs were added, so the existing contrast tests cover the Mobile pass.
+- **Dead strings and resources.** The unused drag-handle drawable and one prototype subtitle string were removed. A full
+  scan for unused strings was not done.
+
+Follow-ups, not done in this pass, with the reason:
+
+- **Media artwork on tall phones.** The artwork is capped by width and by 44 percent of the height, so on a tall portrait
+  phone there is spare height under the volume row. The cap needs a device look before it changes.
+- **One spring set for sheets.** The sheets and other surfaces do not use `DeckMotion` yet. The change touches shared
+  components and needs a device check.
+- **Spacing on a strict 4 dp grid.** Usage and the card gap are on the grid. Off-grid values remain in other screens, and
+  the findings do not record changes there.
+- **Pairing screens on a device.** The scanning state and the failure messages were written from the spec, not seen on a
+  phone.
+- **Font scale 1.3 and 1.5.** Tab labels fit by their estimate. Rows, headers and Media were not measured on a device.
+- **Pure layout specs for the other pages.** Usage and System use a rule with tests, and the Macros grid and the Media plan
+  have specs. The other pages still use ad hoc thresholds and are not tested at the six sizes.
+- **Resource scan.** Only resources with no references were removed. A full scan for unused strings is still open.
+- **Vertical drags on Media sliders.** The sliders are meant to keep a vertical drag from starting a pull to refresh. That
+  was reasoned from Compose's pointer order and has not been tried on a phone.
+
+Not verified on a device: every change in this section, apart from the Task 7c views listed above. Reduced motion was
+checked only by the animator scale rule in code.
 
 ## Previous passes
 
