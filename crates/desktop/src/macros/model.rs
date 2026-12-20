@@ -153,6 +153,7 @@ impl MacroForm {
             url: String::new(),
             interpreter: None,
             script: String::new(),
+            site_icon: None,
         };
         match self.kind {
             MacroKind::Command => {

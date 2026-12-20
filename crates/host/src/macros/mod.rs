@@ -1,6 +1,9 @@
 //! Host-owned macro registry, validation, and execution service.
 
 pub mod actions;
+mod icon_files;
+mod icon_html;
+pub mod icons;
 pub mod registry;
 pub mod script;
 pub mod service;

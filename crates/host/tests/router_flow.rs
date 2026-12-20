@@ -13,10 +13,12 @@ use common::{
 use deck_host::input::InputCall;
 #[cfg(unix)]
 use deck_host::macros::MacroRegistry;
+use deck_host::macros::MacroStore;
 use deck_protocol::{
-    Event, GetMediaArtworkRequest, MediaAction, MediaControlRequest, MediaSnapshot, PlaybackState,
-    ProtocolError, RepeatMode, Request, Response, Scope, Stream, SystemSnapshot, UnwatchRequest,
-    UsageSnapshot, WatchRequest, envelope, event, input_event, request, response,
+    Event, GetMacroIconRequest, GetMediaArtworkRequest, MediaAction, MediaControlRequest,
+    MediaSnapshot, PlaybackState, ProtocolError, RepeatMode, Request, Response, Scope, Stream,
+    SystemSnapshot, UnwatchRequest, UsageSnapshot, WatchRequest, envelope, event, input_event,
+    request, response,
 };
 #[cfg(unix)]
 use deck_protocol::{MacroList, MacroRun, MacroRunState};
@@ -1396,6 +1398,102 @@ async fn config_stream_needs_no_scope_and_follows_layout_changes() {
             3,
             request::Body::Watch(WatchRequest {
                 stream: Stream::Usage as i32,
+            }),
+        )
+        .await;
+    expect_error(response, "PERMISSION_DENIED");
+}
+
+const ICON_MACRO_TOML: &str = r#"
+[[macros]]
+id = "open-docs"
+label = "Open docs"
+kind = "url"
+url = "https://example.com/docs"
+
+[[macros]]
+id = "plain"
+label = "Plain"
+kind = "url"
+url = "https://example.com/plain"
+"#;
+
+const ICON_PNG: &[u8] = &[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x09];
+
+#[tokio::test]
+async fn get_macro_icon_serves_the_stored_icon_to_macros_read_only() {
+    let registry = MacroRegistry::from_toml(ICON_MACRO_TOML).expect("valid macros");
+    let creds = DeviceCreds::generate();
+    let harness = start_harness(HostOptions {
+        macros: Some(registry),
+        pre_paired: Some(PrePairedDevice {
+            name: "Icon Phone".to_string(),
+            public_key_der: creds.public_key_der.clone(),
+            scopes: vec![Scope::MacrosRead],
+        }),
+        ..HostOptions::default()
+    })
+    .await;
+    let device_id = harness
+        .pre_paired
+        .as_ref()
+        .expect("pre-paired device")
+        .device_id
+        .clone();
+    let scratch = tempfile::tempdir().expect("temp dir");
+    MacroStore::new(scratch.path().join("macros.toml"), harness.macros.clone())
+        .set_site_icon("open-docs", ICON_PNG, "image/png")
+        .expect("icon saved");
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+
+    let response = client
+        .send_request(
+            1,
+            request::Body::GetMacroIcon(GetMacroIconRequest {
+                macro_id: "open-docs".into(),
+            }),
+        )
+        .await;
+    assert!(response.ok, "{response:?}");
+    match response.result {
+        Some(response::Result::MacroIcon(icon)) => {
+            assert_eq!(icon.mime_type, "image/png");
+            assert_eq!(icon.data, ICON_PNG);
+        }
+        other => panic!("unexpected result: {other:?}"),
+    }
+
+    let response = client
+        .send_request(
+            2,
+            request::Body::GetMacroIcon(GetMacroIconRequest {
+                macro_id: "plain".into(),
+            }),
+        )
+        .await;
+    let error = expect_error(response, "NOT_FOUND");
+    assert_eq!(error.message, "Icon not found.");
+
+    let response = client
+        .send_request(
+            3,
+            request::Body::GetMacroIcon(GetMacroIconRequest {
+                macro_id: " ".into(),
+            }),
+        )
+        .await;
+    expect_error(response, "INVALID_ARGUMENT");
+}
+
+#[tokio::test]
+async fn get_macro_icon_needs_macros_read() {
+    let (harness, creds, device_id) = harness_with_device(&[Scope::MacrosRun]).await;
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+    let response = client
+        .send_request(
+            1,
+            request::Body::GetMacroIcon(GetMacroIconRequest {
+                macro_id: "open-docs".into(),
             }),
         )
         .await;

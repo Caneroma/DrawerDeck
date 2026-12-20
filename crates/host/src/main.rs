@@ -152,11 +152,13 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     } else {
         InputController::new(platform_sink())
     };
-    let macros = MacroService::with_actions(
+    let macros = MacroService::with_icon_dir(
         registry,
         MacroSettings::default(),
         Arc::new(SystemMacroActions::new(input.clone())),
+        data_dir.join("macro-icons"),
     );
+    macros.sweep_icons();
     let media_backend: Arc<dyn MediaBackend> = if dev {
         Arc::new(MockMediaBackend::new())
     } else {

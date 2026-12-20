@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use deck_protocol::{
-    Ack, Envelope, Event, HostConfig, MacroList, MacroRunAck, PingRequest, Pong, ProtocolError,
-    Request, Response, Scope, Stream, SystemSnapshot, UnwatchRequest, UsageSnapshot, WatchRequest,
-    envelope, event, request, response,
+    Ack, Envelope, Event, HostConfig, MacroIcon, MacroList, MacroRunAck, PingRequest, Pong,
+    ProtocolError, Request, Response, Scope, Stream, SystemSnapshot, UnwatchRequest, UsageSnapshot,
+    WatchRequest, envelope, event, request, response,
 };
 use thiserror::Error;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -204,19 +204,50 @@ impl Router {
                     Err(error) => self.send_error(id, media_error_spec(&error)).await,
                 }
             }
-            request::Body::GetMacroIcon(_) => {
+            request::Body::GetMacroIcon(icon) => {
                 if !self.require_scope(id, Scope::MacrosRead).await? {
                     return Ok(());
                 }
-                self.send_error(
-                    id,
-                    ErrorSpec {
-                        code: "NOT_FOUND",
-                        message: "Icon not found.",
-                        retryable: false,
-                    },
-                )
-                .await
+                if icon.macro_id.trim().is_empty() {
+                    return self
+                        .send_error(id, ErrorSpec::invalid_argument("Invalid macro id"))
+                        .await;
+                }
+                let macros = self.macros.clone();
+                let out_tx = self.out_tx.clone();
+                tokio::spawn(async move {
+                    // The icon file is read from disk, so the read runs off the async workers.
+                    let macro_id = icon.macro_id;
+                    let read =
+                        tokio::task::spawn_blocking(move || macros.site_icon(&macro_id)).await;
+                    match read {
+                        Ok(Ok(site_icon)) => {
+                            let response = Response {
+                                id,
+                                ok: true,
+                                error: None,
+                                result: Some(response::Result::MacroIcon(MacroIcon {
+                                    mime_type: site_icon.mime_type.to_string(),
+                                    data: site_icon.data.clone(),
+                                })),
+                            };
+                            let _ = send_response(&out_tx, response).await;
+                        }
+                        Ok(Err(error)) => {
+                            let _ = send_error_response(&out_tx, id, macro_icon_error_spec(&error))
+                                .await;
+                        }
+                        Err(_) => {
+                            let _ = send_error_response(
+                                &out_tx,
+                                id,
+                                macro_icon_error_spec(&MacroError::Internal(String::new())),
+                            )
+                            .await;
+                        }
+                    }
+                });
+                Ok(())
             }
             request::Body::GetMediaArtwork(artwork) => {
                 if !self.require_scope(id, Scope::SystemRead).await? {
@@ -472,6 +503,21 @@ fn artwork_error_spec(error: &MediaError) -> ErrorSpec {
         _ => ErrorSpec {
             code: "INTERNAL",
             message: "Artwork is not available right now.",
+            retryable: true,
+        },
+    }
+}
+
+fn macro_icon_error_spec(error: &MacroError) -> ErrorSpec {
+    match error {
+        MacroError::NotFound(_) => ErrorSpec {
+            code: "NOT_FOUND",
+            message: "Icon not found.",
+            retryable: false,
+        },
+        _ => ErrorSpec {
+            code: "INTERNAL",
+            message: "Icon is not available right now.",
             retryable: true,
         },
     }

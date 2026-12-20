@@ -32,6 +32,13 @@ fn write_definition(out: &mut String, definition: &MacroDefinition) {
     if definition.confirm {
         out.push_str("confirm = true\n");
     }
+    if let Some(hash) = definition
+        .site_icon
+        .as_deref()
+        .filter(|hash| !hash.is_empty())
+    {
+        push_line(out, "site_icon", &quote(hash));
+    }
     if definition.kind != MacroKind::Command {
         push_line(out, "kind", &quote(definition.kind.as_str()));
     }

@@ -6,7 +6,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use super::icons::sniff_icon_mime;
 use super::registry::MAX_LABEL_CHARS;
+use super::service::referenced_icons;
 use super::{MacroDefinition, MacroError, MacroRegistry, MacroService};
 
 const BACKUP_SUFFIX: &str = ".bak";
@@ -14,6 +16,7 @@ const TEMP_SUFFIX: &str = ".tmp";
 const COPY_SUFFIX: &str = " copy";
 const MAX_SLUG_CHARS: usize = 50;
 const SAVE_FAILED: &str = "couldn't save the macros file";
+const ICONS_UNAVAILABLE: &str = "site icons are not available on this PC";
 
 /// Reads and changes the macro catalog stored in one `macros.toml` file.
 pub struct MacroStore {
@@ -108,6 +111,36 @@ impl MacroStore {
         Ok(())
     }
 
+    /// Stores `bytes` as the site icon of macro `id`. `mime` must name the type
+    /// the bytes actually are. Icons the macro no longer uses are deleted.
+    pub fn set_site_icon(&self, id: &str, bytes: &[u8], mime: &str) -> Result<(), MacroError> {
+        let _guard = self.lock_writes();
+        if sniff_icon_mime(bytes) != Some(mime) {
+            return Err(MacroError::InvalidConfig(
+                "the icon type does not match its content".to_string(),
+            ));
+        }
+        let icons = self
+            .service
+            .icons()
+            .ok_or_else(|| MacroError::InvalidConfig(ICONS_UNAVAILABLE.to_string()))?;
+        let hash = icons.write(bytes)?;
+        let mut definitions = self.service.definitions();
+        let index = position_of(&definitions, id)?;
+        definitions[index].site_icon = Some(hash);
+        self.commit(definitions)
+    }
+
+    /// Removes the site icon of macro `id`. The icon file is deleted when no
+    /// other macro uses it.
+    pub fn clear_site_icon(&self, id: &str) -> Result<(), MacroError> {
+        let _guard = self.lock_writes();
+        let mut definitions = self.service.definitions();
+        let index = position_of(&definitions, id)?;
+        definitions[index].site_icon = None;
+        self.commit(definitions)
+    }
+
     /// A new id made from `label`: lowercase letters, digits and hyphens, with
     /// a random eight character suffix so it does not collide with an existing id.
     pub fn new_id(label: &str) -> String {
@@ -126,6 +159,9 @@ impl MacroStore {
     fn commit(&self, definitions: Vec<MacroDefinition>) -> Result<(), MacroError> {
         let registry = MacroRegistry::from_definitions(definitions)?;
         write_atomic(&self.path, registry.to_toml().as_bytes())?;
+        if let Some(icons) = self.service.icons() {
+            icons.sweep(&referenced_icons(registry.macros()));
+        }
         self.service.replace_registry(registry);
         Ok(())
     }

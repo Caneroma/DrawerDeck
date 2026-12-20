@@ -9,7 +9,7 @@ use deck_host::devices::DeviceStore;
 use deck_host::identity::HostIdentity;
 use deck_host::input::{InputController, MockInputSink};
 use deck_host::layout::LayoutStore;
-use deck_host::macros::{MacroRegistry, MacroService, MacroSettings};
+use deck_host::macros::{MacroRegistry, MacroService, MacroSettings, SystemMacroActions};
 use deck_host::media::{MediaBackend, MediaService, MediaSettings, MockMediaBackend};
 use deck_host::pairing::{
     ApprovalRequest, PairingApprover, PairingManager, auth_signing_bytes, pairing_signing_bytes,
@@ -602,9 +602,11 @@ pub async fn start_harness(options: HostOptions) -> Harness {
         options.usage_settings,
     )
     .await;
-    let macros = MacroService::new(
+    let macros = MacroService::with_icon_dir(
         options.macros.unwrap_or_else(MacroRegistry::empty),
         MacroSettings::default(),
+        Arc::new(SystemMacroActions::without_input()),
+        data_dir.path().join("macro-icons"),
     );
     let input_sink = Arc::new(MockInputSink::new());
     let input = InputController::new(input_sink.clone());

@@ -19,7 +19,7 @@ const MAX_HOTKEY_ENTRIES: usize = 5;
 const MAX_URL_BYTES: usize = 2048;
 const MAX_ICON_CHARS: usize = 4;
 
-const ALLOWED_FIELDS: [&str; 17] = [
+const ALLOWED_FIELDS: [&str; 18] = [
     "id",
     "label",
     "description",
@@ -37,6 +37,7 @@ const ALLOWED_FIELDS: [&str; 17] = [
     "url",
     "interpreter",
     "script",
+    "site_icon",
 ];
 
 /// What a macro does when it runs. `Command` is the default and runs an
@@ -104,6 +105,10 @@ pub struct MacroDefinition {
     /// Script text for `Script` macros, 1 to 16384 bytes.
     #[serde(default)]
     pub script: String,
+    /// Hash of the site icon stored under `macro-icons`, 16 hex characters.
+    /// Set by saving a web macro's site icon; any kind may have one.
+    #[serde(default)]
+    pub site_icon: Option<String>,
 }
 
 fn default_color() -> String {
@@ -125,7 +130,7 @@ impl MacroDefinition {
             icon: self.icon.clone(),
             color: self.color.clone(),
             confirm: self.confirm,
-            icon_hash: String::new(),
+            icon_hash: self.site_icon.clone().unwrap_or_default(),
         }
     }
 }
@@ -334,6 +339,11 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
         Some(_) => return Err(context.error("field 'interpreter' must be a string")),
     };
     let script = string_field(table, "script", "", &context)?;
+    let site_icon = match table.get("site_icon") {
+        None => None,
+        Some(Value::String(value)) => Some(value.clone()),
+        Some(_) => return Err(context.error("field 'site_icon' must be a string")),
+    };
     let command = string_field(table, "command", "", &context)?;
     let args = match table.get("args") {
         None => Vec::new(),
@@ -401,6 +411,7 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
         url,
         interpreter,
         script,
+        site_icon,
     })
 }
 
@@ -468,6 +479,21 @@ fn validate_definition(
 
     if !valid_color(&definition.color) {
         return Err(invalid(index, raw_id, "color must match #RRGGBB"));
+    }
+
+    match definition.site_icon.take() {
+        None => {}
+        Some(hash) if hash.is_empty() => {}
+        Some(hash) if is_hex_icon_hash(&hash) => {
+            definition.site_icon = Some(hash.to_ascii_lowercase());
+        }
+        Some(_) => {
+            return Err(invalid(
+                index,
+                raw_id,
+                "site_icon must be 16 hexadecimal characters",
+            ));
+        }
     }
 
     if definition.icon.chars().count() > MAX_ICON_CHARS {
@@ -647,6 +673,10 @@ fn valid_id(id: &str) -> bool {
         && id.bytes().all(|byte| {
             byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_' || byte == b'-'
         })
+}
+
+fn is_hex_icon_hash(value: &str) -> bool {
+    value.len() == 16 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn valid_color(color: &str) -> bool {

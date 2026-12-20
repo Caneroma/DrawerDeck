@@ -209,7 +209,7 @@ state messages.
   errors are logged; macro stdout/stderr is **not** logged (though up to the last 8 KiB is
   sent to phones in `MacroRun.output_tail` by design).
 - **Macro metadata:** `Macro` sent to phones contains only id, label, description, group,
-  icon, color, and confirm flag. Command, args, cwd, and env stay on the host.
+  icon, color, confirm flag, and the icon hash. Command, args, cwd, and env stay on the host.
 - **Audit logs:** the host logs pairing accept/deny/reject (with device name/id and
   non-secret reject reason categories), auth failures (device id and reason category),
   permission denials (scope), usage refresh rate limiting, and macro starts/finishes/timeouts.
@@ -400,6 +400,16 @@ not use a provider login for media.
 | `hotkey` | `SCOPE_MACROS_RUN` | Presses the chord in `keys` through the host's input controller. Chords are written by the PC owner. No `SCOPE_INPUT_CONTROL` check is made. | Name, icon, colour and state only. The keys are not sent. |
 | `url` | `SCOPE_MACROS_RUN` | Starts the platform opener (`xdg-open`, `open` or `rundll32 url.dll,FileProtocolHandler`) with the link as one argument. Only `http` and `https` links are accepted. | Name, icon, colour and state only. The link, path and query are not logged. The output tail reads `Opened <host>`. |
 | `script` | `SCOPE_MACROS_RUN` | Writes the script text to a new file in the temp directory and runs it with an explicit interpreter argv (see below). | Name, icon, colour and state only. The script text, the interpreter and the file path are not sent or logged. The output tail is sent, as for the other kinds. |
+
+## Site icons for web macros
+
+When the owner saves a `url` macro's site icon, the PC contacts that site once, over http or https
+only, and keeps the image it finds under `macro-icons` in the data directory. The request has a
+10 second limit, follows at most 3 redirects, sends no cookies and a plain `OpenDeck` user agent,
+and reads at most 256 KiB of HTML and 64 KiB of image. The image type comes from its bytes, and anything
+that is not a PNG, JPEG, GIF, WebP or ICO file is refused. Redirects and icon links that point at loopback or local-network
+addresses are refused unless the owner's own URL already pointed there. Phones never contact the
+site: they receive the stored bytes through `GetMacroIcon`, which needs `SCOPE_MACROS_READ`.
 
 ## Script macros
 

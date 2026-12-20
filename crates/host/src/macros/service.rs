@@ -1,4 +1,5 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -10,6 +11,8 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use super::actions::{MacroActions, SystemMacroActions, chord_from_keys};
+use super::icon_files::MacroIcons;
+use super::icons::SiteIcon;
 use super::registry::{MacroKind, url_host};
 use super::script::{ScriptFile, find_on_path, script_command, script_path};
 use super::{MacroDefinition, MacroError, MacroRegistry};
@@ -47,6 +50,7 @@ struct Inner {
     actions: Arc<dyn MacroActions>,
     tx: watch::Sender<MacroList>,
     runs: Mutex<Vec<MacroRun>>,
+    icons: Option<MacroIcons>,
 }
 
 impl Inner {
@@ -68,6 +72,14 @@ impl Inner {
     }
 }
 
+/// Hashes of every site icon that a macro in `definitions` refers to.
+pub(super) fn referenced_icons(definitions: &[MacroDefinition]) -> HashSet<String> {
+    definitions
+        .iter()
+        .filter_map(|definition| definition.site_icon.clone())
+        .collect()
+}
+
 impl MacroService {
     /// Service whose hotkey macros report input as unsupported.
     pub fn new(registry: MacroRegistry, settings: MacroSettings) -> Self {
@@ -83,6 +95,25 @@ impl MacroService {
         settings: MacroSettings,
         actions: Arc<dyn MacroActions>,
     ) -> Self {
+        Self::build(registry, settings, actions, None)
+    }
+
+    /// Like `with_actions`, and serves site icons stored in `icon_dir`.
+    pub fn with_icon_dir(
+        registry: MacroRegistry,
+        settings: MacroSettings,
+        actions: Arc<dyn MacroActions>,
+        icon_dir: PathBuf,
+    ) -> Self {
+        Self::build(registry, settings, actions, Some(MacroIcons::new(icon_dir)))
+    }
+
+    fn build(
+        registry: MacroRegistry,
+        settings: MacroSettings,
+        actions: Arc<dyn MacroActions>,
+        icons: Option<MacroIcons>,
+    ) -> Self {
         let initial = MacroList {
             macros: registry.metadata(),
             runs: Vec::new(),
@@ -95,8 +126,43 @@ impl MacroService {
                 actions,
                 tx,
                 runs: Mutex::new(Vec::new()),
+                icons,
             }),
         }
+    }
+
+    /// The stored site icon for a macro. A missing macro, a macro without an
+    /// icon, and an icon file that is gone all report `NotFound`.
+    pub fn site_icon(&self, macro_id: &str) -> Result<Arc<SiteIcon>, MacroError> {
+        let hash = {
+            let registry = self.inner.read_registry();
+            let definition = registry
+                .get(macro_id)
+                .ok_or_else(|| MacroError::NotFound(macro_id.to_string()))?;
+            definition
+                .site_icon
+                .clone()
+                .ok_or_else(|| MacroError::NotFound(macro_id.to_string()))?
+        };
+        let icons = self
+            .inner
+            .icons
+            .as_ref()
+            .ok_or_else(|| MacroError::NotFound(macro_id.to_string()))?;
+        icons.read(&hash)
+    }
+
+    /// Deletes stored site icons that no macro refers to. Called at startup.
+    pub fn sweep_icons(&self) {
+        let Some(icons) = self.inner.icons.as_ref() else {
+            return;
+        };
+        icons.sweep(&referenced_icons(&self.definitions()));
+    }
+
+    /// The icon store, when this service has one. Used by `MacroStore`.
+    pub(super) fn icons(&self) -> Option<&MacroIcons> {
+        self.inner.icons.as_ref()
     }
 
     pub fn catalog(&self) -> MacroList {
