@@ -29,7 +29,7 @@ object StateCopy {
         body = "Keep this page open while Open Deck checks for a player.",
     )
     val mediaNothingPlaying = StateText(
-        title = "Nothing playing",
+        title = "Nothing is playing",
         body = "Start music or a video on this PC and it shows up here.",
     )
     const val mediaUnavailableTitle = "Media unavailable"

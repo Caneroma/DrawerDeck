@@ -2,17 +2,12 @@ package com.rijhan.deck.ui.pages.usage
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -31,7 +26,9 @@ import com.rijhan.deck.proto.UsageSnapshot
 import com.rijhan.deck.proto.UsageState
 import com.rijhan.deck.proto.UsageWindow
 import com.rijhan.deck.proto.WindowStatus
+import com.rijhan.deck.ui.components.CardSlot
 import com.rijhan.deck.ui.components.DeckCard
+import com.rijhan.deck.ui.components.EqualHeightCardColumn
 import com.rijhan.deck.ui.components.DeckInfoBanner
 import com.rijhan.deck.ui.components.DeckMicroLabel
 import com.rijhan.deck.ui.components.EmptyState
@@ -82,65 +79,51 @@ fun UsagePage(
     val sorted = UsageFormat.sortProviders(providers)
 
     val layout = rememberDeckLayout()
-    Box(modifier = modifier.fillMaxSize()) {
-        val columns = cardGridColumns(layout, USAGE_CARD_MIN_DP)
-
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(columns),
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = DeckSpacing.screenGutter,
-                end = DeckSpacing.screenGutter,
-                top = DeckSpacing.sm,
-                bottom = DeckSpacing.xxl,
-            ),
-            horizontalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),
-            verticalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),
-        ) {
-            if (usage == null) {
-                item(
-                    key = "usage-empty",
-                    span = { GridItemSpan(maxLineSpan) },
-                ) {
-                    EmptyState(state = StateCopy.usageEmpty)
-                }
-            } else if (providers.isEmpty()) {
-                item(
-                    key = "usage-no-providers",
-                    span = { GridItemSpan(maxLineSpan) },
-                ) {
-                    EmptyState(state = StateCopy.usageNoProviders)
-                }
-            } else {
-                itemsIndexed(
-                    items = sorted,
-                    key = { index, provider ->
-                        if (provider.id.isNotBlank()) provider.id else "provider-$index"
-                    },
-                ) { _, provider ->
-                    val wait = refreshLockRemainingSeconds(
-                        nowMs = nowMs,
-                        lockedUntilMs = refreshLocks[provider.id] ?: 0L,
+    val columns = cardGridColumns(layout, USAGE_CARD_MIN_DP)
+    val slots: List<CardSlot> = when {
+        usage == null -> listOf(CardSlot(columns) { EmptyState(state = StateCopy.usageEmpty) })
+        providers.isEmpty() -> listOf(CardSlot(columns) { EmptyState(state = StateCopy.usageNoProviders) })
+        else -> sorted.map { provider ->
+            val wait = refreshLockRemainingSeconds(
+                nowMs = nowMs,
+                lockedUntilMs = refreshLocks[provider.id] ?: 0L,
+            )
+            when (UsageFormat.providerRow(provider)) {
+                UsageFormat.ProviderRow.NOT_AVAILABLE -> CardSlot(1) { cardModifier ->
+                    NotAvailableRow(
+                        provider = provider,
+                        waitSeconds = wait,
+                        ready = ready,
+                        onCheckAgain = { onRefresh(provider.id) },
+                        modifier = cardModifier,
                     )
-                    when (UsageFormat.providerRow(provider)) {
-                        UsageFormat.ProviderRow.NOT_AVAILABLE -> NotAvailableRow(
-                            provider = provider,
-                            waitSeconds = wait,
-                            ready = ready,
-                            onCheckAgain = { onRefresh(provider.id) },
-                        )
-                        UsageFormat.ProviderRow.FULL_CARD -> ProviderCard(
-                            provider = provider,
-                            nowMs = nowMs,
-                            waitSeconds = wait,
-                            ready = ready,
-                            onRefresh = { onRefresh(provider.id) },
-                        )
-                    }
+                }
+                UsageFormat.ProviderRow.FULL_CARD -> CardSlot(1) { cardModifier ->
+                    ProviderCard(
+                        provider = provider,
+                        nowMs = nowMs,
+                        waitSeconds = wait,
+                        ready = ready,
+                        onRefresh = { onRefresh(provider.id) },
+                        modifier = cardModifier,
+                    )
                 }
             }
         }
     }
+
+    EqualHeightCardColumn(
+        slots = slots,
+        columns = columns,
+        gap = DeckSpacing.cardGap,
+        contentPadding = PaddingValues(
+            start = DeckSpacing.screenGutter,
+            end = DeckSpacing.screenGutter,
+            top = DeckSpacing.sm,
+            bottom = DeckSpacing.xxl,
+        ),
+        modifier = modifier.fillMaxSize(),
+    )
 }
 
 @Composable
@@ -149,9 +132,10 @@ private fun NotAvailableRow(
     waitSeconds: Int,
     ready: Boolean,
     onCheckAgain: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = CompactRowShape,
         color = DeckSurface,
         border = BorderStroke(1.dp, DeckHairline),
@@ -215,6 +199,7 @@ private fun ProviderCard(
     waitSeconds: Int,
     ready: Boolean,
     onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val badgeColor = when (provider.state) {
         UsageState.USAGE_STATE_OK -> DeckSuccess
@@ -245,7 +230,7 @@ private fun ProviderCard(
     val hasWindows = provider.groupsList.any { it.windowsList.isNotEmpty() }
 
     DeckCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(DeckSpacing.xl),
     ) {
         Row(

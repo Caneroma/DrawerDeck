@@ -3,17 +3,12 @@ package com.rijhan.deck.ui.pages.system
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,7 +26,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.proto.SystemSnapshot
+import com.rijhan.deck.ui.components.CardSlot
 import com.rijhan.deck.ui.components.EmptyState
+import com.rijhan.deck.ui.components.EqualHeightCardColumn
 import com.rijhan.deck.ui.components.StateCopy
 import com.rijhan.deck.ui.layout.SYSTEM_SECTION_MIN_DP
 import com.rijhan.deck.ui.layout.cardGridColumns
@@ -43,7 +40,6 @@ import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckSpacing
 import com.rijhan.deck.ui.theme.DeckText
 
-private const val SpanUnits = 6
 private val SparklineHeightPortrait = 40.dp
 private val SparklineHeightLandscape = 64.dp
 
@@ -69,34 +65,13 @@ fun SystemPage(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        val columns = cardGridColumns(layout, SYSTEM_SECTION_MIN_DP)
-        val cardSpan = SpanUnits / columns
-
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(SpanUnits),
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = DeckSpacing.screenGutter,
-                end = DeckSpacing.screenGutter,
-                top = DeckSpacing.sm,
-                bottom = DeckSpacing.xxl,
-            ),
-            horizontalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),
-            verticalArrangement = Arrangement.spacedBy(DeckSpacing.cardGap),
-        ) {
-            if (system == null) {
-                item(
-                    key = "system-empty",
-                    span = { GridItemSpan(maxLineSpan) },
-                ) {
-                    EmptyState(state = StateCopy.systemWaiting)
-                }
-                if (connection !is ConnectionState.Ready) {
-                    item(
-                        key = "system-connection",
-                        span = { GridItemSpan(maxLineSpan) },
-                    ) {
+    val columns = cardGridColumns(layout, SYSTEM_SECTION_MIN_DP)
+    val slots: List<CardSlot> = when {
+        system == null -> buildList {
+            add(CardSlot(columns) { EmptyState(state = StateCopy.systemWaiting) })
+            if (connection !is ConnectionState.Ready) {
+                add(
+                    CardSlot(columns) {
                         Text(
                             text = StateCopy.systemWaitingForPc,
                             style = MaterialTheme.typography.bodySmall,
@@ -106,55 +81,52 @@ fun SystemPage(
                                 .fillMaxWidth()
                                 .padding(horizontal = DeckSpacing.lg),
                         )
-                    }
-                }
-            } else {
-                val view = buildSections(system)
-                val spanBySection = view.primary.map { it.section }
-                    .zip(primarySpans(view.primary.map { it.section }, columns))
-                    .toMap()
-
-                items(
-                    items = view.primary,
-                    key = { "system-section-${it.section.name}" },
-                    span = { model -> GridItemSpan((spanBySection[model.section] ?: 1) * cardSpan) },
-                ) { model ->
-                    if (model.section == HardwareSection.CPU) {
-                        CpuCard(
-                            model = model,
-                            history = history.toList(),
-                            hasTemperatureSensors = view.hasTemperatureSensors,
-                            isLandscape = layout.isLandscape,
-                        )
-                    } else if (model.diskSpace != null) {
-                        DiskSpaceCard(
-                            diskSpace = model.diskSpace,
-                            temperature = model.temperature,
-                        )
-                    } else {
-                        SectionCard(
-                            title = model.section.title(),
-                            temperature = model.temperature,
-                        ) {
-                            model.headline?.let { SectionHeadlineBlock(it) }
-                            SectionRowList(rows = model.rows)
+                    },
+                )
+            }
+        }
+        else -> buildList {
+            val view = buildSections(system)
+            val spans = primarySpans(view.primary.map { it.section }, columns)
+            view.primary.forEachIndexed { index, model ->
+                add(
+                    CardSlot(spans[index]) { cardModifier ->
+                        if (model.section == HardwareSection.CPU) {
+                            CpuCard(
+                                model = model,
+                                history = history.toList(),
+                                hasTemperatureSensors = view.hasTemperatureSensors,
+                                isLandscape = layout.isLandscape,
+                                modifier = cardModifier,
+                            )
+                        } else if (model.diskSpace != null) {
+                            DiskSpaceCard(
+                                diskSpace = model.diskSpace,
+                                temperature = model.temperature,
+                                modifier = cardModifier,
+                            )
+                        } else {
+                            SectionCard(
+                                title = model.section.title(),
+                                temperature = model.temperature,
+                                modifier = cardModifier,
+                            ) {
+                                model.headline?.let { SectionHeadlineBlock(it) }
+                                SectionRowList(rows = model.rows)
+                            }
                         }
-                    }
-                }
-
-                if (view.other.isNotEmpty()) {
-                    item(
-                        key = "system-other",
-                        span = { GridItemSpan(maxLineSpan) },
-                    ) {
-                        OtherSensorsCard(groups = view.other)
-                    }
-                }
-
-                item(
-                    key = "system-footer",
-                    span = { GridItemSpan(maxLineSpan) },
-                ) {
+                    },
+                )
+            }
+            if (view.other.isNotEmpty()) {
+                add(
+                    CardSlot(columns) { cardModifier ->
+                        OtherSensorsCard(groups = view.other, modifier = cardModifier)
+                    },
+                )
+            }
+            add(
+                CardSlot(columns) {
                     Text(
                         text = view.footer.text,
                         style = MaterialTheme.typography.bodySmall,
@@ -163,10 +135,23 @@ fun SystemPage(
                             .fillMaxWidth()
                             .padding(top = DeckSpacing.xs),
                     )
-                }
-            }
+                },
+            )
         }
     }
+
+    EqualHeightCardColumn(
+        slots = slots,
+        columns = columns,
+        gap = DeckSpacing.cardGap,
+        contentPadding = PaddingValues(
+            start = DeckSpacing.screenGutter,
+            end = DeckSpacing.screenGutter,
+            top = DeckSpacing.sm,
+            bottom = DeckSpacing.xxl,
+        ),
+        modifier = modifier.fillMaxSize(),
+    )
 }
 
 @Composable
@@ -175,10 +160,12 @@ private fun CpuCard(
     history: List<Float>,
     hasTemperatureSensors: Boolean,
     isLandscape: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     SectionCard(
         title = model.section.title(),
         temperature = model.temperature,
+        modifier = modifier,
     ) {
         // The value and its sparkline form one group, so the card spacing separates the group
         // from the header and the sparkline follows the value with a fixed gap.

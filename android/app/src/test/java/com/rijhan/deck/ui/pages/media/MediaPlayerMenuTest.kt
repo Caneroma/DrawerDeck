@@ -71,4 +71,12 @@ class MediaPlayerMenuTest {
         assertFalse(showPlayerDropdown(1))
         assertTrue(showPlayerDropdown(2))
     }
+
+    @Test
+    fun anEmptyPlayerListHasNoPillLabelAndNoSelection() {
+        assertFalse(showPlayerDropdown(0))
+        assertEquals(null, resolvedActivePlayerId(emptyList(), activeId = "a"))
+        assertEquals("", activePlayerLabel(emptyList(), activeId = "a"))
+        assertTrue(playerMenuEntries(emptyList(), activeId = "a").isEmpty())
+    }
 }
