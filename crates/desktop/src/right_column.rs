@@ -323,7 +323,7 @@ fn approval_card(
                 if pill_button(ui, "Approve", Tone::Primary, button_size).clicked() {
                     decision = Some(true);
                 }
-                if pill_button(ui, "Deny", Tone::Danger, button_size).clicked() {
+                if pill_button(ui, "Deny", Tone::QuietDanger, button_size).clicked() {
                     decision = Some(false);
                 }
             });

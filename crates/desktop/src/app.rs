@@ -1,4 +1,4 @@
-//! egui/eframe front end for Open Deck Host.
+//! egui/eframe front end for Open Deck.
 //!
 //! The GUI only polls `std::sync::mpsc` channels and paints; all host work
 //! happens on the background runtime thread owned by `HostRuntime`. Health
@@ -47,8 +47,10 @@ const OUTER_MARGIN: i8 = 16;
 const WIDE_OUTER_MARGIN: i8 = 20;
 /// Widest starting or error card in the wide window.
 const WIDE_CENTRED_MAX_WIDTH: f32 = 640.0;
+/// Widest Settings column in the wide window.
+const WIDE_SINGLE_MAX_WIDTH: f32 = 680.0;
 const BACKGROUND_NOTE: &str =
-    "Open Deck Host keeps running in the background. Quit from here to stop it.";
+    "Open Deck keeps running in the background. Quit from here to stop it.";
 const STOPS_ON_CLOSE_NOTE: &str = "Closing this window stops the host.";
 
 pub(crate) enum Screen {
@@ -330,7 +332,7 @@ impl DeckApp {
         self.removal.pending = None;
         let result = match &self.host {
             Some(host) => host.revoke_device(device_id),
-            None => Err("Open Deck Host is not running.".to_string()),
+            None => Err("Open Deck is not running.".to_string()),
         };
         match result {
             Ok(_) => {
@@ -347,7 +349,7 @@ impl DeckApp {
     fn remove_all_devices(&mut self) {
         let result = match &self.host {
             Some(host) => host.revoke_all_devices(),
-            None => Err("Open Deck Host is not running.".to_string()),
+            None => Err("Open Deck is not running.".to_string()),
         };
         match result {
             Ok(count) => {
@@ -476,9 +478,15 @@ impl DeckApp {
     /// narrow order, or the error card.
     fn render_screen(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.spacing_mut().item_spacing.x = 8.0;
-        left_column::header(ui, &self.screen, self.launch.dev, &self.brand);
-        ui.add_space(14.0);
-        if matches!(self.screen, Screen::Running(_)) {
+        let running = matches!(self.screen, Screen::Running(_));
+        if running && self.section != Section::Connect {
+            left_column::compact_bar(ui, &self.screen, &self.brand, None);
+            ui.add_space(12.0);
+        } else {
+            left_column::header(ui, &self.screen, self.launch.dev, &self.brand);
+            ui.add_space(14.0);
+        }
+        if running {
             if let Some(section) = sections::switcher(ui, self.section) {
                 self.select_section(section);
             }
@@ -513,7 +521,7 @@ impl DeckApp {
         let note = self.footer_note();
         let mut quit = false;
         ui.vertical_centered(|ui| {
-            if pill_button(ui, "Quit Open Deck Host", Tone::Quiet, vec2(184.0, 40.0)).clicked() {
+            if pill_button(ui, "Quit Open Deck", Tone::Quiet, vec2(184.0, 40.0)).clicked() {
                 quit = true;
             }
             if let Some(note) = note {
@@ -535,8 +543,7 @@ impl DeckApp {
                 ui.label(RichText::new(note).size(12.0).color(muted()));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if pill_button(ui, "Quit Open Deck Host", Tone::Quiet, vec2(184.0, 40.0)).clicked()
-                {
+                if pill_button(ui, "Quit Open Deck", Tone::Quiet, vec2(184.0, 40.0)).clicked() {
                     quit = true;
                 }
             });
@@ -553,7 +560,7 @@ impl DeckApp {
                 ui.add(egui::Spinner::new().size(24.0).color(accent()));
                 ui.add_space(2.0);
                 remaining_column(ui, |ui| {
-                    section_title(ui, "Starting Open Deck Host…");
+                    section_title(ui, "Starting Open Deck…");
                     muted_wrapped(ui, "Opening the pairing service and PC sensors.");
                 });
             });
@@ -589,7 +596,7 @@ impl DeckApp {
                 }
                 self.devices_card(ui);
             }
-            Section::Settings => self.settings.show(ui),
+            Section::Settings => self.settings.show(ui, &info.host_name),
             Section::Macros => {
                 let runtime = self.runtime_handle();
                 self.macros.set_runtime(runtime);
@@ -603,11 +610,6 @@ impl DeckApp {
                 }
             }
         }
-    }
-
-    /// The Pages section is drawn in one column, in both window layouts.
-    fn pages_showing(&self) -> bool {
-        matches!(self.screen, Screen::Running(_)) && self.section == Section::Pages
     }
 
     fn runtime_handle(&self) -> Option<tokio::runtime::Handle> {
@@ -630,14 +632,14 @@ impl DeckApp {
                 ui.horizontal(|ui| {
                     status_dot(ui, danger(), 4.5);
                     ui.label(
-                        RichText::new("Couldn't start Open Deck Host")
+                        RichText::new("Couldn't start Open Deck")
                             .font(display(22.0))
                             .color(theme::text()),
                     );
                 });
                 muted_wrapped(
                     ui,
-                    "Open Deck Host is not running. Fix the problem below, then choose Retry.",
+                    "Open Deck is not running. Fix the problem below, then choose Retry.",
                 );
                 ui.add_space(4.0);
                 well_text_selectable(ui, message, danger());
@@ -675,7 +677,7 @@ impl DeckApp {
                         egui::containers::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
                     )
                     .show(ui, |ui| {
-                        let max_width = if self.pages_showing() {
+                        let max_width = if self.section == Section::Pages {
                             pages_max_width(LayoutMode::Narrow)
                         } else {
                             CONTENT_MAX_WIDTH
@@ -687,8 +689,9 @@ impl DeckApp {
             });
     }
 
-    /// Wide layout: the footer spans the window, and the body is two columns when
-    /// the host runs, or one centred card when it is starting or has failed.
+    /// Wide layout: the footer spans the window. Outside Connect a compact bar
+    /// with the mark, name, switcher and status runs across the top. Connect and
+    /// Macros use two columns; Settings and Pages use one centred column.
     fn show_wide(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let footer_frame = egui::Frame::NONE
             .fill(bg())
@@ -698,15 +701,37 @@ impl DeckApp {
             .show_separator_line(false)
             .show(ui, |ui| self.footer_wide(ui, ctx));
 
+        if matches!(self.screen, Screen::Running(_)) && self.section != Section::Connect {
+            let bar_frame = egui::Frame::NONE
+                .fill(bg())
+                .inner_margin(Margin::symmetric(WIDE_OUTER_MARGIN, 12));
+            let picked = egui::Panel::top("deck_top_bar")
+                .frame(bar_frame)
+                .show_separator_line(false)
+                .show(ui, |ui| {
+                    left_column::compact_bar(ui, &self.screen, &self.brand, Some(self.section))
+                })
+                .inner;
+            if let Some(section) = picked {
+                self.select_section(section);
+            }
+        }
+
         let panel_frame = egui::Frame::NONE
             .fill(bg())
             .inner_margin(Margin::same(WIDE_OUTER_MARGIN));
         egui::CentralPanel::default()
             .frame(panel_frame)
             .show(ui, |ui| match &self.screen {
-                Screen::Running(info) if self.section != Section::Pages => {
+                Screen::Running(info)
+                    if matches!(self.section, Section::Connect | Section::Macros) =>
+                {
                     let info = info.clone();
                     self.wide_columns(ui, ctx, &info);
+                }
+                Screen::Running(info) => {
+                    let info = info.clone();
+                    self.wide_single(ui, ctx, &info);
                 }
                 _ => self.wide_centred(ui, ctx),
             });
@@ -714,10 +739,25 @@ impl DeckApp {
 
     /// Starting and error states in the wide window: one card column, centred.
     fn wide_centred(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let max_width = if self.pages_showing() {
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .scroll_bar_visibility(
+                egui::containers::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+            )
+            .show(ui, |ui| {
+                centred_column(ui, WIDE_CENTRED_MAX_WIDTH, |ui| {
+                    self.render_screen(ui, ctx);
+                });
+            });
+    }
+
+    /// Settings and Pages in the wide window: one column, centred. Pages uses
+    /// the page column width; Settings is narrower, like a form.
+    fn wide_single(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, info: &HostInfo) {
+        let max_width = if self.section == Section::Pages {
             pages_max_width(LayoutMode::Wide)
         } else {
-            WIDE_CENTRED_MAX_WIDTH
+            WIDE_SINGLE_MAX_WIDTH
         };
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
@@ -726,7 +766,7 @@ impl DeckApp {
             )
             .show(ui, |ui| {
                 centred_column(ui, max_width, |ui| {
-                    self.render_screen(ui, ctx);
+                    self.render_running(ui, info, ctx);
                 });
             });
     }

@@ -11,10 +11,12 @@ mod host;
 mod layout;
 mod left_column;
 mod macros;
+mod page_icons;
 mod pages_layout;
 mod pages_model;
 mod pages_view;
 mod palettes;
+mod pc_name;
 mod right_column;
 mod sections;
 mod segmented;
@@ -34,15 +36,15 @@ use crate::helpers::default_data_dir;
 use crate::host::LaunchConfig;
 
 const USAGE: &str = "\
-Open Deck Host: one-click desktop host for the Deck Android app
+Open Deck: one-click desktop host for the Deck Android app
 
 Usage: deck-desktop [OPTIONS]
 
-Launching with no arguments starts Open Deck Host in live mode with your normal
+Launching with no arguments starts Open Deck in live mode with your normal
 data directory (`~/.local/share/deck` on Linux, `%LOCALAPPDATA%\\deck` on
 Windows). The window shows a pairing QR code. Closing the window keeps the
 host running in the background unless that is turned off in Settings. Quit
-Open Deck Host stops it.
+Open Deck stops it.
 
 Options:
   --data-dir <PATH>  Use another data directory (config, macros, identity, devices, cache)
@@ -169,7 +171,7 @@ fn main() {
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Open Deck Host")
+            .with_title("Open Deck")
             .with_app_id("deck-host")
             .with_inner_size([1120.0, 700.0])
             .with_min_inner_size([880.0, 560.0])
@@ -180,13 +182,13 @@ fn main() {
     };
     let app_launch = launch.clone();
     let result = eframe::run_native(
-        "Open Deck Host",
+        "Open Deck",
         options,
         Box::new(move |cc| Ok(Box::new(DeckApp::new(cc, app_launch)))),
     );
     if let Err(error) = result {
-        tracing::error!(%error, "could not open the Open Deck Host window");
-        eprintln!("deck-desktop: couldn't open the Open Deck Host window: {error}");
+        tracing::error!(%error, "could not open the Open Deck window");
+        eprintln!("deck-desktop: couldn't open the Open Deck window: {error}");
         std::process::exit(1);
     }
     tracing::info!("deck desktop window closed; host stopped");

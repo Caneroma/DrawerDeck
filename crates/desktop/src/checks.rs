@@ -29,7 +29,7 @@ const COPIED_FEEDBACK_DURATION: Duration = Duration::from_millis(1500);
 
 const READY_TO_PAIR: &str = "Ready to pair";
 const WAITING_TEXT: &str = "Waiting for permission";
-const RESTARTING_TEXT: &str = "Restarting Open Deck Host";
+const RESTARTING_TEXT: &str = "Restarting Open Deck";
 const INPUT_READY_TEXT: &str = "Mouse and keyboard control is ready.";
 const CANCELLED_TEXT: &str = "Cancelled. Nothing was changed.";
 const NOT_READY_TEXT: &str =
@@ -40,7 +40,7 @@ const NOT_READY_TEXT: &str =
 pub enum FixState {
     Idle,
     WaitingForPermission,
-    /// The fix finished and Open Deck Host is starting again.
+    /// The fix finished and Open Deck is starting again.
     Restarting,
     /// The input check passes after the restart.
     Succeeded,
@@ -549,7 +549,7 @@ mod tests {
         );
         assert_eq!(
             fix_status_text(&FixState::Restarting),
-            Some(("Restarting Open Deck Host".to_string(), muted()))
+            Some(("Restarting Open Deck".to_string(), muted()))
         );
         assert_eq!(
             fix_status_text(&FixState::Succeeded),

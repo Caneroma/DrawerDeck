@@ -664,6 +664,28 @@ mod tests {
     }
 
     #[test]
+    fn text_reads_on_the_row_well_and_the_hover_fill() {
+        // Rows sit on the well; hovered controls use the highest fill and switch to
+        // full text, so only the muted description needs the well.
+        for palette in &ALL {
+            assert_contrast(
+                MIN_TEXT_CONTRAST,
+                palette.muted,
+                palette.well,
+                &format!("{} muted text on well", palette.id),
+            );
+            for (name, fill) in [("well", palette.well), ("highest", palette.highest)] {
+                assert_contrast(
+                    MIN_TEXT_CONTRAST,
+                    palette.text,
+                    fill,
+                    &format!("{} text on {name}", palette.id),
+                );
+            }
+        }
+    }
+
+    #[test]
     fn outline_reaches_non_text_contrast_on_background_surface_and_raised() {
         for palette in &ALL {
             for (name, fill) in fills(palette) {

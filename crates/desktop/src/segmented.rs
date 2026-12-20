@@ -53,7 +53,11 @@ pub fn segmented(ui: &mut egui::Ui, labels: &[&str], selected: usize) -> Option<
                             StrokeKind::Outside,
                         );
                     }
-                    let color = if is_selected { theme::text() } else { muted() };
+                    let color = if is_selected || response.hovered() {
+                        theme::text()
+                    } else {
+                        muted()
+                    };
                     painter.text(
                         rect.center(),
                         egui::Align2::CENTER_CENTER,

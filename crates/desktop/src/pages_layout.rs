@@ -7,6 +7,7 @@ use std::time::Duration;
 use deck_host::layout::LayoutError;
 
 use crate::layout::LayoutMode;
+use crate::page_icons::PageIcon;
 
 /// Widest the Pages column grows in the wide window.
 pub const PAGES_MAX_WIDTH: f32 = 720.0;
@@ -29,17 +30,16 @@ pub fn pages_max_width(mode: LayoutMode) -> f32 {
     }
 }
 
-/// One character drawn in the row's tile. ASCII only, because the window's
-/// monospace face covers ASCII and nothing else on every platform.
-pub fn page_symbol(id: &str) -> &'static str {
+/// The icon drawn on each row's tile. Unknown ids have no icon.
+pub fn page_icon(id: &str) -> Option<PageIcon> {
     match id {
-        "usage" => "%",
-        "system" => "#",
-        "macros" => "*",
-        "media" => ">",
-        "keyboard" => "=",
-        "touchpad" => "+",
-        _ => "?",
+        "usage" => Some(PageIcon::Usage),
+        "system" => Some(PageIcon::System),
+        "macros" => Some(PageIcon::Macros),
+        "media" => Some(PageIcon::Media),
+        "keyboard" => Some(PageIcon::Keyboard),
+        "touchpad" => Some(PageIcon::Touchpad),
+        _ => None,
     }
 }
 
@@ -79,20 +79,15 @@ mod tests {
     }
 
     #[test]
-    fn every_page_has_a_distinct_ascii_symbol() {
-        let symbols: Vec<&str> = PAGE_INFO.iter().map(|info| page_symbol(info.id)).collect();
-        for symbol in &symbols {
-            assert_eq!(symbol.len(), 1, "{symbol}");
-            assert!(symbol.chars().all(|c| c.is_ascii_graphic()), "{symbol}");
-            assert_ne!(*symbol, "?");
+    fn every_page_has_its_own_icon_and_unknown_ids_have_none() {
+        let icons: Vec<PageIcon> = PAGE_INFO
+            .iter()
+            .map(|info| page_icon(info.id).expect("every page has an icon"))
+            .collect();
+        for (index, icon) in icons.iter().enumerate() {
+            assert!(!icons[index + 1..].contains(icon), "{icon:?} used twice");
         }
-        for (index, symbol) in symbols.iter().enumerate() {
-            assert!(
-                !symbols[index + 1..].contains(symbol),
-                "{symbol} used twice"
-            );
-        }
-        assert_eq!(page_symbol("lock"), "?");
+        assert_eq!(page_icon("lock"), None);
     }
 
     #[test]

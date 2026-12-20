@@ -388,6 +388,47 @@ Reduced motion is handled by the animator scale check on both platforms and was 
    strong hairlines.
 4. Reduced motion on the phone and the desktop: review and test on a device before the claim is made.
 
+## Desktop pass, 2026-12-20
+
+Scope: the desktop window only (`crates/desktop`). This pass replaces the older desktop text above where they differ:
+the window and header say `Open Deck`, the footer quit button is `Quit Open Deck`, and the section switcher is the
+main navigation at every size.
+
+Audit. Every running section was captured in Xvfb (release binary, temporary data directories, loopback bind) at
+880 by 560, 1280 by 800 and 1920 by 1080. Starting and error cards were not re-captured in this pass.
+
+Findings and fixes:
+
+- **Connect header on other sections.** Macros, Pages and Settings kept the large Connect header and status block.
+  They now open with a compact bar: the mark, the PC name and the status pill. In the wide window the section switcher
+  sits on the same row. In the narrow window the switcher is a full-width row under the bar. Connect keeps the big
+  status block.
+- **Settings and Pages layout.** Pages and Settings are one centred column (Pages up to 720 px, Settings up to 680 px),
+  so Save and Revert are visible at 1280 by 800 without scrolling. Macros keeps its list and editor columns.
+- **Shortcuts follow the switcher.** Ctrl+1 Connect, Ctrl+2 Macros, Ctrl+3 Pages, Ctrl+4 Settings. Checked in the
+  harness: Ctrl+3 opens Pages.
+- **Page icons.** The ASCII symbols are replaced by six vector icons drawn with the egui painter in the row's text
+  colour: usage gauge, system chip, macros grid, play, keyboard and touchpad (`crates/desktop/src/page_icons.rs`).
+- **Emoji and symbols.** The window's font setup kept egui's fallbacks but the monochrome emoji font was not compiled
+  in, so symbols drew as boxes. The `egui` crate now enables its `monochrome_emoji_fonts` feature for the window. No new
+  crate; `Cargo.lock` gains one line for the direct dependency. The fallback test is in `theme.rs`.
+- **Quiet destructive actions.** `Deny` and the first `Remove all` are outlined in the theme outline colour and turn red
+  only on hover. Every destructive action still needs a second step (`Remove`, `Remove all`, Delete on a macro).
+- **Hover on segments.** The hovered section segment shows full text, so its label meets 4.5:1 on the highest fill in
+  every theme. The test covers text on the well and the highest fill, and muted text on the well.
+- **PC name.** Settings has a PC name field with Save, saved with `HostIdentity::set_host_name`. The helper text is
+  "Phones see this name. It applies the next time the app starts." The running host is not restarted.
+- **Text.** Window and card text says `Open Deck` in place of `Open Deck Host` and `Deck Host`. Paths, identifiers and the
+  Windows sign-in value name stay as they were.
+
+Verified in Xvfb screenshots (`.superpowers/sdd/2026-12-20-open-deck-host-macros/shots/task4a-*.png`):
+Connect, Macros, Pages and Settings at each of the three sizes; Connect with 0, 1 and 7 paired devices; the Ctrl+3 and
+Ctrl+4 shortcuts.
+
+Not verified: the phone side, Windows runtime and tray behaviour, real emoji rendering on Windows, the starting and error
+cards after this pass, keyboard focus rings on every control (the segments, pill buttons and the list controls draw a
+ring; the switches and link fields were not checked with Tab), and any light palette (all ten themes are dark).
+
 ## Previous passes
 
 Everything below this heading is kept as a record. Statements here may be superseded by the design above.

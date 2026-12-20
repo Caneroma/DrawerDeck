@@ -524,6 +524,21 @@ mod tests {
     }
 
     #[test]
+    fn every_text_family_falls_back_to_a_monochrome_emoji_font() {
+        // Symbols the owner types (macro and page symbols) must draw, not boxes.
+        let defs = font_definitions();
+        for family in [FontFamily::Proportional, FontFamily::Monospace] {
+            let names = &defs.families[&family];
+            assert!(
+                names
+                    .iter()
+                    .any(|name| name.to_lowercase().contains("emoji")),
+                "{family:?} has no emoji fallback: {names:?}"
+            );
+        }
+    }
+
+    #[test]
     fn pressed_fill_is_one_step_lighter_than_highest() {
         let palette = &palettes::ALL[0];
         let pressed = palette.pressed_fill();

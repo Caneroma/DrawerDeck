@@ -190,7 +190,7 @@ pub fn loopback_banner(ui: &mut egui::Ui) {
                     ui.add(
                         egui::Label::new(
                             RichText::new(
-                                "Set bind = \"0.0.0.0:47653\" in config.toml (or launch with --bind 0.0.0.0:47653), then restart Open Deck Host.",
+                                "Set bind = \"0.0.0.0:47653\" in config.toml (or launch with --bind 0.0.0.0:47653), then restart Open Deck.",
                             )
                             .size(12.5)
                             .color(body()),
@@ -340,7 +340,7 @@ fn tone_colours(tone: Tone, pressed: bool, hovered: bool) -> (Color32, Color32, 
         (Tone::Danger, false, false) => (danger_wash(), danger(), Some(danger_edge())),
         (Tone::QuietDanger, true, _) => (danger_wash_hover(), danger(), Some(danger_edge())),
         (Tone::QuietDanger, false, true) => (danger_wash(), danger(), Some(danger_edge())),
-        (Tone::QuietDanger, false, false) => (raised(), danger(), Some(danger_edge())),
+        (Tone::QuietDanger, false, false) => (raised(), danger(), Some(outline())),
     }
 }
 

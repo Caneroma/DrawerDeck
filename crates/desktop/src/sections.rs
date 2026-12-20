@@ -45,14 +45,14 @@ impl Section {
         SECTIONS.into_iter().find(|section| section.id() == id)
     }
 
-    /// The Ctrl+number shortcut for this section. Settings keeps Ctrl+3 from
-    /// before the Pages section existed, so Pages takes Ctrl+4.
+    /// The Ctrl+number shortcut for this section. The numbers follow the
+    /// switcher order, so the shortcut for a segment is its position in the row.
     pub fn shortcut_key(self) -> Option<Key> {
         match self {
             Section::Connect => Some(Key::Num1),
             Section::Macros => Some(Key::Num2),
-            Section::Settings => Some(Key::Num3),
-            Section::Pages => Some(Key::Num4),
+            Section::Pages => Some(Key::Num3),
+            Section::Settings => Some(Key::Num4),
         }
     }
 }
@@ -92,11 +92,20 @@ mod tests {
     }
 
     #[test]
-    fn connect_macros_settings_keep_ctrl_one_to_three_and_pages_takes_ctrl_four() {
-        assert_eq!(Section::Connect.shortcut_key(), Some(Key::Num1));
-        assert_eq!(Section::Macros.shortcut_key(), Some(Key::Num2));
-        assert_eq!(Section::Settings.shortcut_key(), Some(Key::Num3));
-        assert_eq!(Section::Pages.shortcut_key(), Some(Key::Num4));
+    fn shortcuts_follow_switcher_order_connect_macros_pages_settings() {
+        let keys: Vec<Option<Key>> = SECTIONS
+            .iter()
+            .map(|section| section.shortcut_key())
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                Some(Key::Num1),
+                Some(Key::Num2),
+                Some(Key::Num3),
+                Some(Key::Num4)
+            ]
+        );
     }
 
     #[test]

@@ -21,7 +21,7 @@ pub const DEFAULT_SECTION: &str = "connect";
 pub struct DesktopSettings {
     /// Closing the window minimises it and keeps the host running.
     pub keep_running_on_close: bool,
-    /// Mirrors whether Open Deck Host is set to start when the user signs in.
+    /// Mirrors whether Open Deck is set to start when the user signs in.
     pub start_at_login: bool,
     /// Id of the colour theme. Always an id from `palettes::ALL`.
     pub theme_id: String,

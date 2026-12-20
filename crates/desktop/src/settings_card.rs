@@ -7,18 +7,21 @@
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, CursorIcon, Layout, Pos2, Rect, RichText, Sense,
-    Stroke, StrokeKind, pos2, vec2,
+    self, Align, Align2, Color32, CornerRadius, CursorIcon, Key, Layout, Pos2, Rect, RichText,
+    Sense, Stroke, StrokeKind, pos2, vec2,
 };
+
+use deck_host::identity::HostIdentity;
 
 use crate::autostart;
 use crate::palettes::{self, Palette, mix};
+use crate::pc_name;
 use crate::settings::{self, DesktopSettings};
-use crate::theme::{self, accent, bg, line_strong, muted, raised, warning};
-use crate::widgets::{card, section_title};
+use crate::theme::{self, accent, bg, danger, line_strong, muted, raised, warning};
+use crate::widgets::{Tone, card, pill_button, section_title};
 
 pub const KEEP_RUNNING_LABEL: &str = "Keep running when I close the window";
-pub const START_AT_LOGIN_LABEL: &str = "Start Open Deck Host when I sign in";
+pub const START_AT_LOGIN_LABEL: &str = "Start Open Deck when I sign in";
 
 const SWITCH_WIDTH: f32 = 46.0;
 const SWITCH_HEIGHT: f32 = 26.0;
@@ -35,6 +38,12 @@ pub struct SettingsCard {
     data_dir: PathBuf,
     settings: DesktopSettings,
     error: Option<String>,
+    /// The PC name being typed. None shows the name that is saved.
+    name_draft: Option<String>,
+    /// The name this window saved. Until it is set, the name the host started with.
+    name_saved: Option<String>,
+    /// A line under the PC name field: the save result, or a refusal.
+    name_note: Option<(String, bool)>,
 }
 
 impl SettingsCard {
@@ -49,6 +58,9 @@ impl SettingsCard {
             data_dir: data_dir.to_path_buf(),
             settings,
             error: None,
+            name_draft: None,
+            name_saved: None,
+            name_note: None,
         }
     }
 
@@ -69,17 +81,20 @@ impl SettingsCard {
         }
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui) {
+    /// `host_name` is the name the running host started with.
+    pub fn show(&mut self, ui: &mut egui::Ui, host_name: &str) {
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(ui, "Settings");
             ui.add_space(12.0);
+            self.name_row(ui, host_name);
+            ui.add_space(14.0);
 
             let mut keep_running = self.settings.keep_running_on_close;
             if switch_row(
                 ui,
                 KEEP_RUNNING_LABEL,
-                "Closing the window hides it and keeps the phone connection. Quit Open Deck Host stops it.",
+                "Closing the window hides it and keeps the phone connection. Quit Open Deck stops it.",
                 &mut keep_running,
             ) {
                 self.set_keep_running(keep_running);
@@ -90,7 +105,7 @@ impl SettingsCard {
             if switch_row(
                 ui,
                 START_AT_LOGIN_LABEL,
-                "Open Deck Host opens minimised when you sign in.",
+                "Open Deck opens minimised when you sign in.",
                 &mut start_at_login,
             ) {
                 self.set_start_at_login(start_at_login);
@@ -106,6 +121,68 @@ impl SettingsCard {
                 );
             }
         });
+    }
+
+    /// The PC name field with Save. Save is the only accent action on the card,
+    /// and it is offered only for a name that differs from the saved one.
+    fn name_row(&mut self, ui: &mut egui::Ui, host_name: &str) {
+        let baseline = self
+            .name_saved
+            .clone()
+            .unwrap_or_else(|| host_name.to_string());
+        let mut text = self.name_draft.clone().unwrap_or_else(|| baseline.clone());
+        ui.label(
+            RichText::new(pc_name::LABEL)
+                .size(15.0)
+                .color(theme::text()),
+        );
+        ui.add_space(4.0);
+        let mut save = false;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let field_width = (ui.available_width() - 96.0).max(120.0);
+            let edit = ui.add_sized(
+                vec2(field_width, 36.0),
+                egui::TextEdit::singleline(&mut text)
+                    .char_limit(pc_name::NAME_CHAR_LIMIT)
+                    .hint_text("Open Deck"),
+            );
+            let enabled = pc_name::can_save(&text, &baseline);
+            let tone = if enabled { Tone::Primary } else { Tone::Quiet };
+            ui.add_enabled_ui(enabled, |ui| {
+                save = pill_button(ui, "Save", tone, vec2(88.0, 36.0)).clicked();
+            });
+            if edit.changed() {
+                self.name_draft = Some(text.clone());
+                self.name_note = None;
+            }
+            if edit.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter)) {
+                save = enabled;
+            }
+        });
+        ui.add_space(4.0);
+        ui.add(egui::Label::new(RichText::new(pc_name::HELP).size(13.0).color(muted())).wrap());
+        if save {
+            self.save_name(&text);
+        }
+        if let Some((note, is_error)) = &self.name_note {
+            ui.add_space(6.0);
+            let color = if *is_error { danger() } else { accent() };
+            ui.add(egui::Label::new(RichText::new(note).size(12.5).color(color)).wrap());
+        }
+    }
+
+    fn save_name(&mut self, typed: &str) {
+        match HostIdentity::set_host_name(&self.data_dir, typed) {
+            Ok(identity) => {
+                self.name_saved = Some(identity.host_name.clone());
+                self.name_draft = None;
+                self.name_note = Some((pc_name::SAVED.to_string(), false));
+            }
+            Err(error) => {
+                self.name_note = Some((format!("Couldn't save the PC name. {error}"), true));
+            }
+        }
     }
 
     /// Theme label on the left, a dropdown on the right. The dropdown shows the
@@ -344,6 +421,6 @@ mod tests {
     #[test]
     fn switch_labels_are_the_plain_copy() {
         assert_eq!(KEEP_RUNNING_LABEL, "Keep running when I close the window");
-        assert_eq!(START_AT_LOGIN_LABEL, "Start Open Deck Host when I sign in");
+        assert_eq!(START_AT_LOGIN_LABEL, "Start Open Deck when I sign in");
     }
 }

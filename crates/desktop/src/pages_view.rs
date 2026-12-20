@@ -5,20 +5,21 @@
 use std::time::Instant;
 
 use eframe::egui::{
-    self, Align, Align2, CornerRadius, Layout, Rect, RichText, Sense, UiBuilder, pos2, vec2,
+    self, Align, CornerRadius, Layout, Rect, RichText, Sense, UiBuilder, pos2, vec2,
 };
 
 use deck_host::layout::LayoutStore;
 use deck_protocol::PageConfig;
 
 use crate::macros::list::{Glyph, icon_button};
+use crate::page_icons::{self, PageIcon};
 use crate::pages_layout::{
-    INTRO, LAST_PAGE_TOOLTIP, LEAVE_REFUSED, SAVED, move_allowed, page_symbol, save_error_text,
+    INTRO, LAST_PAGE_TOOLTIP, LEAVE_REFUSED, SAVED, move_allowed, page_icon, save_error_text,
     saved_note_visible, switch_allowed,
 };
 use crate::pages_model::{PagesModel, page_info};
 use crate::settings_card::switch_with;
-use crate::theme::{self, accent, danger, mono_medium, muted, raised, well};
+use crate::theme::{self, accent, danger, muted, raised, well};
 use crate::widgets::{Tone, card, muted_wrapped, pill_button, section_title, status_text};
 
 const ROW_RADIUS: u8 = 12;
@@ -201,7 +202,7 @@ fn row(
         pos2(controls_rect.left() - CONTROL_GAP, inner.bottom()),
     );
 
-    tile(ui, tile_rect, page_symbol(info.id), page.enabled);
+    tile(ui, tile_rect, page_icon(info.id), page.enabled);
 
     let mut text = ui.new_child(
         UiBuilder::new()
@@ -238,16 +239,12 @@ fn row(
     action
 }
 
-/// The row's symbol on a raised tile, drawn in the window's monospace face.
-fn tile(ui: &mut egui::Ui, rect: Rect, symbol: &str, on: bool) {
+/// The row's icon on a raised tile.
+fn tile(ui: &mut egui::Ui, rect: Rect, icon: Option<PageIcon>, on: bool) {
     let color = if on { theme::text() } else { muted() };
-    let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(10), raised());
-    painter.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        symbol,
-        mono_medium(18.0),
-        color,
-    );
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(10), raised());
+    if let Some(icon) = icon {
+        page_icons::draw(ui.painter(), rect, icon, color);
+    }
 }
