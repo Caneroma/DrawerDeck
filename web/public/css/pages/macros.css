@@ -1,0 +1,215 @@
+/* Macros page: a grid of keys, group headings, the run strip and the confirm sheet. */
+
+.macros-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.macros-page[hidden] {
+  display: none;
+}
+
+.macro-state-slot {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+}
+
+.macro-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 3), var(--key, 96px));
+  justify-content: center;
+  align-content: start;
+  gap: var(--gap, 10px);
+  padding-bottom: var(--s-4);
+}
+
+.macro-group {
+  grid-column: 1 / -1;
+  margin: var(--s-2) 0 0;
+  color: var(--muted);
+  font: 600 12px/1.2 var(--font-sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.macro-key {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  width: var(--key, 96px);
+  height: var(--key, 96px);
+  padding: var(--s-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-16);
+  background: var(--raised);
+  box-shadow: var(--key-top), var(--key-shadow);
+  color: var(--text);
+  transition: background-color var(--fade-ms) var(--ease-out), opacity var(--fade-ms) var(--ease-out);
+}
+
+.macro-key:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.macro-key.is-running:disabled {
+  opacity: 0.85;
+}
+
+.macro-key.is-entering {
+  animation: macro-in var(--fade-ms) var(--ease-out) both;
+}
+
+.macro-key.is-leaving {
+  animation: macro-out var(--fade-ms) var(--ease-out) both;
+  pointer-events: none;
+}
+
+@keyframes macro-in {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes macro-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: scale(0.96); }
+}
+
+.macro-face {
+  display: grid;
+  flex: 1 1 auto;
+  place-items: center;
+  min-height: 0;
+  width: 100%;
+}
+
+.macro-symbol {
+  color: var(--key-accent, var(--accent-label, var(--accent)));
+  font: 500 var(--sym, 36px)/1 var(--font-mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.macro-symbol-img {
+  width: 42%;
+  height: auto;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.macro-symbol-img[hidden],
+.macro-symbol[hidden],
+.macro-spinner[hidden],
+.macro-dot[hidden] {
+  display: none;
+}
+
+.macro-label {
+  color: var(--text);
+  font: 500 12px/1.2 var(--font-sans);
+  text-align: center;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.macro-spinner {
+  display: inline-block;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--hairline-strong);
+  border-top-color: var(--accent-label, var(--accent));
+  animation: macro-spin 900ms linear infinite;
+}
+
+.macro-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.macro-dot--feedback {
+  top: 8px;
+  left: 8px;
+  right: auto;
+  width: 8px;
+  height: 8px;
+  background: var(--accent);
+}
+
+.macro-dot--feedback.is-failed {
+  background: var(--danger);
+}
+
+@keyframes macro-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Run notice: pinned to the foot of the page while a macro runs. */
+.macro-strip {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  height: 56px;
+  margin-top: var(--s-2);
+  padding: 0 var(--s-4);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-22);
+  background: var(--surface);
+  color: var(--text);
+  font: 500 15px/1.2 var(--font-sans);
+}
+
+.macro-strip[hidden] {
+  display: none;
+}
+
+.macro-strip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.macro-confirm {
+  display: grid;
+  gap: var(--s-4);
+  padding: var(--s-2) var(--s-4) var(--s-6);
+}
+
+.macro-confirm-text {
+  margin: 0;
+  color: var(--muted);
+}
+
+.macro-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .macro-spinner {
+    animation-duration: 3s;
+  }
+
+  .macro-key.is-entering,
+  .macro-key.is-leaving {
+    animation: none;
+  }
+}

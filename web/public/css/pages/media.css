@@ -1,0 +1,473 @@
+/* Media page. One screen, no scrolling: the heights come from media-layout.js as CSS variables. */
+
+.page[data-page="media"] {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.media-page,
+.media-state-slot {
+  height: 100%;
+  min-height: 0;
+}
+
+.media-state-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.media-state-slot:empty {
+  display: none;
+}
+
+.media-track {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: var(--s-2) var(--gutter) var(--pad-bottom, var(--s-2));
+  overflow: hidden;
+}
+
+.media-track[hidden] {
+  display: none;
+}
+
+.media-track[data-layout="landscape"] {
+  flex-direction: row;
+  align-items: center;
+  column-gap: var(--col-gap, 24px);
+}
+
+.media-col {
+  display: flex;
+  min-width: 0;
+  gap: var(--gap, 12px);
+}
+
+.media-col-1 {
+  flex-direction: column;
+  width: 100%;
+  flex: none;
+}
+
+.media-col-2 {
+  display: none;
+}
+
+.media-track[data-layout="landscape"] .media-col-1 {
+  width: var(--art);
+}
+
+.media-track[data-layout="landscape"] .media-col-2 {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.media-track[data-layout="landscape"] .media-col-1 {
+  justify-content: center;
+}
+
+/* Player row. */
+.media-player {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--player-h, 24px);
+  min-width: 0;
+}
+
+.media-player[hidden] {
+  display: none;
+}
+
+.media-player .dropdown {
+  width: min(100%, 260px);
+}
+
+.media-player-name {
+  margin: 0;
+  color: var(--muted);
+  font: 500 14px/1.2 var(--font-sans);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Artwork. */
+.media-art {
+  position: relative;
+  flex: none;
+  width: var(--art, 160px);
+  height: var(--art, 160px);
+  margin: 0 auto;
+  border-radius: var(--r-22);
+  background: var(--raised);
+  border: 1px solid var(--hairline);
+  overflow: hidden;
+  transition: opacity var(--fade-ms) var(--ease-out);
+}
+
+.media-track[data-layout="landscape"] .media-art {
+  margin: 0;
+}
+
+.media-art-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.media-art-img[hidden],
+.media-art-placeholder[hidden] {
+  display: none;
+}
+
+.media-art-placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--faint);
+}
+
+.media-art-placeholder .icon {
+  width: 56px;
+  height: 56px;
+}
+
+.media-art.is-dimmed,
+.media-info.is-dimmed {
+  opacity: 0.5;
+}
+
+/* Title, artist and album. */
+.media-info {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: var(--info-h, 50px);
+  min-width: 0;
+  text-align: center;
+}
+
+.media-track[data-layout="landscape"] .media-info {
+  text-align: left;
+}
+
+.media-title,
+.media-artist,
+.media-album {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.media-title {
+  font: 600 22px/1.25 var(--font-display);
+}
+
+.media-artist {
+  color: var(--muted);
+  font: 500 15px/1.3 var(--font-sans);
+}
+
+.media-album {
+  color: var(--muted);
+  font: 400 13px/1.3 var(--font-sans);
+}
+
+.media-album[hidden],
+.media-artist[hidden] {
+  display: none;
+}
+
+/* Seek bar with times under it. */
+.media-scrub {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: var(--scrub-h, 68px);
+  min-width: 0;
+}
+
+.media-seek {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 40px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.media-seek::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--highest);
+}
+
+.media-seek::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--highest);
+}
+
+.media-seek::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -8px;
+  border-radius: 50%;
+  background: var(--text);
+  border: 0;
+}
+
+.media-seek::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--text);
+  border: 0;
+}
+
+.media-seek:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.media-times {
+  display: flex;
+  justify-content: space-between;
+  height: 20px;
+  color: var(--muted);
+  font: 400 12px/20px var(--font-mono);
+}
+
+/* Transport: previous, play and pause, next, and the shuffle and repeat edges. */
+.media-transport {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--transport-gap, 8px);
+  height: var(--play-h, 72px);
+}
+
+.media-btn {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--side-h, 48px);
+  height: var(--side-h, 48px);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-16);
+  background: transparent;
+  color: var(--text);
+  transition: background-color var(--fade-ms) var(--ease-out), opacity var(--fade-ms) var(--ease-out);
+}
+
+.media-btn .icon {
+  width: 24px;
+  height: 24px;
+}
+
+.media-btn:disabled {
+  opacity: 0.4;
+}
+
+.media-btn.is-on {
+  color: var(--accent-label, var(--accent));
+}
+
+.media-btn[data-mode="track"] .icon {
+  opacity: 0.9;
+}
+
+.media-play {
+  position: relative;
+  flex: none;
+  width: var(--play-h, 72px);
+  height: var(--play-h, 72px);
+  padding: 0;
+  border: 1px solid var(--outline);
+  border-radius: 50%;
+  background: var(--raised);
+  box-shadow: var(--key-top), var(--key-shadow);
+  color: var(--text);
+}
+
+.media-play:disabled {
+  opacity: 0.45;
+}
+
+.media-play-icon,
+.media-pause-icon {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  transition: opacity var(--fade-ms) var(--ease-out), transform var(--fade-ms) var(--ease-out);
+}
+
+.media-play .icon {
+  width: 36%;
+  height: 36%;
+}
+
+.media-pause-icon {
+  opacity: 0;
+  transform: scale(0.6);
+}
+
+.media-play.is-playing .media-play-icon {
+  opacity: 0;
+  transform: scale(0.6);
+}
+
+.media-play.is-playing .media-pause-icon {
+  opacity: 1;
+  transform: none;
+}
+
+/* Skips and volume. */
+.media-skips {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: var(--side-h, 48px);
+  gap: 16px;
+}
+
+.media-skips[hidden] {
+  display: none;
+}
+
+.media-skip {
+  white-space: nowrap;
+  min-width: 48px;
+  height: 48px;
+  padding: 0 var(--s-2);
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: 600 14px/1 var(--font-sans);
+}
+
+.media-skip:disabled {
+  opacity: 0.4;
+}
+
+.media-inline {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: var(--volume-h, 56px);
+}
+
+.media-inline[hidden] {
+  display: none;
+}
+
+.media-inline .media-volume {
+  flex: 1 1 auto;
+  height: auto;
+  min-width: 0;
+}
+
+.media-volume {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  height: var(--volume-h, 56px);
+  min-width: 0;
+}
+
+.media-volume[hidden] {
+  display: none;
+}
+
+.media-mute {
+  width: 48px;
+  height: 48px;
+  flex: none;
+}
+
+.media-mute.is-on {
+  color: var(--accent-label, var(--accent));
+}
+
+.media-volume-value {
+  flex: none;
+  min-width: 44px;
+  color: var(--muted);
+  font: 500 13px/1 var(--font-mono);
+  text-align: right;
+}
+
+.media-wheel-slot {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 56px;
+}
+
+/* The thumbwheel. Touch-action is set here only, so the rest of the page still scrolls. */
+.wheel {
+  position: relative;
+  width: 100%;
+  height: 56px;
+  border-radius: var(--r-28);
+  background: var(--raised);
+  border: 1px solid var(--hairline);
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  outline: none;
+  transition: opacity var(--fade-ms) var(--ease-out);
+}
+
+.wheel:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.wheel:active {
+  cursor: grabbing;
+}
+
+.wheel.is-disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.wheel.is-muted {
+  opacity: 0.4;
+}
+
+.wheel-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .media-play-icon,
+  .media-pause-icon,
+  .media-art,
+  .media-btn,
+  .wheel {
+    transition: none;
+  }
+}
