@@ -327,6 +327,8 @@ function, `MediaLayout.plan`, which has JVM tests at the phone sizes and at tabl
 
 ## Desktop window
 
+Superseded where it differs by [Desktop identity pass, 2026-12-20](#desktop-identity-pass-2026-12-20).
+
 - The window starts at 1120 by 700 and its minimum size is 880 by 560. From 860 logical pixels it shows two columns.
   Below 860 it shows one centred column, at most 680 px wide, with 16 dp margins, and the cards stacked in the order
   pairing request (when one is waiting), Checks, pairing, paired devices and settings.
@@ -448,6 +450,83 @@ Ctrl+4 shortcuts.
 Not verified: the phone side, Windows runtime and tray behaviour, real emoji rendering on Windows, the starting and error
 cards after this pass, keyboard focus rings on every control (the segments, pill buttons and the list controls draw a
 ring; the switches and link fields were not checked with Tab), and any light palette (all ten themes are dark).
+
+## Desktop identity pass, 2026-12-20
+
+Scope: the desktop window (`crates/desktop`) and this section. This pass replaces the layout, navigation and copy
+of the two desktop sections above (`Desktop window` and `Desktop pass, 2026-12-20`) where they differ.
+
+The layout now:
+
+- **Sidebar, fixed.** A left column in every section and at every window width: the Open Deck mark and name at
+  the top, then Connect, Macros, Pages and Settings, each with a drawn icon and a label. The selected section is a
+  raised keycap with a lime bar on its left edge. At the bottom: one status dot with one word (`Ready`, `Starting`,
+  `Needs attention`) and Quit as a quiet power icon with a tooltip. Below 860 logical pixels the sidebar shows icons
+  only, with tooltips, and its width eases between the two (`crates/desktop/src/sidebar.rs`, `nav_icons.rs`).
+- **Section header.** Each section opens with a Funnel Display title (30 px, tracking minus 0.6) and one plain sentence
+  under it. The sentences are in `sections.rs`. The Pages sentence is the Pages intro text.
+- **Two columns or one.** Connect and Macros use two scrolling columns when the content beside the sidebar is 700 px
+  or wider (`layout.rs`). Otherwise they use one column. Pages and Settings are one centred column (720 and 680 px).
+- **Keys and faces.** Buttons and the selected sidebar item are raised keycaps: a 1 px lighter top edge and a 2 px
+  soft shadow below (`widgets::keycap`). Quiet buttons keep their outline. Card radius is 16, button and well radius 12.
+
+Findings from the audit and what was done:
+
+- **No identity.** The window had a small mark and a text header. Fixed with the sidebar, the keycap language and the
+  section headers. The palette and fonts are the existing Open Deck ones.
+- **Tabs moved.** The section switcher sat in the header on Connect and on a bar elsewhere, and in the wide window it
+  changed position. Replaced by the fixed sidebar. Ctrl+1 to Ctrl+4 still switch sections.
+- **Pills and status chrome.** Removed: the `Running` status pill, the `Development: simulated usage...` pill, the mode
+  chip, the `Ready to pair` line, the `Code refreshes every 240s` label, the `PAIRING REQUEST` label and `Waiting for
+  your decision` text on the approval card, and the filled count boxes (counts are now plain figures). In development
+  mode Settings shows one muted line at its foot.
+- **Checks.** The Checks card with its rows is gone. A banner appears on Connect only when a check needs action: one
+  plain sentence per problem and at most one button (Fix, or Copy command with the command in a well above it). It is
+  hidden when every check passes; the sidebar shows `Ready` then.
+- **Jargon.** Removed from what people read: `bind`, `--bind`, `config.toml`, `LAN`, `TCP`, `Wi-Fi/LAN`, `Data dir`,
+  the host id and fingerprint tooltip on the brand row, `single-use`, `Pairing link copied to clipboard`, and the
+  loopback banner's `Set bind = ...` instruction. The host's own check text is not shown as written; the banner uses
+  plain sentences chosen by check id (`checks_banner.rs`).
+- **All-caps labels.** Removed from the macro form (Name, Group, Description, Symbol, Colour, Action, Keys, Web address,
+  Program, Interpreter, Script), the macro group headers (Calls, Media, Links), `Start from a preset`, `On the phone`
+  and the Open Deck brand label. Field labels are in the sans face.
+- **Monospace.** Used only for addresses, ports, version, folder paths, commands and the pairing link. Detail labels
+  (Device, Address, Access, Folder) are in the sans face.
+- **Lime.** Kept for the one main action of a view (Add macro, Save on Pages, Retry, Approve, Fix, Save of a changed PC
+  name) and for the selected sidebar item. Copy link is now a quiet button. Switches are cream when on, not lime.
+  Focus rings are cream, so they read on every surface.
+- **Footer.** The footer and its closing notes are gone. Quit moved to the sidebar. The keep-running setting says what
+  closing the window does.
+- **Settings.** New switch `Allow browsers to connect` (on by default), with `Applies the next time Open Deck starts.`
+  It is stored in `desktop.json` as `web_enabled` and written into the host configuration when the host starts. New
+  collapsed `Details for support`: address, port, version and data folder, each with a Copy button.
+- **Switch rows.** Switches sat at different x positions because each label column shrank to its text. Switch rows
+  now place the switch from the right edge, so the column lines up.
+- **Scrolling.** One wheel notch moves 120 points (egui default 40). Animated scrolls move 2400 points per second
+  instead of 1000, in 0.06 to 0.22 seconds instead of 0.1 to 0.3 (`scroll.rs`, tested).
+- **Pages.** The card repeated the `Pages` title and the intro. The header now carries both.
+- **Hover and press.** Sidebar items, buttons and switches have hover and press states. Keyboard focus draws a cream
+  ring on sidebar items, buttons and switches.
+
+Not changed in this pass (left for the Connect redesign, Task F4, or later):
+
+- The Connect page still shows the pairing link text and the Copy buttons beside the QR. The large QR, the hidden link
+  and the device rows are F4.
+- The paired devices card keeps its layout and its `Remove all` flow.
+- The macro editor keeps its internal copy beyond the labels listed above. Its presets and hints were not reviewed line
+  by line.
+- The host's check text is unchanged (`crates/host` is not edited in this pass). Only the banner's copy is new.
+- The window minimum is still 880 by 560, so the icon-only sidebar and the narrow layout appear only when a window is
+  made narrower than 880 by a window manager that allows it. The 700 px capture used `xdotool` to force the size.
+- `web_enabled` in `desktop.json` decides the browser setting on every start. It replaces the `[web] enabled` value
+  in `config.toml` for the desktop app (the default is on, as before).
+
+Verified in Xvfb (release binary, Docker `archlinux:latest`, temporary data directories, loopback bind, `--dev`): every
+section at 880 by 560, 1280 by 800 and 1920 by 1080 (`.superpowers/sdd/2026-12-20-web-client-fixes-release/shots/f3-*.png`);
+Settings with `Details for support` open at 1920 by 1080; the icon-only sidebar and narrow Connect at 700 by 560.
+
+Not verified: keyboard Tab order across the sidebar, the Windows runtime and tray, the starting and error cards after this
+pass, the pairing request card with a real phone, and any light palette (all ten themes are dark).
 
 ## Mobile pass, 2026-12-20
 
