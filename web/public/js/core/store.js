@@ -24,14 +24,9 @@ import {
   writeLayout,
 } from "./persist.js";
 import { createStateBox } from "./state-box.js";
+import { initialState, STREAM_NAMES } from "./state-shape.js";
 
-export const STREAM_NAMES = Object.freeze({
-  usage: "STREAM_USAGE",
-  system: "STREAM_SYSTEM",
-  macros: "STREAM_MACROS",
-  media: "STREAM_MEDIA",
-  config: "STREAM_CONFIG",
-});
+export { initialState, STREAM_NAMES };
 
 const PROVIDER_COOLDOWN_MS = 60000;
 const ARTWORK_CACHE_SIZE = 16;
@@ -43,26 +38,6 @@ const defaultClock = {
   clearTimeout: (handle) => globalThis.clearTimeout(handle),
   now: () => Date.now(),
 };
-
-export function initialState() {
-  return {
-    connection: "idle",
-    error: null,
-    hostName: null,
-    hostId: null,
-    deviceId: null,
-    scopes: [],
-    layout: null,
-    usage: null,
-    system: null,
-    macros: null,
-    media: null,
-    mediaReceivedAtMs: null,
-    rttMs: null,
-    usageRefreshLocks: {},
-    watchErrors: {},
-  };
-}
 
 function streamKey(stream) {
   return Object.keys(STREAM_NAMES).find((key) => key === stream || STREAM_NAMES[key] === stream) ?? null;

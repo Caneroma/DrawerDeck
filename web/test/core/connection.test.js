@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { createConnection, REQUESTED_SCOPES, REQUEST_TIMEOUT_MS } from "../../public/js/core/connection.js";
 import { decode, encode } from "../../public/js/core/proto.js";
-import { KeyError } from "../../public/js/core/keys.js";
+import { createDeviceKeys, KeyError } from "../../public/js/core/keys.js";
 import {
   expectedAuthTranscript,
   expectedPairingTranscript,
@@ -15,6 +15,7 @@ import {
   serverFrame,
   serverHello,
 } from "./fakes.js";
+import { memoryKeyStorage } from "./helpers.js";
 
 const TOKEN = "cd".repeat(32);
 const IDENTITY = { deviceId: "dev-1", hostId: "host-1", hostName: "Studio PC" };
@@ -373,4 +374,24 @@ test("the encoder is used for every outgoing frame", async () => {
   for (const frame of socket.sent) {
     assert.deepEqual(encode("Envelope", decode("Envelope", frame)), frame);
   }
+});
+
+test("the real device key module signs through a fake WebCrypto", async () => {
+  const fakeSubtle = {
+    generateKey: async () => ({ privateKey: { type: "private" }, publicKey: { type: "public" } }),
+    exportKey: async () => FAKE_SPKI.slice().buffer,
+    sign: async () => FAKE_SIGNATURE.slice().buffer,
+  };
+  const keys = createDeviceKeys({ subtle: fakeSubtle, storage: memoryKeyStorage() });
+  const { conn, events } = setup({ keys });
+  conn.pair(TOKEN, "Browser on iPhone");
+  const socket = FakeSocket.instances[0];
+  socket.serverOpen();
+  socket.serverSend(serverHello({ nonce: 3 }));
+  await flush();
+  const [first] = sent(socket);
+  assert.deepEqual(first.pairRequest.devicePublicKey, FAKE_SPKI);
+  assert.deepEqual(first.pairRequest.signature, FAKE_SIGNATURE);
+  socket.serverSend(serverFrame({ pairPending: {} }));
+  assert.equal(lastStatus(events)[0], "pending");
 });
