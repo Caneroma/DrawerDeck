@@ -71,7 +71,7 @@ identifier names (`DeckHost.exe`, `DeckHost-x86_64.AppImage`, `deck-host`, `deck
       `Unavailable` with install guidance. CLI 1.4.0 shows `Not available` with the update hint.
 - [ ] Manual refresh per provider updates state; tapping the icon again right away is refused with the
       rate-limit notice (60 s manual cooldown).
-- [ ] Pull to refresh, per page (the header has no refresh button any more):
+- [ ] Pull to refresh, per page (there is no refresh button any more):
       - **Usage:** pull down from the top of the list. The spinner shows, then the cards update. A pull right
         after a refresh shows the "Checked recently. Try again in Ns." snackbar and no spinner. The list still
         scrolls down normally and a scroll that starts mid-list does not refresh. Not-available rows are not asked.
@@ -167,7 +167,7 @@ identifier names (`DeckHost.exe`, `DeckHost-x86_64.AppImage`, `deck-host`, `deck
 - [ ] Notification persists while app is backgrounded; tapping it returns to the app.
 - [ ] While paired, swiping the app away (where applicable) does not immediately drop the
       foreground service/notification.
-- [ ] **Settings (gear) → Forget this PC** stops the foreground service and removes the notification.
+- [ ] **Settings → Forget this PC** stops the foreground service and removes the notification.
 
 ## 8. Reconnect behavior
 
@@ -253,12 +253,16 @@ identifier names (`DeckHost.exe`, `DeckHost-x86_64.AppImage`, `deck-host`, `deck
 
 ## 12. Settings sheet, page order and layout persistence
 
-The Pages sheet of the prototype was replaced by the Settings sheet, opened from the gear in the header.
+The Pages sheet of the prototype was replaced by the Settings sheet, opened from the Settings item at the end of the bottom bar (or the bottom of the rail in landscape).
 The page layout has no add or remove options.
 
 - [ ] Defaults are Usage, Macros, Media, System, Touchpad and Keyboard, all visible, in that order.
-- [ ] The header shows the title of the active page on the left and the connection status and the gear on
-      the right. The host name is not in the header.
+- [ ] There is no header row. The page starts directly under the status bar. The Settings item is the last
+      item of the bottom bar, with a gear icon and a dot: green when connected, amber while reconnecting, red
+      when offline. The dot is never the only signal: open Settings and About states the connection in words.
+- [ ] Disconnect the PC (or switch off its network). A slim banner slides in over the top of the page
+      (Reconnecting to <PC name>, or Offline. <PC name> is not connected). The page does not move. Tap the banner:
+      Settings opens. The banner goes away once the phone is connected again.
 - [ ] Drag a page row by its handle; the row lifts, the others slide, and the new order applies on release.
       Long press on a row works too. The tab bar and the rail follow the new order.
 - [ ] Hide and show a page with its switch. Hiding the last visible page is refused. Hiding the active page
@@ -323,8 +327,8 @@ verification exists. On hardware, verify:
 - [ ] Android visual system: dark Material roles (no default purple or pink fallbacks), tracked display
       and title type, tabular numerals, 20dp gutters, 22dp cards, 16dp wells and controls, 12dp keycaps; no
       clipped text at 360dp or large font scale.
-- [ ] Header: the page title fits on one line, the status label and the gear fit at 360dp, and the round-trip
-      time shows when there is room.
+- [ ] Bottom bar at 360dp with six PC pages: seven items share the width, each at least 48dp, and the Settings
+      item is visible without scrolling. At 320dp the bar scrolls and the selected item stays in view.
 - [ ] Usage: plan label and provider hierarchy, status badge, refresh icon, semantic banners, right-aligned large
       percentages, 8dp animated meters, limit-reached danger state, stale data retained while reconnecting.
 - [ ] System: CPU hero tile with its sparkline and no backward hook near the newest sample, the Disk space
@@ -441,10 +445,10 @@ a real desktop session or real Windows.
 **Phone: every page in both orientations**
 
 - [ ] Usage, Macros, Media, System, Touchpad and Keyboard in portrait and landscape on a phone about 360 dp
-      wide. Tab bar and rail icons fit, nothing clips, and the status strip shows the page title, the connection
-      status and the gear.
-- [ ] Landscape on a short phone (height below 480 dp): the status strip is shorter and the content
-      still scrolls.
+      wide. Tab bar and rail icons fit, nothing clips, and the content starts under the status bar with no header
+      row. The rail shows the pages down the side and the Settings gear alone at the bottom.
+- [ ] Landscape on a short phone (height below 480 dp): the rail still shows the Settings gear at its bottom and
+      the page content still scrolls.
 - [ ] Font scale 1.3 on Touchpad and Keyboard: the hint line and key labels do not overlap. The tab
       bar scrolls, which is the intended fallback.
 - [ ] Usage in landscape on a wide phone shows two provider columns. System shows its tiles two
@@ -469,7 +473,7 @@ a real desktop session or real Windows.
 
 **Settings sheet**
 
-- [ ] Open the gear. The settings are below the page list. The **Mouse pointer speed** slider runs from
+- [ ] Open Settings. The settings are below the page list. The **Mouse pointer speed** slider runs from
       0.5x to 2.5x and its value label updates while you drag.
 - [ ] After you release the slider, close the app fully and open it again. The speed is kept.
 - [ ] At 2.0x a 100 dp movement on the phone moves the PC pointer about twice as far as at 1.0x.
@@ -597,14 +601,14 @@ referenced, not repeated.
 - [ ] Each page opens from its tab, and the selected tab shows its icon and title. The Media page is the
       third tab by default.
 
-**Header at 320 dp**
+**Bottom bar at 320 dp**
 
-- [ ] At 320 dp width, on Usage, the header shows the page title, the status label and the gear without
-      overlap. Record the title you used.
+- [ ] At 320 dp width, on Usage, the bottom bar scrolls with every target at least 48 dp, the Settings item
+      reaches by scrolling, and nothing overlaps. Record the page you used.
 
 **Settings sheet with TalkBack**
 
-- [ ] With TalkBack on, open the gear. The sheet title, the PAGES list, the CONTROLS switches, the APPEARANCE
+- [ ] With TalkBack on, open Settings. The sheet title, the PAGES list, the CONTROLS switches, the APPEARANCE
       list and the THIS PC section are read in order.
 - [ ] Focus a page row. The drag handle is announced as `Reorder <page title>`. The row offers `Move up` and
       `Move down`. Using them moves the page one place, and TalkBack announces the new position.
@@ -614,7 +618,7 @@ referenced, not repeated.
 
 **Theme switching on the phone**
 
-- [ ] Open the gear, then Appearance. Pick each of the ten themes in turn. The screen restyles as each one is
+- [ ] Open Settings, then Appearance. Pick each of the ten themes in turn. The screen restyles as each one is
       picked, with no restart.
 - [ ] The selected card shows a check and is announced as selected. The theme name is readable on each card.
 - [ ] Close the app fully and open it again. The last chosen theme is still applied on the first frame.
