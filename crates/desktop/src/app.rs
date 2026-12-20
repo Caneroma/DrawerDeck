@@ -453,6 +453,7 @@ impl DeckApp {
             device_name: front.device_name.clone(),
             address: front.address.clone(),
             scopes: front.scopes.clone(),
+            browser: front.browser,
         };
         let more_waiting = self.pending.len().saturating_sub(1);
         let decision =

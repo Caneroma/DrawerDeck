@@ -27,7 +27,8 @@ use crate::layout::LayoutStore;
 use crate::macros::MacroService;
 use crate::media::MediaService;
 use crate::pairing::{
-    ApprovalRequest, PairingApprover, PairingManager, auth_signing_bytes, verify_device_signature,
+    ApprovalRequest, ClientKind, PairingApprover, PairingManager, auth_signing_bytes,
+    verify_device_signature,
 };
 use crate::router::{Router, RouterServices};
 use crate::system::SystemService;
@@ -233,14 +234,14 @@ async fn handle_connection(
             return Ok(());
         }
     };
-    match web::route(&request.head, &server.web) {
+    let client_kind = match web::route(&request.head, &server.web) {
         Route::Respond(response) => {
             let head_only = request.head.method == "HEAD";
             let _ = web::write_response(&mut tls, &response, head_only).await;
             return Ok(());
         }
-        Route::WebSocket(_) => {}
-    }
+        Route::WebSocket(kind) => kind,
+    };
 
     let websocket = accept_websocket(
         PrefixedStream::new(request.buffered, tls),
@@ -293,7 +294,15 @@ async fn handle_connection(
 
     match first.body {
         Some(envelope::Body::PairRequest(request)) => {
-            handle_pair(&server, &mut ws_sink, peer_addr, request, &server_nonce).await?;
+            handle_pair(
+                &server,
+                &mut ws_sink,
+                peer_addr,
+                request,
+                &server_nonce,
+                client_kind,
+            )
+            .await?;
             let _ = ws_sink.close().await;
             Ok(())
         }
@@ -375,6 +384,7 @@ async fn handle_pair(
     peer_addr: std::net::SocketAddr,
     request: PairRequest,
     server_nonce: &[u8; 32],
+    kind: ClientKind,
 ) -> Result<(), ServerError> {
     let _gate = server.pairing_gate.lock().await;
     let verified = match server
@@ -407,6 +417,7 @@ async fn handle_pair(
         device_name: verified.device_name.clone(),
         scopes: verified.scopes.clone(),
         remote_addr: Some(peer_addr.to_string()),
+        kind,
     };
     let approved = tokio::task::spawn_blocking(move || approver.approve(&approval_request))
         .await

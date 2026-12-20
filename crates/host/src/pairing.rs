@@ -56,6 +56,7 @@ pub struct ApprovalRequest {
     pub device_name: String,
     pub scopes: Vec<Scope>,
     pub remote_addr: Option<String>,
+    pub kind: ClientKind,
 }
 
 pub trait PairingApprover: Send + Sync {

@@ -25,7 +25,7 @@ use deck_host::macros::{
 use deck_host::media::{
     MediaBackend, MediaService, MediaSettings, MockMediaBackend, platform_backend,
 };
-use deck_host::pairing::{ApprovalRequest, PairingApprover, PairingManager};
+use deck_host::pairing::{ApprovalRequest, ClientKind, PairingApprover, PairingManager};
 use deck_host::qr::encode_pairing_uri;
 use deck_host::server::{DeviceAdmin, Server, ServerDeps, ensure_crypto_provider};
 use deck_host::system::{MockSystemSource, NativeSystemSource, SystemService, SystemSource};
@@ -84,6 +84,8 @@ pub struct UiApproval {
     pub device_name: String,
     pub address: String,
     pub scopes: Vec<Scope>,
+    /// True when a browser asks to pair.
+    pub browser: bool,
     pub reply: SyncSender<bool>,
 }
 
@@ -107,6 +109,7 @@ impl PairingApprover for GuiApprover {
             device_name: display_device_name(&request.device_name),
             address: display_address(request.remote_addr.as_deref()),
             scopes: request.scopes.clone(),
+            browser: request.kind == ClientKind::Browser,
             reply,
         };
         if self.tx.send(approval).is_err() {
@@ -355,7 +358,7 @@ async fn run_host(
         media,
         input,
         layout,
-        web: WebConfig::default(),
+        web: WebConfig::embedded(config.web.enabled),
     };
     let server = Server::new(deps);
     let pairing = server.pairing();
@@ -519,6 +522,7 @@ mod tests {
                 Scope::InputControl,
             ],
             remote_addr: addr.map(str::to_string),
+            kind: ClientKind::Native,
         }
     }
 

@@ -7,7 +7,9 @@ use eframe::egui::{
     self, Align, Color32, CornerRadius, Layout, Margin, Rect, RichText, Sense, Stroke, pos2, vec2,
 };
 
-use crate::helpers::{QrLayout, QrMatrix, access_labels, plan_qr_layout, plan_qr_within};
+use crate::helpers::{
+    QrLayout, QrMatrix, access_labels, approval_wording, plan_qr_layout, plan_qr_within,
+};
 use crate::host::HostInfo;
 use crate::layout::{qr_beside_steps, qr_side_for};
 use crate::theme::{
@@ -43,6 +45,8 @@ pub struct ApprovalDisplay {
     pub device_name: String,
     pub address: String,
     pub scopes: Vec<Scope>,
+    /// True when a browser asks, not a phone app.
+    pub browser: bool,
 }
 
 /// What the pairing card shows. `code` is `None` until the first pairing code exists.
@@ -245,11 +249,23 @@ fn approval_card(
                 status_dot(ui, warning(), 4.0);
                 micro_label(ui, "PAIRING REQUEST", warning());
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(RichText::new("Waiting for your decision").size(12.5).color(warning()));
+                    ui.label(
+                        RichText::new("Waiting for your decision")
+                            .size(12.5)
+                            .color(warning()),
+                    );
                 });
             });
             ui.add_space(4.0);
-            ui.add(egui::Label::new(RichText::new("Pairing request").font(display(22.0)).color(theme::text())).wrap());
+            let (title, caution) = approval_wording(approval.browser);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(title)
+                        .font(display(22.0))
+                        .color(theme::text()),
+                )
+                .wrap(),
+            );
             ui.add_space(8.0);
 
             detail_row(ui, "Device", |ui| {
@@ -259,7 +275,7 @@ fn approval_card(
                             .font(sans_medium(14.0))
                             .color(theme::text()),
                     )
-                        .wrap(),
+                    .wrap(),
                 );
             });
             detail_row(ui, "Address", |ui| {
@@ -301,11 +317,7 @@ fn approval_card(
                         remaining_column(ui, |ui| {
                             ui.add(
                                 egui::Label::new(
-                                    RichText::new(
-                                        "Only approve if you just scanned or pasted a pairing code from this PC.",
-                                    )
-                                    .size(13.0)
-                                    .color(theme::text()),
+                                    RichText::new(caution).size(13.0).color(theme::text()),
                                 )
                                 .wrap(),
                             );

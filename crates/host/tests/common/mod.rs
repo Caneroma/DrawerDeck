@@ -38,6 +38,7 @@ use tokio::task::JoinHandle;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::{WebSocketStream, client_async};
 
 pub const IO_TIMEOUT: Duration = Duration::from_secs(2);
@@ -248,6 +249,20 @@ impl TestClient {
     }
 
     pub async fn connect_pinned(addr: SocketAddr, cert_der: Vec<u8>) -> Self {
+        Self::connect_with_origin(addr, cert_der, None).await
+    }
+
+    /// Connect as a browser would: the upgrade carries `Origin: https://deck.test:<port>`.
+    pub async fn connect_browser(addr: SocketAddr, cert_der: Vec<u8>) -> Self {
+        let origin = format!("https://deck.test:{}", addr.port());
+        Self::connect_with_origin(addr, cert_der, Some(origin)).await
+    }
+
+    async fn connect_with_origin(
+        addr: SocketAddr,
+        cert_der: Vec<u8>,
+        origin: Option<String>,
+    ) -> Self {
         let config = client_tls_config(cert_der);
         let connector = TlsConnector::from(Arc::new(config));
         let tcp = TcpStream::connect(addr).await.expect("connect TCP");
@@ -258,9 +273,15 @@ impl TestClient {
             .connect(server_name, tcp)
             .await
             .expect("TLS handshake with pinned certificate");
-        let (mut ws, _response) = client_async(format!("wss://deck.test:{}/", addr.port()), tls)
-            .await
-            .expect("websocket upgrade");
+        let mut request = format!("wss://deck.test:{}/", addr.port())
+            .into_client_request()
+            .expect("websocket request");
+        if let Some(origin) = origin {
+            request
+                .headers_mut()
+                .insert("Origin", origin.parse().expect("origin header"));
+        }
+        let (mut ws, _response) = client_async(request, tls).await.expect("websocket upgrade");
 
         let hello_envelope = read_envelope(&mut ws).await;
         assert_eq!(hello_envelope.protocol_version, 1, "envelope version");
@@ -527,6 +548,12 @@ impl Drop for Harness {
 impl Harness {
     pub async fn connect(&self) -> TestClient {
         TestClient::connect(self.addr, &self.identity).await
+    }
+
+    /// A connection whose upgrade carries a browser Origin header.
+    pub async fn connect_browser(&self) -> TestClient {
+        let cert_der = self.identity.cert_der().expect("host certificate DER");
+        TestClient::connect_browser(self.addr, cert_der).await
     }
 
     pub fn pairing_token(&self) -> String {

@@ -73,6 +73,11 @@ command = "agy"
 sample_interval_ms = 1000
 # Optional LibreHardwareMonitor web server for extra hardware sensors:
 # lhm_url = "http://127.0.0.1:8085/data.json"
+
+[web]
+# Serve the browser app on this port and accept browser pairing. Turn off to
+# refuse browsers; phone apps are not affected.
+enabled = true
 "#;
 
 /// Top-level host configuration file.
@@ -82,6 +87,22 @@ pub struct HostConfig {
     pub host: HostSection,
     pub usage: UsageConfig,
     pub system: SystemConfig,
+    pub web: WebSection,
+}
+
+/// Browser access to this PC (the web app on the same port).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct WebSection {
+    /// When false, browsers get a plain "off" page and cannot pair or connect.
+    /// Phone apps are not affected.
+    pub enabled: bool,
+}
+
+impl Default for WebSection {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
 }
 
 /// Host identity, listen, and pairing settings.
@@ -172,12 +193,14 @@ mod tests {
         assert_eq!(config.usage.max_backoff_secs, 1800);
         assert_eq!(config.system.sample_interval_ms, 1000);
         assert_eq!(config.system.lhm_url, None);
+        assert!(config.web.enabled);
 
         let parsed = HostConfig::from_toml(DEFAULT_CONFIG_TOML).expect("default kernel parses");
         assert_eq!(parsed.host.bind, config.host.bind);
         assert_eq!(parsed.host.pairing_ttl_secs, 300);
         assert!(!parsed.host.dev);
         assert_eq!(parsed.system.sample_interval_ms, 1000);
+        assert!(parsed.web.enabled);
         assert_eq!(parsed.usage.opencode.api_key_env, "OPENCODE_API_KEY");
         assert_eq!(parsed.usage.opencode.credentials_db, None);
         assert_eq!(parsed.usage.manual_cooldown_secs, 60);
@@ -241,6 +264,14 @@ lhm_url = "http://127.0.0.1:8085/data.json"
         );
         assert_eq!(config.usage.claude.poll_secs, 300);
         assert_eq!(config.usage.manual_cooldown_secs, 60);
+    }
+
+    #[test]
+    fn web_enabled_defaults_on_and_can_be_turned_off() {
+        let defaults = HostConfig::from_toml("").expect("empty config parses");
+        assert!(defaults.web.enabled);
+        let off = HostConfig::from_toml("[web]\nenabled = false\n").expect("web section parses");
+        assert!(!off.web.enabled);
     }
 
     #[test]

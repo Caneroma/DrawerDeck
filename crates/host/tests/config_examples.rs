@@ -36,6 +36,8 @@ fn config_example_parses_with_expected_values_and_defaults() {
     assert_eq!(config.system.sample_interval_ms, 1000);
     assert_eq!(config.system.lhm_url, None);
 
+    assert!(config.web.enabled);
+
     // The example matches the built-in defaults for these host/usage/system settings
     // (host.name is intentionally set in the example, unlike the default None).
     let defaults = HostConfig::default();

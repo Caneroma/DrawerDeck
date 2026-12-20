@@ -1,7 +1,7 @@
 use deck_host::devices::DeviceStore;
 use deck_host::identity::HostIdentity;
 use deck_host::pairing::{
-    ApprovalRequest, PairingApprover, PairingError, PairingManager, auth_signing_bytes,
+    ApprovalRequest, ClientKind, PairingApprover, PairingError, PairingManager, auth_signing_bytes,
     pairing_signing_bytes, verify_device_signature,
 };
 use deck_host::qr::{encode_pairing_uri, render_terminal_qr};
@@ -279,6 +279,7 @@ fn pairing_accepts_valid_signature_and_returns_scopes() {
         device_name: verified.device_name,
         scopes: verified.scopes,
         remote_addr: Some("192.168.1.5:50000".into()),
+        kind: ClientKind::Native,
     }));
 }
 

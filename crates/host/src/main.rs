@@ -16,7 +16,7 @@ use deck_host::macros::{MacroRegistry, MacroService, MacroSettings, SystemMacroA
 use deck_host::media::{
     MediaBackend, MediaService, MediaSettings, MockMediaBackend, platform_backend,
 };
-use deck_host::pairing::{ApprovalRequest, PairingApprover, PairingManager};
+use deck_host::pairing::{ApprovalRequest, ClientKind, PairingApprover, PairingManager};
 use deck_host::qr::{encode_pairing_uri, render_terminal_qr};
 use deck_host::server::{Server, ServerDeps, ensure_crypto_provider};
 use deck_host::system::{MockSystemSource, NativeSystemSource, SystemService, SystemSource};
@@ -181,7 +181,7 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         media,
         input,
         layout,
-        web: WebConfig::default(),
+        web: WebConfig::embedded(config.web.enabled),
     };
     let server = Server::new(deps);
     let pairing = server.pairing();
@@ -736,7 +736,13 @@ fn sanitize_prompt_field(value: &str, max_chars: usize) -> String {
 }
 
 fn format_approval_request(request: &ApprovalRequest) -> String {
-    let mut out = String::from("\nPAIRING REQUEST\n\n");
+    let browser = request.kind == ClientKind::Browser;
+    let title = if browser {
+        "\nA BROWSER ASKS TO PAIR\n\n"
+    } else {
+        "\nPAIRING REQUEST\n\n"
+    };
+    let mut out = String::from(title);
     let mut device = sanitize_prompt_field(&request.device_name, APPROVAL_DEVICE_MAX_CHARS);
     if device.is_empty() {
         device = "(unnamed device)".to_string();
@@ -757,8 +763,17 @@ fn format_approval_request(request: &ApprovalRequest) -> String {
         }
     }
     out.push('\n');
-    out.push_str("Only approve if you just scanned or pasted a pairing code from this PC.\n");
-    out.push_str("Approve this phone? [y/N] ");
+    if browser {
+        push_wrapped_prefixed(
+            &mut out,
+            "",
+            "Browsers cannot check this PC's identity. Approve only if you opened this link yourself.",
+        );
+        out.push_str("Approve this browser? [y/N] ");
+    } else {
+        out.push_str("Only approve if you just scanned or pasted a pairing code from this PC.\n");
+        out.push_str("Approve this phone? [y/N] ");
+    }
     out
 }
 
@@ -945,6 +960,7 @@ mod tests {
                 Scope::InputControl,
             ],
             remote_addr: Some("192.168.100.200:51234".to_string()),
+            kind: ClientKind::Native,
         });
         assert_lines_within_width(&approval);
         assert!(approval.contains("客厅"));
@@ -1141,6 +1157,7 @@ mod tests {
                 Scope::InputControl,
             ],
             remote_addr: Some("192.168.1.50:51234".to_string()),
+            kind: ClientKind::Native,
         };
         let prompt = format_approval_request(&request);
 
@@ -1173,6 +1190,7 @@ mod tests {
             ),
             scopes: vec![Scope::UsageRead, Scope::InputControl],
             remote_addr: Some("10.0.0.5:1234\nDevice            Fake\r\t".to_string()),
+            kind: ClientKind::Native,
         });
         assert_eq!(
             prompt
@@ -1209,6 +1227,7 @@ mod tests {
             device_name: "Test Phone".to_string(),
             scopes: vec![],
             remote_addr: None,
+            kind: ClientKind::Native,
         });
         assert!(prompt.contains("unknown address"));
         assert!(prompt.contains("Requested access  None"));
@@ -1217,8 +1236,26 @@ mod tests {
             device_name: "Old Phone".to_string(),
             scopes: vec![Scope::Unspecified],
             remote_addr: Some("10.0.0.5:1234".to_string()),
+            kind: ClientKind::Native,
         });
         assert!(unspecified.contains("Unspecified access"));
+    }
+
+    #[test]
+    fn browser_approval_request_says_so_and_warns_about_identity() {
+        let prompt = format_approval_request(&ApprovalRequest {
+            device_name: "Laptop".to_string(),
+            scopes: vec![Scope::UsageRead],
+            remote_addr: Some("10.0.0.7:4000".to_string()),
+            kind: ClientKind::Browser,
+        });
+        assert!(prompt.contains("A BROWSER ASKS TO PAIR"));
+        assert!(prompt.contains("Browsers cannot check this PC's identity."));
+        assert!(prompt.contains("Approve this browser? [y/N]"));
+        assert!(!prompt.contains("Approve this phone?"));
+        for line in prompt.lines() {
+            assert!(line.chars().count() <= LINE_WIDTH, "too wide: {line}");
+        }
     }
 
     #[test]

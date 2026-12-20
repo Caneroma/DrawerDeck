@@ -107,6 +107,22 @@ pub fn display_address(raw: Option<&str>) -> String {
     }
 }
 
+/// Warning under a phone's pairing request.
+pub const PHONE_APPROVAL_WARNING: &str =
+    "Only approve if you just scanned or pasted a pairing code from this PC.";
+/// Warning under a browser's pairing request. Browsers cannot prove the PC's identity.
+pub const BROWSER_APPROVAL_WARNING: &str =
+    "Browsers cannot check this PC's identity. Approve only if you opened this link yourself.";
+
+/// Title and warning for a pairing request card, by kind of client.
+pub fn approval_wording(browser: bool) -> (&'static str, &'static str) {
+    if browser {
+        ("A browser asks to pair", BROWSER_APPROVAL_WARNING)
+    } else {
+        ("Pairing request", PHONE_APPROVAL_WARNING)
+    }
+}
+
 /// Mode chip text, matching the CLI panel wording.
 pub fn mode_label(dev: bool) -> &'static str {
     if dev {
@@ -342,6 +358,24 @@ pub fn format_paired_date(paired_at_ms: u64) -> Option<String> {
 mod tests {
     use super::*;
     use deck_host::qr::encode_pairing_uri;
+
+    #[test]
+    fn approval_wording_names_browsers_and_keeps_phone_copy() {
+        assert_eq!(
+            approval_wording(true),
+            (
+                "A browser asks to pair",
+                "Browsers cannot check this PC's identity. Approve only if you opened this link yourself."
+            )
+        );
+        assert_eq!(
+            approval_wording(false),
+            (
+                "Pairing request",
+                "Only approve if you just scanned or pasted a pairing code from this PC."
+            )
+        );
+    }
 
     fn sample_long_uri() -> String {
         encode_pairing_uri(
