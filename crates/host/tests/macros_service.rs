@@ -1548,3 +1548,20 @@ async fn script_with_missing_interpreter_reports_fixed_message() {
     assert_eq!(run.error, "Interpreter not found on this PC");
     assert!(run.output_tail.is_empty());
 }
+
+#[test]
+fn registry_limits_icons_to_four_characters() {
+    for icon in ["", "N", ">_", "🔊", "abcd"] {
+        assert_valid(&single_macro(&format!("icon = \"{icon}\"")));
+    }
+    let long = invalid_message(&single_macro("icon = \"abcde\""));
+    assert!(
+        long.contains("icon must be at most 4 characters"),
+        "message: {long}"
+    );
+    let emoji_long = invalid_message(&single_macro("icon = \"🔊🔊🔊🔊🔊\""));
+    assert!(
+        emoji_long.contains("icon must be at most 4 characters"),
+        "{emoji_long}"
+    );
+}

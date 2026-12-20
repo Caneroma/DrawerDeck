@@ -17,6 +17,7 @@ pub(super) const MAX_LABEL_CHARS: usize = 48;
 const MAX_TIMEOUT_SECS: u64 = 3600;
 const MAX_HOTKEY_ENTRIES: usize = 5;
 const MAX_URL_BYTES: usize = 2048;
+const MAX_ICON_CHARS: usize = 4;
 
 const ALLOWED_FIELDS: [&str; 17] = [
     "id",
@@ -466,6 +467,10 @@ fn validate_definition(
 
     if !valid_color(&definition.color) {
         return Err(invalid(index, raw_id, "color must match #RRGGBB"));
+    }
+
+    if definition.icon.chars().count() > MAX_ICON_CHARS {
+        return Err(invalid(index, raw_id, "icon must be at most 4 characters"));
     }
 
     if let Some(field) = field_for_other_kind(&definition) {
