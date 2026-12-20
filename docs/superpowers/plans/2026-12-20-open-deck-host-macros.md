@@ -235,6 +235,20 @@ Fix everything that is cheap and safe. Anything larger goes in `docs/ui-review.m
 
 Files: `android/app/src/main/java/com/rijhan/deck/ui/**`, `docs/ui-review.md`, tests.
 
+### Task 8b: Android design pass, the larger items
+
+Follow-ups from Task 8 (`.superpowers/sdd/2026-12-20-open-deck-host-macros/task-8-findings.md`, the numbered checklist items marked Follow-up). Do them in this order and stop an item cleanly if it grows past a few files, noting it in the findings file.
+
+1. One motion set: add `ui/theme/DeckMotion.kt` (critically damped spring by default with response about 0.35s, a lightly bouncy spring only for flick or throw cases, a short tween for fades, and a `reducedMotion` aware helper) and adopt it in the macro key fade, media motion and tab bar; no behaviour change besides timing consistency. Unit test the spec values and the reduced-motion choice.
+2. One state component: every page's empty, loading, error and offline state uses `EmptyState` from `ui/components/DeckComponents.kt` with the same structure (short title, one sentence on what to do next, optional action). Write the copy in plain sentences, no exclamation marks, never blame the user; keep a single `StateCopy.kt` with all strings so tone is reviewable in one file; test that every string is non-empty, has no exclamation mark or em dash.
+3. Pairing and connection screens (`ui/pairing/`, connection failure messages): clear step wording ("Open Open Deck on your PC, then scan the code"), a scanning state, a failure message per failure kind that says what to do next. Strings go to `StateCopy.kt`; no flow change.
+4. Settings tab item: icon only (no text label) in the bottom bar and the rail, keeping its accessibility description and state; update `TabLabelFit`/`TabBarSizing` and tests.
+5. Pure layout specs with tests at 320x568, 360x640, 411x891, 600x960, 840x1280 and swapped for Usage and System (column counts, which cards pair up in landscape), used by the pages instead of ad hoc `columnsFor` thresholds, without changing what the user sees at the phone sizes already checked (portrait one column; landscape CPU beside GPU).
+6. Spacing: replace off-grid values (10dp, odd half steps) in Usage, System, Macros and Settings with the nearest 4dp token; no structural layout change.
+7. Remove unused drawables and strings found by searching the resources; only delete what has zero references.
+
+Files: `ui/theme/`, `ui/components/`, `ui/pages/*`, `ui/pairing/`, `ui/shell/`, `docs` not touched (findings go to `task-8-findings.md`), tests.
+
 ### Task 9: Docs and README for the new concept
 
 - Mention that the PC name defaults to the computer's own name and can be changed in the PC window, and that the name is visible on the local network (pairing QR and discovery). `README.md`, `docs/setup.md`, `docs/development.md`, `docs/security.md`, `docs/protocol.md` (no wire change; note that the macro catalog is live and `icon` is a short symbol), `docs/smoke-test.md` (add steps: make a macro on the PC, see it on the phone, edit it, delete it, empty state, Media page one screen, theme dropdown), `docs/brand.md`, `AGENTS.md` layout section (new files, `macros/store.rs`, desktop `macros/`), `examples/macros.example.toml` header. Explain: Open Deck on the PC is the one configuration place (macros, scripts and the page layout); the phone keeps only its own look and input settings. Macros are made on the PC, phones pull them from the PC they are connected to, hand editing still works, backups, validation. Remove claims about the six starter media macros. Keep the honest verification section accurate: nothing new is claimed as device tested.
