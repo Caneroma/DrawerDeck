@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -32,7 +33,6 @@ import com.rijhan.deck.core.settings.MAX_POINTER_SPEED
 import com.rijhan.deck.core.settings.MIN_POINTER_SPEED
 import com.rijhan.deck.core.settings.formatPointerSpeed
 import com.rijhan.deck.core.settings.snapPointerSpeed
-import com.rijhan.deck.ui.components.DeckMicroLabel
 import com.rijhan.deck.ui.theme.DeckFaintMuted
 import com.rijhan.deck.ui.theme.DeckHairline
 import com.rijhan.deck.ui.theme.DeckHairlineStrong
@@ -41,8 +41,8 @@ import com.rijhan.deck.ui.theme.DeckMuted
 import com.rijhan.deck.ui.theme.DeckOnPrimary
 import com.rijhan.deck.ui.theme.DeckPrimary
 import com.rijhan.deck.ui.theme.DeckSpacing
-import com.rijhan.deck.ui.theme.DeckSurfaceRaised
 import com.rijhan.deck.ui.theme.DeckSurfaceHighest
+import com.rijhan.deck.ui.theme.DeckSurfaceRaised
 import com.rijhan.deck.ui.theme.DeckSurfaceWell
 import com.rijhan.deck.ui.theme.DeckText
 
@@ -78,65 +78,72 @@ fun ControlsSection(
         mutableFloatStateOf(settings.pointerSpeed.takeIf { it.isFinite() } ?: DEFAULT_POINTER_SPEED)
     }
 
-    DeckMicroLabel(text = "CONTROLS")
-
-    Column(verticalArrangement = Arrangement.spacedBy(DeckSpacing.sm)) {
-        Row(
+    SettingsGroup(title = "CONTROLS") {
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(horizontal = DeckSpacing.md, vertical = DeckSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(DeckSpacing.xs),
         ) {
-            Text(
-                text = "Mouse pointer speed",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = DeckText,
-            )
-            Text(
-                text = formatPointerSpeed(speed),
-                style = DeckMonoNumeric,
-                color = DeckMuted,
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = SettingsRowMinHeight),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Mouse pointer speed",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = DeckText,
+                )
+                Text(
+                    text = formatPointerSpeed(speed),
+                    style = DeckMonoNumeric,
+                    color = DeckMuted,
+                )
+            }
+            Slider(
+                value = speed,
+                onValueChange = { speed = it },
+                onValueChangeFinished = {
+                    onChange(settings.copy(pointerSpeed = snapPointerSpeed(speed)))
+                },
+                valueRange = MIN_POINTER_SPEED..MAX_POINTER_SPEED,
+                steps = 19,
+                colors = SliderDefaults.colors(
+                    thumbColor = DeckText,
+                    activeTrackColor = DeckPrimary,
+                    inactiveTrackColor = DeckSurfaceHighest,
+                ),
+                modifier = Modifier.semantics {
+                    contentDescription = "Mouse pointer speed"
+                    stateDescription = formatPointerSpeed(speed)
+                },
             )
         }
-        Slider(
-            value = speed,
-            onValueChange = { speed = it },
-            onValueChangeFinished = {
-                onChange(settings.copy(pointerSpeed = snapPointerSpeed(speed)))
-            },
-            valueRange = MIN_POINTER_SPEED..MAX_POINTER_SPEED,
-            steps = 19,
-            colors = SliderDefaults.colors(
-                thumbColor = DeckText,
-                activeTrackColor = DeckPrimary,
-                inactiveTrackColor = DeckSurfaceHighest,
-            ),
-            modifier = Modifier.semantics {
-                contentDescription = "Mouse pointer speed"
-                stateDescription = formatPointerSpeed(speed)
-            },
+        SettingsDivider()
+        SettingSwitchRow(
+            title = "Natural scroll",
+            caption = "Content follows your fingers",
+            checked = settings.naturalScroll,
+            onCheckedChange = { onChange(settings.copy(naturalScroll = it)) },
+        )
+        SettingsDivider()
+        SettingSwitchRow(
+            title = "Haptic feedback",
+            caption = "A short tick on key, macro and drag presses",
+            checked = settings.haptics,
+            onCheckedChange = { onChange(settings.copy(haptics = it)) },
+        )
+        SettingsDivider()
+        SettingSwitchRow(
+            title = "Keep screen on while the app is open",
+            caption = "The phone stays awake while this app is in front",
+            checked = settings.keepScreenOn,
+            onCheckedChange = { onChange(settings.copy(keepScreenOn = it)) },
         )
     }
-
-    SettingSwitchRow(
-        title = "Natural scroll",
-        caption = "Content follows your fingers",
-        checked = settings.naturalScroll,
-        onCheckedChange = { onChange(settings.copy(naturalScroll = it)) },
-    )
-    SettingSwitchRow(
-        title = "Haptic feedback",
-        caption = "A short tick on key, macro and drag presses",
-        checked = settings.haptics,
-        onCheckedChange = { onChange(settings.copy(haptics = it)) },
-    )
-    SettingSwitchRow(
-        title = "Keep screen on while the app is open",
-        caption = "The phone stays awake while this app is in front",
-        checked = settings.keepScreenOn,
-        onCheckedChange = { onChange(settings.copy(keepScreenOn = it)) },
-    )
 }
 
 @Composable
@@ -149,8 +156,9 @@ private fun SettingSwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
+            .heightIn(min = SettingsRowMinHeight)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(horizontal = DeckSpacing.md, vertical = DeckSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DeckSpacing.md),
     ) {
