@@ -74,6 +74,10 @@ struct Cli {
     #[arg(long)]
     dev: bool,
 
+    /// Accept every pairing request without asking (test runs only; needs --dev)
+    #[arg(long, requires = "dev")]
+    auto_approve: bool,
+
     /// Extra address:port for phones (may be repeated)
     #[arg(long = "advertise")]
     advertise: Vec<String>,
@@ -170,7 +174,12 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         Duration::from_secs(config.host.pairing_ttl_secs),
         SystemTime::now(),
     );
-    let approver: Arc<dyn PairingApprover> = Arc::new(TerminalApprover::new());
+    let approver: Arc<dyn PairingApprover> = if cli.auto_approve {
+        eprintln!("deck-host: --auto-approve accepts every pairing request (dev only)");
+        Arc::new(AutoApprover)
+    } else {
+        Arc::new(TerminalApprover::new())
+    };
     let layout = Arc::new(LayoutStore::load(data_dir.join("layout.toml")));
     let deps = ServerDeps {
         identity: identity.clone(),
@@ -695,6 +704,16 @@ fn toml_string(value: &str) -> String {
     out
 }
 
+/// Accepts every pairing request. Only reachable with `--dev --auto-approve`, for the
+/// browser verification script.
+struct AutoApprover;
+
+impl PairingApprover for AutoApprover {
+    fn approve(&self, _request: &ApprovalRequest) -> bool {
+        true
+    }
+}
+
 struct TerminalApprover {
     stdin_lock: Mutex<()>,
 }
@@ -798,6 +817,31 @@ fn scope_label(scope: Scope) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auto_approve_is_refused_without_dev() {
+        assert!(Cli::try_parse_from(["deck-host", "--auto-approve"]).is_err());
+        let cli = Cli::try_parse_from(["deck-host", "--dev", "--auto-approve"])
+            .expect("auto-approve parses with --dev");
+        assert!(cli.auto_approve);
+        assert!(
+            !Cli::try_parse_from(["deck-host", "--dev"])
+                .expect("dev parses")
+                .auto_approve
+        );
+    }
+
+    #[test]
+    fn auto_approver_accepts_any_request() {
+        let request = ApprovalRequest {
+            device_name: "Test Browser".to_string(),
+            scopes: vec![],
+            remote_addr: None,
+            kind: ClientKind::Browser,
+            replaces: None,
+        };
+        assert!(AutoApprover.approve(&request));
+    }
 
     fn sample_panel(dev: bool, addresses: &[&str]) -> PairingPanelData {
         PairingPanelData {
