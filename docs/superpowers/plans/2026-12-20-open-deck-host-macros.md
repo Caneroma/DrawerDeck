@@ -108,6 +108,19 @@ Read `ui/settings/*`.
 
 Files: `ui/settings/*`, `ui/theme/` only to expose swatch colours, tests.
 
+### Task 7b: Pull down to refresh on every page, remove "Refresh all"
+
+The header refresh icon that refreshes all providers (`UsageHeaderAction.kt`, `onRefreshAll`) goes away. Pages refresh by pulling down from the top instead.
+
+- Use Material 3 `PullToRefreshBox` (already in the frozen Compose BOM; no new dependency). One shared wrapper in `ui/components/` gives every page the same indicator, tuned to the brand: indicator on the surface colour with the accent arc, a spring settle (no bounce unless the pull was released with speed), a light haptic tick when the pull crosses the threshold and a second soft tick when the refresh finishes. Reduced motion: no stretch, the indicator just fades in.
+- Pages: Usage (refreshes every provider that is not in the Not available state, one request each, through the existing `DeckController.refreshUsageProviders`; respects the 60 second manual cooldown by finishing the gesture at once and showing the existing cooldown message instead of spinning), System, Macros and Media (re-watch the page's stream so the PC sends the current state again). Settings sheet, Keyboard and Touchpad do not get it, because pulling there conflicts with the page's own gestures.
+- The spinner ends when fresh data arrives or after 4 seconds at most, whichever is first; offline shows the existing offline state and ends at once. Pure function `RefreshPolicy.decide(page, lastRefreshAt, now, cooldownUntil)` returns Start, Skip(reason) and the timeout, unit tested.
+- Keep the per-provider refresh icon on each Usage card. Remove `refreshAllTargets` usage from the header, the "Refresh all providers" strings and the unused refresh-all lock, with their tests rewritten rather than deleted when the behaviour still exists under pull to refresh.
+- The page content must stay scrollable and the gesture must not fire while scrolling down the content or while dragging inside a slider (Media volume and scrubber).
+- Update `docs/smoke-test.md` with a pull to refresh step per page.
+
+Files: `ui/components/`, `ui/pages/{usage,system,macros,media}/*`, `ui/DeckHome.kt`, `ui/shell/*` (header), `core/control/*`, tests.
+
 ### Task 8: Android design pass (whole app)
 
 Apple-style rectification of the Android app. Work from this checklist and record every finding and fix in `docs/ui-review.md` under "Mobile pass, 2026-12-20".
