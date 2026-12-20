@@ -192,16 +192,23 @@ More help is in [docs/setup.md](docs/setup.md#7-troubleshooting).
 
 What has been run, and where the record is:
 
-- The Rust workspace tests, including the host's loopback TLS tests for pairing, scopes, watch streams and input.
-- The Android unit tests and the debug APK build.
-- The web client's Node tests, and a browser check in headless Chromium inside Docker (`scripts/verify-web.sh`).
-- The Linux packages were started in unprivileged containers with a virtual display. Results are in
-  [docs/compatibility.md](docs/compatibility.md).
+- The full local check on 2026-12-20: Rust format, lint and workspace tests (929 tests, including the
+  host's loopback TLS tests for pairing, scopes, watch streams and input), the Windows cross-target
+  checks, the web client's Node tests (400 tests) and the Android unit tests (592 tests) with the debug APK.
+- The web client's browser check in headless Chromium inside Docker (`scripts/verify-web.sh`), five green
+  runs on 2026-12-20, including the media volume wheel.
+- The Linux packages were started in unprivileged containers with a virtual display on eight distributions
+  (31 rows green). Results are in [docs/compatibility.md](docs/compatibility.md).
 - The Windows executable and its installer were run under Wine. Nothing has run on real Windows.
+- The built binary served the browser client over TLS in a throwaway container: the web index with its
+  security header, `version.json`, and 404 for unknown paths.
+- The release asset pipeline was rehearsed locally end to end with a throwaway signing key
+  (`scripts/release-dry-run.sh`). The GitHub workflows themselves have never run.
 - The desktop window was captured under a virtual display in a container. Nothing was clicked on a real desktop.
 - The phone app was installed on one OnePlus phone and looked at for the pages in the screenshots above.
 
-The full record, and what is still to be checked by hand, is in [docs/ui-review.md](docs/ui-review.md) and
+The full dated record, and what is still to be checked by hand, is in
+[docs/compatibility.md](docs/compatibility.md), [docs/ui-review.md](docs/ui-review.md) and
 [docs/smoke-test.md](docs/smoke-test.md).
 
 ## Build from source

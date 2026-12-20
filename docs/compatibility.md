@@ -19,6 +19,170 @@ driver, and no session services. A PASS below means the binary started, listened
 its window in that environment. It does not mean the app works on that distribution's
 desktop.
 
+## Final verification, web client and release pipeline (2026-12-20, Task R5)
+
+This section is the current record for the sprint that added the browser client, the fix wave and the
+release pipeline. The sections below it (Task 10a and earlier) are kept as history.
+
+Build under test: the working tree at commit `f068b5a` (the web check driver fix; clean). The one commit
+after it (`5487c81`) changes only `scripts/release-dry-run.sh` and `docs/releasing.md`, so the Rust
+sources and all artifacts match the tree at `5487c81`. All runs below happened on 2026-12-20.
+
+### Build
+
+`./scripts/build-desktop.sh --no-smoke`, run once, exit 0 in 86 s (Docker caches were warm). The
+portable Linux binary was compiled in Debian 11 (GLIBC ceiling GLIBC_2.30, limit 2.31), packaged as the
+AppImage, `.deb` and tarball, the Windows exe was cross-built with mingw (GUI subsystem, `.rsrc`
+present), and the NSIS installer was built in a Debian 12 container. No window was opened on the host.
+
+Warnings seen in the build (known, not changed here): the AppImage AppStream metadata is missing,
+NSIS warning 9100 (no `LegalCopyright` key), and the desktop entry `Categories` hint.
+
+Artifacts (bytes and SHA-256 of each file in `dist/`, plus the debug APK from the full check):
+
+| Artifact | Bytes | SHA-256 |
+|---|---|---|
+| `dist/linux/deck-host` | 24839288 | `d96fd1744238107e1f7ed658bc94b22f03301c1305269f802deaed8a799fa1bd` |
+| `dist/linux/deck-host_0.1.0_amd64.deb` | 7887048 | `91ea4f82e191d3327d4a8535ca3793062fe9a844afe2237521d855e8353cce7d` |
+| `dist/linux/deck-host-0.1.0-linux-x86_64.tar.gz` | 10764208 | `ede0deeaa9dfa31fb066e0651b26323a39dc69effe4a2f5f65d146de2c1d6f03` |
+| `dist/linux/DeckHost-x86_64.AppImage` | 10844664 | `73fb62193d5e2c28c207048132bfa5ffd2836601444bcdb2f27e000dbb6a0856` |
+| `dist/linux/DeckHost-x86_64.AppImage.sha256` | 91 | `8973e3b450cd8ffc9a5d5e3b7ecbe0c6405d6a3b534bb85c4d93a978c6cf8da4` |
+| `dist/windows/DeckHost.exe` | 20330496 | `e1ec3625bc5052643177b6cdb035cd2bee0544982560c7dbdf8a78f55c261875` |
+| `dist/windows/DeckHost.exe.sha256` | 79 | `1b6319ffc54c54b90a839aac19d88b8b7e8d81f4fded60be1b080e999fef490f` |
+| `dist/windows/DeckHost-Setup.exe` | 6912772 | `7932f6ff9da0cfe700fce19b062a010ab4b6bbe88c38331edaaa4f8eb709ddf8` |
+| `dist/windows/DeckHost-Setup.exe.sha256` | 85 | `22b9ab5d8f3ff2c583621a3ad35c408988ce8b338bc36b33480ea3bf938124ac` |
+| `android/app/build/outputs/apk/debug/app-debug.apk` | 36790355 | `1b6b7344a27d4b56feddfe9087809fa9234453a38820c59a515947579cf073e0` |
+
+The three `.sha256` sidecars were checked from their own directories with `sha256sum -c`: all OK.
+
+### Rust gate, Windows target checks, web and Android (./scripts/check.sh)
+
+`./scripts/check.sh` exited 0 at `f068b5a` on a clean tree. An earlier standalone run of the same Rust
+gates at the parent commit gave the same results.
+
+| Step | Result |
+|---|---|
+| `cargo fmt --all -- --check` | PASS (exit 0) |
+| `cargo clippy --workspace --all-targets -- -D warnings` | PASS (exit 0, no warnings) |
+| `cargo test --workspace` | PASS: 929 passed, 0 failed, 0 ignored (deck-host lib 256, deck-desktop lib 288, 25 integration binaries, protocol 16) |
+| `cargo check -p deck-host --target x86_64-pc-windows-gnu` | PASS (exit 0) |
+| `cargo check -p deck-desktop --target x86_64-pc-windows-gnu` | PASS (exit 0) |
+| Web client tests (`node --test 'web/test/**/*.test.js'`) | PASS: 400 tests, 400 pass, 0 fail |
+| Android JVM tests (`:app:testDebugUnitTest`) | PASS: 62 classes, 592 tests, 0 failures, 0 errors, 0 skipped |
+| Android debug APK (`:app:assembleDebug`) | built |
+
+The Windows checks are GNU cross-target type-checks, not an MSVC build and not a Windows runtime test.
+The Gradle tasks were `UP-TO-DATE`: Gradle verified the inputs were unchanged and reused the outputs of
+the sprint's last Android build (made seconds before the last Android commit `97a6fb6`; no Android source
+changed after it). The 592 test results were read from the JUnit XML reports; the tests were not
+re-executed in this run.
+
+### Browser client (`scripts/verify-web.sh`, headless Chromium in Docker)
+
+Five full runs this pass, all green, including the media volume wheel check. Earlier in the sprint the
+wheel check failed once with "volume stayed at 60%". Investigation found the wheel code correct
+(pointerdown, 16 captured pointer moves, pointerup, volume 60% to 100%) and classified the failure as
+the check dispatching its drag before the page was ready or off the wheel element. Commit `f068b5a`
+hardens the check driver only: it waits for a real percent readout, settles 150 ms, reads fresh
+coordinates from `.wheel`, and sends a well-formed `buttons: 1` drag. Two runs after the fix were green.
+No unit test was added for it: the changed code is CDP-driving logic in `scripts/`, which the Node test
+suite cannot import. Residual: an environment-level dropped-event flake cannot be proven impossible;
+the evidence is the five green runs.
+
+### Serve check of the built binary (throwaway container)
+
+`dist/linux/deck-host` ran with `--dev`, a temp data dir and `--bind 127.0.0.1:47790` under Xvfb inside
+a throwaway `ubuntu:24.04` container (the shipped binary is the desktop app, so it never runs on the host
+display). `curl -k https://127.0.0.1:47790/` returned the web client index with a
+`Content-Security-Policy` header, `/version.json` returned 200 with
+`{"name":"Open Deck","version":"0.1.0","protocol":1,"web":true}`, and an unknown path returned 404. The
+app log was empty.
+
+### Linux matrix (`scripts/verify-linux-matrix.sh`, all 8 default images and all 4 artifacts)
+
+Result: 31 PASS, 0 FAIL, 3 SKIPPED (the `.deb` on Fedora, openSUSE and Arch, by design). Exit 0.
+
+| Distro (image tag) | portable | appimage | deb | tarball | portable-wayland |
+|---|---|---|---|---|---|
+| Ubuntu 20.04 (`ubuntu:20.04`) | PASS | PASS | PASS | PASS | not run |
+| Ubuntu 22.04 (`ubuntu:22.04`) | PASS | PASS | PASS | PASS | not run |
+| Ubuntu 24.04 (`ubuntu:24.04`) | PASS | PASS | PASS | PASS | PASS (headless weston) |
+| Debian 11 (`debian:11`) | PASS | PASS | PASS | PASS | not run |
+| Debian 12 (`debian:12`) | PASS | PASS | PASS | PASS | not run |
+| Fedora latest (`fedora:latest`) | PASS | PASS | SKIPPED (Debian-family only) | PASS | PASS (headless weston) |
+| openSUSE Leap 15.6 (`opensuse/leap:15.6`) | PASS | PASS | SKIPPED (Debian-family only) | PASS | not run |
+| Arch Linux latest (`archlinux:latest`) | PASS | PASS | SKIPPED (Debian-family only) | PASS | not run |
+
+Each PASS: alive 8 s, listening on `127.0.0.1` (ports 47701 to 47773), a window titled "Open Deck" on the
+display (or, for the Wayland rows, a toplevel titled "Open Deck"), and a screenshot written to
+`.superpowers/matrix/` (untracked). The Wayland rows are headless weston with the pixman renderer, not a
+desktop. The image tags were already present locally, so no image was pulled; the image digests are
+recorded in `.superpowers/matrix/matrix-summary.txt`. The tarball rows also ran `install.sh` and
+`uninstall.sh` as a non-root user, and the uninstall removed the binary and the menu entry.
+
+### Windows under Wine (`scripts/verify-windows-wine.sh`, default image)
+
+Image `archlinux:latest`, Wine 11.23, Xvfb, software GL, a throwaway prefix. Result: exit 0.
+
+| Check | Result |
+|---|---|
+| `DeckHost.exe --dev --data-dir <tmp> --bind 127.0.0.1:47781` | PASS | Listening on 127.0.0.1:47781, alive at 10 s, window "Open Deck" found, screenshot written. |
+| `DeckHost-Setup.exe /S`, then `Uninstall.exe /S` | PASS | Silent install and uninstall; installed files, Start Menu shortcut and uninstall key present, then removed; user data directory kept. |
+
+Wine is not Windows. The Debian 12 Wine 8.0 fallback was not run.
+
+### MPRIS media check (`packaging/verify/run-mpris-check.sh`)
+
+Exit 0. The probe was built in the Debian 11 builder image (glibc 2.31) and ran in a Debian 12 container
+with a private session bus and the fake player. The fake player logged `Next`, `PlayPause`, `Seek`,
+`SetPosition`, `Set Shuffle` and `Set LoopStatus`. This is the Linux media backend against a fake player
+only.
+
+### Release pipeline rehearsal
+
+- `scripts/set-version.sh --check`: `Version check passed: 0.1.0`.
+- Workflow YAML: `.github/workflows/ci.yml` and `.github/workflows/release.yml` both parse with
+  `yaml.safe_load`. The workflows have still never run on GitHub.
+- `scripts/release-dry-run.sh --skip-build` first failed: it asked `gen-update-key.sh` to write its
+  throwaway key inside the repository, which that script refuses by design. Commit `5487c81` moved the
+  throwaway key to a fresh temporary directory outside the repository (the guard is untouched). The
+  rerun was green end to end: 6 assets staged under release names in `dist/release-dry-run/`,
+  `SHA256SUMS` written, signed with the throwaway key, all 6 checksums verified. Nothing secret was
+  written inside the repository.
+
+### Phone
+
+The debug APK above was installed on the owner's phone (OnePlus CPH2649) with
+`adb install -r` and the rotation settings were restored afterwards. The pairing keys survive a
+reinstall, so no re-pairing is needed. The new PC build still has to be relaunched by the owner.
+
+### Not run, and why
+
+- Windows: no real Windows run of the exe, the installer, scripts via PowerShell or AutoHotkey, UAC or
+  SmartScreen prompts, media sessions or `SendInput`.
+- The browser client was checked in headless Chromium only: no Safari, no Firefox, no real touch, no
+  Add to Home Screen, no iPhone full screen (a hint is shown there), and the certificate warning flow was
+  not seen in a real browser.
+- A real signed update download, the AppImage replacing itself and restarting, and the Windows installer
+  launching after the app quits.
+- The desktop approval card for a browser request and the card for a pairing that replaces an earlier
+  device (wording is unit tested only).
+- Real desktop sessions (window manager, tray, notifications, desktop-entry integration), `.deb`
+  install/upgrade/removal on a real system, and the AppImage mounted through FUSE (all AppImage runs
+  used `APPIMAGE_EXTRACT_AND_RUN=1`).
+- The Debian 12 Wine 8.0 fallback image.
+- A second Android test execution (Gradle reused its up-to-date results as described above).
+
+### Known issues found in this pass (not fixed)
+
+- The `.deb` control file still names the maintainer `Deck <noreply@localhost>`; AppStream metadata for
+  the AppImage is missing; NSIS has no `LegalCopyright` key; the desktop entry `Categories` hint stands.
+- The update trust anchor `crates/host/src/update_key.pem` is still the placeholder; the owner must run
+  `scripts/gen-update-key.sh`, paste the public key and set the `UPDATE_SIGNING_KEY` secret before any
+  release. Until then update downloads fail closed.
+- The web wheel check driver was hardened (`f068b5a`) but a rare environment-level flake cannot be ruled
+  out (see the browser client section).
+
 ## Host macros build and verification (2026-12-20, Task 10a)
 
 This section is the current record for the Open Deck desktop host with the PC-owned macros, Pages, PC name and
