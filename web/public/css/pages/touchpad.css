@@ -1,0 +1,155 @@
+/* Touchpad page. The pad takes the whole page height and never scrolls: touch-action is none
+   and the page sets it too. Landscape puts the buttons in a column beside the pad. */
+
+/* The page sets --tp-h to the visible height (touchpad.js), so the pad uses the whole screen. */
+.touchpad {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  height: var(--tp-h, 70vh);
+  min-height: 0;
+}
+
+.touchpad[data-arrangement="side"] {
+  flex-direction: row;
+}
+
+.touchpad[data-arrangement="side"] .touchpad-pad {
+  flex: 1 1 auto;
+}
+
+.touchpad-notice {
+  margin: 0;
+  color: var(--warning);
+  font: 500 14px/1.4 var(--font-sans);
+}
+
+.touchpad-notice:empty {
+  display: none;
+}
+
+.touchpad-pad {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 200px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  background: linear-gradient(var(--raised), var(--surface));
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-28);
+  touch-action: none;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.touchpad-pad.is-locked {
+  border: 1.5px solid var(--accent);
+}
+
+.touchpad-label {
+  color: var(--muted);
+  font: 600 13px/1.3 var(--font-sans);
+  letter-spacing: 0.02em;
+}
+
+.touchpad-lock {
+  color: var(--accent-label);
+  font: 600 14px/1.3 var(--font-sans);
+}
+
+.touchpad-lock[hidden] {
+  display: none;
+}
+
+.touchpad-hint {
+  position: absolute;
+  top: var(--s-3);
+  left: 0;
+  right: 0;
+  text-align: center;
+  color: var(--faint);
+  font: 400 13px/1.3 var(--font-sans);
+  transition: opacity var(--fade-ms) var(--ease-out);
+}
+
+.touchpad-hint.is-hidden {
+  opacity: 0;
+}
+
+.touchpad-tray {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--s-1);
+  padding: var(--s-1);
+  background: var(--well);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-22);
+}
+
+.touchpad[data-arrangement="side"] .touchpad-tray {
+  flex-direction: column;
+  width: 112px;
+  align-items: stretch;
+}
+
+.touchpad-seg {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 56px;
+  border: 0;
+  border-radius: var(--r-16);
+  background: transparent;
+  color: var(--text);
+  font: 500 16px/1 var(--font-sans);
+  transition: transform var(--press-ms) var(--ease-out);
+}
+
+.touchpad-seg:hover:not(:disabled) {
+  background: var(--raised);
+}
+
+.touchpad-seg:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
+.touchpad-seg.is-active {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+/* Settings row: pointer speed slider. */
+.tp-speed-head {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.tp-readout {
+  color: var(--muted);
+  font: 500 14px/1 var(--font-mono);
+}
+
+.tp-range {
+  width: 100%;
+  margin: var(--s-2) 0 0;
+  accent-color: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .touchpad-hint,
+  .touchpad-seg {
+    transition: none;
+  }
+}

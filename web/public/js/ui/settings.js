@@ -8,6 +8,7 @@ import { statusFor, pagesFromLayout } from './status.js';
 import { dropdown } from './dropdown.js';
 import { showHomeScreenHint, isStandalone, fullscreenLabel } from './fullscreen.js';
 import { button } from './components.js';
+import { settingsRows } from './settings-extra.js';
 
 const PAGE_TITLES = { usage: 'Usage', system: 'System', macros: 'Macros', media: 'Media', keyboard: 'Keyboard', touchpad: 'Touchpad' };
 const DOT_CLASS = { live: 'status-dot--live', warn: 'status-dot--warn', off: 'status-dot--off' };
@@ -79,6 +80,7 @@ export function buildSettings({ store, fullscreen, onForgotten }) {
         el('span', { className: 'row-label', text: copy.settings.fullScreenHomeHint }),
         el('span', { className: 'row-caption', text: copy.settings.fullScreenHomeBody }))));
   }
+  for (const extra of settingsRows) sections.push(extra.build());
   sections.push(section(copy.settings.about,
     row(copy.settings.version, null, versionLine),
     el('div', { className: 'row row--stack' }, forgetArea)));
