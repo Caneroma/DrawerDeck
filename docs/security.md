@@ -320,7 +320,7 @@ What it grants:
   the user who is logged in on the active local seat. Other local users get no access.
 - The modules-load file loads the `uinput` module at boot. The helper does not add a sudoers rule,
   does not start a service, and does not change other devices.
-- The administrator password is requested by polkit, not by Open Deck Host.
+- The administrator password is requested by polkit, not by Open Deck.
 - The same steps can be run by hand with `sudo`. The commands are in [setup.md](setup.md#linux-the-fix-button-input-access).
 
 Limits and what was not tested: the script has never been run through a real polkit prompt in this
