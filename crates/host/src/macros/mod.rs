@@ -4,10 +4,13 @@ pub mod actions;
 pub mod registry;
 pub mod service;
 pub mod starter;
+mod store;
+mod writer;
 
 pub use actions::{MacroActions, SystemMacroActions};
 pub use registry::{MacroDefinition, MacroKind, MacroRegistry};
 pub use service::{MacroService, MacroSettings};
+pub use store::MacroStore;
 
 use thiserror::Error;
 

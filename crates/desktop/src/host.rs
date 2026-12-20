@@ -662,7 +662,7 @@ mod tests {
         let contents = std::fs::read_to_string(&path).expect("read template");
         assert_eq!(contents, STARTER_TEMPLATE);
         assert!(contents.contains("See examples/macros.example.toml"));
-        assert!(contents.contains("kind = \"hotkey\""));
+        assert!(!contents.contains("[[macros]]"));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

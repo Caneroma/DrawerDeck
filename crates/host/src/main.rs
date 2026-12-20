@@ -1231,10 +1231,9 @@ mod tests {
     }
 
     #[test]
-    fn macros_template_documents_every_kind() {
+    fn macros_template_points_to_the_example_and_starts_empty() {
         assert!(STARTER_TEMPLATE.contains("See examples/macros.example.toml"));
-        assert!(STARTER_TEMPLATE.contains("kind = \"hotkey\""));
-        assert!(STARTER_TEMPLATE.contains("command = \"notepad.exe\""));
-        assert!(STARTER_TEMPLATE.contains("kind = \"url\""));
+        assert!(STARTER_TEMPLATE.contains("Open Deck"));
+        assert!(!STARTER_TEMPLATE.contains("[[macros]]"));
     }
 }

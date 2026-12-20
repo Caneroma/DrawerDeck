@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::process::Stdio;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use deck_protocol::{MacroList, MacroRun, MacroRunAck, MacroRunState};
@@ -39,7 +39,7 @@ pub struct MacroService {
 }
 
 struct Inner {
-    registry: MacroRegistry,
+    registry: RwLock<MacroRegistry>,
     settings: MacroSettings,
     actions: Arc<dyn MacroActions>,
     tx: watch::Sender<MacroList>,
@@ -53,9 +53,13 @@ impl Inner {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    fn read_registry(&self) -> RwLockReadGuard<'_, MacroRegistry> {
+        self.registry.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn publish(&self, runs: &[MacroRun]) {
         self.tx.send_replace(MacroList {
-            macros: self.registry.metadata(),
+            macros: self.read_registry().metadata(),
             runs: runs.to_vec(),
         });
     }
@@ -83,7 +87,7 @@ impl MacroService {
         let (tx, _receiver) = watch::channel(initial);
         Self {
             inner: Arc::new(Inner {
-                registry,
+                registry: RwLock::new(registry),
                 settings,
                 actions,
                 tx,
@@ -94,6 +98,23 @@ impl MacroService {
 
     pub fn catalog(&self) -> MacroList {
         self.inner.tx.borrow().clone()
+    }
+
+    /// Every definition in catalog order, including the command data that phones never see.
+    pub fn definitions(&self) -> Vec<MacroDefinition> {
+        self.inner.read_registry().macros().to_vec()
+    }
+
+    /// Makes `registry` the live catalog and publishes it to watchers. Runs that
+    /// are already in progress keep their definition and run to the end.
+    pub fn replace_registry(&self, registry: MacroRegistry) {
+        let runs = self.inner.lock_runs();
+        *self
+            .inner
+            .registry
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = registry;
+        self.inner.publish(&runs);
     }
 
     pub fn subscribe(&self) -> watch::Receiver<MacroList> {
@@ -107,7 +128,7 @@ impl MacroService {
     ) -> Result<MacroRunAck, MacroError> {
         let definition = self
             .inner
-            .registry
+            .read_registry()
             .get(macro_id)
             .cloned()
             .ok_or_else(|| MacroError::NotFound(macro_id.to_string()))?;

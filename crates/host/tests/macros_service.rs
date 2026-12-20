@@ -1317,53 +1317,24 @@ timeout_secs = 1
     assert!(elapsed < Duration::from_secs(3), "timeout took {elapsed:?}");
 }
 
-fn starter_ids(registry: &MacroRegistry) -> Vec<&str> {
-    registry.macros().iter().map(|m| m.id.as_str()).collect()
-}
-
 #[test]
-fn starter_template_parses_six_media_hotkeys() {
+fn starter_template_is_comment_only_and_loads_an_empty_catalog() {
     let registry = MacroRegistry::from_toml(STARTER_TEMPLATE).expect("starter template parses");
-    assert_eq!(registry.macros().len(), 6);
-    assert_eq!(
-        starter_ids(&registry),
-        vec![
-            "media-play-pause",
-            "media-next",
-            "media-previous",
-            "volume-up",
-            "volume-down",
-            "volume-mute",
-        ]
-    );
-    let expected = [
-        ("Play / Pause", vec!["play_pause"], "#DAFA9C"),
-        ("Next", vec!["next_track"], "#A3A599"),
-        ("Previous", vec!["prev_track"], "#A3A599"),
-        ("Volume up", vec!["volume_up"], "#A3A599"),
-        ("Volume down", vec!["volume_down"], "#A3A599"),
-        ("Mute", vec!["mute"], "#A3A599"),
-    ];
-    for (definition, (label, keys, color)) in registry.macros().iter().zip(expected) {
-        assert_eq!(definition.label, label);
-        assert_eq!(definition.kind, MacroKind::Hotkey);
-        assert_eq!(definition.keys, keys);
-        assert_eq!(definition.color, color);
-        assert_eq!(definition.group, "Media");
-        assert!(!definition.confirm);
-        assert!(definition.command.is_empty());
-    }
+    assert!(registry.macros().is_empty());
+    assert!(!STARTER_TEMPLATE.contains("[[macros]]"));
+    assert!(STARTER_TEMPLATE.contains("Open Deck"));
+    assert!(STARTER_TEMPLATE.contains("next start"));
 }
 
 #[test]
-fn starter_template_written_to_temp_dir_loads_six_macros_once() {
+fn starter_template_written_to_temp_dir_loads_an_empty_catalog_once() {
     let dir = tempfile::tempdir().expect("temp dir");
     let path = dir.path().join("nested").join("macros.toml");
 
     create_macros_file_if_missing(&path, STARTER_TEMPLATE).expect("starter file created");
     let loaded = MacroRegistry::load(&path).expect("starter file loads");
-    assert_eq!(loaded.macros().len(), 6);
-    assert_eq!(loaded.metadata().len(), 6);
+    assert!(loaded.macros().is_empty());
+    assert!(loaded.metadata().is_empty());
 
     std::fs::write(&path, "# custom\n").expect("overwrite");
     create_macros_file_if_missing(&path, STARTER_TEMPLATE).expect("existing file kept");

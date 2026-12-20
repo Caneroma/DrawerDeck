@@ -1,0 +1,209 @@
+//! Editable macro catalog. Each change is validated as a whole, written to
+//! `macros.toml` atomically, and then published to the live service.
+
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use super::registry::MAX_LABEL_CHARS;
+use super::{MacroDefinition, MacroError, MacroRegistry, MacroService};
+
+const BACKUP_SUFFIX: &str = ".bak";
+const TEMP_SUFFIX: &str = ".tmp";
+const COPY_SUFFIX: &str = " copy";
+const MAX_SLUG_CHARS: usize = 50;
+const SAVE_FAILED: &str = "couldn't save the macros file";
+
+/// Reads and changes the macro catalog stored in one `macros.toml` file.
+pub struct MacroStore {
+    path: PathBuf,
+    service: MacroService,
+    write_lock: Mutex<()>,
+}
+
+impl MacroStore {
+    pub fn new(path: PathBuf, service: MacroService) -> Self {
+        Self {
+            path,
+            service,
+            write_lock: Mutex::new(()),
+        }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Current catalog in order, with command data included. Desktop use only.
+    pub fn list(&self) -> Vec<MacroDefinition> {
+        self.service.definitions()
+    }
+
+    /// Replaces the macro with the same id in place, or appends a new one.
+    pub fn upsert(&self, definition: MacroDefinition) -> Result<(), MacroError> {
+        let _guard = self.lock_writes();
+        let mut definitions = self.service.definitions();
+        match definitions
+            .iter()
+            .position(|existing| existing.id == definition.id)
+        {
+            Some(index) => definitions[index] = definition,
+            None => definitions.push(definition),
+        }
+        self.commit(definitions)
+    }
+
+    pub fn remove(&self, id: &str) -> Result<(), MacroError> {
+        let _guard = self.lock_writes();
+        let mut definitions = self.service.definitions();
+        let index = position_of(&definitions, id)?;
+        definitions.remove(index);
+        self.commit(definitions)
+    }
+
+    /// Sets the order. `ids` must name every macro exactly once.
+    pub fn reorder(&self, ids: &[String]) -> Result<(), MacroError> {
+        let _guard = self.lock_writes();
+        let current = self.service.definitions();
+        if ids.len() != current.len() {
+            return Err(MacroError::InvalidConfig(
+                "reorder must list every macro exactly once".to_string(),
+            ));
+        }
+        let mut ordered = Vec::with_capacity(ids.len());
+        for id in ids {
+            let index = position_of(&current, id)?;
+            if ordered.iter().any(|done: &MacroDefinition| done.id == *id) {
+                return Err(MacroError::InvalidConfig(
+                    "reorder must list every macro exactly once".to_string(),
+                ));
+            }
+            ordered.push(current[index].clone());
+        }
+        self.commit(ordered)
+    }
+
+    /// Adds a copy of `id` right after it, with a new id and the label plus " copy".
+    /// Returns the new id.
+    pub fn duplicate(&self, id: &str) -> Result<String, MacroError> {
+        let _guard = self.lock_writes();
+        let mut definitions = self.service.definitions();
+        let index = position_of(&definitions, id)?;
+        let mut copy = definitions[index].clone();
+        copy.label = copy_label(&copy.label);
+        copy.id = Self::new_id(&copy.label);
+        let new_id = copy.id.clone();
+        definitions.insert(index + 1, copy);
+        self.commit(definitions)?;
+        Ok(new_id)
+    }
+
+    /// Replaces the live catalog with the file on disk. A broken file is
+    /// refused and the current catalog stays.
+    pub fn reload_from_file(&self) -> Result<(), MacroError> {
+        let _guard = self.lock_writes();
+        let registry = MacroRegistry::load(&self.path)?;
+        self.service.replace_registry(registry);
+        Ok(())
+    }
+
+    /// A new id made from `label`: lowercase letters, digits and hyphens, with
+    /// a random eight character suffix so it does not collide with an existing id.
+    pub fn new_id(label: &str) -> String {
+        let suffix = uuid::Uuid::new_v4().simple().to_string();
+        format!("{}-{}", slugify(label), &suffix[..8])
+    }
+
+    fn lock_writes(&self) -> MutexGuard<'_, ()> {
+        self.write_lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Validates the whole new set, writes it to disk, then publishes it.
+    /// Nothing changes in memory when the file cannot be written.
+    fn commit(&self, definitions: Vec<MacroDefinition>) -> Result<(), MacroError> {
+        let registry = MacroRegistry::from_definitions(definitions)?;
+        write_atomic(&self.path, registry.to_toml().as_bytes())?;
+        self.service.replace_registry(registry);
+        Ok(())
+    }
+}
+
+fn position_of(definitions: &[MacroDefinition], id: &str) -> Result<usize, MacroError> {
+    definitions
+        .iter()
+        .position(|definition| definition.id == id)
+        .ok_or_else(|| MacroError::NotFound(id.to_string()))
+}
+
+fn copy_label(label: &str) -> String {
+    let keep = MAX_LABEL_CHARS - COPY_SUFFIX.chars().count();
+    let base: String = label.trim().chars().take(keep).collect();
+    format!("{}{COPY_SUFFIX}", base.trim_end())
+}
+
+fn slugify(label: &str) -> String {
+    let mut slug = String::new();
+    for ch in label.chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch.to_ascii_lowercase());
+        } else if !slug.is_empty() && !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    slug.truncate(MAX_SLUG_CHARS);
+    while slug.ends_with('-') {
+        slug.pop();
+    }
+    if slug.is_empty() {
+        "macro".to_string()
+    } else {
+        slug
+    }
+}
+
+/// Writes `bytes` to a temp file beside `path`, copies the current file to the
+/// backup name, then renames the temp file over `path`.
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), MacroError> {
+    let result = write_atomic_io(path, bytes);
+    result.map_err(|_| MacroError::InvalidConfig(SAVE_FAILED.to_string()))
+}
+
+fn write_atomic_io(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)?;
+    }
+    let temp = sibling(path, TEMP_SUFFIX);
+    let _ = fs::remove_file(&temp);
+    let written = (|| {
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&temp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        if path.exists() {
+            fs::copy(path, sibling(path, BACKUP_SUFFIX))?;
+        }
+        fs::rename(&temp, path)
+    })();
+    if written.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    written
+}
+
+fn sibling(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(suffix);
+    path.with_file_name(name)
+}

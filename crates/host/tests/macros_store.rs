@@ -1,0 +1,465 @@
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use deck_host::macros::{
+    MacroDefinition, MacroError, MacroRegistry, MacroService, MacroSettings, MacroStore,
+};
+use deck_protocol::{MacroList, MacroRun, MacroRunState};
+use tokio::sync::watch;
+
+const STARTER_PAIR: &str = r#"
+[[macros]]
+id = "alpha"
+label = "Alpha"
+command = "sh"
+args = ["-c", "printf alpha"]
+
+[[macros]]
+id = "beta"
+label = "Beta"
+kind = "url"
+url = "https://example.com/docs?token=query-secret"
+"#;
+
+fn definition(fields: &str) -> MacroDefinition {
+    let text = format!("[[macros]]\n{fields}\n");
+    MacroRegistry::from_toml(&text)
+        .expect("valid test macro")
+        .macros()[0]
+        .clone()
+}
+
+fn echo_macro(id: &str, label: &str, text: &str) -> MacroDefinition {
+    definition(&format!(
+        "id = \"{id}\"\nlabel = \"{label}\"\ncommand = \"sh\"\nargs = [\"-c\", \"printf {text}\"]"
+    ))
+}
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    path: PathBuf,
+    service: MacroService,
+    store: MacroStore,
+}
+
+fn fixture(initial: &str) -> Fixture {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("macros.toml");
+    std::fs::write(&path, initial).expect("write initial file");
+    let registry = MacroRegistry::load(&path).expect("initial file loads");
+    let service = MacroService::new(registry, MacroSettings::default());
+    let store = MacroStore::new(path.clone(), service.clone());
+    Fixture {
+        _dir: dir,
+        path,
+        service,
+        store,
+    }
+}
+
+fn ids(definitions: &[MacroDefinition]) -> Vec<&str> {
+    definitions.iter().map(|d| d.id.as_str()).collect()
+}
+
+fn disk_ids(path: &Path) -> Vec<String> {
+    MacroRegistry::load(path)
+        .expect("disk file loads")
+        .macros()
+        .iter()
+        .map(|d| d.id.clone())
+        .collect()
+}
+
+fn sibling(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.file_name().unwrap().to_os_string();
+    name.push(suffix);
+    path.with_file_name(name)
+}
+
+async fn wait_terminal(rx: &mut watch::Receiver<MacroList>, run_id: &str) -> MacroRun {
+    loop {
+        let snapshot = rx.borrow_and_update().clone();
+        if let Some(run) = snapshot.runs.iter().find(|run| run.run_id == run_id)
+            && run.state != MacroRunState::Running as i32
+        {
+            return run.clone();
+        }
+        tokio::time::timeout(Duration::from_secs(5), rx.changed())
+            .await
+            .expect("run finished in time")
+            .expect("catalog channel open");
+    }
+}
+
+#[test]
+fn to_toml_round_trips_every_kind_and_field() {
+    let registry = MacroRegistry::from_toml(
+        r##"
+[[macros]]
+id = "open-terminal"
+label = "Terminal \"main\" \\ 1"
+description = "Open a shell"
+group = "Daily"
+icon = ">_"
+color = "#60A5FA"
+confirm = true
+command = "wt.exe"
+args = ["-d", "."]
+cwd = 'C:\Users\me'
+timeout_secs = 45
+env = { MODE = "fast", "SPACED KEY" = "value" }
+
+[[macros]]
+id = "play"
+label = "Play"
+kind = "hotkey"
+keys = ["ctrl", "play_pause"]
+
+[[macros]]
+id = "docs"
+label = "Docs"
+kind = "url"
+url = "https://example.com/a?b=c"
+"##,
+    )
+    .expect("valid source");
+
+    let text = registry.to_toml();
+    assert!(text.starts_with('#'), "header comment first: {text}");
+    let reloaded = MacroRegistry::from_toml(&text).expect("written file parses");
+    assert_eq!(reloaded, registry);
+}
+
+#[test]
+fn to_toml_leaves_out_default_fields() {
+    let registry =
+        MacroRegistry::from_definitions(vec![echo_macro("plain", "Plain", "x")]).expect("valid");
+    let text = registry.to_toml();
+    assert!(text.contains("[[macros]]"));
+    assert!(text.contains("id = \"plain\""));
+    assert!(!text.contains("color ="), "default color omitted: {text}");
+    assert!(
+        !text.contains("timeout_secs"),
+        "default timeout omitted: {text}"
+    );
+    assert!(!text.contains("confirm"), "default confirm omitted: {text}");
+    assert!(!text.contains("kind ="), "default kind omitted: {text}");
+    assert!(!text.contains("[macros.env]"), "empty env omitted: {text}");
+}
+
+#[test]
+fn from_definitions_applies_every_rule_of_from_toml() {
+    let valid = echo_macro("ok", "  Trimmed  ", "x");
+    let registry = MacroRegistry::from_definitions(vec![valid.clone()]).expect("valid");
+    assert_eq!(registry.macros()[0].label, "Trimmed");
+
+    let duplicate = MacroRegistry::from_definitions(vec![valid.clone(), valid.clone()]);
+    assert!(matches!(duplicate, Err(MacroError::InvalidConfig(m)) if m.contains("duplicate")));
+
+    let mut empty_label = valid.clone();
+    empty_label.label = "   ".into();
+    assert!(MacroRegistry::from_definitions(vec![empty_label]).is_err());
+
+    let mut bad_id = valid.clone();
+    bad_id.id = "Has Spaces".into();
+    assert!(MacroRegistry::from_definitions(vec![bad_id]).is_err());
+
+    let mut bad_color = valid.clone();
+    bad_color.color = "red".into();
+    assert!(MacroRegistry::from_definitions(vec![bad_color]).is_err());
+
+    let mut command_with_keys = valid.clone();
+    command_with_keys.keys = vec!["mute".into()];
+    let error = MacroRegistry::from_definitions(vec![command_with_keys]).unwrap_err();
+    assert_eq!(
+        error,
+        MacroError::InvalidConfig(
+            "macro[0] (id 'ok'): field 'keys' is not valid for kind 'command'".into()
+        )
+    );
+
+    let mut bad_scheme = definition(
+        "id = \"link\"\nlabel = \"Link\"\nkind = \"url\"\nurl = \"https://example.com\"",
+    );
+    bad_scheme.url = "ftp://example.com".into();
+    assert!(MacroRegistry::from_definitions(vec![bad_scheme]).is_err());
+}
+
+#[test]
+fn failed_save_leaves_disk_and_catalog_unchanged() {
+    let fixture = fixture(STARTER_PAIR);
+    let before_bytes = std::fs::read(&fixture.path).expect("read");
+    let before_catalog = fixture.service.definitions();
+
+    let mut invalid = echo_macro("gamma", "Gamma", "g");
+    invalid.label = String::new();
+    let error = fixture
+        .store
+        .upsert(invalid)
+        .expect_err("invalid change refused");
+    assert!(matches!(error, MacroError::InvalidConfig(_)), "{error:?}");
+
+    assert!(matches!(
+        fixture.store.reorder(&["alpha".into()]),
+        Err(MacroError::InvalidConfig(_))
+    ));
+
+    assert_eq!(std::fs::read(&fixture.path).expect("read"), before_bytes);
+    assert_eq!(fixture.service.definitions(), before_catalog);
+    assert!(!sibling(&fixture.path, ".bak").exists());
+    assert!(!sibling(&fixture.path, ".tmp").exists());
+}
+
+#[test]
+fn save_writes_atomically_and_keeps_one_backup() {
+    let fixture = fixture(STARTER_PAIR);
+    let original = std::fs::read(&fixture.path).expect("read");
+
+    fixture
+        .store
+        .upsert(echo_macro("gamma", "Gamma", "g"))
+        .expect("first save");
+    assert_eq!(
+        std::fs::read(sibling(&fixture.path, ".bak")).expect("backup exists"),
+        original
+    );
+    assert!(!sibling(&fixture.path, ".tmp").exists());
+    assert_eq!(disk_ids(&fixture.path), vec!["alpha", "beta", "gamma"]);
+
+    let after_first = std::fs::read(&fixture.path).expect("read");
+    fixture.store.remove("beta").expect("second save");
+    assert_eq!(
+        std::fs::read(sibling(&fixture.path, ".bak")).expect("backup exists"),
+        after_first,
+        "backup is overwritten, not accumulated"
+    );
+    assert_eq!(disk_ids(&fixture.path), vec!["alpha", "gamma"]);
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&fixture.path)
+            .expect("metadata")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+}
+
+#[test]
+fn upsert_replaces_in_place_or_appends() {
+    let fixture = fixture(STARTER_PAIR);
+    fixture
+        .store
+        .upsert(echo_macro("alpha", "Alpha renamed", "a"))
+        .expect("replace");
+    fixture
+        .store
+        .upsert(echo_macro("delta", "Delta", "d"))
+        .expect("append");
+    let list = fixture.store.list();
+    assert_eq!(ids(&list), vec!["alpha", "beta", "delta"]);
+    assert_eq!(list[0].label, "Alpha renamed");
+}
+
+#[test]
+fn remove_unknown_id_is_not_found() {
+    let fixture = fixture(STARTER_PAIR);
+    assert_eq!(
+        fixture.store.remove("missing"),
+        Err(MacroError::NotFound("missing".into()))
+    );
+}
+
+#[test]
+fn reorder_moves_macros_and_rejects_partial_or_unknown_lists() {
+    let fixture = fixture(STARTER_PAIR);
+    fixture
+        .store
+        .upsert(echo_macro("gamma", "Gamma", "g"))
+        .expect("add");
+
+    fixture
+        .store
+        .reorder(&["gamma".into(), "alpha".into(), "beta".into()])
+        .expect("reorder");
+    assert_eq!(ids(&fixture.store.list()), vec!["gamma", "alpha", "beta"]);
+    assert_eq!(disk_ids(&fixture.path), vec!["gamma", "alpha", "beta"]);
+
+    assert!(matches!(
+        fixture.store.reorder(&["gamma".into(), "alpha".into()]),
+        Err(MacroError::InvalidConfig(_))
+    ));
+    assert!(matches!(
+        fixture
+            .store
+            .reorder(&["gamma".into(), "gamma".into(), "beta".into()]),
+        Err(MacroError::InvalidConfig(_))
+    ));
+    assert_eq!(
+        fixture
+            .store
+            .reorder(&["gamma".into(), "alpha".into(), "nope".into()]),
+        Err(MacroError::NotFound("nope".into()))
+    );
+    assert_eq!(ids(&fixture.store.list()), vec!["gamma", "alpha", "beta"]);
+}
+
+#[test]
+fn duplicate_gets_a_new_unique_id_and_copy_label() {
+    let fixture = fixture(STARTER_PAIR);
+    let first = fixture.store.duplicate("alpha").expect("first copy");
+    let second = fixture.store.duplicate("alpha").expect("second copy");
+    assert_ne!(first, "alpha");
+    assert_ne!(first, second);
+    assert!(first.starts_with("alpha-copy-"), "{first}");
+
+    let list = fixture.store.list();
+    assert_eq!(list[0].id, "alpha");
+    assert_eq!(
+        list[1].id, second,
+        "newest copy sits right after the source"
+    );
+    assert_eq!(list[2].id, first);
+    assert_eq!(list[1].label, "Alpha copy");
+    assert_eq!(list[1].command, "sh");
+    assert_eq!(list[1].args, vec!["-c", "printf alpha"]);
+
+    let long_label = "L".repeat(48);
+    fixture
+        .store
+        .upsert(echo_macro("long", &long_label, "l"))
+        .expect("48 character label allowed");
+    let copy = fixture
+        .store
+        .duplicate("long")
+        .expect("copy of a long label");
+    let copied = fixture
+        .store
+        .list()
+        .into_iter()
+        .find(|d| d.id == copy)
+        .expect("copy listed");
+    assert!(copied.label.ends_with(" copy"));
+    assert!(copied.label.chars().count() <= 48);
+
+    assert_eq!(
+        fixture.store.duplicate("missing"),
+        Err(MacroError::NotFound("missing".into()))
+    );
+}
+
+#[test]
+fn new_id_is_a_valid_lowercase_id_and_differs_per_call() {
+    let valid = |id: &str| {
+        !id.is_empty()
+            && id.len() <= 64
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    };
+    let a = MacroStore::new_id("Open Docs!");
+    let b = MacroStore::new_id("Open Docs!");
+    assert!(a.starts_with("open-docs-"), "{a}");
+    assert!(valid(&a), "{a}");
+    assert_ne!(a, b);
+    assert!(valid(&MacroStore::new_id("")));
+    assert!(valid(&MacroStore::new_id("Ünïcode 😀")));
+    assert!(valid(&MacroStore::new_id(&"x".repeat(300))));
+}
+
+#[tokio::test]
+async fn watchers_receive_the_new_catalog_and_keep_runs() {
+    let fixture = fixture(STARTER_PAIR);
+    let mut rx = fixture.service.subscribe();
+    let ack = fixture.service.run("alpha", false).expect("run accepted");
+    wait_terminal(&mut rx, &ack.run_id).await;
+
+    fixture
+        .store
+        .upsert(echo_macro("gamma", "Gamma", "g"))
+        .expect("save");
+    assert!(rx.has_changed().expect("channel open"));
+    let seen = rx.borrow_and_update().clone();
+    assert!(seen.macros.iter().any(|m| m.id == "gamma"));
+    assert_eq!(seen.runs.len(), 1, "recent runs are kept");
+    assert_eq!(seen.runs[0].run_id, ack.run_id);
+}
+
+#[tokio::test]
+async fn freshly_added_macro_runs() {
+    let fixture = fixture(STARTER_PAIR);
+    fixture
+        .store
+        .upsert(echo_macro("fresh", "Fresh", "fresh-output"))
+        .expect("save");
+    let mut rx = fixture.service.subscribe();
+    let ack = fixture.service.run("fresh", false).expect("run accepted");
+    let run = wait_terminal(&mut rx, &ack.run_id).await;
+    assert_eq!(run.state, MacroRunState::Succeeded as i32);
+    assert!(
+        run.output_tail.contains("fresh-output"),
+        "{}",
+        run.output_tail
+    );
+}
+
+#[tokio::test]
+async fn removed_macro_keeps_running_to_its_end() {
+    let fixture = fixture(STARTER_PAIR);
+    fixture
+        .store
+        .upsert(definition(
+            "id = \"slow\"\nlabel = \"Slow\"\ncommand = \"sh\"\nargs = [\"-c\", \"sleep 0.3; printf done\"]",
+        ))
+        .expect("save");
+    let mut rx = fixture.service.subscribe();
+    let ack = fixture.service.run("slow", false).expect("run accepted");
+    fixture.store.remove("slow").expect("remove while running");
+    assert!(fixture.service.run("slow", false).is_err());
+
+    let run = wait_terminal(&mut rx, &ack.run_id).await;
+    assert_eq!(run.state, MacroRunState::Succeeded as i32);
+    assert!(run.output_tail.contains("done"), "{}", run.output_tail);
+}
+
+#[test]
+fn catalog_metadata_never_carries_command_data() {
+    let fixture = fixture(STARTER_PAIR);
+    fixture
+        .store
+        .upsert(definition(
+            "id = \"secret\"\nlabel = \"Secret\"\ncommand = \"sh\"\nargs = [\"-c\", \"echo ARG-SECRET\"]\ncwd = \"/CWD-SECRET\"\nenv = { TOKEN = \"ENV-SECRET\" }",
+        ))
+        .expect("save");
+    let catalog = format!("{:?}", fixture.service.catalog().macros);
+    assert!(catalog.contains("Secret"));
+    for secret in [
+        "ARG-SECRET",
+        "CWD-SECRET",
+        "ENV-SECRET",
+        "echo",
+        "query-secret",
+    ] {
+        assert!(!catalog.contains(secret), "leaked {secret}");
+    }
+}
+
+#[test]
+fn reload_publishes_hand_edits_and_refuses_broken_ones() {
+    let fixture = fixture(STARTER_PAIR);
+    std::fs::write(
+        &fixture.path,
+        "[[macros]]\nid = \"hand\"\nlabel = \"Hand edit\"\ncommand = \"sh\"\nargs = [\"-c\", \"true\"]\n",
+    )
+    .expect("hand edit");
+    fixture.store.reload_from_file().expect("reload");
+    assert_eq!(ids(&fixture.store.list()), vec!["hand"]);
+
+    std::fs::write(&fixture.path, "[[macros]\nbroken").expect("broken edit");
+    assert!(matches!(
+        fixture.store.reload_from_file(),
+        Err(MacroError::InvalidConfig(_))
+    ));
+    assert_eq!(ids(&fixture.store.list()), vec!["hand"]);
+}

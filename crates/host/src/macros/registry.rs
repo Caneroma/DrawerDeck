@@ -6,12 +6,13 @@ use serde::{Deserialize, Serialize};
 use toml::{Table, Value};
 
 use super::MacroError;
+use super::writer::write_definitions;
 use crate::input::validate_key;
 
-const DEFAULT_COLOR: &str = "#5EEAD4";
-const DEFAULT_TIMEOUT_SECS: u64 = 30;
+pub(super) const DEFAULT_COLOR: &str = "#5EEAD4";
+pub(super) const DEFAULT_TIMEOUT_SECS: u64 = 30;
 const MAX_ID_LEN: usize = 64;
-const MAX_LABEL_CHARS: usize = 48;
+pub(super) const MAX_LABEL_CHARS: usize = 48;
 const MAX_TIMEOUT_SECS: u64 = 3600;
 const MAX_HOTKEY_ENTRIES: usize = 5;
 const MAX_URL_BYTES: usize = 2048;
@@ -147,16 +148,23 @@ impl MacroRegistry {
             MacroError::InvalidConfig("'macros' must be an array of tables".to_string())
         })?;
 
-        let mut macros = Vec::with_capacity(entries.len());
+        let mut definitions = Vec::with_capacity(entries.len());
         for (index, entry) in entries.iter().enumerate() {
             let table = entry.as_table().ok_or_else(|| {
                 MacroError::InvalidConfig(format!("macro[{index}]: expected a table"))
             })?;
-            let validated = validate_definition(index, parse_definition(index, table)?)?;
-            if macros
-                .iter()
-                .any(|existing: &MacroDefinition| existing.id == validated.id)
-            {
+            definitions.push(parse_definition(index, table)?);
+        }
+        Self::from_definitions(definitions)
+    }
+
+    /// Validates every definition with the same rules as `from_toml`, including
+    /// unique ids. Labels are trimmed. Nothing is kept when one definition fails.
+    pub fn from_definitions(definitions: Vec<MacroDefinition>) -> Result<Self, MacroError> {
+        let mut macros: Vec<MacroDefinition> = Vec::with_capacity(definitions.len());
+        for (index, definition) in definitions.into_iter().enumerate() {
+            let validated = validate_definition(index, definition)?;
+            if macros.iter().any(|existing| existing.id == validated.id) {
                 return Err(MacroError::InvalidConfig(format!(
                     "macro[{index}] (id '{}'): duplicate macro id",
                     validated.id
@@ -165,6 +173,13 @@ impl MacroRegistry {
             macros.push(validated);
         }
         Ok(Self { macros })
+    }
+
+    /// The file text for this registry: a header comment, then one `[[macros]]`
+    /// table per definition. Fields at their default value are left out, and the
+    /// text parses back to the same registry with `from_toml`.
+    pub fn to_toml(&self) -> String {
+        write_definitions(&self.macros)
     }
 
     pub fn load(path: &Path) -> Result<Self, MacroError> {
@@ -409,6 +424,17 @@ fn validate_definition(
         return Err(invalid(index, raw_id, "color must match #RRGGBB"));
     }
 
+    if let Some(field) = field_for_other_kind(&definition) {
+        return Err(invalid(
+            index,
+            raw_id,
+            &format!(
+                "field '{field}' is not valid for kind '{}'",
+                definition.kind.as_str()
+            ),
+        ));
+    }
+
     if definition.timeout_secs == 0 || definition.timeout_secs > MAX_TIMEOUT_SECS {
         return Err(invalid(
             index,
@@ -436,6 +462,22 @@ fn validate_definition(
     }
 
     Ok(definition)
+}
+
+/// A field that is set on a definition but belongs to another kind.
+fn field_for_other_kind(definition: &MacroDefinition) -> Option<&'static str> {
+    kind_forbidden_fields(definition.kind)
+        .iter()
+        .copied()
+        .find(|field| match *field {
+            "command" => !definition.command.is_empty(),
+            "args" => !definition.args.is_empty(),
+            "cwd" => definition.cwd.is_some(),
+            "env" => !definition.env.is_empty(),
+            "keys" => !definition.keys.is_empty(),
+            "url" => !definition.url.is_empty(),
+            _ => false,
+        })
 }
 
 fn validate_hotkey(keys: &[String]) -> Result<(), String> {
