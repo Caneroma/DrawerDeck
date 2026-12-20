@@ -2,7 +2,8 @@
 //! host identity; the window writes it and the host reads it on the next start.
 
 pub const LABEL: &str = "PC name";
-pub const HELP: &str = "Phones see this name. It applies the next time the app starts.";
+pub const HELP: &str =
+    "The name phones and browsers show for this PC. Takes effect the next time Open Deck starts.";
 pub const SAVED: &str = "Saved. Phones see the new name after Open Deck restarts.";
 /// Matches the longest host name the identity accepts.
 pub const NAME_CHAR_LIMIT: usize = 40;
@@ -40,7 +41,7 @@ mod tests {
     fn help_text_is_the_plain_sentence_from_the_brief() {
         assert_eq!(
             HELP,
-            "Phones see this name. It applies the next time the app starts."
+            "The name phones and browsers show for this PC. Takes effect the next time Open Deck starts."
         );
     }
 }

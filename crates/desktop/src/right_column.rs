@@ -18,20 +18,29 @@ use crate::widgets::{
     status_dot, step_row, well_text,
 };
 
-/// Height of the Pair a phone card that is not the QR: padding, title, the
-/// subtitle and the Wi-Fi line.
+/// Height of the Pair a phone card above the QR: padding, title and the Wi-Fi line.
 const PAIRING_CHROME_HEIGHT: f32 = 80.0;
-/// Room under the QR for the steps, the Copy buttons, the browser toggle and the note.
-const STEPS_AREA_HEIGHT: f32 = 280.0;
+/// Room under the QR for the Copy buttons and the browser toggle, so both stay
+/// on screen in a short window. The steps and the note may scroll.
+const BUTTONS_AREA_HEIGHT: f32 = 120.0;
 /// How long the inline "Copied" stays on a Copy button.
 pub const COPIED_DURATION: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// Where the pairing card is drawn. `Wide` carries the visible height of the
-/// right column so the QR can be sized to leave room for the steps.
+/// Where the pairing card is drawn. Both carry the visible height of the
+/// scroll area so the QR shrinks in short windows (never below `QR_MIN_SIDE`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PairingLayout {
-    Stacked,
+    Stacked { viewport_height: f32 },
     Wide { viewport_height: f32 },
+}
+
+impl PairingLayout {
+    fn viewport_height(self) -> f32 {
+        match self {
+            PairingLayout::Stacked { viewport_height }
+            | PairingLayout::Wide { viewport_height } => viewport_height,
+        }
+    }
 }
 
 /// Which pairing code the QR shows.
@@ -122,14 +131,9 @@ pub fn pairing_card(
             return;
         };
         let width = ui.available_width();
-        let budget = match layout {
-            PairingLayout::Stacked => None,
-            PairingLayout::Wide { viewport_height } => {
-                Some(viewport_height - PAIRING_CHROME_HEIGHT - STEPS_AREA_HEIGHT)
-            }
-        };
+        let budget = layout.viewport_height() - PAIRING_CHROME_HEIGHT - BUTTONS_AREA_HEIGHT;
         match matrix {
-            Ok(matrix) => draw_qr(ui, matrix, qr_side(width, budget), width),
+            Ok(matrix) => draw_qr(ui, matrix, qr_side(width, Some(budget)), width),
             Err(error) => {
                 well_text(
                     ui,
@@ -144,27 +148,10 @@ pub fn pairing_card(
     action
 }
 
-/// The three steps for the code on screen, the Copy buttons, the browser toggle
-/// and the refresh note.
+/// The Copy buttons and the browser toggle sit right under the QR, so they stay
+/// on screen in short windows. The three steps and the refresh note follow.
 fn steps_and_buttons(ui: &mut egui::Ui, view: &PairingView<'_>) -> Option<PairingAction> {
     let mut action = None;
-    let (first, second, third) = match view.mode {
-        QrMode::Phone => (
-            "Open Deck on your phone and tap Scan QR on PC.",
-            "Scan this code with the phone.",
-            "Approve the pairing request that appears in this window.",
-        ),
-        QrMode::Browser => (
-            "Point the camera on your phone at this code.",
-            "Open the link it shows in the browser.",
-            "Approve the browser request that appears in this window.",
-        ),
-    };
-    step_row(ui, 1, first);
-    step_row(ui, 2, second);
-    step_row(ui, 3, third);
-
-    ui.add_space(12.0);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
         let phone_copied = view.copied == Some(LinkCopy::Phone);
@@ -190,7 +177,7 @@ fn steps_and_buttons(ui: &mut egui::Ui, view: &PairingView<'_>) -> Option<Pairin
     });
 
     if view.browser_ready {
-        ui.add_space(8.0);
+        ui.add_space(4.0);
         let label = match view.mode {
             QrMode::Phone => "Pair a browser instead",
             QrMode::Browser => "Pair the Open Deck app instead",
@@ -206,6 +193,23 @@ fn steps_and_buttons(ui: &mut egui::Ui, view: &PairingView<'_>) -> Option<Pairin
         };
         muted_wrapped(ui, showing);
     }
+
+    ui.add_space(12.0);
+    let (first, second, third) = match view.mode {
+        QrMode::Phone => (
+            "Open Deck on your phone and tap Scan QR on PC.",
+            "Scan this code with the phone.",
+            "Approve the pairing request that appears in this window.",
+        ),
+        QrMode::Browser => (
+            "Point the camera on your phone at this code.",
+            "Open the link it shows in the browser.",
+            "Approve the browser request that appears in this window.",
+        ),
+    };
+    step_row(ui, 1, first);
+    step_row(ui, 2, second);
+    step_row(ui, 3, third);
 
     ui.add_space(6.0);
     let ttl = view.info.ttl_secs;
@@ -264,6 +268,9 @@ fn approval_card(
                     .wrap(),
                 );
             });
+            if let Some(replaces) = &approval.replaces {
+                ui.add(egui::Label::new(RichText::new(replaces).size(13.5).color(body())).wrap());
+            }
             detail_row(ui, "Address", |ui| {
                 ui.add(
                     egui::Label::new(
@@ -285,10 +292,6 @@ fn approval_card(
                     });
                 }
             });
-            if let Some(replaces) = &approval.replaces {
-                ui.add_space(8.0);
-                ui.add(egui::Label::new(RichText::new(replaces).size(13.5).color(body())).wrap());
-            }
 
             ui.add_space(12.0);
             egui::Frame::NONE

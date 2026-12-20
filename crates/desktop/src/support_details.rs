@@ -64,6 +64,16 @@ impl Details {
     }
 }
 
+/// A fixed-width cell whose content sits at the left edge. `add_sized` would
+/// centre a label inside its box, which is what made the rows look off.
+fn left_cell(ui: &mut egui::Ui, width: f32, add: impl FnOnce(&mut egui::Ui)) {
+    ui.allocate_ui_with_layout(
+        vec2(width, LINE_HEIGHT),
+        egui::Layout::left_to_right(egui::Align::Center),
+        add,
+    );
+}
+
 /// Draws the collapsed block. `copied` is the row whose Copy button was just
 /// pressed, if its feedback is still showing. Returns the row asked to copy.
 pub fn show(ui: &mut egui::Ui, details: &Details, copied: Option<usize>) -> Option<usize> {
@@ -76,16 +86,14 @@ pub fn show(ui: &mut egui::Ui, details: &Details, copied: Option<usize>) -> Opti
             for (index, row) in details.rows().iter().enumerate() {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = ROW_GAP;
-                    ui.add_sized(
-                        [LABEL_WIDTH, LINE_HEIGHT],
-                        egui::Label::new(RichText::new(row.label).size(13.0).color(muted())),
-                    );
+                    left_cell(ui, LABEL_WIDTH, |ui| {
+                        ui.label(RichText::new(row.label).size(13.0).color(muted()));
+                    });
                     let value_width = (ui.available_width() - COPY_WIDTH - ROW_GAP).max(80.0);
-                    ui.add_sized(
-                        [value_width, LINE_HEIGHT],
-                        egui::Label::new(mono(&row.value, 12.5, body())).truncate(),
-                    )
-                    .on_hover_text(&row.value);
+                    left_cell(ui, value_width, |ui| {
+                        ui.add(egui::Label::new(mono(&row.value, 12.5, body())).truncate())
+                            .on_hover_text(&row.value);
+                    });
                     let label = if copied == Some(index) {
                         "Copied"
                     } else {

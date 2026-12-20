@@ -321,7 +321,7 @@ fn initial_badge(ui: &mut egui::Ui, initial: char) {
     );
 }
 
-/// The status under a phone's name: a dot and "online now", or "last seen ...".
+/// The status under a phone's name: a dot and "seen just now", or "last seen ...".
 fn status_line(ui: &mut egui::Ui, status: &SeenStatus) {
     let Some(text) = device_model::status_line(status) else {
         return;

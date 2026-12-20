@@ -64,14 +64,23 @@ impl DeckApp {
         if wide {
             self.wide_columns(ui, ctx, info);
         } else {
-            scroll_column(ui, max_width, |ui| self.section_body(ui, ctx, info));
+            let viewport_height = ui.available_height();
+            scroll_column(ui, max_width, |ui| {
+                self.section_body(ui, ctx, info, viewport_height)
+            });
         }
     }
 
     /// One column of a section: a pending pairing request, then the section.
     /// Connect: Checks banner, pairing and paired devices. Macros: the list.
     /// Pages: the page card. Settings: the settings card.
-    fn section_body(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, info: &HostInfo) {
+    fn section_body(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        info: &HostInfo,
+        viewport_height: f32,
+    ) {
         // A pairing request waits here whatever section is open, so it is never hidden.
         self.approval_slot(ui);
         match self.section {
@@ -79,7 +88,8 @@ impl DeckApp {
                 self.checks
                     .show(ui, info.bind_is_loopback, network_problem_shown(info));
                 let view = self.pairing_view(info);
-                let action = right_column::pairing_card(ui, view, PairingLayout::Stacked);
+                let layout = PairingLayout::Stacked { viewport_height };
+                let action = right_column::pairing_card(ui, view, layout);
                 if let Some(action) = action {
                     self.pairing_action(ctx, action);
                 }

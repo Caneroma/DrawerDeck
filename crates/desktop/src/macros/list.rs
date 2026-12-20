@@ -12,7 +12,7 @@ use super::presets::{PRESETS, Preset};
 use super::script_presets::ScriptPreset;
 use crate::palettes::mix;
 use crate::theme::{self, danger, highest, line, muted, raised};
-use crate::widgets::{Tone, card, micro_label, mono, pill_button, section_title};
+use crate::widgets::{Tone, card, mono, pill_button, section_title};
 use deck_host::macros::{MacroDefinition, MacroKind};
 
 const ROW_HEIGHT: f32 = 60.0;
@@ -77,7 +77,11 @@ pub fn show(ui: &mut egui::Ui, inputs: &ListInputs<'_>) -> Option<ListAction> {
         ui.horizontal(|ui| {
             section_title(ui, "Buttons");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                micro_label(ui, &inputs.macros.len().to_string(), muted());
+                ui.label(
+                    RichText::new(button_count(inputs.macros.len()))
+                        .size(13.0)
+                        .color(muted()),
+                );
             });
         });
         ui.add_space(12.0);
@@ -172,6 +176,15 @@ fn kind_word(action: super::presets::PresetAction) -> &'static str {
 }
 
 /// One clickable preset row for the empty state.
+/// "No buttons", "1 button" or "3 buttons" for the header of the list.
+pub fn button_count(count: usize) -> String {
+    match count {
+        0 => "0 buttons".to_string(),
+        1 => "1 button".to_string(),
+        n => format!("{n} buttons"),
+    }
+}
+
 fn preset_row(ui: &mut egui::Ui, icon: &str, title: &str, kind: &str) -> bool {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::hover());
     let background = ui.painter().add(Shape::Noop);
@@ -210,6 +223,9 @@ fn preset_row(ui: &mut egui::Ui, icon: &str, title: &str, kind: &str) -> bool {
             StrokeKind::Inside,
         ),
     );
+    if response.has_focus() {
+        crate::widgets::focus_ring(ui.painter(), rect, 12);
+    }
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
@@ -333,6 +349,9 @@ fn row(ui: &mut egui::Ui, definition: &MacroDefinition, state: RowState) -> Opti
             StrokeKind::Inside,
         ),
     );
+    if body.has_focus() {
+        crate::widgets::focus_ring(ui.painter(), rect, 12);
+    }
     action
 }
 
@@ -467,12 +486,22 @@ pub(crate) fn icon_button(
             }
         }
     }
+    if response.has_focus() {
+        crate::widgets::focus_ring(ui.painter(), rect, 8);
+    }
     response.on_hover_text(hover)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_list_header_counts_buttons_in_words() {
+        assert_eq!(button_count(0), "0 buttons");
+        assert_eq!(button_count(1), "1 button");
+        assert_eq!(button_count(7), "7 buttons");
+    }
     use deck_host::macros::registry::MacroDefinition as Definition;
 
     fn definition(id: &str, group: &str) -> Definition {

@@ -23,7 +23,7 @@ pub const PAGE_INFO: [PageInfo; 6] = [
     PageInfo {
         id: "usage",
         title: "Usage",
-        description: "Usage windows for your AI providers",
+        description: "Your AI usage limits and how much of each is left",
     },
     PageInfo {
         id: "system",

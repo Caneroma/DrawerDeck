@@ -60,7 +60,7 @@ pub fn script_fields(
     ui.add_space(8.0);
     ui.label(
         RichText::new(
-            "Runs on this PC only. The script stays in macros.toml and is never sent to phones.",
+            "Runs on this PC only. The script is saved on this PC and is never sent to phones.",
         )
         .size(12.5)
         .color(theme::text()),

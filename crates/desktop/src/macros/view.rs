@@ -141,7 +141,7 @@ impl MacrosView {
                 ui.add(
                     egui::Label::new(
                         egui::RichText::new(
-                            "Choose a button on the left to change it, or add one. Changes are saved to macros.toml on this PC and reach every connected phone at once.",
+                            "Choose a button on the left to change it, or add one. Changes are saved on this PC and reach every connected phone at once.",
                         )
                         .size(14.0)
                         .color(muted()),

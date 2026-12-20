@@ -27,8 +27,7 @@ use crate::widgets::{Tone, card, pill_button};
 pub const KEEP_RUNNING_LABEL: &str = "Keep running when I close the window";
 pub const START_AT_LOGIN_LABEL: &str = "Start Open Deck when I sign in";
 pub const BROWSERS_LABEL: &str = "Allow browsers to connect";
-pub const BROWSERS_DETAIL: &str =
-    "Lets a browser on another device open Open Deck. Applies the next time Open Deck starts.";
+pub const BROWSERS_DETAIL: &str = "Lets a phone or another computer open Open Deck in its web browser. Takes effect the next time Open Deck starts.";
 pub const DEV_NOTE: &str = "Development mode: simulated usage, sensors and input.";
 /// How long "Copied" stays on a Copy button in the support details.
 const COPIED_FEEDBACK: Duration = Duration::from_millis(1500);
@@ -366,7 +365,7 @@ mod tests {
         assert_eq!(KEEP_RUNNING_LABEL, "Keep running when I close the window");
         assert_eq!(START_AT_LOGIN_LABEL, "Start Open Deck when I sign in");
         assert_eq!(BROWSERS_LABEL, "Allow browsers to connect");
-        assert!(BROWSERS_DETAIL.ends_with("Applies the next time Open Deck starts."));
+        assert!(BROWSERS_DETAIL.ends_with("Takes effect the next time Open Deck starts."));
     }
 
     #[test]

@@ -85,7 +85,7 @@ pub fn seen_status(now_ms: u64, last_seen_ms: Option<u64>) -> SeenStatus {
 /// The second line of a device row. `None` for an unknown sighting.
 pub fn status_line(status: &SeenStatus) -> Option<String> {
     match status {
-        SeenStatus::Online => Some("online now".to_string()),
+        SeenStatus::Online => Some("seen just now".to_string()),
         SeenStatus::Ago(text) => Some(format!("last seen {text}")),
         SeenStatus::Unknown => None,
     }
@@ -220,7 +220,7 @@ mod tests {
         );
         assert_eq!(
             status_line(&SeenStatus::Online).as_deref(),
-            Some("online now")
+            Some("seen just now")
         );
     }
 

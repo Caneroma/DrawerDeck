@@ -52,16 +52,6 @@ pub fn page_header(ui: &mut egui::Ui, title: &str, sentence: &str) {
     ui.add(egui::Label::new(RichText::new(sentence).size(14.0).color(muted())).wrap());
 }
 
-/// Small label in the monospace face, for metadata and tags. in the monospace face, for metadata and tags.
-pub fn micro_label(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Response {
-    ui.label(
-        RichText::new(text)
-            .font(FontId::new(11.0, FontFamily::Monospace))
-            .color(color)
-            .extra_letter_spacing(1.0),
-    )
-}
-
 /// A count shown as plain muted figures beside a heading. Not a pill.
 pub fn count_badge(ui: &mut egui::Ui, count: usize) {
     ui.label(
@@ -266,14 +256,20 @@ pub fn pill_button(ui: &mut egui::Ui, label: &str, tone: Tone, size: Vec2) -> eg
         label_color,
     );
     if enabled && response.has_focus() {
-        painter.rect_stroke(
-            rect.expand(3.0),
-            CornerRadius::same(BUTTON_RADIUS + 3),
-            Stroke::new(1.5, theme::text()),
-            StrokeKind::Outside,
-        );
+        focus_ring(painter, rect, BUTTON_RADIUS + 3);
     }
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The cream outline that shows which control keyboard focus is on, drawn just
+/// outside the control's rectangle with the control's corner radius (plus gap).
+pub fn focus_ring(painter: &egui::Painter, rect: Rect, radius: u8) {
+    painter.rect_stroke(
+        rect.expand(2.0),
+        CornerRadius::same(radius),
+        Stroke::new(1.5, theme::text()),
+        StrokeKind::Outside,
+    );
 }
 
 /// Fill, label colour and optional edge for a tone in its current state.
