@@ -1,0 +1,15 @@
+# Keeps action, Cargo and Gradle dependencies current. Dependabot also proposes full-SHA pins for actions.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: gradle
+    directory: /android
+    schedule:
+      interval: weekly
