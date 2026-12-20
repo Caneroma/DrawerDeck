@@ -59,6 +59,7 @@ fn input_event_with_text_input_roundtrip() {
 #[test]
 fn event_with_macro_list_roundtrip() {
     let macro_item = Macro {
+        icon_hash: String::new(),
         id: "macro-1".into(),
         label: "Lock screen".into(),
         description: "Lock the workstation".into(),
@@ -354,6 +355,50 @@ fn get_media_artwork_request_and_response_roundtrip() {
         }
         other => panic!("unexpected response result: {other:?}"),
     }
+}
+
+#[test]
+fn get_macro_icon_request_and_response_roundtrip() {
+    let request = Request {
+        id: 9,
+        body: Some(request::Body::GetMacroIcon(GetMacroIconRequest {
+            macro_id: "open-docs".into(),
+        })),
+    };
+    let decoded = Request::decode(request.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(decoded, request);
+
+    let response = Response {
+        id: 9,
+        ok: true,
+        error: None,
+        result: Some(response::Result::MacroIcon(MacroIcon {
+            mime_type: "image/png".into(),
+            data: vec![0x89, 0x50, 0x4e, 0x47],
+        })),
+    };
+    let decoded = Response::decode(response.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(decoded, response);
+    match decoded.result {
+        Some(response::Result::MacroIcon(icon)) => {
+            assert_eq!(icon.mime_type, "image/png");
+            assert_eq!(icon.data.len(), 4);
+        }
+        other => panic!("unexpected response result: {other:?}"),
+    }
+}
+
+#[test]
+fn macro_metadata_carries_icon_hash_field_eight() {
+    let item = Macro {
+        id: "open-docs".into(),
+        icon_hash: "0123456789abcdef".into(),
+        ..Macro::default()
+    };
+    let bytes = item.encode_to_vec();
+    // Field 8, wire type 2 (length delimited): tag 0x42.
+    assert!(bytes.windows(2).any(|pair| pair == [0x42, 16]));
+    assert_eq!(Macro::decode(bytes.as_slice()).unwrap(), item);
 }
 
 #[test]

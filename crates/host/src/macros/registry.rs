@@ -125,6 +125,7 @@ impl MacroDefinition {
             icon: self.icon.clone(),
             color: self.color.clone(),
             confirm: self.confirm,
+            icon_hash: String::new(),
         }
     }
 }

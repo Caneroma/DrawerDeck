@@ -183,6 +183,7 @@ are protocol violations and close the connection.
 | `RunMacro { macro_id, confirm_acknowledged }` | `MACROS_RUN` | `MacroRunAck { run_id }` once accepted | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Macro not found"); `CONFIRM_REQUIRED` (false, "Macro requires confirmation"); `BUSY` (true, "Macro is busy") for same-macro or concurrency limit; `INTERNAL` |
 | `MediaControl { action, ... }` | `INPUT_CONTROL` | `Ack` after the backend call | `PERMISSION_DENIED`; `INVALID_ARGUMENT` (false, "Invalid media control.") for an unspecified action, a missing repeat mode or player id, or a non-finite volume; `INVALID_ARGUMENT` (false, "This media action is not supported on this PC.") when the backend cannot do the action; `NOT_FOUND` (false, "Media player not found.") for an unknown player id; `RATE_LIMITED` (true, "Too many media controls. Slow down.") above 20 controls per second on one connection; `INTERNAL` (true, "Media is not available right now.") |
 | `GetMediaArtwork { artwork_id }` | `SYSTEM_READ` | `MediaArtwork { artwork_id, mime_type, data }` | `PERMISSION_DENIED`; `INVALID_ARGUMENT` (false, "Invalid artwork id") for an empty id; `NOT_FOUND` (false, "Artwork not found.") for an unknown id; `INTERNAL` (true, "Artwork is not available right now.") |
+| `GetMacroIcon { macro_id }` | `MACROS_READ` | `MacroIcon { mime_type, data }` | `PERMISSION_DENIED`; `INVALID_ARGUMENT` (false, "Invalid macro id") for an empty id; `NOT_FOUND` (false, "Icon not found.") for an unknown macro or one with no site icon; `INTERNAL` (true, "Icon is not available right now.") |
 | `Ping { client_time_ms }` | any non-unspecified granted scope | `Pong { client_time_ms, server_time_ms }` | `PERMISSION_DENIED` |
 
 Details:
@@ -307,7 +308,8 @@ Details:
 #### Macro stream (`STREAM_MACROS`)
 
 - `MacroList { macros[], runs[] }`. `Macro { id, label, description, group, icon, color,
-  confirm }` never includes command, args, cwd, or env. `icon` is a short symbol of at most 4
+  confirm, icon_hash }` never includes command, args, cwd, or env. `icon_hash` is empty when the
+  macro has no site icon; otherwise it is the id to pass to `GetMacroIcon` (see the icon flow below). `icon` is a short symbol of at most 4
   characters (an emoji or a short symbol); the host rejects a longer icon when it loads or saves
   `macros.toml`. `MacroRun { run_id, macro_id,
   macro_label, state (RUNNING, SUCCEEDED, FAILED, TIMED_OUT), optional exit_code,
@@ -412,11 +414,18 @@ host refuses artwork over 1 MiB (1,048,576 bytes) and keeps the 8 most recently 
 its own cache. A phone must accept a binary frame of about 1 MiB plus protobuf overhead on
 this path. The stream itself stays small.
 
-Scope mapping: stream and artwork need `SYSTEM_READ`; every control needs `INPUT_CONTROL`.
+Site icon flow: when `Macro.icon_hash` is not empty, the phone sends
+`GetMacroIcon { macro_id }` and should cache the result by macro id and `icon_hash`. The host
+returns `MacroIcon { mime_type, data }`, where `mime_type` is one of `image/png`, `image/jpeg`,
+`image/gif`, `image/webp`, or `image/x-icon`, sniffed from the bytes. The host refuses icons over
+64 KiB (65,536 bytes). A phone should treat a missing icon as a normal result and show the
+macro's text icon instead.
+
+Scope mapping: stream and artwork need `SYSTEM_READ`; site icons need `MACROS_READ`; every control needs `INPUT_CONTROL`.
 No new scope was added. Phones paired before this change keep their scopes.
 
 Backward compatibility within version 1: `STREAM_MEDIA`, the `MediaSnapshot` event, the two
-request bodies, the artwork response, and the new enums and fields are additions only.
+request bodies, the artwork response, `Macro.icon_hash`, `GetMacroIcon` and `MacroIcon`, and the new enums and fields are additions only.
 `STREAM_CONFIG`, the `HostConfig` event and the `PageConfig` and `HostConfig` messages follow the same
 rule. No field number or enum value was reused or renumbered. A phone that does not know these
 messages ignores them. An older host answers a `Watch` for `STREAM_MEDIA` with

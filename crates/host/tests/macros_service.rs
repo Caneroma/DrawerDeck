@@ -999,6 +999,7 @@ url = "{secret_url}"
             icon: ">>".to_string(),
             color: "#DAFA9C".to_string(),
             confirm: true,
+            icon_hash: String::new(),
         }
     );
     assert_eq!(metadata[1].id, "link");

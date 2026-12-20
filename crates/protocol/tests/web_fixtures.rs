@@ -316,6 +316,15 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
                 }),
             ),
         ),
+        (
+            "request-macro-icon",
+            request(
+                12,
+                request::Body::GetMacroIcon(GetMacroIconRequest {
+                    macro_id: "open-docs".into(),
+                }),
+            ),
+        ),
         ("response-ack", response(1, response::Result::Ack(Ack {}))),
         (
             "response-pong-large",
@@ -343,7 +352,17 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
                 response::Result::MediaArtwork(MediaArtwork {
                     artwork_id: "0123456789abcdef".into(),
                     mime_type: "image/png".into(),
-                    data: png,
+                    data: png.clone(),
+                }),
+            ),
+        ),
+        (
+            "response-macro-icon",
+            response(
+                12,
+                response::Result::MacroIcon(MacroIcon {
+                    mime_type: "image/png".into(),
+                    data: png.clone(),
                 }),
             ),
         ),
@@ -440,6 +459,7 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
                         icon: "D".into(),
                         color: "#5EEAD4".into(),
                         confirm: false,
+                        icon_hash: "0123456789abcdef".into(),
                     },
                     Macro {
                         id: "restart".into(),
@@ -449,6 +469,7 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
                         icon: "R".into(),
                         color: "#F87171".into(),
                         confirm: true,
+                        icon_hash: String::new(),
                     },
                 ],
                 runs: vec![MacroRun {

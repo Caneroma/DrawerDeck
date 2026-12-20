@@ -79,6 +79,7 @@ message Request {
     PingRequest ping = 14;
     MediaControlRequest media_control = 15;
     GetMediaArtworkRequest get_media_artwork = 16;
+    GetMacroIconRequest get_macro_icon = 17;
   }
 }
 
@@ -121,6 +122,7 @@ message Response {
     Pong pong = 11;
     MacroRunAck run_ack = 12;
     MediaArtwork media_artwork = 13;
+    MacroIcon macro_icon = 14;
   }
 }
 
@@ -260,6 +262,8 @@ message Macro {
   string icon = 5;
   string color = 6;
   bool confirm = 7;
+  // Id of the site icon (16 hex characters) or empty. Fetch the bytes with GetMacroIcon.
+  string icon_hash = 8;
 }
 
 message MacroRun {
@@ -412,6 +416,16 @@ message MediaArtwork {
   string artwork_id = 1;
   string mime_type = 2;
   bytes data = 3;
+}
+
+message GetMacroIconRequest {
+  string macro_id = 1;
+}
+
+// A site icon for a macro. mime_type is one of image/png, image/jpeg, image/gif, image/webp or image/x-icon.
+message MacroIcon {
+  string mime_type = 1;
+  bytes data = 2;
 }
 
 // One page of the phone app. Ids are usage, system, macros, media, keyboard, touchpad.

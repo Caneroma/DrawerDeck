@@ -204,6 +204,20 @@ impl Router {
                     Err(error) => self.send_error(id, media_error_spec(&error)).await,
                 }
             }
+            request::Body::GetMacroIcon(_) => {
+                if !self.require_scope(id, Scope::MacrosRead).await? {
+                    return Ok(());
+                }
+                self.send_error(
+                    id,
+                    ErrorSpec {
+                        code: "NOT_FOUND",
+                        message: "Icon not found.",
+                        retryable: false,
+                    },
+                )
+                .await
+            }
             request::Body::GetMediaArtwork(artwork) => {
                 if !self.require_scope(id, Scope::SystemRead).await? {
                     return Ok(());

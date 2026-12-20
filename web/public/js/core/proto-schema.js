@@ -177,8 +177,9 @@ export const SCHEMA = {
         { name: "ping", protoName: "ping", number: 14, kind: "message", type: "PingRequest", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
         { name: "mediaControl", protoName: "media_control", number: 15, kind: "message", type: "MediaControlRequest", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
         { name: "getMediaArtwork", protoName: "get_media_artwork", number: 16, kind: "message", type: "GetMediaArtworkRequest", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
+        { name: "getMacroIcon", protoName: "get_macro_icon", number: 17, kind: "message", type: "GetMacroIconRequest", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
       ],
-      oneofs: {"body": ["watch", "unwatch", "refreshUsage", "runMacro", "ping", "mediaControl", "getMediaArtwork"]},
+      oneofs: {"body": ["watch", "unwatch", "refreshUsage", "runMacro", "ping", "mediaControl", "getMediaArtwork", "getMacroIcon"]},
     },
     "WatchRequest": {
       fields: [
@@ -220,8 +221,9 @@ export const SCHEMA = {
         { name: "pong", protoName: "pong", number: 11, kind: "message", type: "Pong", wire: 2, repeated: false, packed: false, optional: false, oneof: "result" },
         { name: "runAck", protoName: "run_ack", number: 12, kind: "message", type: "MacroRunAck", wire: 2, repeated: false, packed: false, optional: false, oneof: "result" },
         { name: "mediaArtwork", protoName: "media_artwork", number: 13, kind: "message", type: "MediaArtwork", wire: 2, repeated: false, packed: false, optional: false, oneof: "result" },
+        { name: "macroIcon", protoName: "macro_icon", number: 14, kind: "message", type: "MacroIcon", wire: 2, repeated: false, packed: false, optional: false, oneof: "result" },
       ],
-      oneofs: {"result": ["ack", "pong", "runAck", "mediaArtwork"]},
+      oneofs: {"result": ["ack", "pong", "runAck", "mediaArtwork", "macroIcon"]},
     },
     "Ack": {
       fields: [
@@ -351,6 +353,7 @@ export const SCHEMA = {
         { name: "icon", protoName: "icon", number: 5, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
         { name: "color", protoName: "color", number: 6, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
         { name: "confirm", protoName: "confirm", number: 7, kind: "scalar", type: "bool", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "iconHash", protoName: "icon_hash", number: 8, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
       ],
       oneofs: {},
     },
@@ -471,6 +474,19 @@ export const SCHEMA = {
         { name: "artworkId", protoName: "artwork_id", number: 1, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
         { name: "mimeType", protoName: "mime_type", number: 2, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
         { name: "data", protoName: "data", number: 3, kind: "scalar", type: "bytes", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "GetMacroIconRequest": {
+      fields: [
+        { name: "macroId", protoName: "macro_id", number: 1, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "MacroIcon": {
+      fields: [
+        { name: "mimeType", protoName: "mime_type", number: 1, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "data", protoName: "data", number: 2, kind: "scalar", type: "bytes", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
       ],
       oneofs: {},
     },
