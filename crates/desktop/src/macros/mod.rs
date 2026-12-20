@@ -6,3 +6,5 @@
 pub mod hotkey;
 pub mod model;
 pub mod presets;
+pub mod script_form;
+pub mod script_presets;

@@ -92,19 +92,24 @@ pub const ICON_ROWS: [[&str; 8]; 5] = [
     ["⌘", "⌥", "⇧", "⏻", "☀", "🌙", "⚙", ">_"],
 ];
 
+/// `title`, or `title` with a number added when its id is in `existing_ids`,
+/// such as "Mute 2".
+pub(super) fn numbered_title(title: &str, existing_ids: &[String]) -> String {
+    let mut label = title.to_string();
+    let mut number = 2;
+    while existing_ids.contains(&slug(&label)) {
+        label = format!("{title} {number}");
+        number += 1;
+    }
+    label
+}
+
 impl Preset {
     /// A form for a new button made from this preset. When a button with the
     /// same id already exists, the title gets a number, such as "Mute 2".
     pub fn to_form(self, existing_ids: &[String]) -> MacroForm {
-        let mut label = self.title.to_string();
-        let mut number = 2;
-        while existing_ids.contains(&slug(&label)) {
-            label = format!("{} {number}", self.title);
-            number += 1;
-        }
-
         let mut form = MacroForm {
-            label,
+            label: numbered_title(self.title, existing_ids),
             group: self.group.to_string(),
             icon: self.icon.to_string(),
             colour: self.colour.to_string(),
