@@ -174,19 +174,24 @@ if (PHASE === 'pair') {
 
   await check('media shows simulated data and the wheel changes volume', async () => {
     await go('/#/media');
-    expect(await waitFor('!!document.querySelector(".media-volume-value")', 15000), 'no volume readout');
+    // Wait for live media data, not just the readout element: a real percentage means the
+    // page is laid out and the wheel is enabled before the drag starts.
+    expect(await waitFor('/\\d+%/.test(document.querySelector(".media-volume-value")?.textContent ?? "")', 15000), 'no volume readout');
+    await sleep(150);
     const title = await evaluate('(document.querySelector(".media-title") || {}).textContent || ""');
     expect(title.trim().length > 0, 'no simulated track title');
     const volumeBefore = await evaluate('document.querySelector(".media-volume-value").textContent');
-    const point = await centreOf('.media-wheel-slot');
+    // Read fresh coordinates from the wheel itself, after the page has settled, so the
+    // pointerdown lands on the drag surface.
+    const point = await centreOf('.wheel');
     expect(point, 'no volume wheel');
     // The wheel is a horizontal drag surface, so drag it across.
-    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', buttons: 1, clickCount: 1 });
     for (let step = 1; step <= 16; step++) {
-      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x + step * 16, y: point.y, button: 'left' });
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x + step * 16, y: point.y, button: 'left', buttons: 1 });
       await sleep(40);
     }
-    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x + 256, y: point.y, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x + 256, y: point.y, button: 'left', buttons: 0, clickCount: 1 });
     const moved = await waitFor(`document.querySelector(".media-volume-value").textContent !== ${JSON.stringify(volumeBefore)}`, 8000);
     expect(moved, `volume stayed at ${volumeBefore}`);
     return `volume ${volumeBefore} then ${await evaluate('document.querySelector(".media-volume-value").textContent')}`;
