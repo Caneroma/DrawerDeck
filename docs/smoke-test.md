@@ -252,6 +252,10 @@ The page layout has no add or remove options.
 - [ ] Hide and show a page with its switch. Hiding the last visible page is refused. Hiding the active page
       falls back to the first visible page.
 - [ ] **Reset layout** asks for confirmation and restores the default order and visibility.
+- [ ] PC-owned pages: with the phone paired and on any page, turn **Media** off in Open Deck on the PC.
+      The Media tab disappears on the phone within one second, and the phone opens the first enabled page
+      if Media was selected. Turn Media on again and the tab returns in the PC's order. The phone's
+      Settings sheet lists the PC's pages with "Pages are set in Open Deck on your PC.".
 - [ ] Rotate the device with the Settings sheet open, and background and restore the process while it is
       open: layout edits are preserved, and the sheet does not overwrite a persisted layout with defaults.
 - [ ] Kill and relaunch the app: page layout persists in DataStore while pairing persists.
