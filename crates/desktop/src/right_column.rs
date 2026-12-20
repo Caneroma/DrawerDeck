@@ -53,7 +53,16 @@ pub struct ApprovalDisplay {
 pub struct PairingView<'a> {
     pub info: &'a HostInfo,
     pub code: Option<(&'a str, &'a Result<QrMatrix, String>)>,
+    /// The browser link for the current code, when one exists.
+    pub browser_url: Option<&'a str>,
     pub copied: bool,
+}
+
+/// Which link a Copy button asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkCopy {
+    Phone,
+    Browser,
 }
 
 /// Draws the pairing request card. Returns `Some(true)` for Approve and
@@ -72,19 +81,24 @@ pub fn approval(
     decision
 }
 
-/// Draws the Pair a phone card. Returns true when Copy link was clicked.
-pub fn pairing_card(ui: &mut egui::Ui, view: PairingView<'_>, layout: PairingLayout) -> bool {
+/// Draws the Pair a phone card. Returns the link whose Copy button was clicked.
+pub fn pairing_card(
+    ui: &mut egui::Ui,
+    view: PairingView<'_>,
+    layout: PairingLayout,
+) -> Option<LinkCopy> {
     let Some((uri, matrix)) = view.code else {
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(ui, "Pair a phone");
             muted_wrapped(ui, "Generating a fresh pairing code…");
         });
-        return false;
+        return None;
     };
     let info = view.info;
     let copied = view.copied;
-    let mut copy_clicked = false;
+    let browser_url = view.browser_url;
+    let mut copy_clicked = None;
 
     card().show(ui, |ui| {
         ui.set_width(ui.available_width());
@@ -116,7 +130,14 @@ pub fn pairing_card(ui: &mut egui::Ui, view: PairingView<'_>, layout: PairingLay
             (PairingLayout::Wide { viewport_height }, Ok(matrix))
                 if qr_beside_steps(ui.available_width()) =>
             {
-                copy_clicked = qr_beside_steps_row(ui, matrix, uri, info, copied, viewport_height);
+                copy_clicked = qr_beside_steps_row(
+                    ui,
+                    matrix,
+                    (uri, browser_url),
+                    info,
+                    copied,
+                    viewport_height,
+                );
             }
             _ => {
                 match matrix {
@@ -130,7 +151,7 @@ pub fn pairing_card(ui: &mut egui::Ui, view: PairingView<'_>, layout: PairingLay
                     }
                 }
                 ui.add_space(10.0);
-                copy_clicked = steps_and_link(ui, uri, info, copied);
+                copy_clicked = steps_and_link(ui, (uri, browser_url), info, copied);
             }
         }
     });
@@ -142,21 +163,21 @@ pub fn pairing_card(ui: &mut egui::Ui, view: PairingView<'_>, layout: PairingLay
 fn qr_beside_steps_row(
     ui: &mut egui::Ui,
     matrix: &QrMatrix,
-    uri: &str,
+    links: (&str, Option<&str>),
     info: &HostInfo,
     copied: bool,
     viewport_height: f32,
-) -> bool {
+) -> Option<LinkCopy> {
     let qr_width = (ui.available_width() * SIDE_BY_SIDE_QR_SHARE).floor();
     let budget = (viewport_height - PAIRING_CHROME_HEIGHT).max(MIN_WIDE_QR_SIDE);
     let side = qr_side_for(qr_width, budget, matrix.size());
     let layout = plan_qr_within(matrix.size(), side);
-    let mut copy_clicked = false;
+    let mut copy_clicked = None;
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = SIDE_BY_SIDE_GAP;
         draw_qr(ui, matrix, &layout, qr_width);
         remaining_column(ui, |ui| {
-            copy_clicked = steps_and_link(ui, uri, info, copied);
+            copy_clicked = steps_and_link(ui, links, info, copied);
         });
     });
     copy_clicked
@@ -181,10 +202,16 @@ fn qr_stacked(ui: &mut egui::Ui, matrix: &QrMatrix, layout: PairingLayout) {
     }
 }
 
-/// Three numbered steps, the pairing link well, Copy link and the refresh note.
-/// Returns true when Copy link was clicked.
-fn steps_and_link(ui: &mut egui::Ui, uri: &str, info: &HostInfo, copied: bool) -> bool {
-    let mut copy_clicked = false;
+/// Three numbered steps, the pairing link well, the Copy buttons and the refresh
+/// note. Returns the link whose Copy button was clicked.
+fn steps_and_link(
+    ui: &mut egui::Ui,
+    links: (&str, Option<&str>),
+    info: &HostInfo,
+    copied: bool,
+) -> Option<LinkCopy> {
+    let (uri, browser_url) = links;
+    let mut copy_clicked = None;
     step_row(ui, 1, "Open Deck on your phone and tap Scan QR on PC.");
     step_row(
         ui,
@@ -203,7 +230,12 @@ fn steps_and_link(ui: &mut egui::Ui, uri: &str, info: &HostInfo, copied: bool) -
     ui.horizontal(|ui| {
         let label = if copied { "Copied" } else { "Copy link" };
         if pill_button(ui, label, Tone::Primary, vec2(136.0, 40.0)).clicked() {
-            copy_clicked = true;
+            copy_clicked = Some(LinkCopy::Phone);
+        }
+        if browser_url.is_some()
+            && pill_button(ui, "Copy browser link", Tone::Quiet, vec2(180.0, 40.0)).clicked()
+        {
+            copy_clicked = Some(LinkCopy::Browser);
         }
         if copied {
             ui.label(

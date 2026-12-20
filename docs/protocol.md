@@ -12,6 +12,7 @@ express. Wire protocol version is `1` (`Envelope.protocol_version = 1`,
   fingerprint.
 - One WebSocket endpoint at `https://<addr>/` (any address/port advertised in the pairing
   URI). Binary frames only; every binary frame is one serialized protobuf `Envelope`.
+  The same port also serves the browser client; see [Browser clients](#browser-clients).
 - The host accepts TLS within 5 seconds, completes the WebSocket HTTP upgrade within 5
   seconds, supports WebSocket frames up to 128 KiB per message/frame, and rejects text
   frames, malformed envelopes, and unexpected envelopes by closing the connection.
@@ -81,8 +82,10 @@ express. Wire protocol version is `1` (`Envelope.protocol_version = 1`,
 
 ## Signatures
 
-- Device keys are ECDSA P-256. Signatures use SHA-256 over the exact UTF-8 transcript bytes
-  and are ASN.1 DER encoded (Android `SHA256withECDSA`; Rust `p256::ecdsa` default SHA-256).
+- Device keys are ECDSA P-256. Signatures use SHA-256 over the exact UTF-8 transcript bytes.
+  They are ASN.1 DER encoded (Android `SHA256withECDSA`; Rust `p256::ecdsa` default SHA-256),
+  or the 64-byte raw `r||s` form that WebCrypto produces. The host accepts both; see
+  [Browser clients](#browser-clients).
 - Nonces are 32 bytes; in text they are 64 lower-case hex characters.
 - Device public keys are X.509 SubjectPublicKeyInfo DER; inside the pairing transcript they
   are base64url without padding (`URL_SAFE_NO_PAD`).
@@ -101,6 +104,42 @@ Authentication transcript:
 ```text
 deck-auth-v1\n<device_id>\n<server_nonce_hex>\n<client_nonce_hex>
 ```
+
+## Browser clients
+
+The host serves a web version of the phone app on its TLS port, next to the WebSocket
+endpoint. Browsers cannot pin the host certificate, so the browser warns about the
+self-signed certificate once. Pairing still needs the single-use token and an explicit
+approval on the PC.
+
+- **Static files.** A `GET` or `HEAD` request that is not a WebSocket upgrade returns an
+  embedded file of the web client, `/version.json`, or a 404 page. The query string is
+  ignored. Paths are matched exactly against the embedded table, so `..`, empty segments,
+  backslashes and percent-encoding never match. Other methods get 405 with
+  `Allow: GET, HEAD`.
+- **`/version.json`** returns `{"name":"Open Deck","version":"<host version>","protocol":1,"web":true}`.
+  It carries no host id and no host name.
+- **Headers on every static response.** `Content-Security-Policy: default-src 'self'; script-src 'self';
+  style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' wss:; base-uri 'none';
+  form-action 'none'; frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `Cross-Origin-Opener-Policy: same-origin`
+  and `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
+- **Request heads.** The host reads the request head within 5 seconds, up to 8 KiB. Larger heads get
+  431, malformed ones 400.
+- **Origin rule.** An upgrade that carries an `Origin` header comes from a browser. It is refused with
+  403 unless the header equals `https://<Host header>`. Native clients send no `Origin`, so they are
+  unaffected.
+- **`web.enabled`.** The `[web]` section of the config (default `enabled = true`). When it is off,
+  static requests get a 503 page that says browser access is off, and browser upgrades get 503 before
+  any pairing request is read. Phone apps are not affected.
+- **Approval.** A browser's pairing request reaches the operator with the client kind `Browser`. The
+  PC window says that a browser asks to pair and that browsers cannot check the PC's identity.
+- **Raw signatures.** Device signatures on `PairRequest` and `ClientAuth` may be the 64-byte raw
+  `r||s` form instead of ASN.1 DER. The rest of the rules are unchanged, including the `8..=128`
+  length check on `ClientAuth.signature` and the generic errors.
+- **Browser link.** The PC shows `https://<first advertised address>/#pair=<token>`. The browser
+  opens it and the page reads the token from the fragment, which browsers never send to the host.
+  The `deck://` link is unchanged. A pasted link works as well.
 
 ## Pairing URI and QR
 

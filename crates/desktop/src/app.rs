@@ -26,7 +26,7 @@ use crate::left_column::{self, LeftColumn};
 use crate::macros::view::MacrosView;
 use crate::pages_layout::pages_max_width;
 use crate::pages_view::PagesView;
-use crate::right_column::{self, ApprovalDisplay, PairingLayout, PairingView};
+use crate::right_column::{self, ApprovalDisplay, LinkCopy, PairingLayout, PairingView};
 use crate::sections::{self, Section};
 use crate::settings;
 use crate::settings_card::SettingsCard;
@@ -53,6 +53,9 @@ const BACKGROUND_NOTE: &str =
     "Open Deck keeps running in the background. Quit from here to stop it.";
 const STOPS_ON_CLOSE_NOTE: &str = "Closing this window stops the host.";
 
+// Only one screen exists at a time, so the size gap costs nothing; boxing
+// `HostInfo` would touch every match on `Screen::Running`.
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum Screen {
     Starting,
     Running(HostInfo),
@@ -69,6 +72,7 @@ pub struct DeckApp {
     approvals_rx: Option<Receiver<UiApproval>>,
     pending: VecDeque<UiApproval>,
     uri: Option<String>,
+    browser_url: Option<String>,
     qr_cache: Option<(String, Result<QrMatrix, String>)>,
     devices: DevicesState,
     just_paired: Option<(String, Instant)>,
@@ -106,6 +110,7 @@ impl DeckApp {
             approvals_rx: None,
             pending: VecDeque::new(),
             uri: None,
+            browser_url: None,
             qr_cache: None,
             devices: DevicesState::default(),
             just_paired: None,
@@ -146,6 +151,7 @@ impl DeckApp {
         self.checks.on_host_restart();
         self.screen = Screen::Starting;
         self.uri = None;
+        self.browser_url = None;
         self.qr_cache = None;
         self.devices = DevicesState::default();
         self.just_paired = None;
@@ -261,15 +267,17 @@ impl DeckApp {
         match event {
             HostEvent::Ready(info) => {
                 self.uri = Some(info.initial_uri.clone());
+                self.browser_url = info.initial_browser_url.clone();
                 self.screen = Screen::Running(info);
                 self.just_paired = None;
                 self.devices = DevicesState::default();
                 self.refresh_devices(false);
                 self.checks.schedule_now();
             }
-            HostEvent::PairingCode { uri } => {
+            HostEvent::PairingCode { uri, browser_url } => {
                 if matches!(self.screen, Screen::Running(_)) {
                     self.uri = Some(uri);
+                    self.browser_url = browser_url;
                 }
             }
             HostEvent::Fatal(message) => {
@@ -278,6 +286,7 @@ impl DeckApp {
                         let _ = approval.reply.send(false);
                     }
                     self.uri = None;
+                    self.browser_url = None;
                     self.qr_cache = None;
                     self.screen = Screen::Error { message };
                 }
@@ -426,9 +435,13 @@ impl DeckApp {
         (cached.as_str() == uri).then_some((uri, matrix))
     }
 
-    fn copy_link(&mut self, ctx: &egui::Context) {
-        if let Some(uri) = self.uri.clone() {
-            ctx.copy_text(uri);
+    fn copy_link(&mut self, ctx: &egui::Context, link: LinkCopy) {
+        let text = match link {
+            LinkCopy::Phone => self.uri.clone(),
+            LinkCopy::Browser => self.browser_url.clone(),
+        };
+        if let Some(text) = text {
+            ctx.copy_text(text);
             self.copied_at = Some(Instant::now());
         }
     }
@@ -590,10 +603,11 @@ impl DeckApp {
                 let view = PairingView {
                     info,
                     code: self.pairing_code(),
+                    browser_url: self.browser_url.as_deref(),
                     copied: self.copied_at.is_some(),
                 };
-                if right_column::pairing_card(ui, view, PairingLayout::Stacked) {
-                    self.copy_link(ctx);
+                if let Some(link) = right_column::pairing_card(ui, view, PairingLayout::Stacked) {
+                    self.copy_link(ctx, link);
                 }
                 self.devices_card(ui);
             }
@@ -847,18 +861,19 @@ impl DeckApp {
                     if let Some(handles) = self.host.as_ref().and_then(HostRuntime::macros) {
                         self.macros.editor_column(ui, handles);
                     }
-                    return false;
+                    return None;
                 }
                 let view = PairingView {
                     info,
                     code: self.pairing_code(),
+                    browser_url: self.browser_url.as_deref(),
                     copied: self.copied_at.is_some(),
                 };
                 right_column::pairing_card(ui, view, PairingLayout::Wide { viewport_height })
             })
             .inner;
-        if copy_clicked {
-            self.copy_link(ctx);
+        if let Some(link) = copy_clicked {
+            self.copy_link(ctx, link);
         }
     }
 }

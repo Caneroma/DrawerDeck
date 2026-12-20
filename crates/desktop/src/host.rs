@@ -26,7 +26,7 @@ use deck_host::media::{
     MediaBackend, MediaService, MediaSettings, MockMediaBackend, platform_backend,
 };
 use deck_host::pairing::{ApprovalRequest, ClientKind, PairingApprover, PairingManager};
-use deck_host::qr::encode_pairing_uri;
+use deck_host::qr::PairingInfo;
 use deck_host::server::{DeviceAdmin, Server, ServerDeps, ensure_crypto_provider};
 use deck_host::system::{MockSystemSource, NativeSystemSource, SystemService, SystemSource};
 use deck_host::usage::{UsageConfig, UsageService, UsageSettings};
@@ -65,6 +65,8 @@ pub struct HostInfo {
     pub ttl_secs: u64,
     pub refresh_secs: u64,
     pub initial_uri: String,
+    /// `https://<address>/#pair=<token>` for browsers, when an address is advertised.
+    pub initial_browser_url: Option<String>,
     pub bind: SocketAddr,
     pub bind_is_loopback: bool,
     pub port: u16,
@@ -75,7 +77,10 @@ pub struct HostInfo {
 #[derive(Debug)]
 pub enum HostEvent {
     Ready(HostInfo),
-    PairingCode { uri: String },
+    PairingCode {
+        uri: String,
+        browser_url: Option<String>,
+    },
     Fatal(String),
 }
 
@@ -387,13 +392,15 @@ async fn run_host(
     );
 
     let initial_token = pairing.rotate_token(SystemTime::now());
-    let initial_uri = encode_pairing_uri(
-        &identity.host_id,
-        &identity.host_name,
-        &addresses,
-        &fingerprint,
-        &initial_token.token,
-    );
+    let initial = PairingInfo {
+        host_id: &identity.host_id,
+        host_name: &identity.host_name,
+        addresses: &addresses,
+        fingerprint_hex: &fingerprint,
+        token_hex: &initial_token.token,
+    };
+    let initial_uri = initial.deck_uri();
+    let initial_browser_url = initial.browser_url();
     let interval = refresh_interval(ttl_secs);
     let info = HostInfo {
         host_name: identity.host_name.clone(),
@@ -405,6 +412,7 @@ async fn run_host(
         ttl_secs,
         refresh_secs: interval.as_secs(),
         initial_uri,
+        initial_browser_url,
         bind: local_addr,
         bind_is_loopback,
         port,
@@ -460,18 +468,18 @@ fn spawn_qr_refresh(config: QrRefresh) -> tokio::task::JoinHandle<()> {
         loop {
             ticker.tick().await;
             let token = config.pairing.rotate_token(SystemTime::now());
-            let uri = encode_pairing_uri(
-                &config.host_id,
-                &config.host_name,
-                &config.addresses,
-                &config.fingerprint,
-                &token.token,
-            );
-            if config
-                .events_tx
-                .send(HostEvent::PairingCode { uri })
-                .is_err()
-            {
+            let info = PairingInfo {
+                host_id: &config.host_id,
+                host_name: &config.host_name,
+                addresses: &config.addresses,
+                fingerprint_hex: &config.fingerprint,
+                token_hex: &token.token,
+            };
+            let event = HostEvent::PairingCode {
+                uri: info.deck_uri(),
+                browser_url: info.browser_url(),
+            };
+            if config.events_tx.send(event).is_err() {
                 break;
             }
         }
