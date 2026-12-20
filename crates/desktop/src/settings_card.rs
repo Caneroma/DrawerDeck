@@ -7,8 +7,8 @@
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{
-    self, Align, Align2, CornerRadius, CursorIcon, Layout, Pos2, Rect, RichText, Sense, Stroke,
-    StrokeKind, pos2, vec2,
+    self, Align, Align2, Color32, CornerRadius, CursorIcon, Layout, Pos2, Rect, RichText, Sense,
+    Stroke, StrokeKind, pos2, vec2,
 };
 
 use crate::autostart;
@@ -24,6 +24,7 @@ const SWITCH_WIDTH: f32 = 46.0;
 const SWITCH_HEIGHT: f32 = 26.0;
 const SWITCH_PADDING: f32 = 3.0;
 const SWITCH_ANIMATION_SECS: f32 = 0.14;
+const DISABLED_FADE: f32 = 0.55;
 const ROW_GAP: f32 = 14.0;
 const THEME_SWATCH_SIZE: f32 = 12.0;
 const THEME_SWATCH_GAP: f32 = 4.0;
@@ -216,13 +217,36 @@ fn switch_row(ui: &mut egui::Ui, label: &str, detail: &str, value: &mut bool) ->
 /// Painted switch: lime track with an ink knob when on, outlined track with a
 /// muted knob when off. It presses to 0.97 scale and takes the lime focus ring.
 pub(crate) fn switch(ui: &mut egui::Ui, label: &str, value: &mut bool) -> bool {
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(SWITCH_WIDTH, SWITCH_HEIGHT), Sense::click());
+    switch_with(ui, label, value, true).1
+}
+
+/// The switch, optionally disabled. A disabled switch is drawn faded, takes no
+/// clicks and still hovers, so it can say why it is off. Returns the response
+/// and whether the value changed this frame.
+pub(crate) fn switch_with(
+    ui: &mut egui::Ui,
+    label: &str,
+    value: &mut bool,
+    enabled: bool,
+) -> (egui::Response, bool) {
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(vec2(SWITCH_WIDTH, SWITCH_HEIGHT), sense);
     let mut changed = false;
-    if response.clicked() {
+    if enabled && response.clicked() {
         *value = !*value;
         changed = true;
     }
+    let fade = |colour: Color32| {
+        if enabled {
+            colour
+        } else {
+            mix(colour, bg(), DISABLED_FADE)
+        }
+    };
     let state = *value;
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, state, label));
 
@@ -237,11 +261,11 @@ pub(crate) fn switch(ui: &mut egui::Ui, label: &str, value: &mut bool) -> bool {
     let track = Rect::from_center_size(rect.center(), rect.size() * scale);
     let radius = CornerRadius::same((SWITCH_HEIGHT * 0.5).round() as u8);
     let painter = ui.painter();
-    painter.rect_filled(track, radius, mix(raised(), accent(), progress));
+    painter.rect_filled(track, radius, fade(mix(raised(), accent(), progress)));
     painter.rect_stroke(
         track,
         radius,
-        Stroke::new(1.0, mix(line_strong(), accent(), progress)),
+        Stroke::new(1.0, fade(mix(line_strong(), accent(), progress))),
         StrokeKind::Inside,
     );
 
@@ -252,10 +276,10 @@ pub(crate) fn switch(ui: &mut egui::Ui, label: &str, value: &mut bool) -> bool {
     painter.circle_filled(
         pos2(knob_x, track.center().y),
         knob * 0.5,
-        mix(muted(), bg(), progress),
+        fade(mix(muted(), bg(), progress)),
     );
 
-    if response.has_focus() {
+    if enabled && response.has_focus() {
         painter.rect_stroke(
             rect.expand(3.0),
             CornerRadius::same((SWITCH_HEIGHT * 0.5 + 3.0).round() as u8),
@@ -263,8 +287,12 @@ pub(crate) fn switch(ui: &mut egui::Ui, label: &str, value: &mut bool) -> bool {
             StrokeKind::Outside,
         );
     }
-    response.on_hover_cursor(CursorIcon::PointingHand);
-    changed
+    let response = if enabled {
+        response.on_hover_cursor(CursorIcon::PointingHand)
+    } else {
+        response
+    };
+    (response, changed)
 }
 
 /// One row of the theme list: the swatches, then the name as a selectable label.

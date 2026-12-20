@@ -1,6 +1,6 @@
 //! The sections of the running window and their switcher. To add a section,
-//! add a variant, one entry in `SECTIONS` and its label and id. The switcher,
-//! the Ctrl+number shortcuts and the remembered choice follow from the list.
+//! add a variant, one entry in `SECTIONS`, and its label, id and shortcut. The
+//! switcher, the Ctrl+number shortcuts and the remembered choice follow from the list.
 
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 
@@ -10,19 +10,23 @@ use crate::segmented::segmented;
 pub enum Section {
     Connect,
     Macros,
+    Pages,
     Settings,
 }
 
-pub const SECTIONS: [Section; 3] = [Section::Connect, Section::Macros, Section::Settings];
-
-/// Ctrl+1 is the first entry of `SECTIONS`, Ctrl+2 the second, and so on.
-const SHORTCUT_KEYS: [Key; 4] = [Key::Num1, Key::Num2, Key::Num3, Key::Num4];
+pub const SECTIONS: [Section; 4] = [
+    Section::Connect,
+    Section::Macros,
+    Section::Pages,
+    Section::Settings,
+];
 
 impl Section {
     pub fn label(self) -> &'static str {
         match self {
             Section::Connect => "Connect",
             Section::Macros => "Macros",
+            Section::Pages => "Pages",
             Section::Settings => "Settings",
         }
     }
@@ -32,6 +36,7 @@ impl Section {
         match self {
             Section::Connect => "connect",
             Section::Macros => "macros",
+            Section::Pages => "pages",
             Section::Settings => "settings",
         }
     }
@@ -40,16 +45,15 @@ impl Section {
         SECTIONS.into_iter().find(|section| section.id() == id)
     }
 
-    fn index(self) -> usize {
-        SECTIONS
-            .iter()
-            .position(|section| *section == self)
-            .unwrap_or(0)
-    }
-
-    /// The Ctrl+number shortcut for this section, if one is defined.
+    /// The Ctrl+number shortcut for this section. Settings keeps Ctrl+3 from
+    /// before the Pages section existed, so Pages takes Ctrl+4.
     pub fn shortcut_key(self) -> Option<Key> {
-        SHORTCUT_KEYS.get(self.index()).copied()
+        match self {
+            Section::Connect => Some(Key::Num1),
+            Section::Macros => Some(Key::Num2),
+            Section::Settings => Some(Key::Num3),
+            Section::Pages => Some(Key::Num4),
+        }
     }
 }
 
@@ -83,15 +87,16 @@ mod tests {
         for section in SECTIONS {
             assert_eq!(Section::from_id(section.id()), Some(section));
         }
-        assert_eq!(Section::from_id("pages"), None);
+        assert_eq!(Section::from_id("lock"), None);
         assert_eq!(Section::from_id(""), None);
     }
 
     #[test]
-    fn first_three_sections_have_ctrl_one_to_three() {
+    fn connect_macros_settings_keep_ctrl_one_to_three_and_pages_takes_ctrl_four() {
         assert_eq!(Section::Connect.shortcut_key(), Some(Key::Num1));
         assert_eq!(Section::Macros.shortcut_key(), Some(Key::Num2));
         assert_eq!(Section::Settings.shortcut_key(), Some(Key::Num3));
+        assert_eq!(Section::Pages.shortcut_key(), Some(Key::Num4));
     }
 
     #[test]
@@ -107,8 +112,8 @@ mod tests {
     }
 
     #[test]
-    fn labels_are_plain_and_unique() {
+    fn labels_are_plain_and_in_switcher_order() {
         let labels: Vec<&str> = SECTIONS.iter().map(|section| section.label()).collect();
-        assert_eq!(labels, ["Connect", "Macros", "Settings"]);
+        assert_eq!(labels, ["Connect", "Macros", "Pages", "Settings"]);
     }
 }

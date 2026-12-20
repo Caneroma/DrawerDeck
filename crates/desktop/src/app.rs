@@ -24,6 +24,8 @@ use crate::host::{HostEvent, HostInfo, HostRuntime, LaunchConfig, UiApproval};
 use crate::layout::{COLUMN_GAP, LayoutMode, column_widths, layout_mode};
 use crate::left_column::{self, LeftColumn};
 use crate::macros::view::MacrosView;
+use crate::pages_layout::pages_max_width;
+use crate::pages_view::PagesView;
 use crate::right_column::{self, ApprovalDisplay, PairingLayout, PairingView};
 use crate::sections::{self, Section};
 use crate::settings;
@@ -75,6 +77,7 @@ pub struct DeckApp {
     /// The section shown while the host runs. Starting and error screens ignore it.
     section: Section,
     macros: MacrosView,
+    pages: PagesView,
     removal: RemovalState,
     /// Set by Quit so the window is allowed to close instead of minimising.
     quitting: bool,
@@ -110,6 +113,7 @@ impl DeckApp {
             settings,
             section,
             macros: MacrosView::new(),
+            pages: PagesView::default(),
             removal: RemovalState::default(),
             quitting: false,
             background_note_shown: false,
@@ -146,6 +150,7 @@ impl DeckApp {
         self.copied_at = None;
         self.scroll_to_approval = false;
         self.removal = RemovalState::default();
+        self.pages = PagesView::default();
 
         let (events_tx, events_rx) = channel::<HostEvent>();
         let (approvals_tx, approvals_rx) = channel::<UiApproval>();
@@ -299,8 +304,12 @@ impl DeckApp {
         }
     }
 
-    /// Shows `section` and remembers it for the next start.
+    /// Shows `section` and remembers it for the next start. Unsaved page changes
+    /// keep the Pages section open, with a line saying so.
     fn select_section(&mut self, section: Section) {
+        if self.section == Section::Pages && section != Section::Pages && !self.pages.can_leave() {
+            return;
+        }
         self.section = section;
         self.settings.remember_section(section.id());
     }
@@ -588,7 +597,17 @@ impl DeckApp {
                     self.macros.narrow(ui, handles);
                 }
             }
+            Section::Pages => {
+                if let Some(store) = self.host.as_ref().and_then(HostRuntime::layout) {
+                    self.pages.show(ui, store);
+                }
+            }
         }
+    }
+
+    /// The Pages section is drawn in one column, in both window layouts.
+    fn pages_showing(&self) -> bool {
+        matches!(self.screen, Screen::Running(_)) && self.section == Section::Pages
     }
 
     fn runtime_handle(&self) -> Option<tokio::runtime::Handle> {
@@ -656,7 +675,12 @@ impl DeckApp {
                         egui::containers::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
                     )
                     .show(ui, |ui| {
-                        centred_column(ui, CONTENT_MAX_WIDTH, |ui| {
+                        let max_width = if self.pages_showing() {
+                            pages_max_width(LayoutMode::Narrow)
+                        } else {
+                            CONTENT_MAX_WIDTH
+                        };
+                        centred_column(ui, max_width, |ui| {
                             self.render_content(ui, ctx);
                         });
                     });
@@ -680,7 +704,7 @@ impl DeckApp {
         egui::CentralPanel::default()
             .frame(panel_frame)
             .show(ui, |ui| match &self.screen {
-                Screen::Running(info) => {
+                Screen::Running(info) if self.section != Section::Pages => {
                     let info = info.clone();
                     self.wide_columns(ui, ctx, &info);
                 }
@@ -690,13 +714,18 @@ impl DeckApp {
 
     /// Starting and error states in the wide window: one card column, centred.
     fn wide_centred(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let max_width = if self.pages_showing() {
+            pages_max_width(LayoutMode::Wide)
+        } else {
+            WIDE_CENTRED_MAX_WIDTH
+        };
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .scroll_bar_visibility(
                 egui::containers::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
             )
             .show(ui, |ui| {
-                centred_column(ui, WIDE_CENTRED_MAX_WIDTH, |ui| {
+                centred_column(ui, max_width, |ui| {
                     self.render_screen(ui, ctx);
                 });
             });

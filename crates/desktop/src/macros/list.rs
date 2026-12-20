@@ -417,7 +417,7 @@ fn row_buttons(
 }
 
 #[derive(Clone, Copy)]
-enum Glyph {
+pub(crate) enum Glyph {
     Up,
     Down,
     More,
@@ -425,7 +425,12 @@ enum Glyph {
 
 /// A 28 px square button with a painted glyph. Disabled buttons are drawn faint
 /// and take no clicks.
-fn icon_button(ui: &mut egui::Ui, glyph: Glyph, enabled: bool, hover: &str) -> egui::Response {
+pub(crate) fn icon_button(
+    ui: &mut egui::Ui,
+    glyph: Glyph,
+    enabled: bool,
+    hover: &str,
+) -> egui::Response {
     let sense = if enabled {
         Sense::click()
     } else {

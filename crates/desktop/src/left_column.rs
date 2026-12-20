@@ -44,7 +44,7 @@ pub fn show(ui: &mut egui::Ui, column: LeftColumn<'_>) -> (Option<Section>, Devi
             column.settings.show(ui);
             DeviceAction::None
         }
-        Section::Macros => DeviceAction::None,
+        Section::Macros | Section::Pages => DeviceAction::None,
     };
     (picked, device_action)
 }

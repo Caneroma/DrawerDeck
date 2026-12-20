@@ -127,6 +127,7 @@ pub struct MacroHandles {
 struct HostSlots {
     admin: OnceLock<DeviceAdmin>,
     macros: OnceLock<MacroHandles>,
+    layout: OnceLock<Arc<LayoutStore>>,
     runtime: OnceLock<tokio::runtime::Handle>,
 }
 
@@ -217,6 +218,12 @@ impl HostRuntime {
     /// The macro catalog, once the host has started. `None` before that.
     pub fn macros(&self) -> Option<&MacroHandles> {
         self.slots.macros.get()
+    }
+
+    /// The page layout the phones watch. The window edits it through the same
+    /// store the router saves to, so a saved change reaches connected phones.
+    pub fn layout(&self) -> Option<&Arc<LayoutStore>> {
+        self.slots.layout.get()
     }
 
     /// The host's Tokio runtime. The window enters it around calls that start
@@ -335,6 +342,7 @@ async fn run_host(
     let pairing = PairingManager::new(Duration::from_secs(ttl_secs), SystemTime::now());
     let approver: Arc<dyn PairingApprover> = Arc::new(GuiApprover::new(approvals_tx));
     let layout = Arc::new(LayoutStore::load(data_dir.join("layout.toml")));
+    let _ = slots.layout.set(Arc::clone(&layout));
     let deps = ServerDeps {
         identity: identity.clone(),
         devices,
