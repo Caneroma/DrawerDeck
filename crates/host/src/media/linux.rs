@@ -16,7 +16,10 @@ use super::mpris::{
     build_snapshot, is_player_bus_name, parse_player, plan_player_call,
 };
 use super::volume::{AudioControl, ControllerKeys, ProcessRunner};
-use super::{Artwork, MediaBackend, MediaCommand, MediaError, MediaSnapshotData, SESSION_REASON};
+use super::{
+    Artwork, MediaBackend, MediaCommand, MediaError, MediaSnapshotData, SESSION_REASON,
+    is_idle_source,
+};
 use crate::input::InputController;
 
 /// Bound for each D-Bus call and each external command.
@@ -389,7 +392,13 @@ impl LinuxMediaBackend {
         names.retain(|name| is_player_bus_name(name));
         names.sort();
         let reads = names.iter().map(|name| read_player(bus.as_ref(), name));
-        let players = join_all(reads).await.into_iter().flatten().collect();
+        let (players, idle): (Vec<PlayerInfo>, Vec<PlayerInfo>) = join_all(reads)
+            .await
+            .into_iter()
+            .flatten()
+            .partition(|player| !is_idle_source(player.state, &player.title, &player.artist));
+        // An idle entry is not a source, so a selection on it lapses too.
+        names.retain(|name| !idle.iter().any(|player| player.bus_name == *name));
         Ok(PlayerSet {
             bus,
             names,
@@ -820,6 +829,43 @@ mod tests {
         assert!(snapshot.available);
         assert!(snapshot.players.is_empty());
         assert_eq!(snapshot.title, "");
+    }
+
+    #[tokio::test]
+    async fn an_idle_browser_entry_is_not_listed_or_made_active() {
+        let bus = Arc::new(FakeBus::default());
+        bus.add(CHROMIUM, "Stopped", "");
+        bus.add(SPOTIFY, "Playing", "Sample Song");
+        let snapshot = backend(bus, silent_audio()).snapshot().await;
+        assert!(snapshot.available);
+        assert_eq!(snapshot.players.len(), 1);
+        assert_eq!(snapshot.players[0].id, SPOTIFY);
+        assert_eq!(snapshot.active_player_id, SPOTIFY);
+        assert_eq!(snapshot.title, "Sample Song");
+    }
+
+    #[tokio::test]
+    async fn with_only_idle_entries_the_snapshot_is_available_and_empty() {
+        let bus = Arc::new(FakeBus::default());
+        bus.add(CHROMIUM, "Stopped", "");
+        bus.add(FIREFOX, "Stopped", "");
+        let snapshot = backend(bus, silent_audio()).snapshot().await;
+        assert!(snapshot.available);
+        assert!(snapshot.unavailable_reason.is_empty());
+        assert!(snapshot.players.is_empty());
+        assert!(snapshot.active_player_id.is_empty());
+        assert!(snapshot.title.is_empty());
+        assert!(!snapshot.can_control);
+    }
+
+    #[tokio::test]
+    async fn a_paused_player_with_a_title_stays_listed() {
+        let bus = Arc::new(FakeBus::default());
+        bus.add(CHROMIUM, "Paused", "Sample Show");
+        let snapshot = backend(bus, silent_audio()).snapshot().await;
+        assert_eq!(snapshot.players.len(), 1);
+        assert_eq!(snapshot.players[0].state, PlaybackState::Paused);
+        assert_eq!(snapshot.active_player_id, CHROMIUM);
     }
 
     #[tokio::test]

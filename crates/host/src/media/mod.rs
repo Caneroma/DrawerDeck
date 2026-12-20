@@ -200,6 +200,12 @@ impl MediaSnapshotData {
     }
 }
 
+/// A player that is stopped and shows no title or artist is not a media
+/// source. A browser can keep such an entry after its tab closes.
+pub fn is_idle_source(state: PlaybackState, title: &str, artist: &str) -> bool {
+    state == PlaybackState::Stopped && title.trim().is_empty() && artist.trim().is_empty()
+}
+
 fn enum_or_unspecified(value: i32) -> PlaybackState {
     PlaybackState::try_from(value).unwrap_or(PlaybackState::Unspecified)
 }
@@ -589,5 +595,29 @@ mod tests {
             backend.artwork("0123456789abcdef").await,
             Err(MediaError::NotFound)
         );
+    }
+}
+
+#[cfg(test)]
+mod idle_source_tests {
+    use super::*;
+
+    #[test]
+    fn stopped_with_no_title_and_no_artist_is_not_a_source() {
+        assert!(is_idle_source(PlaybackState::Stopped, "", ""));
+        assert!(is_idle_source(PlaybackState::Stopped, "  ", "\t"));
+    }
+
+    #[test]
+    fn a_title_or_an_artist_keeps_a_stopped_player() {
+        assert!(!is_idle_source(PlaybackState::Stopped, "Song", ""));
+        assert!(!is_idle_source(PlaybackState::Stopped, "", "Artist"));
+    }
+
+    #[test]
+    fn a_paused_player_with_a_title_stays_and_so_does_a_playing_one() {
+        assert!(!is_idle_source(PlaybackState::Paused, "Song", ""));
+        assert!(!is_idle_source(PlaybackState::Playing, "", ""));
+        assert!(!is_idle_source(PlaybackState::Paused, "", ""));
     }
 }

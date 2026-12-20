@@ -18,7 +18,10 @@ use tokio::sync::oneshot;
 
 use super::artwork::{MAX_ARTWORK_BYTES, sniff_mime};
 use super::volume::{InputPress, volume_key_plan};
-use super::{Artwork, MediaBackend, MediaCommand, MediaError, MediaPlayerData, MediaSnapshotData};
+use super::{
+    Artwork, MediaBackend, MediaCommand, MediaError, MediaPlayerData, MediaSnapshotData,
+    is_idle_source,
+};
 
 /// Bound for each Windows call: the session list, a thumbnail, a control, a volume read or write.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(2);
@@ -256,6 +259,20 @@ pub fn choose_active(sessions: &[RawSession], selected: Option<&str>) -> Option<
         .or_else(|| sessions.iter().position(playing))
         .or_else(|| sessions.iter().position(|s| s.is_current))
         .or((!sessions.is_empty()).then_some(0))
+}
+
+/// Drops sessions that are idle (see `is_idle_source`), keeping the order.
+pub fn drop_idle_sessions(sessions: Vec<RawSession>) -> Vec<RawSession> {
+    sessions
+        .into_iter()
+        .filter(|session| {
+            !is_idle_source(
+                playback_state(session.status),
+                &session.title,
+                &session.artist,
+            )
+        })
+        .collect()
 }
 
 /// Artwork id for a thumbnail: the first 16 hex characters of the SHA-256 of
@@ -505,13 +522,15 @@ impl WindowsMediaBackend {
         }
     }
 
-    /// Sessions with an empty app id dropped, since they cannot be selected.
+    /// Sessions with an empty app id dropped, since they cannot be selected,
+    /// and idle sessions dropped, since they are not sources.
     async fn usable_sessions(&self) -> Result<Vec<RawSession>, MediaError> {
         let sessions = bounded(self.sessions.sessions()).await?;
-        Ok(sessions
+        let named: Vec<RawSession> = sessions
             .into_iter()
             .filter(|session| !session.app_id.trim().is_empty())
-            .collect())
+            .collect();
+        Ok(drop_idle_sessions(named))
     }
 
     /// Artwork id for the active session. Reads the thumbnail only when the
@@ -921,6 +940,27 @@ mod tests {
     }
 
     #[test]
+    fn idle_sessions_are_dropped_and_the_rest_keep_their_order() {
+        let mut idle = session("Browser.exe", RawStatus::Stopped);
+        idle.title.clear();
+        idle.artist.clear();
+        let mut stopped_with_title = session("Radio.exe", RawStatus::Stopped);
+        stopped_with_title.artist.clear();
+        let kept = drop_idle_sessions(vec![
+            idle,
+            session("Spotify.exe", RawStatus::Playing),
+            stopped_with_title,
+            {
+                let mut paused = session("Video.exe", RawStatus::Paused);
+                paused.artist.clear();
+                paused
+            },
+        ]);
+        let ids: Vec<&str> = kept.iter().map(|s| s.app_id.as_str()).collect();
+        assert_eq!(ids, vec!["Spotify.exe", "Radio.exe", "Video.exe"]);
+    }
+
+    #[test]
     fn thumbnail_id_depends_on_bytes_and_title() {
         let id = thumbnail_artwork_id(b"\x89PNG-one", "Song");
         assert_eq!(id.len(), 16);
@@ -1214,6 +1254,34 @@ mod tests {
         assert_eq!(snapshot.players.len(), 2);
         assert_eq!(snapshot.volume, Some(0.4));
         assert_eq!(snapshot.muted, Some(false));
+    }
+
+    #[tokio::test]
+    async fn an_idle_session_is_not_listed_or_made_active() {
+        let rig = rig();
+        let mut idle = session("firefox.exe", RawStatus::Stopped);
+        idle.title.clear();
+        idle.artist.clear();
+        rig.sessions
+            .set(vec![idle, session("Spotify.exe", RawStatus::Playing)]);
+        let snapshot = rig.backend.snapshot().await;
+        assert!(snapshot.available);
+        assert_eq!(snapshot.players.len(), 1);
+        assert_eq!(snapshot.active_player_id, "Spotify.exe");
+    }
+
+    #[tokio::test]
+    async fn only_idle_sessions_leave_an_available_empty_snapshot() {
+        let rig = rig();
+        let mut idle = session("firefox.exe", RawStatus::Stopped);
+        idle.title.clear();
+        idle.artist.clear();
+        rig.sessions.set(vec![idle]);
+        let snapshot = rig.backend.snapshot().await;
+        assert!(snapshot.available);
+        assert!(snapshot.players.is_empty());
+        assert!(snapshot.active_player_id.is_empty());
+        assert!(!snapshot.can_control);
     }
 
     #[tokio::test]
