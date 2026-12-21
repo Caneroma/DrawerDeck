@@ -164,7 +164,7 @@ pub fn pairing_card(
 }
 
 /// The Copy buttons sit right under the QR, so they stay on screen in short
-/// windows. The three steps and the refresh note follow.
+/// windows. The four steps and the refresh note follow.
 fn steps_and_buttons(ui: &mut egui::Ui, view: &PairingView<'_>) -> Option<PairingAction> {
     let mut action = None;
     ui.horizontal_wrapped(|ui| {
@@ -182,13 +182,9 @@ fn steps_and_buttons(ui: &mut egui::Ui, view: &PairingView<'_>) -> Option<Pairin
     });
 
     ui.add_space(12.0);
-    step_row(ui, 1, "Scan this code with your phone.");
-    step_row(
-        ui,
-        2,
-        "Open the link it shows. The app opens if it is installed, otherwise the browser.",
-    );
-    step_row(ui, 3, "Approve the request that appears in this window.");
+    for (index, text) in pairing_steps().into_iter().enumerate() {
+        step_row(ui, index as u32 + 1, text);
+    }
 
     ui.add_space(6.0);
     let ttl = view.info.ttl_secs;
@@ -199,6 +195,16 @@ fn steps_and_buttons(ui: &mut egui::Ui, view: &PairingView<'_>) -> Option<Pairin
         ),
     );
     action
+}
+
+/// The numbered steps on the Pair a phone card, in order.
+pub fn pairing_steps() -> [&'static str; 4] {
+    [
+        "Scan this code with your phone.",
+        "Open the link it shows. The app opens if it is installed, otherwise the browser.",
+        "If your browser shows a privacy warning the first time, it is expected. This PC issues its own certificate. Tap Advanced, then Proceed.",
+        "Approve the request that appears in this window.",
+    ]
 }
 
 /// Allocates `width` by the tile height and paints the code centred in it.
@@ -376,6 +382,24 @@ mod tests {
                 (LinkCopy::App, "Copy app link"),
             ]
         );
+    }
+
+    #[test]
+    fn the_steps_explain_the_first_visit_privacy_warning() {
+        let steps = pairing_steps();
+        assert_eq!(
+            steps,
+            [
+                "Scan this code with your phone.",
+                "Open the link it shows. The app opens if it is installed, otherwise the browser.",
+                "If your browser shows a privacy warning the first time, it is expected. This PC issues its own certificate. Tap Advanced, then Proceed.",
+                "Approve the request that appears in this window.",
+            ]
+        );
+        for step in steps {
+            assert!(!step.contains('!'));
+            assert!(!step.contains('\u{2014}'));
+        }
     }
 
     #[test]

@@ -2,6 +2,7 @@
 // the PC sent for each PC. Storage errors are swallowed: the app keeps working for this visit.
 
 export const IDENTITY_KEY = "open-deck.identity";
+export const CERTIFICATE_NOTE_KEY = "open-deck.pair-certificate-note-seen";
 
 export function layoutKey(hostId) {
   return `open-deck.layout.${hostId}`;
@@ -75,6 +76,23 @@ export function clearIdentity(storage) {
     storage.removeItem(IDENTITY_KEY);
   } catch {
     // Nothing stored.
+  }
+}
+
+/** Whether this browser has already shown the pairing certificate note. */
+export function readCertificateNoteSeen(storage) {
+  try {
+    return storage.getItem(CERTIFICATE_NOTE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function markCertificateNoteSeen(storage) {
+  try {
+    storage.setItem(CERTIFICATE_NOTE_KEY, "1");
+  } catch {
+    // Storage blocked: the note may show again on the next visit.
   }
 }
 

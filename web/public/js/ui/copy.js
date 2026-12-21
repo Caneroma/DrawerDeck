@@ -35,7 +35,7 @@ export const copy = Object.freeze({
     linkLabel: 'Browser link',
     linkPlaceholder: 'Paste the browser link here',
     submit: 'Pair this browser',
-    certificateNote: 'Your browser will show a certificate warning for this PC the first time. That is expected for a private network.',
+    certificateNote: 'Your browser warned you because this PC issues its own certificate. That is normal here.',
     waiting: 'Waiting for approval on your PC...',
     failed: 'Pairing did not finish. Copy a new browser link from Open Deck on your PC and try again.',
     linkEmpty: 'Paste the browser link first.',

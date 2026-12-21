@@ -29,7 +29,7 @@ test('no copy uses the jargon the owner asked us to avoid', () => {
 
 test('the browser certificate note is the exact sentence from the brief', () => {
   assert.equal(copy.pair.certificateNote,
-    'Your browser will show a certificate warning for this PC the first time. That is expected for a private network.');
+    'Your browser warned you because this PC issues its own certificate. That is normal here.');
 });
 
 test('the pages note is the exact sentence from the brief', () => {

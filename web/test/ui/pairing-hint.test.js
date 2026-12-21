@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildPairing } from '../../public/js/ui/pairing.js';
 import { copy } from '../../public/js/ui/copy.js';
+import { memoryStorage } from '../../public/js/core/persist.js';
 
 function classList(node) {
   return String(node.className || '').split(/\s+/).filter(Boolean);
@@ -87,8 +88,8 @@ function fakeStore() {
   };
 }
 
-function buildWith({ doc = fakeDocument(), win = { navigator: {} } } = {}) {
-  return buildPairing({ store: fakeStore(), doc, win, timers: globalThis, navigate: () => {} });
+function buildWith({ doc = fakeDocument(), win = { navigator: {} }, storage = memoryStorage() } = {}) {
+  return buildPairing({ store: fakeStore(), doc, win, timers: globalThis, navigate: () => {}, storage });
 }
 
 function withFakeDocument(t, doc) {
@@ -121,6 +122,21 @@ test('the pairing landing hides the Home Screen hint in standalone mode', (t) =>
     const view = buildWith({ doc, win });
     assert.equal(findClass(view.node, 'pair-home-hint'), null);
   }
+});
+
+test('the certificate note shows once per browser and never again', (t) => {
+  const doc = fakeDocument();
+  withFakeDocument(t, doc);
+  const storage = memoryStorage();
+  const win = { navigator: { standalone: false } };
+  const first = buildWith({ doc, win, storage });
+  const note = findClass(first.node, 'pair-certificate-note');
+  assert.ok(note, 'the note is shown the first time');
+  assert.equal(note.textContent, copy.pair.certificateNote);
+  assert.equal(copy.pair.certificateNote,
+    'Your browser warned you because this PC issues its own certificate. That is normal here.');
+  const second = buildWith({ doc, win, storage });
+  assert.equal(findClass(second.node, 'pair-certificate-note'), null, 'the note is not shown again');
 });
 
 test('the pairing landing hides the Home Screen hint when full screen is supported', (t) => {

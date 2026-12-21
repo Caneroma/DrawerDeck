@@ -1042,6 +1042,10 @@ layout is stored in the phone's `deck_pages` DataStore, under one key for each p
   set `host.advertised_addrs` and re-pair/scan a fresh QR. Allow inbound TCP 47653 on the
   Windows Firewall **Private** profile and confirm the network profile is Private. If the phone
   never finds the PC, see [Discovery and its limits](#discovery-and-its-limits).
+- **The browser shows a privacy warning on the first visit:** this is expected. This PC issues its
+  own certificate, so the browser warns you before it trusts the page. Tap Advanced, then Proceed.
+  The connection is still encrypted, and the PC still asks you to approve the browser. Only
+  continue when the link came from your own PC window.
 - **"Denied on host":** the operator answered anything other than `y`/`yes` (or stdin
   closed) in the CLI, or clicked **Deny** in the desktop window (closing the window while a
   request is pending also denies). Start pairing again with a fresh QR and approve.

@@ -5,6 +5,7 @@ import { copy } from './copy.js';
 import { button } from './components.js';
 import { fullscreenCapability, isStandalone, showHomeScreenHint } from './fullscreen.js';
 import { HANDOFF_SETTLE_MS } from '../core/pair-handoff.js';
+import { browserStorage, markCertificateNoteSeen, readCertificateNoteSeen } from '../core/persist.js';
 
 const WAITING = new Set(['connecting', 'pairing', 'pending']);
 
@@ -14,6 +15,7 @@ export function buildPairing({
   win = globalThis,
   timers = globalThis,
   navigate = (link) => { globalThis.location.href = link; },
+  storage = browserStorage(),
 }) {
   const input = el('input', {
     className: 'input',
@@ -148,6 +150,12 @@ export function buildPairing({
           el('span', { className: 'row-caption', text: copy.settings.fullScreenHomeBody })))
     : null;
 
+  const showCertificateNote = !readCertificateNoteSeen(storage);
+  if (showCertificateNote) markCertificateNoteSeen(storage);
+  const certificateNote = showCertificateNote
+    ? el('p', { className: 'pair-note pair-certificate-note', text: copy.pair.certificateNote })
+    : null;
+
   const node = el('div', { className: 'pair' },
     el('img', { className: 'pair-mark', attrs: { src: 'icons/open-deck-64.png', alt: '', width: 56, height: 56 } }),
     el('h2', { className: 'pair-title', text: copy.pair.title }),
@@ -162,7 +170,7 @@ export function buildPairing({
     form,
     status,
     error,
-    el('p', { className: 'pair-note', text: copy.pair.certificateNote }));
+    certificateNote);
 
   const unsubscribe = store.subscribe(() => render(store.getState()));
   render(store.getState());
