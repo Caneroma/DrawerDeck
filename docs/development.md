@@ -1,7 +1,7 @@
 # Open Deck development guide
 
 This document is for contributors working on Open Deck. The PC app and the browser client, which the PC
-serves as the phone and tablet client, are both part of Open Deck. The Android app was removed. For user setup see [setup.md](setup.md); for the security contract see
+serves as the phone and tablet client, are both part of Open Deck. For user setup see [setup.md](setup.md); for the security contract see
 [security.md](security.md); for the wire contract see [protocol.md](protocol.md).
 
 ## Repository and toolchains
@@ -349,6 +349,7 @@ See [smoke-test.md](smoke-test.md).
 
 ## Architecture summary and key decisions
 
+- **Browser client, not a phone app:** the Android app was removed in favour of the browser client, which the PC serves to phones and tablets.
 - **Rust host, one binary** (`deck-host`) with library modules so integration tests can construct a
   `Server` with fakes. Rustls TLS 1.3 on one port; `tokio-tungstenite` binary WebSocket frames carrying
   protobuf `Envelope`s. Handshake and post-auth routing are split: `server.rs` handles TLS and
@@ -437,7 +438,7 @@ See [smoke-test.md](smoke-test.md).
   readings, and best-effort first-NVIDIA-GPU temperature, utilisation and memory from local `nvidia-smi`
   (700 ms timeout, missing or failing output silently omitted). 1 Hz default. Sensor failures never fail
   the base snapshot. `--dev` uses simulated values.
-- **Phone system page:** `ui/pages/system/SystemSections.kt` groups sensors by hardware (`classifySensor`),
+- **Phone system page:** `web/public/js/pages/system-model.js` groups sensors by hardware (`classifySensor`),
   builds the primary cards (CPU, GPU, Memory, Disk space, Network) and one collapsed Other sensors card,
   and the temperature colour rule (below 70 C normal, 70 to 85 C warm, 85 C and above hot). Every sensor
   and disk appears in exactly one place.
@@ -465,9 +466,8 @@ edited by the documentation pass.
 ## Known follow-ups
 
 - **Open Deck on the PC, not run on hardware:** the macro editor, script macros with each interpreter, the
-  Pages section, the PC name, the Windows installer folder and Start Menu names, and the phone's pull to refresh
-  and Settings in the bottom bar have not been run on a phone or on Windows. The checklist is section 12 of
-  [smoke-test.md](smoke-test.md), and the mobile findings are in [ui-review.md](ui-review.md#mobile-pass-2026-12-20).
+  Pages section, the PC name, the Windows installer folder and Start Menu names have not been run on Windows.
+  The checklist is section 12 of [smoke-test.md](smoke-test.md).
 - **On-device checks of the browser pages:** the browser client has been checked in headless Chromium only.
   The settings sheet, the Media page, the Keyboard page with the keyboard open in landscape and rotation with
   drag lock held have not been checked on a phone or tablet. The list is in [smoke-test.md](smoke-test.md).

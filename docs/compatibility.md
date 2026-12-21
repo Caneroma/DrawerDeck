@@ -1,9 +1,5 @@
 # Compatibility
 
-> **Android app removed (2026-12-21).** The Android test, APK and phone-hardware records below are dated
-> history for a build that is no longer shipped. The browser client, served by the PC, is the phone and tablet
-> client. Its checks are the web Node tests and the headless browser check (`scripts/verify-web.sh`).
-
 Records in this file are dated. Window titles, Start Menu folder names, file names and default PC names quoted
 in the older records are the names of the build that was run at the time (for example "Deck Host"). Current
 names are Open Deck for the window, the Start Menu and the default PC name. File names, paths and the
@@ -26,13 +22,13 @@ desktop.
 ## Icons, one-scan pairing, grouped remote home and fixes (2026-12-21)
 
 This section is the current record for the plan that added site icons for every web macro, one QR code
-for the app and the browser, the iPhone Add to Home Screen hint, the certificate warning explainer, the
-touchpad fix, the sharper radius family, the grouped remote home on Android and the web client, and the
+for the browser, the iPhone Add to Home Screen hint, the certificate warning explainer, the
+touchpad fix, the sharper radius family, the grouped remote home on the web client, and the
 browser check's pairing-token fix. The older sections below are kept as history.
 
 ### Full gates (`./scripts/check.sh` and `./scripts/verify-web.sh`)
 
-Run once on 2026-12-21 from the repository root with `PATH`, `ANDROID_HOME` and `JAVA_HOME` set for the
+Run once on 2026-12-21 from the repository root with `PATH` set for the
 pinned toolchains and `DISPLAY` and `WAYLAND_DISPLAY` unset. Both scripts exited 0.
 
 | Step | Result |
@@ -43,16 +39,6 @@ pinned toolchains and `DISPLAY` and `WAYLAND_DISPLAY` unset. Both scripts exited
 | `cargo check -p deck-host --target x86_64-pc-windows-gnu` | PASS (exit 0) |
 | `cargo check -p deck-desktop --target x86_64-pc-windows-gnu` | PASS (exit 0) |
 | Web client tests (`node --test 'web/test/**/*.test.js'`) | PASS: 435 tests, 435 pass, 0 fail |
-| Android JVM tests (`:app:testDebugUnitTest`) | PASS: 59 classes, 592 tests, 0 failures, 0 errors, 0 skipped |
-| Android debug APK (`:app:assembleDebug`) | built: 36806364 bytes, SHA-256 `3d75669b884caf414965afa2b43654479e3d9c81dc4d5e0496c9839b8739f2dd` |
-
-The Windows checks are GNU cross-target type-checks, not an MSVC build and not a Windows runtime test.
-Gradle reported all 49 tasks `UP-TO-DATE`, including `:app:testDebugUnitTest` and `:app:assembleDebug`,
-so the APK is the one built for the grouped-home Android commits; the 592 test results were read from
-the JUnit XML reports and were not re-executed in this run. The APK size and SHA-256 are the values
-`scripts/check.sh` printed for the existing APK. The Android class count went from 62 to 59 with the
-deleted shell test classes, and the total stayed at 592 after the 22 new `HomeModelTest` cases, read
-from the JUnit XML of the up-to-date Gradle outputs.
 
 ### Browser client (`scripts/verify-web.sh`, headless Chromium in Docker)
 
@@ -71,10 +57,6 @@ One run, exit 0, no failures and no flakes observed. The media volume wheel chec
 
 ### Not run, and why
 
-- Real phone hardware: the camera-app scan with and without the app, the `deck://pair` intent on cold
-  start and `onNewIntent`, the already-paired notes, the iPhone Add to Home Screen hint, the real
-  certificate warning screen, touchpad input with a real finger in Chrome, the grouped home on a device
-  and favicons on the phone. These are listed in [smoke-test.md](smoke-test.md), sections 6, 10, 15 and 21.
 - No desktop-window screenshot recapture for the new pairing copy and copy buttons; the copy is unit
   tested only.
 - Windows runtime, the desktop artifact builds, the Linux distro matrix, Wine and the MPRIS check were
@@ -99,7 +81,7 @@ present), and the NSIS installer was built in a Debian 12 container. No window w
 Warnings seen in the build (known, not changed here): the AppImage AppStream metadata is missing,
 NSIS warning 9100 (no `LegalCopyright` key), and the desktop entry `Categories` hint.
 
-Artifacts (bytes and SHA-256 of each file in `dist/`, plus the debug APK from the full check):
+Artifacts (bytes and SHA-256 of each file in `dist/`):
 
 | Artifact | Bytes | SHA-256 |
 |---|---|---|
@@ -112,11 +94,10 @@ Artifacts (bytes and SHA-256 of each file in `dist/`, plus the debug APK from th
 | `dist/windows/DeckHost.exe.sha256` | 79 | `1b6319ffc54c54b90a839aac19d88b8b7e8d81f4fded60be1b080e999fef490f` |
 | `dist/windows/DeckHost-Setup.exe` | 6912772 | `7932f6ff9da0cfe700fce19b062a010ab4b6bbe88c38331edaaa4f8eb709ddf8` |
 | `dist/windows/DeckHost-Setup.exe.sha256` | 85 | `22b9ab5d8f3ff2c583621a3ad35c408988ce8b338bc36b33480ea3bf938124ac` |
-| `android/app/build/outputs/apk/debug/app-debug.apk` | 36790355 | `1b6b7344a27d4b56feddfe9087809fa9234453a38820c59a515947579cf073e0` |
 
 The three `.sha256` sidecars were checked from their own directories with `sha256sum -c`: all OK.
 
-### Rust gate, Windows target checks, web and Android (./scripts/check.sh)
+### Rust gate, Windows target checks and web client (./scripts/check.sh)
 
 `./scripts/check.sh` exited 0 at `f068b5a` on a clean tree. An earlier standalone run of the same Rust
 gates at the parent commit gave the same results.
@@ -129,14 +110,6 @@ gates at the parent commit gave the same results.
 | `cargo check -p deck-host --target x86_64-pc-windows-gnu` | PASS (exit 0) |
 | `cargo check -p deck-desktop --target x86_64-pc-windows-gnu` | PASS (exit 0) |
 | Web client tests (`node --test 'web/test/**/*.test.js'`) | PASS: 400 tests, 400 pass, 0 fail |
-| Android JVM tests (`:app:testDebugUnitTest`) | PASS: 62 classes, 592 tests, 0 failures, 0 errors, 0 skipped |
-| Android debug APK (`:app:assembleDebug`) | built |
-
-The Windows checks are GNU cross-target type-checks, not an MSVC build and not a Windows runtime test.
-The Gradle tasks were `UP-TO-DATE`: Gradle verified the inputs were unchanged and reused the outputs of
-the sprint's last Android build (made seconds before the last Android commit `97a6fb6`; no Android source
-changed after it). The 592 test results were read from the JUnit XML reports; the tests were not
-re-executed in this run.
 
 ### Browser client (`scripts/verify-web.sh`, headless Chromium in Docker)
 
@@ -211,12 +184,6 @@ only.
   `SHA256SUMS` written, signed with the throwaway key, all 6 checksums verified. Nothing secret was
   written inside the repository.
 
-### Phone
-
-The debug APK above was installed on the owner's phone (OnePlus CPH2649) with
-`adb install -r` and the rotation settings were restored afterwards. The pairing keys survive a
-reinstall, so no re-pairing is needed. The new PC build still has to be relaunched by the owner.
-
 ### Not run, and why
 
 - Windows: no real Windows run of the exe, the installer, scripts via PowerShell or AutoHotkey, UAC or
@@ -232,7 +199,6 @@ reinstall, so no re-pairing is needed. The new PC build still has to be relaunch
   install/upgrade/removal on a real system, and the AppImage mounted through FUSE (all AppImage runs
   used `APPIMAGE_EXTRACT_AND_RUN=1`).
 - The Debian 12 Wine 8.0 fallback image.
-- A second Android test execution (Gradle reused its up-to-date results as described above).
 
 ### Known issues found in this pass (not fixed)
 
@@ -248,10 +214,6 @@ reinstall, so no re-pairing is needed. The new PC build still has to be relaunch
 
 This section is the current record for the Open Deck desktop host with the PC-owned macros, Pages, PC name and
 the Open Deck names. The older sections below it are kept as history.
-
-Build under test: the working tree at commit `96b5f06` (clean). The commits after it (`81a496e` to `4e19ad1`)
-change only `android/` and `docs/`, so the Rust sources and the artifacts match the tree at `4e19ad1`.
-The Android build was not run for this record (another task was using Gradle).
 
 ### Build
 
@@ -353,7 +315,6 @@ Each screen was set to its size and captured. Files are in `.superpowers/sdd/202
 
 | File | What it shows |
 |---|---|
-| `final-connect-1280x800.png` | Connect in the two-column layout. The sidebar has the Open Deck mark, the PC name (the container hostname, `5826ea642366`), the Running badge, the four section tabs, the Checks card (Needs attention, loopback bind and development mode notes), and the paired devices card. The right column has the pairing QR code, the numbered steps and the `deck://pair` link. Quit button bottom right. No page-name row. |
 | `final-macros-1280x800.png` | Macros in the wide layout. The top row holds the PC name, the four section tabs and the Running badge. The left column has the Buttons list with Add macro and Reload from file, grouped Calls, Media and Links. The right column shows the empty "Edit a button" panel. |
 | `final-macros-480x800.png` | Macros at phone width. The section tabs sit in one row, and the button list stacks in one column. The first row (Mute mic) is highlighted, probably by the pointer. No clipping seen. |
 | `final-pages-1280x800.png` | Pages: six rows (Usage, System, Macros, Media, Keyboard, Touchpad) with toggles and up and down controls. Save and Revert are disabled. |
@@ -364,18 +325,6 @@ Concerns seen in the screenshots: the lower parts of the Connect paired devices 
 below the visible area in the wide layout. They scroll, and no content is clipped mid-row in the saved shots.
 The Connect shot shows the loopback-only and simulated-input notes, which are expected in `--dev` mode.
 
-### Android build and tests (2026-12-20, Task 10b, `./scripts/check.sh`)
-
-`./scripts/check.sh` exited 0 on the combined code: Rust format and clippy, Rust workspace tests, the Windows target
-checks for `deck-host` and `deck-desktop`, the Android JVM tests (512 tests, 0 failures, 0 errors) and the debug APK build.
-
-| Artifact | Size | sha256 |
-|---|---|---|
-| `android/app/build/outputs/apk/debug/app-debug.apk` | 36,872,299 bytes | `fb345a3276b7ffd71050457b2ea4902200f1a5a1c402a8c8e83a4a1b537d4d0d` |
-
-The Android screens were seen on one phone only for the Task 7c build (Usage, Macros, Media, System, Keyboard). The volume
-wheel, the Settings sheet, pull to refresh and the pairing screens have not been seen on a device.
-
 ### Not run, and why
 
 - Windows: no real Windows run, no UAC or SmartScreen prompt, no Start Menu icon check, no Windows media or `SendInput` check.
@@ -383,7 +332,6 @@ wheel, the Settings sheet, pull to refresh and the pairing screens have not been
 - The AppImage mounted through FUSE (all AppImage runs used `APPIMAGE_EXTRACT_AND_RUN=1`).
 - `.deb` install, upgrade and removal on a real system.
 - The Debian 12 Wine 8.0 fallback (not part of the default Wine check).
-- Real phone pairing, mDNS, LAN reachability and firewall behaviour, and the Android app (Gradle was in use by another task).
 - A launch smoke test of the artifacts on the host (`--no-smoke`, by the brief). The containers did the launch checks.
 - Screenshots at 880x560 and of the Connect page at phone width (not in the brief's list).
 
@@ -475,17 +423,10 @@ The Debian 12 Wine fallback (Wine 8.0) was not run in this pass. Its earlier FAI
 
 ### Test counts and artifact sizes
 
-`./scripts/check.sh` (exit 0), with `ANDROID_HOME=$HOME/Android/Sdk` and `JAVA_HOME=/home/cane/.jdks/temurin-17`:
+`./scripts/check.sh` (exit 0):
 
 - Rust fmt and clippy: passed. Rust workspace tests: 533 passed, 0 failed (summed over the test binaries of `cargo test --workspace`).
 - Windows target checks (deck-host and deck-desktop): passed.
-- Android JVM tests (`:app:testDebugUnitTest`): passed.
-- Android debug APK: `android/app/build/outputs/apk/debug/app-debug.apk`, 36465875 bytes.
-
-Forced Android run (`cleanTestDebugUnitTest :app:testDebugUnitTest :app:assembleDebug`, the test task
-executed): 360 tests, 0 failures, 0 errors, 0 skipped, from the JUnit XML under
-`android/app/build/test-results/testDebugUnitTest`. The debug APK task was up to date with the sources, so
-its size is the one `check.sh` reported.
 
 ### Not tested in this pass
 

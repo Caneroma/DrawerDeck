@@ -2,7 +2,7 @@
 
 This guide covers building and running the desktop app, Open Deck, on Linux and Windows,
 the Linux input fix, the Checks card, media control, colour themes, discovery, provider setup,
-pairing from a phone or tablet browser, the browser pages, and troubleshooting. There is no phone app. For the
+pairing from a phone or tablet browser, the browser pages, and troubleshooting. For the
 security model and limitations see [security.md](security.md). For what was run on which system
 see [compatibility.md](compatibility.md).
 

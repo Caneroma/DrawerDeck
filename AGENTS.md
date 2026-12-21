@@ -9,7 +9,7 @@ product/security/protocol contract is
 ## Layout
 
 The product is Open Deck: the PC app (`crates/desktop/`, with the host in `crates/host/`) and the browser client
-(`web/`) served by the PC as the phone and tablet client. The Android app was removed. Identifiers,
+(`web/`) served by the PC as the phone and tablet client. Identifiers,
 file names, crate and package names, install paths and the `deck-host` binary keep their earlier names.
 
 - `protocol/deck/v1/deck.proto`: shared protobuf contract, package `deck.v1`, wire version 1.

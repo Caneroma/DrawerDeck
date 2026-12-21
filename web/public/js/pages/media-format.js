@@ -1,6 +1,5 @@
 // Pure rules for the Media page: time text, position estimates, seek and volume maths, and the
 // send throttle. No DOM, so every rule is covered by web/test/pages/media-format.test.js.
-// Port of the Android MediaFormat rules.
 
 /** Seek step for the back and forward buttons. */
 export const MEDIA_SKIP_MS = 10_000;

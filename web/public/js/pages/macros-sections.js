@@ -1,5 +1,4 @@
 // Sections of the macro catalog and the page state. Pure: tested in web/test/pages/macros-sections.test.js.
-// Port of the Android MacroSections and MacrosPageState rules.
 
 /** Ungrouped macros first with no heading, then named groups in first-seen order. Host order is kept. */
 export function macroSections(macros) {

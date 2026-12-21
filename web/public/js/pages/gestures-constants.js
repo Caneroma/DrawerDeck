@@ -1,8 +1,7 @@
-// Touchpad numbers. Each value is the one the Android app uses (ui/pages/input/TouchpadPage.kt,
-// core/settings/InputSettings.kt), so the two clients feel the same.
+// Touchpad numbers shared by the touchpad page and its gesture recogniser.
 
 export const TAP_TIMEOUT_MS = 350;
-// Android's default touch slop is 8 dp. CSS pixels are dp on the web.
+// Travel in CSS px that a touch may make and still count as a tap.
 export const TOUCH_SLOP_PX = 8;
 // One wheel notch per 40 px of two-finger travel.
 export const SCROLL_NOTCH_PX = 40;

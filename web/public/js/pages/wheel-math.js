@@ -1,6 +1,6 @@
 // Pure maths for the volume thumbwheel. Values are volume in percentage points (0 to 100).
 // Drag, travel and velocity are in CSS px (1 px is 1 dp), and velocity is px per second.
-// Port of the Android WheelMath object. Tested in web/test/pages/wheel-math.test.js.
+// Tested in web/test/pages/wheel-math.test.js.
 
 export const WHEEL = Object.freeze({
   /** Volume points moved per px of horizontal drag. A full range is about 333 px. */

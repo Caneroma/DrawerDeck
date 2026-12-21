@@ -1,5 +1,5 @@
 // Column count and key size for the macro key grid, in CSS px. Pure: tested in
-// web/test/pages/macros-grid.test.js. Port of the Android MacroGridSpec.
+// web/test/pages/macros-grid.test.js.
 
 export const MACRO_GRID = Object.freeze({
   MAX_KEY_PX: 120,

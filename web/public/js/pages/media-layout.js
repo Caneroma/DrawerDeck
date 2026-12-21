@@ -1,5 +1,5 @@
 // Sizes for the Media page, in CSS pixels. Pure: no DOM, so the fit rule is tested in
-// web/test/pages/media-layout.test.js. Port of the Android MediaLayout plan. The page reads every
+// web/test/pages/media-layout.test.js. The page reads every
 // height and width from this plan, so the drawn page and the plan agree.
 
 export const MEDIA_LAYOUT = Object.freeze({

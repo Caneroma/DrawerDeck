@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mediaLayoutPlan } from '../../public/js/pages/media-layout.js';
 
-// The sizes the app is built for (the Android MediaLayoutTest list), portrait and landscape.
+// The phone and tablet sizes the Media page is laid out for, portrait and landscape.
 const PORTRAIT = [[320, 568], [360, 640], [411, 891], [360, 792], [600, 960]];
 const LANDSCAPE = [[568, 320], [640, 360], [891, 411], [792, 360], [960, 600]];
 const ALL = [...PORTRAIT.map((s) => ({ size: s, landscape: false })), ...LANDSCAPE.map((s) => ({ size: s, landscape: true }))];

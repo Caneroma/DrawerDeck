@@ -1,4 +1,4 @@
-// Pure model for the grouped remote home. Mirror of the Android HomeModel rules: groups from
+// Pure model for the grouped remote home. Groups come from
 // the PC page layout, the monitor readings, the first macro keys and the media transport state.
 // No DOM here. Tested in web/test/core/home-model.test.js.
 

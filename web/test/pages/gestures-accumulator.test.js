@@ -1,4 +1,4 @@
-// Port of android InputHelpersTest (PointerAccumulator): remainders, clamps and guards.
+// Remainders, clamps and guards of the pointer accumulator.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAccumulator } from '../../public/js/pages/gestures-accumulator.js';

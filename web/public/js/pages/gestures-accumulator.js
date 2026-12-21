@@ -1,6 +1,5 @@
 // Turns fractional pixel deltas into the whole pointer and wheel steps the wire carries. Remainders
 // are kept between calls. Values past the protocol clamp are dropped and reset that axis.
-// Port of the Android PointerAccumulator (ui/pages/input/InputHelpers.kt).
 
 export const MAX_MOVE = 1000;
 export const MAX_SCROLL = 20;

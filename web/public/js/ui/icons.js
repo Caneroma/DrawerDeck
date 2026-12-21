@@ -1,5 +1,4 @@
-// Icons drawn as 24-unit SVG paths. Ported from the Android vector drawables (ic_tab_*, ic_media_*,
-// ic_settings, ic_refresh). Stroke icons use the 1.75 stroke of the Android set; media transport glyphs are filled.
+// Icons drawn as 24-unit SVG paths. Stroke icons use a 1.75 stroke; media transport glyphs are filled.
 // The SVG is built with DOM calls only (no innerHTML, no inline style), so the CSP stays strict.
 
 export const ICON_PATHS = Object.freeze({

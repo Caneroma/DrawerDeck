@@ -1,5 +1,5 @@
-// Pure formatting and classification rules for the Usage page. Ported from the Android
-// UsageFormat and refresh lock rules so the two clients say the same things. No DOM here.
+// Pure formatting and classification rules for the Usage page, including the refresh lock rules.
+// No DOM here.
 
 const LIVE_STATES = Object.freeze({
   USAGE_STATE_OK: 'Live',

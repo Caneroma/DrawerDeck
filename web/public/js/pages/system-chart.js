@@ -24,8 +24,7 @@ export function sparklinePoints(history, width, height, pad = PAD_PX) {
   }));
 }
 
-// Quadratic curve segments through the midpoints of the points, the same curve as the Android
-// sparkline. Each segment is { cx, cy, x, y } ending at (x, y).
+// Quadratic curve segments through the midpoints of the points, drawn as a smooth sparkline. Each segment is { cx, cy, x, y } ending at (x, y).
 export function curveSegments(points) {
   if (points.length < 2) return [];
   const segments = [];

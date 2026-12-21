@@ -1,7 +1,7 @@
 // Pure touchpad gesture recogniser. The page feeds it pointer events (down, move, up, cancel with
 // a time in ms) and it answers with actions: { kind: 'move', dx, dy } for one finger,
 // { kind: 'scroll', dx, dy } in wheel notches for two or more fingers, and { kind: 'tap', fingers }
-// when a short touch with little travel ends. Rules follow the Android TouchpadPage.
+// when a short touch with little travel ends.
 import { createAccumulator } from './gestures-accumulator.js';
 import {
   DEFAULT_SENSITIVITY,

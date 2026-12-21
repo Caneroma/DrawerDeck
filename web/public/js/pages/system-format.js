@@ -1,5 +1,5 @@
-// Pure formatting rules for the System page, ported from the Android SystemFormat rules.
-// No DOM here. Temperature levels keep the Android names (normal, warm, hot); the view maps them.
+// Pure formatting rules for the System page.
+// No DOM here. Temperature levels are named normal, warm and hot; the view maps them.
 
 const GIB = 1024 * 1024 * 1024;
 
@@ -26,7 +26,7 @@ export function memoryPercent(used, total) {
   return Math.min(100, Math.max(0, Math.round((safeUsed * 100) / total)));
 }
 
-// "512 B/s", "1.5 KB/s", "1.2 MB/s" or "1 GB/s", with decimal units as in the Android client.
+// "512 B/s", "1.5 KB/s", "1.2 MB/s" or "1 GB/s", with decimal units.
 export function rate(bytesPerSec) {
   if (!Number.isFinite(bytesPerSec) || bytesPerSec <= 0) return '0 B/s';
   if (bytesPerSec < 1_000) return `${Math.round(bytesPerSec)} B/s`;

@@ -1,4 +1,4 @@
-// The System page as data, ported from the Android SystemSections rules. buildSystemModel gives:
+// The System page as data. buildSystemModel gives:
 //   sections  the primary cards in display order (CPU, GPU, Memory, Storage, Network)
 //   other     secondary sensors grouped by hardware section, for the collapsed Other card
 //   structure a string that changes only when the layout must be rebuilt
@@ -100,7 +100,7 @@ export function classifyVolumes(disks) {
   return { primary, hidden };
 }
 
-// Colour band of a storage meter as the Android names it: normal, warm (85 percent) or hot (95).
+// Colour band of a storage meter: normal, warm (85 percent) or hot (95).
 export function volumeMeterLevel(percent) {
   if (!Number.isFinite(percent)) return 'normal';
   if (percent >= HOT_METER) return 'hot';
@@ -373,7 +373,7 @@ function temperatureOf(sensor) {
   };
 }
 
-// Maps the Android names to the stylesheet names: normal, warn and danger.
+// Maps the level names to the stylesheet names: normal, warn and danger.
 export function toneOfTemperature(level) {
   if (level === 'hot') return 'danger';
   if (level === 'warm') return 'warn';

@@ -1,5 +1,5 @@
 // Which screen the Media page shows, and which sources it lists. Pure: tested in
-// web/test/pages/media-state.test.js. Port of the Android MediaScreen and MediaPlayerMenu rules.
+// web/test/pages/media-state.test.js.
 
 export const MEDIA_UNAVAILABLE_DEFAULT = 'This PC cannot report media right now.';
 export const MEDIA_UNKNOWN_TITLE = 'Unknown title';

@@ -1,5 +1,4 @@
 // Formatting and colour rules for the Macros page. Pure: tested in web/test/pages/macros-format.test.js.
-// Port of the Android MacrosFormat.
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
