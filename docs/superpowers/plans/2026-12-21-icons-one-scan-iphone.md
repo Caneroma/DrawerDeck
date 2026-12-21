@@ -257,22 +257,19 @@ git commit -m "web: show the full screen hint where iphone owners land first"
 ### Task 7: Records and the full gates
 
 **Files:**
-- Modify: `AGENTS.md` (approved-exceptions list), `CHANGELOG.md` (unreleased entries), `docs/setup.md` (pairing steps: one scan, both surfaces), `docs/compatibility.md` (dated addendum), `README.md` (known limitations rows for icons and the browser), `docs/smoke-test.md` (real-phone rows: scan with the camera app, the deck link opening the app, Add to Home Screen on iPhone)
+- Modify: `AGENTS.md` (approved-exceptions list gains the `image` 0.25 decode-only dependency of `deck-host`; layout notes for the Android/web grouped home and the removed nav; update any known-gap line that still says non-PNG site icons are rejected), `CHANGELOG.md` (unreleased entries: icons for every web macro, one-scan pairing, iPhone full screen hint, certificate warning explainer, touchpad fix, grouped remote home, sharper radii), `docs/setup.md` (pairing steps: one scan, app or browser; the certificate warning; Add to Home Screen on iPhone; touchpad on a phone browser), `docs/compatibility.md` (dated addendum for this plan with what was run and what was not), `README.md` (verification and known-limitations rows updated: non-PNG icons no longer rejected, grouped home, browser full screen hint, touchpad), `docs/smoke-test.md` (real-phone rows: scan with the camera app with and without the app, the deck link opening the app, Add to Home Screen on iPhone, the certificate warning flow, touchpad with a finger in Chrome, grouped home on device, favicons on the phone), `docs/security.md` (one paragraph on the one-scan handoff: the fragment carries the token and app fields, the same pairing gates and pinning apply, the browser page stands down when the app takes over), `docs/ui-review.md` (short note on the grouped home design and the sharper radius family).
 
-- [ ] **Step 1: Update the records**
-
-AGENTS.md exception entry for the approved `image` dependency; CHANGELOG entries for the three features; setup doc pairing steps; compatibility addendum with what was run; README rows; smoke list rows for the untestable-here flows.
-
+- [ ] **Step 1: Update the records** for every feature above; plain wording, no exclamation marks, no em dashes, no jargon in UI-facing docs; no store-publishing mentions.
 - [ ] **Step 2: Run the full gates**
 
-Run: `export PATH="$HOME/.cargo/bin:$PATH" && unset DISPLAY WAYLAND_DISPLAY && ./scripts/check.sh && ./scripts/verify-web.sh`
-Expected: exit 0 both; record the counts.
+Run: `export PATH="$HOME/.cargo/bin:$PATH" && export ANDROID_HOME="$HOME/Android/Sdk" && export JAVA_HOME=/home/cane/.jdks/temurin-17 && unset DISPLAY WAYLAND_DISPLAY && ./scripts/check.sh && ./scripts/verify-web.sh`
+Expected: exit 0 both; record the counts (Rust tests, web tests, Android tests, APK size and sha256, browser check counts). If the media wheel check in `verify-web.sh` flakes, record each run's result; do not hide it.
 
 - [ ] **Step 3: Commit**
 
 ```bash
-git add AGENTS.md CHANGELOG.md docs/setup.md docs/compatibility.md README.md docs/smoke-test.md
-git commit -m "docs: icons, one-scan pairing and the iphone hint in the records"
+git add AGENTS.md CHANGELOG.md docs/setup.md docs/compatibility.md README.md docs/smoke-test.md docs/security.md docs/ui-review.md
+git commit -m "docs: icons, one-scan pairing, grouped home and the fixes in the records"
 ```
 
 ---
