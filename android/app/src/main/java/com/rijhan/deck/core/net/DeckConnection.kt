@@ -6,8 +6,11 @@ import com.rijhan.deck.core.crypto.DeviceSigner
 import com.rijhan.deck.proto.ClientAuth
 import com.rijhan.deck.proto.Envelope
 import com.rijhan.deck.proto.PairRequest
+import com.rijhan.deck.proto.PowerAction
+import com.rijhan.deck.proto.Request as ProtoRequest
 import com.rijhan.deck.proto.Scope
 import com.rijhan.deck.proto.ServerHello
+import com.rijhan.deck.proto.SystemPowerRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -27,6 +30,13 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString as OkioByteString
 import java.security.SecureRandom
+
+/** Builds the wire request for one system power action. Pure, so the mapping has a JVM test. */
+internal fun systemPowerRequest(id: Long, action: PowerAction): ProtoRequest =
+    ProtoRequest.newBuilder()
+        .setId(id)
+        .setSystemPower(SystemPowerRequest.newBuilder().setAction(action).build())
+        .build()
 
 /**
  * Owns the TLS-pinned OkHttp WebSocket lifecycle for pairing and paired

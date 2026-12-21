@@ -25,6 +25,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.rijhan.deck.core.net.ConnectionState
+import com.rijhan.deck.core.net.PairedHost
+import com.rijhan.deck.proto.PowerAction
 import com.rijhan.deck.proto.SystemSnapshot
 import com.rijhan.deck.ui.components.CardSlot
 import com.rijhan.deck.ui.components.EmptyState
@@ -47,9 +49,12 @@ private val SparklineHeightLandscape = 64.dp
 fun SystemPage(
     system: SystemSnapshot?,
     connection: ConnectionState,
+    pairedHost: PairedHost? = null,
+    onPower: (PowerAction) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val layout = rememberDeckLayout()
+    val powerState = powerSectionState(pairedHost, connection is ConnectionState.Ready)
     val history = remember { mutableStateListOf<Float>() }
     LaunchedEffect(system?.timestampMs) {
         system?.let { snapshot ->
@@ -80,6 +85,17 @@ fun SystemPage(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = DeckSpacing.lg),
+                        )
+                    },
+                )
+            }
+            if (powerState.visible) {
+                add(
+                    CardSlot(columns) { cardModifier ->
+                        PowerSection(
+                            state = powerState,
+                            onAction = onPower,
+                            modifier = cardModifier,
                         )
                     },
                 )
@@ -122,6 +138,17 @@ fun SystemPage(
                 add(
                     CardSlot(columns) { cardModifier ->
                         OtherSensorsCard(groups = view.other, modifier = cardModifier)
+                    },
+                )
+            }
+            if (powerState.visible) {
+                add(
+                    CardSlot(columns) { cardModifier ->
+                        PowerSection(
+                            state = powerState,
+                            onAction = onPower,
+                            modifier = cardModifier,
+                        )
                     },
                 )
             }

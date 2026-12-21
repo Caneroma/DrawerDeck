@@ -6,6 +6,9 @@ import androidx.compose.ui.Modifier
 /** A short title and one sentence on what to do next. Shown by [EmptyState]. */
 data class StateText(val title: String, val body: String)
 
+/** Copy for one confirm sheet: the question, one plain sentence, and the button that confirms it. */
+data class ConfirmCopy(val title: String, val body: String, val confirm: String)
+
 /**
  * Every empty, loading, error and offline message the app shows. One file, so the tone can be
  * reviewed in one place. Plain sentences, no exclamation marks, and never blame the user.
@@ -51,6 +54,24 @@ object StateCopy {
     )
     val systemWaitingForPc = "Waiting for the PC to be ready."
     val systemNoDisks = "No disks reported"
+
+    /** Power group on the System page. Shown disabled with [powerHint] until the PC grants scope 6. */
+    const val powerHint = "Turn on power controls for this phone on the PC to use them here."
+    val powerOffConfirm = ConfirmCopy(
+        title = "Power off this PC?",
+        body = "The PC shuts down and anything open on it that is not saved may be lost.",
+        confirm = "Power off",
+    )
+    val sleepConfirm = ConfirmCopy(
+        title = "Sleep this PC?",
+        body = "The PC goes to sleep and the connection closes until it wakes.",
+        confirm = "Sleep",
+    )
+    val restartConfirm = ConfirmCopy(
+        title = "Restart this PC?",
+        body = "The PC restarts and anything open on it that is not saved may be lost.",
+        confirm = "Restart",
+    )
 
     val noPagesVisible = StateText(
         title = "No pages visible",
@@ -106,6 +127,7 @@ object StateCopy {
         usageNoLimits,
         systemWaitingForPc,
         systemNoDisks,
+        powerHint,
         openSettings,
         pairingStepOne,
         pairingStepTwo,

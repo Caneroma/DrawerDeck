@@ -326,6 +326,8 @@ fun DeckHomeScreen(
                         SystemPage(
                             system = state.system,
                             connection = state.connection,
+                            pairedHost = state.pairedHost,
+                            onPower = controller::sendSystemPower,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }

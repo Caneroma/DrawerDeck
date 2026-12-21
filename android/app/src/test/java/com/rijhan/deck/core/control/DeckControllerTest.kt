@@ -22,6 +22,7 @@ import com.rijhan.deck.proto.MediaSnapshot
 import com.rijhan.deck.proto.PageConfig as PcPage
 import com.rijhan.deck.proto.PlaybackState
 import com.rijhan.deck.proto.PointerMove
+import com.rijhan.deck.proto.PowerAction
 import com.rijhan.deck.proto.ProtocolError
 import com.rijhan.deck.proto.Request
 import com.rijhan.deck.proto.Response
@@ -1837,5 +1838,156 @@ class DeckControllerTest {
         advanceUntilIdle()
         assertNull(retrying.await())
         assertEquals(emptyList<String>(), notices)
+    }
+
+    private fun systemPowerRequests(transport: FakeTransport): List<Request> =
+        requests(transport).filter { it.hasSystemPower() }
+
+    @Test
+    fun systemPowerSendsTheChosenActionAsARequest() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport)
+        controller.start()
+        advanceUntilIdle()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+
+        controller.sendSystemPower(PowerAction.POWER_ACTION_POWER_OFF)
+        controller.sendSystemPower(PowerAction.POWER_ACTION_SUSPEND)
+        controller.sendSystemPower(PowerAction.POWER_ACTION_RESTART)
+        advanceUntilIdle()
+
+        val sent = systemPowerRequests(transport)
+        assertEquals(
+            listOf(
+                PowerAction.POWER_ACTION_POWER_OFF,
+                PowerAction.POWER_ACTION_SUSPEND,
+                PowerAction.POWER_ACTION_RESTART,
+            ),
+            sent.map { it.systemPower.action },
+        )
+        assertEquals(sent.size, sent.map { it.id }.distinct().size)
+    }
+
+    @Test
+    fun systemPowerFailureShowsAPlainNoticeWithTheHostMessage() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport)
+        controller.start()
+        advanceUntilIdle()
+        val notices = subscribeNotices(controller)
+        runCurrent()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+
+        controller.sendSystemPower(PowerAction.POWER_ACTION_POWER_OFF)
+        controller.sendSystemPower(PowerAction.POWER_ACTION_SUSPEND)
+        controller.sendSystemPower(PowerAction.POWER_ACTION_RESTART)
+        advanceUntilIdle()
+        val sent = systemPowerRequests(transport)
+        emitEnvelope(
+            transport,
+            responseEnvelope(
+                id = sent[0].id,
+                ok = false,
+                errorCode = "INTERNAL",
+                errorMessage = "The system did not allow this power action.",
+            ),
+        )
+        emitEnvelope(
+            transport,
+            responseEnvelope(
+                id = sent[1].id,
+                ok = false,
+                errorCode = "INTERNAL",
+                errorMessage = "Power controls are not available right now.",
+            ),
+        )
+        emitEnvelope(
+            transport,
+            responseEnvelope(
+                id = sent[2].id,
+                ok = false,
+                errorCode = "INTERNAL",
+                errorMessage = "The PC did not accept the power action.",
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(
+                "Could not power off the PC: The system did not allow this power action.",
+                "Could not sleep the PC: Power controls are not available right now.",
+                "Could not restart the PC: The PC did not accept the power action.",
+            ),
+            notices,
+        )
+    }
+
+    @Test
+    fun systemPowerPermissionDeniedShowsTheGrantNotice() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport)
+        controller.start()
+        advanceUntilIdle()
+        val notices = subscribeNotices(controller)
+        runCurrent()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+
+        controller.sendSystemPower(PowerAction.POWER_ACTION_SUSPEND)
+        advanceUntilIdle()
+        val request = systemPowerRequests(transport).single()
+        emitEnvelope(
+            transport,
+            responseEnvelope(
+                id = request.id,
+                ok = false,
+                errorCode = "PERMISSION_DENIED",
+                errorMessage = "Permission denied",
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf("This phone is not allowed to control power. Turn it on for this phone on the PC."),
+            notices,
+        )
+    }
+
+    @Test
+    fun systemPowerSuccessShowsNoNotice() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport)
+        controller.start()
+        advanceUntilIdle()
+        val notices = subscribeNotices(controller)
+        runCurrent()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+
+        controller.sendSystemPower(PowerAction.POWER_ACTION_POWER_OFF)
+        advanceUntilIdle()
+        val request = systemPowerRequests(transport).single()
+        emitEnvelope(transport, responseEnvelope(id = request.id, ok = true))
+        advanceUntilIdle()
+
+        assertEquals(emptyList<String>(), notices)
+    }
+
+    @Test
+    fun systemPowerWhileDisconnectedShowsTheNotConnectedNotice() = runTest {
+        val transport = FakeTransport()
+        val controller = newController(transport)
+        controller.start()
+        advanceUntilIdle()
+        val notices = subscribeNotices(controller)
+        runCurrent()
+
+        controller.sendSystemPower(PowerAction.POWER_ACTION_RESTART)
+        advanceUntilIdle()
+
+        assertEquals(listOf("Not connected to the PC."), notices)
+        assertTrue(systemPowerRequests(transport).isEmpty())
     }
 }

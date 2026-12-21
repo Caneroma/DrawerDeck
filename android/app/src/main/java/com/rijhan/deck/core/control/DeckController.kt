@@ -6,6 +6,7 @@ import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.core.net.HostLocator
 import com.rijhan.deck.core.net.PairedHost
 import com.rijhan.deck.core.net.PairingPayload
+import com.rijhan.deck.core.net.systemPowerRequest
 import com.rijhan.deck.core.pages.HostLayoutCache
 import com.rijhan.deck.core.storage.PairedHostNames
 import com.rijhan.deck.core.storage.PairedHostStore
@@ -16,6 +17,7 @@ import com.rijhan.deck.proto.HostConfig
 import com.rijhan.deck.proto.InputEvent
 import com.rijhan.deck.proto.MediaControlRequest
 import com.rijhan.deck.proto.PingRequest
+import com.rijhan.deck.proto.PowerAction
 import com.rijhan.deck.proto.RefreshUsageRequest
 import com.rijhan.deck.proto.Request
 import com.rijhan.deck.proto.Response
@@ -66,7 +68,7 @@ class DeckController(
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val layoutCache: HostLayoutCache = HostLayoutCache.None,
 ) {
-    private enum class PendingKind { REFRESH_USAGE, RUN_MACRO, PING, MEDIA_CONTROL, MEDIA_ARTWORK, MACRO_ICON }
+    private enum class PendingKind { REFRESH_USAGE, RUN_MACRO, PING, MEDIA_CONTROL, MEDIA_ARTWORK, MACRO_ICON, SYSTEM_POWER }
 
     private data class PendingRequest(
         val kind: PendingKind,
@@ -76,6 +78,8 @@ class DeckController(
         /** Artwork id or macro id, and the waiter, for MEDIA_ARTWORK and MACRO_ICON requests. */
         val cacheKey: String = "",
         val artwork: CompletableDeferred<ByteArray?>? = null,
+        /** The action sent, so a failure notice names it. */
+        val powerAction: PowerAction = PowerAction.POWER_ACTION_UNSPECIFIED,
     )
 
     private val lock = Any()
@@ -378,6 +382,26 @@ class DeckController(
                 abandonRequest(inFlightIcons, macroId, waiting)
                 null
             }
+    }
+
+    /**
+     * Asks the PC to power off, sleep or restart. The PC enforces the power scope and reports a
+     * short plain message on refusal; a failure shows that message in a notice. Success is silent.
+     */
+    fun sendSystemPower(action: PowerAction) {
+        synchronized(lock) {
+            if (!isTransportReady()) {
+                _notices.tryEmit(Notice(NOT_CONNECTED_NOTICE, NoticeKind.ERROR))
+                return
+            }
+            val id = nextRequestId.incrementAndGet()
+            val request = systemPowerRequest(id, action)
+            if (transport.send(requestEnvelope(request))) {
+                pending[id] = PendingRequest(PendingKind.SYSTEM_POWER, powerAction = action)
+            } else {
+                _notices.tryEmit(Notice(NOT_CONNECTED_NOTICE, NoticeKind.ERROR))
+            }
+        }
     }
 
     fun sendInput(event: InputEvent) {
@@ -712,6 +736,10 @@ class DeckController(
                 return
             }
             val message = error.message.ifBlank { error.code }
+            if (pendingRequest.kind == PendingKind.SYSTEM_POWER && error.code == PERMISSION_DENIED_CODE) {
+                _notices.tryEmit(Notice(POWER_PERMISSION_NOTICE, NoticeKind.ERROR))
+                return
+            }
             val notice = when (pendingRequest.kind) {
                 PendingKind.REFRESH_USAGE -> "Refresh failed: $message"
                 PendingKind.RUN_MACRO -> "Could not run macro: $message"
@@ -721,6 +749,7 @@ class DeckController(
                 } else {
                     "Media control failed: $message"
                 }
+                PendingKind.SYSTEM_POWER -> powerFailureNotice(pendingRequest.powerAction, message)
                 // Artwork and icon responses are handled above; the page shows its placeholder instead.
                 PendingKind.MEDIA_ARTWORK, PendingKind.MACRO_ICON -> return
             }
@@ -812,6 +841,8 @@ class DeckController(
         const val NOT_CONNECTED_NOTICE = "Not connected to the PC."
         const val MEDIA_PERMISSION_NOTICE =
             "This phone is not allowed to control media. Re-pair it from the PC if you need that."
+        const val POWER_PERMISSION_NOTICE =
+            "This phone is not allowed to control power. Turn it on for this phone on the PC."
 
         /** Artwork answers are up to about 1 MiB; ten seconds covers a slow Wi-Fi link. */
         const val MEDIA_ARTWORK_TIMEOUT_MS = 10_000L
@@ -822,4 +853,11 @@ class DeckController(
         /** How long a Ready session may go without a PC layout before the phone shows the defaults. */
         const val CONFIG_FALLBACK_MS = 3_000L
     }
+}
+
+private fun powerFailureNotice(action: PowerAction, message: String): String = when (action) {
+    PowerAction.POWER_ACTION_POWER_OFF -> "Could not power off the PC: $message"
+    PowerAction.POWER_ACTION_SUSPEND -> "Could not sleep the PC: $message"
+    PowerAction.POWER_ACTION_RESTART -> "Could not restart the PC: $message"
+    else -> "Could not change the PC power: $message"
 }
