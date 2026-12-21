@@ -3,7 +3,7 @@
 **Authority:** `protocol/deck/v1/deck.proto` is the source of truth for message names, field
 numbers, and enum numeric values. This document records the semantics the schema cannot
 express. Wire protocol version is `1` (`Envelope.protocol_version = 1`,
-`PROTOCOL_VERSION = 1` on both Rust and Android).
+`PROTOCOL_VERSION = 1` on both Rust and the browser client).
 
 ## Transport
 
@@ -27,7 +27,7 @@ express. Wire protocol version is `1` (`Envelope.protocol_version = 1`,
 2. The client has **10 seconds** to send its first envelope, which must be `PairRequest` or
    `ClientAuth`. Any other first envelope, a wrong/malformed envelope, or timeout closes the
    connection. Handshake-only connections reject post-auth messages.
-3. The Android client bounds each connect/handshake attempt to about 10 seconds, including
+3. The web client bounds each connect/handshake attempt to about 10 seconds, including
    TLS/WebSocket setup before the socket opens, awaiting `ServerHello`, awaiting the pair
    response, and awaiting `AuthResult`. On expiry it closes/cancels the socket and fails the
    attempt (next candidate, pairing failure, or paired reconnect/backoff). After
@@ -37,7 +37,7 @@ express. Wire protocol version is `1` (`Envelope.protocol_version = 1`,
 
 ### Pairing flow
 
-1. Phone generates/loads its non-exportable ECDSA P-256 key in Android Keystore, takes the
+1. The browser generates or loads its non-extractable ECDSA P-256 key (kept in IndexedDB), takes the
    `ServerHello.server_nonce`, and sends:
 
    `PairRequest { token, device_name, device_public_key, signature, requested_scopes }`
@@ -87,7 +87,7 @@ express. Wire protocol version is `1` (`Envelope.protocol_version = 1`,
 ## Signatures
 
 - Device keys are ECDSA P-256. Signatures use SHA-256 over the exact UTF-8 transcript bytes.
-  They are ASN.1 DER encoded (Android `SHA256withECDSA`; Rust `p256::ecdsa` default SHA-256),
+  They are ASN.1 DER encoded (the `SHA256withECDSA` form; Rust `p256::ecdsa` default SHA-256),
   or the 64-byte raw `r||s` form that WebCrypto produces. The host accepts both; see
   [Browser clients](#browser-clients).
 - Nonces are 32 bytes; in text they are 64 lower-case hex characters.
@@ -111,7 +111,7 @@ deck-auth-v1\n<device_id>\n<server_nonce_hex>\n<client_nonce_hex>
 
 ## Browser clients
 
-The host serves a web version of the phone app on its TLS port, next to the WebSocket
+The host serves the browser client, the phone and tablet client, on its TLS port, next to the WebSocket
 endpoint. Browsers cannot pin the host certificate, so the browser warns about the
 self-signed certificate once. Pairing still needs the single-use token and an explicit
 approval on the PC.
@@ -135,34 +135,34 @@ approval on the PC.
   unaffected.
 - **`web.enabled`.** The `[web]` section of the config (default `enabled = true`). When it is off,
   static requests get a 503 page that says browser access is off, and browser upgrades get 503 before
-  any pairing request is read. Phone apps are not affected.
+  any pairing request is read. Native clients are not affected.
 - **Approval.** A browser's pairing request reaches the operator with the client kind `Browser`. The
   PC window says that a browser asks to pair and that browsers cannot check the PC's identity.
 - **Raw signatures.** Device signatures on `PairRequest` and `ClientAuth` may be the 64-byte raw
   `r||s` form instead of ASN.1 DER. The rest of the rules are unchanged, including the `8..=128`
   length check on `ClientAuth.signature` and the generic errors.
-- **Browser link.** The PC shows `https://<first advertised address>/#pair=<token>`. The browser
-  opens it and the page reads the token from the fragment, which browsers never send to the host.
-  The `deck://` link is unchanged. A pasted link works as well.
+- **Browser link.** The PC shows `https://<first advertised address>/#pair=<token>&fp=…&host=…&name=…&addr=…`
+  (the form below). The browser opens it and the page reads the fields from the fragment, which browsers never
+  send to the host. A pasted link works as well.
 
-## Pairing URI and QR
+## Pairing link and QR
 
 ```text
-deck://pair?v=1&host=<id>&name=<urlencoded host name>&addr=<urlencoded ip:port>&addr=...&fp=<sha256 hex>&token=<token hex>
+https://<first addr>/#pair=<token hex>&fp=<sha256 hex>&host=<id>&name=<urlencoded host name>&addr=<urlencoded ip:port>&addr=...
 ```
 
-- Scheme/authority: exactly `deck://pair`, no userinfo, port, path, or fragment.
-- Query keys: `v` (must be `1`), `host` (non-blank, single value), `name` (non-blank,
-  single value, UTF-8 percent-encoded), `addr` (one or more, repeated in preferred
-  connection order), `fp` (lower-case SHA-256 hex of the host certificate DER, 64 chars),
-  `token` (64 lower-case hex chars). Unknown query keys are ignored by the Android parser;
-  missing, duplicate single-value fields, invalid percent-encoding, invalid addresses/ports,
-  or wrong versions are rejected.
-- `addr` is `ip:port`, `hostname:port`, or `[ipv6]:port`; ports must be 1..=65535. Android
-  tries addresses in order.
+- Scheme and host: `https`, with the first advertised address as the authority. The fragment carries the
+  fields. The fragment is never sent to the server.
+- Fragment keys: `pair` (the token, 64 lower-case hex chars, single-use), `fp` (lower-case SHA-256 hex of the
+  host certificate DER, 64 chars), `host` (non-blank, single value), `name` (non-blank, single value, UTF-8
+  percent-encoded), and `addr` (one or more, repeated in preferred connection order). Unknown keys are
+  ignored; missing, duplicate single-value fields, invalid percent-encoding, invalid addresses or ports
+  are rejected.
+- `addr` is `ip:port`, `hostname:port`, or `[ipv6]:port`; ports must be 1..=65535. Clients try addresses
+  in order.
 - Rust percent-encodes every value with uppercase hex escapes for bytes outside
   unreserved ASCII (`A-Z a-z 0-9 - . _ ~`).
-- The host prints the URI as a terminal Unicode QR code plus the raw link. The token is
+- The host prints the link as a terminal Unicode QR code plus the raw link. The token is
   single-use and expires after `host.pairing_ttl_secs` (default 300 s). The host reprints
   and rotates the token every `max(pairing_ttl_secs - 60, 30)` seconds (240 s by default);
   rotation immediately invalidates the previous token.
@@ -215,7 +215,7 @@ Details:
   `RunMacro`. The `RATE_LIMITED` guard is a token bucket per connection: it starts with 20
   tokens and refills 20 per second. A rejected control consumes nothing and is not applied.
 - `Ping` is the only request allowed with any authenticated scope; a device with no valid
-  scopes is rejected. The Android controller uses the echoed `client_time_ms` to compute RTT.
+  scopes is rejected. The web client uses the echoed `client_time_ms` to compute RTT.
 - `SystemPower` requires `SCOPE_SYSTEM_POWER` (6), a per-device grant made on the PC and off
   by default. `PowerAction` is `POWER_OFF`, `SUSPEND` or `RESTART` (`POWER_ACTION_UNSPECIFIED`
   is invalid); a successful request returns `SystemPowerResult` with the performed action.
@@ -297,8 +297,9 @@ Details:
   memory_used_bytes, memory_total_bytes, optional gpu_usage_percent, optional
   gpu_memory_used_bytes, optional gpu_memory_total_bytes, net_rx_bytes_per_sec,
   net_tx_bytes_per_sec, sensors[], disks[], wake_targets[] }`.
-- Wake-on-LAN has no request in this protocol. The phone sends the magic packet itself, as a UDP
-  broadcast to port 9 at each stored target, and the host cannot acknowledge it.
+- Wake-on-LAN has no request in this protocol. A native client may send the magic packet itself, as a UDP
+  broadcast to port 9 at each stored target, and the host cannot acknowledge it. The browser client cannot
+  send UDP broadcasts, so it has no Wake button.
 - `WakeTarget { mac, broadcast }` is one Wake-on-LAN target for the PC: a lowercase
   colon-separated unicast MAC address and its IPv4 broadcast address. The host collects
   active non-loopback, non-point-to-point interfaces with a valid MAC and broadcast on

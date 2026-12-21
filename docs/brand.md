@@ -1,6 +1,6 @@
 # Brand assets
 
-The Open Deck mark and lockup, cleaned up and exported as the icon, Android and desktop assets.
+The Open Deck mark and lockup, cleaned up and exported as the icon and desktop assets.
 
 ## Sources
 
@@ -26,7 +26,7 @@ Pillow and numpy only, needs no network access, and writes the same bytes each t
   palette. The mark and the wordmark letters are kept. The sparkle and the grain are dropped. The result is
   cropped with 6 percent padding at native scale. The wordmark is the owner's lettering from the source, not a
   re-set font.
-- **Icons.** The size ladder, the `.ico`, the Android assets and the desktop header bytes are rendered from the
+- **Icons.** The size ladder, the `.ico` and the desktop header bytes are rendered from the
   cleaned mark.
 
 Known defects removed by the script: the dust speckle in the surround, the stray sparkle near the bottom-right
@@ -44,20 +44,8 @@ In `packaging/brand/`:
 - `open-deck-256.rgba`: raw 256 x 256 RGBA, straight alpha, row-major, no header. The desktop
   window uses it for the header mark and the window icon.
 
-In `packaging/brand/android/`:
-
-- `ic_launcher_fg.png`: 432 x 432 transparent foreground. The shape is at most 264 px and centred.
-- `ic_launcher_mono.png`: 432 x 432 white silhouette with the same placement. The cut-out and bracket are transparent.
-- `ic_notify_24.png`, `ic_notify_36.png`, `ic_notify_48.png`, `ic_notify_72.png`, `ic_notify_96.png`: white
-  silhouettes on transparent, 6 percent padding.
-- `lockup_480.png`: 480 px wide transparent lockup.
-- `mark_256.png`: 256 x 256 transparent mark.
-
 Where the outputs are used:
 
-- Android: `ic_launcher_fg.png` and `ic_launcher_mono.png` in the adaptive launcher icon; `ic_notify_*` as the
-  notification icon in each density; `open_deck_mark.png` for the in-app mark and `open_deck_lockup.png` on the
-  pairing screen (in `res/drawable-nodpi`). The launcher background is `#0B0C0A`.
 - Desktop: `open-deck-256.rgba` for the header and the window icon.
 - Linux packages: the PNG ladder for the hicolor icon theme in the `.deb` and the tarball, and `open-deck-256.png`
   as the AppImage `.DirIcon`.

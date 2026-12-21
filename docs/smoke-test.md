@@ -1,5 +1,10 @@
 # Open Deck manual smoke-test checklist (real hardware)
 
+> **Android app removed (2026-12-21).** The phone app and its checks are retired. Items that mention the
+> Android app, the camera-app handoff, `deck://` links, the in-app camera scanner, the Android back button, or
+> the phone Wake button are kept only as history and are not run. The browser client, served by the PC, is the
+> phone and tablet client; check it with the browser items in each section.
+
 **Status: IN PROGRESS.** Host and Android JVM tests, the debug APK build, the Windows GNU target
 type-check, the Linux artifact matrix and the Wine checks are run by the scripts named in
 [compatibility.md](compatibility.md). A physical-device USB smoke baseline passed on 2026-12-19
@@ -15,8 +20,8 @@ any failures beside the checklist when you run it.
 
 Use a build from the current commit (`scripts/check.sh` passes; note APK path, size and SHA-256 from its output).
 
-Names: the phone app and the PC app are both **Open Deck**. Executable, archive and
-identifier names (`DeckHost.exe`, `DeckHost-x86_64.AppImage`, `deck-host`, `deck://pair`) are unchanged.
+Names: the PC app and the browser client are both **Open Deck**. Executable and archive names
+(`DeckHost.exe`, `DeckHost-x86_64.AppImage`, `deck-host`) are unchanged.
 
 ## 1. Windows host build and startup
 
@@ -28,7 +33,7 @@ identifier names (`DeckHost.exe`, `DeckHost-x86_64.AppImage`, `deck-host`, `deck
       `identity\host.json`, and prints the pairing panel: host id/name, `Mode` =
       `Live: real providers and PC sensors`, `SHA-256 fingerprint`, addresses, data
       dir/config/macros paths, `PAIR A PHONE` steps, reprint timing, terminal QR,
-      `Pairing link: https://...` and `App link: deck://pair?...`.
+      `Pairing link: https://...`.
 - [ ] Second run reuses the same `host_id`/fingerprint and does not overwrite config/macros.
 - [ ] `--dev --data-dir .deck-dev --bind 127.0.0.1:47653` runs with `Mode` =
       `Development: simulated usage, sensors, and input`, creates the two dev sample
@@ -879,12 +884,10 @@ Unit tests and the headless Chromium check cover the logic; record what actually
 - [ ] Turn power controls off in Paired devices while connected. Expect the phone to disconnect and the
       next power action to be refused.
 
-**Wake-on-LAN (real PC, same LAN)**
+**Wake-on-LAN (retired for the browser client)**
 
-- [ ] With the PC asleep or off, enable Wake-on-LAN in the BIOS or UEFI and in the network adapter.
-      Press Wake on the phone. Expect the PC to start and the phone to reconnect.
-- [ ] With Wake-on-LAN disabled in the BIOS or UEFI, press Wake. Expect the PC to stay off.
-- [ ] Press Wake on a phone that has no stored wake targets. Expect no packet to be sent and no error shown.
+- The browser cannot send Wake-on-LAN packets, so the phone Wake button is gone. The BIOS or UEFI and
+  network adapter settings still matter for any native client, but there is no phone-side check here.
 
 **Linux (desktop session, logind)**
 

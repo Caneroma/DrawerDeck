@@ -1,5 +1,9 @@
 # Open Deck: release handover
 
+> **Android app removed (2026-12-21).** Everything below about the Android app, its APK, Gradle, JDK, the
+> keystore secrets and the phone checks is stale. The web client served by the PC is the phone and tablet client.
+> Current steps are in `docs/releasing.md` and `AGENTS.md`.
+
 Internal handover note for finishing the work in a new chat. It names local paths of the owner's machine, so delete it or keep it out of any public push.
 
 Written 2026-12-20. Branch `feat/product-polish`, last commit when this was written: `dbff132`. Nothing has been pushed, tagged or released.

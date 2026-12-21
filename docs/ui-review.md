@@ -1,6 +1,9 @@
 # Open Deck UI review
 
-This file describes the current design of the phone app and the PC app, both called Open Deck.
+> **Android app removed (2026-12-21).** The phone screens below that were drawn for the Android app are
+> history. The browser client, served by the PC, is the phone and tablet client and uses the same tokens.
+
+This file describes the current design of the browser client and the PC app, both called Open Deck.
 The earlier passes are kept under [Previous passes](#previous-passes) at the end. Where a value
 changed, the section above is the reference.
 
@@ -26,7 +29,7 @@ changed, the section above is the reference.
 ## Palette
 
 The values below are the Deck theme, the default. They are the tokens in
-`android/.../ui/theme/Palettes.kt` (the `deck` palette) and `crates/desktop/src/palettes.rs`. On Android
+`scripts/data/Palettes.kt` (the `deck` palette) and `crates/desktop/src/palettes.rs`. On the phone
 every token is theme driven: `Color.kt` exposes each name as a getter that reads the active palette, so
 the names in call sites do not change when the theme changes.
 
@@ -54,7 +57,7 @@ the names in call sites do not change when the theme changes.
 The lime accent is also used on the selected tab in the phone's tab bar and on its indicator. That is
 outside the "act here" and "live" rule. It is listed under open decisions.
 
-Contrast is checked by `ContrastTest` (Android JVM tests) and by `palettes::tests` (desktop), using
+Contrast is checked by `web/test/ui/palettes.test.js` (Node tests) and by `palettes::tests` (desktop), using
 WCAG relative luminance. Every theme must pass these rules:
 
 - Text, muted and faint reach 4.5:1 on background, surface and raised.

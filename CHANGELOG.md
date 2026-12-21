@@ -7,30 +7,38 @@ a tag into the GitHub release notes.
 
 ## [Unreleased]
 
+### Removed
+
+- The Android app is removed. The browser client served by the PC is the phone and tablet client, so
+  nothing needs to be installed on the phone. The APK is no longer built, released or checked for
+  updates, and the Gradle, Android SDK and JDK steps are gone from CI, the release workflow and the
+  check script.
+- The browser cannot send Wake-on-LAN packets, so the phone Wake button is gone. The PC power
+  controls, the wake target records and the host wake code remain.
+- The `deck://` app link is gone. The QR code and the pairing card carry only the browser pairing link,
+  so Copy app link and the app handoff are removed.
+
 ### Added
 
 - Site icons for every web link macro. When the owner saves a web macro, or changes its address, the PC
-  fetches the site's icon once, converts it to PNG and keeps it on the PC. The PC window, the phone app and
-  the browser client show that icon on every surface. Sites that offer JPEG, GIF, WebP or ICO icons now
+  fetches the site's icon once, converts it to PNG and keeps it on the PC. The PC window and the
+  browser client show that icon on every surface. Sites that offer JPEG, GIF, WebP or ICO icons now
   show them too; a site that offers only an SVG icon, blocks the fetch or has no icon keeps the text symbol.
   Removing an icon in the editor keeps the text symbol for that editing session until the address changes.
-- One pairing code for the app and the browser. Scanning the QR code with the phone camera pairs through
-  the app when it is installed, and through the browser when it is not. The app opens `deck://pair` links
-  from the camera or any other app and reads both the app link and the browser link with the same strict
-  checks. The PC window has Copy pairing link and Copy app link buttons, and the command line prints both
-  links. A phone that is already paired shows a plain note instead of starting a new pairing.
+- One pairing link for phones and tablets. Scanning the QR code with the phone camera opens the browser
+  pairing page. The PC window has a Copy pairing link button, and the command line prints the same link.
+  A phone that is already paired shows a plain note instead of starting a new pairing.
 - The iPhone Add to Home Screen hint appears on the pairing page, where iPhone owners land first.
 - The browser certificate warning is explained in plain words on the PC window's pairing steps, once on
   the browser pairing page, and in the setup guide.
-- Grouped remote home on the Android app and the browser client: four cards for Monitor, Buttons, Media and
+- Grouped remote home in the browser client: four cards for Monitor, Buttons, Media and
   Input, with live readings, macro keys with their icons, media controls and input shortcuts, plus a
   Settings row. Two-page groups open with a back chevron and a segment switch. The bottom bar and the
   landscape rail are removed.
 
 ### Changed
 
-- Sharper corner radii across the Android app and the browser client. Android cards and tiles are 16,
-  controls 12 and keys 8; the browser uses the 8, 12, 16 and 20 family throughout.
+- Sharper corner radii across the browser client, using the 8, 12, 16 and 20 family throughout.
 
 ### Fixed
 

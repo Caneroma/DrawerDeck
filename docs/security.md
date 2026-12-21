@@ -13,7 +13,7 @@ and the exact operator procedures for the current code. It complements the contr
 - Passive or active network attackers on Wi-Fi (certificate pinning, TLS 1.3, signed nonce
   challenges, no user data sent in clear).
 - A lost or stolen paired phone being used by someone else to reach the PC.
-- A malicious client that ignores the Android UI limits (the host enforces scopes,
+- A malicious client that ignores the web client's UI limits (the host enforces scopes,
   confirmation, busy checks, and input validation).
 - Accidental secret leakage into protocol errors, logs, or macro metadata.
 
@@ -21,7 +21,7 @@ and the exact operator procedures for the current code. It complements the contr
 
 - A compromised PC (including malicious host config/macros or a PC already under attacker
   control).
-- A compromised phone OS or rooted device with extracted Keystore access.
+- A compromised phone or browser profile that can use the stored device key.
 - Physical coercion or shoulder-surfing the QR code or terminal approval.
 - Protecting the PC from the operator's own approved macros.
 - Remote access over the internet: there is no cloud relay, port forwarding, or VPN built in.
@@ -34,17 +34,15 @@ and the exact operator procedures for the current code. It complements the contr
 - `deck-host` serves **TLS 1.3 only** (rustls, ring provider, no client certificates). The
   WebSocket endpoint is on the same port (default `47653`).
 - The pairing QR/URI contains `fp`, the lower-case SHA-256 of the host certificate DER. The
-  Android `PinnedTrustManager` trusts **only** the leaf certificate whose SHA-256 equals that
-  pin; hostname verification is bypassed solely because the self-signed certificate is
-  authenticated by exact fingerprint. Later connections use the stored pin. A changed host
-  certificate fails to connect and requires re-pairing.
+  browser cannot pin a certificate, so it warns once on the first visit (see the browser pairing
+  section). A changed host certificate requires re-pairing.
 - No system CA store is used. No plaintext WebSocket or fallback transport exists.
 
 ## Device authentication
 
-- The phone generates a non-exportable ECDSA P-256 key in Android Keystore (alias
-  `deck_device_key`, `SHA256withECDSA`). Its X.509 SubjectPublicKeyInfo DER is registered on
-  the host at pairing. The private key never leaves Keystore.
+- The browser generates a non-extractable ECDSA P-256 key pair kept in IndexedDB
+  (`web/public/js/core/keys.js`). Its X.509 SubjectPublicKeyInfo DER is registered on
+  the host at pairing. The private key never leaves the browser's key store.
 - Pairing binds the new key to the host's fresh 32-byte `server_nonce` and the one-time QR
   token in the transcript
   `deck-pair-v1\n<token>\n<server_nonce_hex>\n<public_key_spki_base64url_nopad>`.
@@ -90,7 +88,7 @@ Implementation details and prototype limits:
   operator: the pairing gate (and any other pairing request) stays held until the operator
   enters a line or stdin reaches EOF. Do not leave an approval prompt unattended; close the
   host terminal/process to cancel a stuck prompt.
-- The Android client bounds each connect/handshake attempt to about 10 seconds, including
+- The web client bounds each connect/handshake attempt to about 10 seconds, including
   TLS/WebSocket setup (before the socket opens), awaiting `ServerHello`, awaiting the pair
   response, and awaiting `AuthResult`. On expiry it closes/cancels the socket and fails the
   attempt (next candidate, pairing failure, or paired reconnect/backoff). After the host
@@ -118,18 +116,12 @@ Implementation details and prototype limits:
   window stops the in-process host and releases its listening port; the same core server,
   identity, certificate, `devices.json`, scopes, and data directory are used as the CLI.
 
-### One-scan pairing handoff
+### One-scan pairing
 
-The pairing QR encodes the browser pairing link and carries the app payload in its URL fragment:
+The pairing QR encodes the browser pairing link and carries the pairing fields in its URL fragment:
 `pair` (the token), `fp` (the certificate fingerprint), `host`, `name` and one `addr` per advertised
-address. Browsers never send the fragment to the server. The web page on Android builds the matching
-`deck://pair` link from those fields and tries it once; if the page becomes hidden within about 1.5
-seconds, the app took over, so the page stands down, shows a note, and never sends its own pairing
-request, leaving the single-use token for the app. If the page stays visible, the browser pairing
-continues on its own. This hands over only fields the QR already carried, with no new trust: the app
-reads the browser link form with the same strict validation as `deck://pair`, and the same single-use
-token, device signature, explicit owner approval and certificate pin by `fp` apply on both paths.
-iPhone and other browsers skip the handoff and pair in the browser directly.
+address. Browsers never send the fragment to the server. The browser opens that link and pairs directly,
+with the same single-use token, device signature, explicit owner approval and certificate fingerprint rules.
 
 ### Duplicate devices
 
@@ -139,7 +131,7 @@ each device was last seen.
 
 ## Scopes
 
-Scopes are granted per device from the phone's requested list during pairing (the Android app
+Scopes are granted per device from the phone's requested list during pairing (the web client
 requests all five). They are persisted in `devices.json` and checked on the host for every
 request and input event; the phone UI is not a security boundary.
 
@@ -269,9 +261,8 @@ credentials, or typed text.
   `%LOCALAPPDATA%\deck`; there is no explicit per-file ACL hardening. Moving the host private
   key into DPAPI/CNG and code-signing the binary are future hardening tasks, **not** claims
   of this prototype.
-- The phone stores the paired host record in DataStore Preferences (`deck_pairing`), page
-  layout in `deck_pages`, and the device private key in Android Keystore. Android backup is
-  disabled (`android:allowBackup="false"`).
+- The browser keeps the paired host record and the device key in its own storage on the device
+  (the key is non-extractable and stays in IndexedDB). Clearing site data forgets the pairing.
 - On the host, `devices.json` is the device allowlist. Back it up only if you accept the
   public-key/scope data in it; it contains no private keys.
 
@@ -289,9 +280,10 @@ off or restart the PC, so revoke the grant or remove the phone as soon as the ph
 Revoking the grant closes that phone's live connection and the next request is refused. Removing the
 phone also deletes its record, as described under the lost-phone procedure below.
 
-Wake-on-LAN does not use the host at all. The phone sends a magic packet to the UDP broadcast
-address of each stored wake target (port 9). The host only publishes those targets (MAC address and
-broadcast address) in its system snapshot, and it cannot check or acknowledge a wake packet. Because
+Wake-on-LAN is not sent from the browser client, because a browser cannot send UDP broadcast packets.
+The phone Wake button is therefore gone. The host still publishes the wake targets (MAC address and
+broadcast address) in its system snapshot for native clients, and it cannot check or acknowledge a wake
+packet. Because
 the packet is plain broadcast traffic, the network cannot authenticate it, and any device on the same
 network can send one. The real switch is the BIOS or UEFI setting and the network adapter's wake
 option. Turn wake off there if you do not want the PC woken from the LAN.
@@ -318,12 +310,10 @@ window, for example when you run the terminal host, do this:
    continues authenticating with its own device_id/key. If the host identity file was
    deleted/regenerated, all phones must re-pair.
 
-What **Forget this PC** on the phone does (actual current behavior):
+What **Forget this PC** on the phone does:
 
-- Stops the transport/connection, clears the stored paired-host record from DataStore, and
-  stops the foreground service; the onboarding screen returns. Android Keystore key alias
-  `deck_device_key` is not deleted by Forget (`AndroidDeviceSigner.reset()` exists but is not
-  wired into Forget), so a later pairing reuses that key under a new host-side device record.
+- Clears this browser's pairing and device key, and the page returns to the pairing screen. The key
+  is replaced on the next pairing, so a later pairing creates a new host-side device record.
 - The host keeps the old device entry in `devices.json` until you remove it as above. If the
   phone is lost, always remove the entry on the host.
 
@@ -517,7 +507,7 @@ A browser is a second client kind, with these rules on top of the phone rules:
   browser with `extractable: false` and kept in IndexedDB, so page script cannot read the private key
   as bytes. Forget this PC clears the identity and the key in that browser only. The PC keeps the
   device record until it is removed on the PC.
-- **Credentials and typed text.** The same rules as the phone apply: provider credentials, typed text
+- **Credentials and typed text.** The same rules as the native phone protocol apply: provider credentials, typed text
   and macro output are never sent to the page beyond what the page's pages show, and are not logged by the host.
 
 Limits: a browser keeps whatever the page script can read, so anyone who can run script in that
@@ -556,7 +546,7 @@ verified in headless Chromium only (see [smoke-test.md](smoke-test.md)).
 - **No separate approval timeout.** The pairing gate is held while the CLI waits for `y`/`yes`
   on stdin or the desktop window waits for Approve/Deny, so a stalled operator blocks other
   pairing attempts until answered, the window is closed, or the host exits. The host closes
-  connections whose first envelope does not arrive within 10 s, and the Android client bounds
+  connections whose first envelope does not arrive within 10 s, and the web client bounds
   each connect/handshake attempt to about 10 s (including TLS/WebSocket setup, `ServerHello`,
   pair response, and auth result), but it waits without an artificial timeout after
   `PairPending` while the PC user decides. The desktop window queues concurrent requests and
@@ -614,7 +604,7 @@ verified in headless Chromium only (see [smoke-test.md](smoke-test.md)).
 - **Hardware verification pending.** The host's Windows GNU target type-check passes with
   mingw (`x86_64-w64-mingw32-gcc`) and runs in `scripts/check.sh`, but native Windows
   MSVC compilation/runtime, Windows Firewall, `SendInput`, Windows hardware behavior, real
-  Android device behavior (camera/ML Kit, Keystore, foreground service, DataStore), real
+  phone and tablet browser behavior (camera scanning, the iPhone home screen hint, real touch input), real
   provider endpoints, and Windows LHM have not been smoke-tested in this environment. Linux
   native `/sys/class/hwmon` and `nvidia-smi` parsing are covered by fake-sysfs/fixture tests
   only; live laptop sensor display is not verified by the automated suite. Linux

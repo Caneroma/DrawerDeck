@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the web colour themes from the Android palette source.
+"""Generate the web colour themes from the checked-in palette table (scripts/data/Palettes.kt).
 
 Reads scripts/data/Palettes.kt (checked-in copy of the palette table) and writes:
   web/public/js/ui/palettes.js  (data for the theme picker and the contrast test)

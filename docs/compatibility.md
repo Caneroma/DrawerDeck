@@ -1,5 +1,9 @@
 # Compatibility
 
+> **Android app removed (2026-12-21).** The Android test, APK and phone-hardware records below are dated
+> history for a build that is no longer shipped. The browser client, served by the PC, is the phone and tablet
+> client. Its checks are the web Node tests and the headless browser check (`scripts/verify-web.sh`).
+
 Records in this file are dated. Window titles, Start Menu folder names, file names and default PC names quoted
 in the older records are the names of the build that was run at the time (for example "Deck Host"). Current
 names are Open Deck for the window, the Start Menu and the default PC name. File names, paths and the

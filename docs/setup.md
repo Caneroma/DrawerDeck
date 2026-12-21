@@ -2,7 +2,7 @@
 
 This guide covers building and running the desktop app, Open Deck, on Linux and Windows,
 the Linux input fix, the Checks card, media control, colour themes, discovery, provider setup,
-building and installing the Android app (Open Deck), pairing, and troubleshooting. For the
+pairing from a phone or tablet browser, the browser pages, and troubleshooting. There is no phone app. For the
 security model and limitations see [security.md](security.md). For what was run on which system
 see [compatibility.md](compatibility.md).
 
@@ -246,7 +246,7 @@ between them, and the section you were in is remembered as `last_section`.
 
 When you save a web macro, the PC contacts that site once to fetch its icon (the touch icon, then the
 largest page icon, then `/favicon.ico`). The PC converts the image to PNG and keeps it on the PC, then
-sends it to the phone app and the browser client. No third-party icon service is used, and phones never
+sends it to the browser client. No third-party icon service is used, and phones never
 contact the site. Saving a macro that has no icon yet tries again, and changing the macro's address
 fetches the new site's icon. If the new site gives no usable image, the old icon is cleared. If you
 remove an icon in the editor, the button keeps its text symbol for that editing session until the
@@ -300,22 +300,18 @@ addresses only.
 
 ### Phone pairing from the window
 
-Open the phone's camera app and scan the QR code shown in the window. The QR encodes the `https://`
-browser pairing link, so the camera opens the browser page first. On Android the page builds the
-`deck://pair` link and tries the app once: with the Open Deck app installed, the app opens from that
-handoff and pairs; without it, the browser page pairs. On iPhone and iPad the browser pairs directly.
-Leave the app's first-run screen open if it asks, or scan from inside the app with **Scan QR on PC**.
-The PC window also has **Copy pairing link** (the `https://` link) and **Copy app link** (the
-`deck://pair?...` link); paste either one on the phone to pair that way. Both links carry
-the same single-use token. When the phone's request reaches the PC, a **Pairing request** card appears at
+Open the phone's or tablet's camera app and scan the QR code shown in the window. The QR encodes the
+`https://` browser pairing link, so the camera opens the browser pairing page, and the browser pairs.
+The PC window also has **Copy pairing link**, which copies the same `https://` link to paste into the
+phone's or tablet's browser. Both carry the same single-use token.
+
+When the phone's request reaches the PC, a **Pairing request** card appears at
 the top of the window. It lists the device name, the remote address, and the access the phone asked
 for, in plain words: Usage limits, PC metrics, Macros (view), Macros (run), and Mouse and keyboard.
 Click **Approve** to admit the phone or **Deny** to reject it. Nothing is approved automatically. After
 approval, a short "Paired <name>" note appears and the phone is listed in **Paired devices**.
 
-If the phone already has the app paired to this PC, scanning the code opens the app with a plain note
-that it is already paired with this PC. If it is paired to a different PC, the app says to remove the
-current PC in Settings first. No new pairing starts in either case.
+If the phone's browser already has a pairing with this PC, the pairing page shows a plain note instead of pairing again.
 
 The QR code and links are replaced automatically every `max(pairing_ttl_secs - 60, 30)` seconds
 (240 seconds by default). Each code is single-use.
@@ -329,7 +325,7 @@ in the list, the device list has one button that removes them.
 In **Paired devices**, press **Remove** next to a phone, then **Remove** again to confirm. The
 window removes the phone from `devices.json`, closes its live connection, and makes its next sign-in
 fail with the same generic message as any other refused sign-in. The window confirms with "Removed
-<name>" for four seconds. The phone's next sign-in fails. Its app shows **Forget this PC** when the
+<name>" for four seconds. The phone's next sign-in fails. Its page shows **Forget this PC** when the
 host refuses it, and tapping that deletes the pairing on the phone. When two or more phones are
 paired, **Remove all** in the Paired devices card removes every phone after one confirmation.
 
@@ -341,8 +337,8 @@ the phone's System page shows a disabled hint until the grant is back. Pairing n
 
 Wake-on-LAN needs two things on the PC. Turn on Wake-on-LAN in the BIOS or UEFI setting, and enable
 the wake option on the network adapter in its driver properties (Windows Device Manager or the
-adapter's advanced settings). The phone sends the magic packet to the wake targets the PC reports,
-so the PC must be on the same LAN segment, since the packet is a broadcast. Linux power actions go
+adapter's advanced settings). The PC's own Wake-on-LAN code is kept, but a browser cannot send the magic packet,
+so the phone Wake button is gone. Linux power actions go
 through logind, and the Windows power actions need the shutdown privilege of the signed-in user.
 
 ### Discovery and its limits
@@ -364,8 +360,7 @@ reach the address it saved.
   whose fingerprint was saved at pairing. A host that presents a different certificate is rejected by the pin check.
 - **When it fails silently:** discovery does nothing useful when the router or access point isolates
   Wi-Fi clients, when UDP port 5353 is blocked by the PC's firewall, when multicast is filtered, when
-  the PC has only a VPN or a container network, or when the phone's NSD service fails on that
-  Android build. In each case the host logs a warning or nothing, and the phone keeps trying the saved
+  the PC has only a VPN or a container network, or when the phone's network stack does not resolve the PC's mDNS name. In each case the host logs a warning or nothing, and the phone keeps trying the saved
   addresses. Check the Phone connection row and the saved address first.
 - **Limit of the refresh:** the host re-reads its addresses only from its own network interfaces. Explicit
   entries in `advertised_addrs` that are not on any interface are dropped from mDNS at the first
@@ -413,8 +408,6 @@ Open Deck" with the error text and **Retry** and **Quit** buttons. Fix the probl
   linker and Windows SDK). rustup's default `stable-x86_64-pc-windows-msvc` toolchain needs
   these to link the host executable. No WebView2 or Node.js is required; `deck-host` is a
   terminal program.
-- No Java/Android tooling is needed on the PC unless you also want to build the Android APK
-  on it (see section 6).
 - Git is optional unless you want to inspect/update a checkout.
 
 Build the release binary from the repository root (PowerShell or cmd):
@@ -459,7 +452,7 @@ You can pass a different config file with `--config <path>` and macros file with
 ### CLI flags
 
 ```text
-Connect the Open Deck Android app to this PC over your local network.
+Pair a phone or tablet browser with this PC over your local network.
 
 Usage: deck-host [OPTIONS]
 
@@ -877,9 +870,8 @@ On startup the host prints a pairing panel with:
   macros paths, and the certificate `SHA-256 fingerprint`;
 - a `PAIR A PHONE` block with the steps;
 - a terminal QR code for the browser pairing link
-  `https://<PC address>:<port>/#pair=<token>&fp=<fingerprint>&host=<id>&name=<name>&addr=<address>`, and two
-  single-line links: `Pairing link: https://...` (the browser link, also what the QR encodes) and
-  `App link: deck://pair?...` (the app link);
+  `https://<PC address>:<port>/#pair=<token>&fp=<fingerprint>&host=<id>&name=<name>&addr=<address>`, and the
+  single-line `Pairing link: https://...` (the same link the QR encodes);
 - the reprint cadence, a reminder that each code is single-use, and a note to approve only
   a phone you just tried to pair.
 
@@ -913,51 +905,37 @@ timeout.
 
 ### Pairing steps on the phone
 
-1. Build and install the Android app (section 6), or leave it uninstalled to use the browser. Connect
-   the phone to the **same LAN/Wi-Fi as the PC** (guest/AP isolation can block this).
-2. Open the phone's camera app and scan the QR code shown on the PC window or terminal. The QR always
-   encodes the `https://` browser pairing link with the app fields in the link, so the camera app opens
-   that browser page first. On Android, the page builds the `deck://pair` link from those fields and
-   tries the app once: with the Open Deck app installed, the app opens from that handoff and pairs, and
-   the page stands down; without the app, the browser page pairs. On iPhone, iPad and desktop browsers
-   the page pairs in the browser without trying the app. The first time, the browser shows a certificate
+1. Connect the phone or tablet to the **same LAN/Wi-Fi as the PC** (guest/AP isolation can block this).
+2. Open the camera app and scan the QR code shown on the PC window or terminal. The camera opens the
+   `https://` browser pairing link, and the browser pairs. The first time, the browser shows a certificate
    warning; open the details and continue to the page. The web page shows the certificate note once per
    browser.
-3. You can also pair from inside the app: tap **Scan QR on PC**, allow camera permission, and point
-   the camera at the QR code. Or tap **Paste pairing link**, paste either link printed by the host or
-   copied from the PC window, and tap **Pair**; the app reads both the `https://` browser link and the
-   `deck://pair?...` app link.
-4. The app shows "Connecting to host..." then "Waiting for approval on your PC...". Approve the request
-   on the PC (above). If you deny, the app shows "Denied on host" (or a generic pairing-code error for
-   invalid/expired links) and you can retry with a fresh QR. On a phone that is paired to the PC
-   already, scanning opens the app with an "already paired" note instead of pairing again; if the app
-   is paired to a different PC, it says to remove that PC in Settings first.
-5. After approval the phone saves the pairing, reconnects by signing the auth challenge, and
-   opens the home screen. On Android 13+ it also requests notification permission; allow it
-   so the foreground connection notification can be displayed. The app starts a foreground
-   service (`connectedDevice`) with an ongoing notification while paired.
+3. Or type the address into the browser yourself: copy the pairing link from the PC window and paste it into
+   the browser's address bar.
+4. The page shows "Waiting for approval on your PC...". Approve the request on the PC (above). If you deny,
+   the page shows that the pairing was denied, and you can retry with a fresh QR. A phone that is already
+   paired to this PC shows an "already paired" note instead of pairing again.
+5. After approval the browser saves the pairing, reconnects by signing the auth challenge, and opens the
+   home screen.
 
 ## Use Open Deck in a browser
 
-The PC also serves the phone pages as a web app on the same port. Any browser on the same network
-can use it, with no app to install. Browser access is switched on by default. It can be turned off
+The PC serves the phone and tablet pages on the same port. Any browser on the same network can use them,
+with nothing to install. Browser access is switched on by default. It can be turned off
 in Settings on the PC window (the same setting as `web.enabled` in the config file). When it is off,
 browsers get a short "off" page and cannot pair.
 
-1. Start Open Deck on the PC and scan the QR code in the PC window with the phone's camera app. The
+1. Start Open Deck on the PC and scan the QR code in the PC window with the phone's or tablet's camera app. The
    camera opens the browser link, which has the form
    `https://<PC address>:<port>/#pair=<token>&fp=<fingerprint>&host=<id>&name=<name>&addr=<address>`.
    You can also press the **Copy pairing link** button in the PC window and paste that link into the
-   phone's browser. The token is single-use and expires, so use the link that is showing now.
-2. On Android, the page first tries the app once: if Open Deck is installed it opens and pairs there,
-   and this browser page stands down with a note that the app is handling the pairing. If the app does
-   not open within about a second and a half, or on iPhone and other devices, the browser page continues
-   on its own. During the attempt an "Open the app" link is shown as a fallback.
+   browser. The token is single-use and expires, so use the link that is showing now.
+2. The browser page pairs on its own. Each pairing needs approval on the PC.
 3. The first visit shows a certificate warning (see below). Open the details and continue to the page.
    The pairing page explains this warning once per browser.
 4. The PC asks "Approve this browser?". Approve only when you just opened the link from this PC.
    Say no to anything you did not expect.
-5. The browser shows the same pages as the phone app: a home screen with Monitor, Buttons, Media and
+5. The browser shows the phone and tablet pages: a home screen with Monitor, Buttons, Media and
    Input cards and a Settings row, and the Usage, System, Macros, Media, Keyboard and Touchpad pages
    behind those cards.
 
@@ -983,47 +961,12 @@ not been checked for this (see [smoke-test.md](smoke-test.md)).
   does Forget this PC in the page's Settings. Forgetting only clears this browser. The PC still
   lists the browser until it is removed on the PC.
 - Keyboard and touchpad input use the browser's own events, so some keys and gestures a phone's
-  own keyboard or the Android app handles may behave differently. On the Touchpad page, use one
+  own keyboard may behave differently. On the Touchpad page, use one
   finger to move the pointer and two fingers to scroll, and keep the finger on the pad; the browser
   check covers finger-sized touch contacts and drags that leave the pad.
 - Only the pages the PC has switched on appear; a hidden page's group card is hidden too.
 
-## 6. Build and install the Android app
-
-The app is a native Kotlin/Compose project with pinned versions (Gradle wrapper 9.3.1, AGP
-8.12.0, Kotlin 2.1.20, JDK 17, Android SDK platform 36, build-tools 36.0.0). Do not change
-versions without user approval; see [development.md](development.md#frozen-toolchains).
-
-Prerequisites on the build machine:
-
-- JDK 17 on PATH / `JAVA_HOME` (Temurin 17.0.20.1 is the pinned baseline).
-- Android SDK with platform `android-36` and build-tools `36.0.0`; set `ANDROID_HOME`
-  (for example `C:\Users\you\AppData\Local\Android\Sdk` or `/home/cane/Android/Sdk`) or
-  provide an untracked `android/local.properties` containing `sdk.dir=...`. Do not commit
-  `local.properties`.
-- `adb` from platform-tools for installing to a device.
-- First Gradle resolution needs access to the normal dependency repositories (google(),
-  mavenCentral(), gradlePluginPortal()); the wrapper distribution 9.3.1 must be resolvable or
-  cached.
-
-Build and run JVM unit tests from the repository root:
-
-```bash
-cd android
-./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon
-cd ..
-```
-
-The debug APK is `android/app/build/outputs/apk/debug/app-debug.apk`. Install it on a
-connected phone/emulator:
-
-```bash
-adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-```
-
-`--dev` host with `--bind 127.0.0.1:47653` is only reachable from an emulator using host
-loopback or adb reverse; for a physical phone use `--bind 0.0.0.0:47653` (and
-`--advertise <pc-lan-ip>:47653` if needed) so the QR lists an address on the LAN.
+## 6. Phone and tablet pages
 
 ### Phone pages and settings
 
@@ -1046,7 +989,7 @@ in the PC layout:
 Disabled pages drop out of their card, a card with no enabled page is hidden, and a **Settings** row
 sits at the bottom of the home screen. The home screen watches the System, Macros and Media streams
 while it is open; opening a group watches that page's streams. The opened page has a back chevron to
-return home, and the Android back button also returns home. Rotation keeps the open page and the
+return home. Rotation keeps the open page and the
 selected segment. When no page is enabled at all, an empty state with an open-settings action shows.
 A phone that talks to an older PC, one without the page layout, waits 3 seconds for a layout and then
 shows all six pages in the default order.
@@ -1066,17 +1009,16 @@ these sections, in this order:
     Turn it off to reverse the direction.
   - **Haptic feedback**, on by default. Short ticks on keyboard keys, macro taps, drag-lock toggles and
     pull to refresh.
-  - **Keep screen on while the app is open**, off by default. The screen stays awake while the home
+  - **Keep screen on while the page is open**, off by default. The screen stays awake while the home
     screen is open.
 - **Pages.** The PC's pages in order, with the sentence "Pages are set in Open Deck on your PC." There
   are no switches or reorder controls on the phone.
 - **About.** The Open Deck version, the name of the paired PC (the phone refreshes it on every connect),
   the connection state in words, and **Forget this PC**, which asks first.
 
-The phone's own settings are stored in a separate DataStore file and are not sent to the PC. The page
-layout is stored in the phone's `deck_pages` DataStore, under one key for each paired PC.
+The browser keeps its own settings on the device, and they are not sent to the PC.
 
-## 7. Troubleshooting
+## 6. Troubleshooting
 
 - **Desktop window says "Couldn't start Open Deck":** the card shows the exact error. For
   `Couldn't listen on 0.0.0.0:47653: Address already in use`, another host/process owns TCP
@@ -1116,12 +1058,9 @@ layout is stored in the phone's `deck_pages` DataStore, under one key for each p
 - **The touchpad does not move the pointer in a phone browser:** use one finger on the pad and keep
   the finger on the pad while dragging. Two fingers scroll. The page uses the browser's own pointer
   and touch events. Record the browser, phone and what happened for [smoke-test.md](smoke-test.md).
-- **Scanning the QR code on the phone does nothing with the camera app:** the camera app opens the
-  `https://` browser link, and on Android that page tries the `deck://pair` app link once. If the
-  camera app does not open the link, open the link in a browser instead, or open Open Deck and use
-  **Scan QR on PC** or **Paste pairing link**. If the page opens but the app does not, the browser
-  page continues on its own. On iPhone, scan with the camera app to open the browser, then choose
-  Add to Home Screen from the Share menu if you want full screen.
+- **Scanning the QR code on the phone does nothing with the camera app:** the camera app should open the
+  `https://` browser link. If it does not, copy the pairing link from the PC window and paste it into the
+  browser's address bar. On iPhone, choose Add to Home Screen from the Share menu if you want full screen.
 - **"Denied on host":** the operator answered anything other than `y`/`yes` (or stdin
   closed) in the CLI, or clicked **Deny** in the desktop window (closing the window while a
   request is pending also denies). Start pairing again with a fresh QR and approve.
@@ -1185,14 +1124,10 @@ layout is stored in the phone's `deck_pages` DataStore, under one key for each p
   printable ASCII plus newline/tab only; non-ASCII characters are rejected (special keys
   and shortcuts still work). Virtual uinput devices work under KDE Wayland and X11 at the
   compositor level; secure/locked sessions or exclusive grabs may still block input.
-- **Camera scanner unavailable:** grant camera permission in Android settings, or use **Paste
-  pairing link** as a fallback.
-- **Notification missing on Android 13+:** allow notifications for Open Deck; the foreground
-  service notification may be hidden by system settings, but the service still keeps the
-  process alive.
+- **Camera scanner unavailable:** the camera app may need permission, or type the pairing link into the browser
+  by hand.
 - **A pinned version/toolchain fails to resolve or build:** stop and ask the user before
-  changing versions; the project versions (Gradle 9.3.1, AGP 8.12.0, Kotlin 2.1.20, JDK 17,
-  SDK 36/build-tools 36.0.0, library pins) are frozen. `scripts/check.sh` runs the Windows
+  changing versions; the project versions (Rust 1.100.1 and the library pins) are frozen. `scripts/check.sh` runs the Windows
   GNU target check when `x86_64-w64-mingw32-gcc` is present (it passes here with mingw
   16.2.0) and prints a clear `SKIPPED` line otherwise; never install toolchains
   automatically.
