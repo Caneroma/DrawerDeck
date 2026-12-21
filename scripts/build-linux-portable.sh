@@ -278,6 +278,10 @@ build_appdir() {
     install -m 0644 "$BRAND_DIR/open-deck-256.png" "$APPDIR/deck-host.png"
     cp "$APPDIR/deck-host.png" "$APPDIR/.DirIcon"
     install -m 0644 "$DESKTOP_TEMPLATE" "$APPDIR/deck-host.desktop"
+    local licence
+    for licence in LICENSE-MIT LICENSE-APACHE THIRD_PARTY_LICENSES.md; do
+        install -m 0644 "$ROOT_DIR/$licence" "$APPDIR/$licence"
+    done
 
     if command -v desktop-file-validate >/dev/null 2>&1; then
         desktop-file-validate "$APPDIR/deck-host.desktop"
@@ -295,6 +299,11 @@ build_payload() {
         "$PAYLOAD_DIR/usr/lib/modules-load.d"
     install -m 0755 "$BIN" "$PAYLOAD_DIR/usr/bin/deck-host"
     install -m 0644 "$DESKTOP_TEMPLATE" "$PAYLOAD_DIR/usr/share/applications/deck-host.desktop"
+    mkdir -p "$PAYLOAD_DIR/usr/share/doc/deck-host"
+    local licence
+    for licence in LICENSE-MIT LICENSE-APACHE THIRD_PARTY_LICENSES.md; do
+        install -m 0644 "$ROOT_DIR/$licence" "$PAYLOAD_DIR/usr/share/doc/deck-host/$licence"
+    done
     local size
     for size in $ICON_SIZES; do
         mkdir -p "$PAYLOAD_DIR/usr/share/icons/hicolor/${size}x${size}/apps"
@@ -375,6 +384,10 @@ build_tarball() {
     cp -R "$PAYLOAD_DIR/usr" "$stage/$top/usr"
     install -m 0755 "$ROOT_DIR/packaging/linux/install.sh" "$stage/$top/install.sh"
     install -m 0755 "$ROOT_DIR/packaging/linux/uninstall.sh" "$stage/$top/uninstall.sh"
+    local licence
+    for licence in LICENSE-MIT LICENSE-APACHE THIRD_PARTY_LICENSES.md; do
+        install -m 0644 "$ROOT_DIR/$licence" "$stage/$top/$licence"
+    done
     tmp="$DIST_LINUX/.$TARBALL_NAME.tmp.$$"
     tar -C "$stage" --owner=0 --group=0 --numeric-owner -czf "$tmp" "$top"
     chmod 0644 "$tmp"

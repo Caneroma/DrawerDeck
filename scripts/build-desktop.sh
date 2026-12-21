@@ -145,6 +145,9 @@ build_windows_installer() {
         -e DECK_VERSION="$DECK_VERSION" \
         -v "$DIST_WINDOWS:/out" \
         -v "$ROOT_DIR/packaging:/pkg:ro" \
+        -v "$ROOT_DIR/LICENSE-MIT:/licences/LICENSE-MIT:ro" \
+        -v "$ROOT_DIR/LICENSE-APACHE:/licences/LICENSE-APACHE:ro" \
+        -v "$ROOT_DIR/THIRD_PARTY_LICENSES.md:/licences/THIRD_PARTY_LICENSES.md:ro" \
         debian:12 \
         sh -c 'set -eu
             export DEBIAN_FRONTEND=noninteractive

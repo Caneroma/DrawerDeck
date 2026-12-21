@@ -1,0 +1,10 @@
+Open Deck (deck-host, deck-desktop, deck-protocol) is dual licensed under
+either of the following, at your option:
+
+  * MIT License: see LICENSE-MIT
+  * Apache License, Version 2.0: see LICENSE-APACHE
+
+SPDX-License-Identifier: MIT OR Apache-2.0
+
+Third-party fonts, icons and dependencies are under their own licences, listed
+in THIRD_PARTY_LICENSES.md.

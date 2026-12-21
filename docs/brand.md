@@ -70,3 +70,11 @@ The script runs its self-check after every generation. The check asserts that ev
 transparent at its four corners and at the circle centre, that the opaque mark is a single connected shape with exactly
 two enclosed holes (the cut-out and the bracket), that the lockup ratio is between 1.8 and 3.2, that the lockup corners
 are transparent, that the WebP matches the PNG, and that `open-deck-256.rgba` has the length of a 256 by 256 RGBA image.
+
+## Credits and licences
+
+The Open Deck mark, lockup and icon artwork are the owner's own work and are not covered by the MIT or
+Apache-2.0 licences. The fonts (Funnel Sans, Funnel Display and Martian Mono, SIL Open Font License 1.1), the
+Rust crates and the other third-party material are listed, with their copyright lines and licence texts, in
+[THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md). "Built with Rust" uses the Rust logo, a trademark of the
+Rust Foundation.

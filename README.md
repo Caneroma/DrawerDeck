@@ -4,9 +4,22 @@
   <img src="docs/brand/open-deck-lockup-on-ink.png" alt="Open Deck" width="600">
 </p>
 
+<p align="center">
+  [![CI status: build and checks on main](https://github.com/Caneroma/deck/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Caneroma/deck/actions/workflows/ci.yml)
+  [![Latest release on GitHub](https://img.shields.io/github/v/release/Caneroma/deck?include_prereleases&label=release)](https://github.com/Caneroma/deck/releases)
+  [![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](#licence)
+  [![Status: first release 0.1.0](https://img.shields.io/badge/status-first%20release%200.1.0-DAFA9C)](#status)
+</p>
+
+<p align="center">
+  [![Platforms: Linux, Windows and any phone browser](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20any%20phone%20browser-informational)](#quick-start)
+  [![Built with Rust](https://img.shields.io/badge/built%20with-Rust-0B0C0A?logo=rust&logoColor=white)](https://www.rust-lang.org)
+  [![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-support%20the%20project-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/rijhanbhatia)
+</p>
+
 <p align="center"><b>Your PC, on your phone. Local, free, no account.</b></p>
 
-Version **0.1.0**, first release candidate.
+Version **0.1.0**, first release.
 
 Open Deck is a free, local-first alternative to Stream Deck and touchpad apps. It turns a phone or
 tablet into a control panel for your PC: buttons, media keys, a touchpad, a keyboard and live readings.
@@ -66,8 +79,8 @@ The browser screenshots use simulated readings and example names. They are not a
 
 ## Status
 
-**Project state.** Version 0.1.0 is a first release candidate. It is not yet published, the repository is private
-for now, and there is no store listing.
+**Project state.** Version 0.1.0 is the first release. The repository is public, and the apps are published on the
+Releases page from the tagged build once its checks pass. There is no store listing.
 
 **Working and tested here**
 
@@ -186,10 +199,20 @@ The full command list is in [AGENTS.md](AGENTS.md#commands).
 
 ## Contributing
 
-This is a private project run by its owner. Read [AGENTS.md](AGENTS.md) before you change anything. It sets out
+This project is run by its owner. Read [AGENTS.md](AGENTS.md) before you change anything. It sets out
 the layout, the toolchains, the security rules and the test gates. [docs/development.md](docs/development.md)
 explains the workflow.
 
+## Support the project
+
+Open Deck is free and made in spare time. If it is useful to you, you can support the work on
+[Ko-fi](https://ko-fi.com/rijhanbhatia). No pressure, and the project works the same either way.
+
 ## Licence
 
-No licence chosen yet. No licence is granted for this code. Ask the owner before you copy, reuse or redistribute it.
+The code is dual licensed under the MIT License ([LICENSE-MIT](LICENSE-MIT)) or the Apache License,
+Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE)), at your option. Fonts, brand artwork and third-party crates
+keep their own terms, listed in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). The Open Deck name and
+logo are not covered by these licences.
+
+Built with Rust. Rust and the Rust logo are trademarks of the Rust Foundation.

@@ -77,6 +77,9 @@ Section "Open Deck" SecMain
     SetOutPath "$INSTDIR"
     SetOverwrite on
     File "/oname=${APP_EXE}" "${STAGE_EXE}"
+    File "/oname=LICENSE-MIT.txt" "/licences/LICENSE-MIT"
+    File "/oname=LICENSE-APACHE.txt" "/licences/LICENSE-APACHE"
+    File "/oname=THIRD_PARTY_LICENSES.md" "/licences/THIRD_PARTY_LICENSES.md"
     WriteUninstaller "$INSTDIR\Uninstall.exe"
 
     ; Earlier versions made "Deck Host" and "Open Deck Host" Start Menu folders; both are replaced.
@@ -117,6 +120,9 @@ Section "Uninstall"
     SetShellVarContext current
 
     Delete "$INSTDIR\${APP_EXE}"
+    Delete "$INSTDIR\LICENSE-MIT.txt"
+    Delete "$INSTDIR\LICENSE-APACHE.txt"
+    Delete "$INSTDIR\THIRD_PARTY_LICENSES.md"
     Delete "$INSTDIR\Uninstall.exe"
     RMDir "$INSTDIR"
 
