@@ -293,10 +293,26 @@ test("an authentication refusal stops the connection with a plain message", asyn
   socket.serverSend(serverFrame({ authResult: { ok: false, grantedScopes: [], reason: "Authentication failed", serverTimeMs: 1 } }));
   assert.deepEqual(lastStatus(events), [
     "failed",
-    "This browser is no longer paired with the PC. Pair it again from the PC.",
+    "This PC no longer knows this device. Scan its QR code again to pair.",
   ]);
+  const rejected = events.find((event) => event.type === "rejected");
+  assert.deepEqual(rejected, { type: "rejected", hostId: "host-1" });
   clock.advance(60000);
   assert.equal(FakeSocket.instances.length, 1);
+});
+
+test("a network failure while signing in is not a rejection and keeps retrying", async () => {
+  const { conn, events, clock } = setup();
+  conn.connectPaired(IDENTITY);
+  const socket = FakeSocket.instances[0];
+  socket.serverOpen();
+  socket.serverSend(serverHello());
+  await flush();
+  socket.onclose({ code: 1006 });
+  assert.equal(events.some((event) => event.type === "rejected"), false);
+  assert.equal(conn.getStatus().status, "offline");
+  clock.advance(1000);
+  assert.ok(FakeSocket.instances.length > 1, "a new attempt opens after the drop");
 });
 
 test("an unreadable frame from the PC reconnects and fails pending requests", async () => {

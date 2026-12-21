@@ -96,6 +96,30 @@ export function markCertificateNoteSeen(storage) {
   }
 }
 
+export const DEVICE_SUFFIX_KEY = "open-deck.device-suffix";
+
+function randomSuffix() {
+  const out = new Uint8Array(2);
+  globalThis.crypto.getRandomValues(out);
+  return Array.from(out, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Four hex characters that tell this browser apart from another one with the same name. Made once
+ * and kept in the same storage as the identity, so a reload keeps the same name.
+ */
+export function stableDeviceSuffix(storage, makeSuffix = randomSuffix) {
+  try {
+    const stored = storage.getItem(DEVICE_SUFFIX_KEY);
+    if (typeof stored === "string" && /^[0-9a-f]{4}$/.test(stored)) return stored;
+    const fresh = makeSuffix();
+    storage.setItem(DEVICE_SUFFIX_KEY, fresh);
+    return fresh;
+  } catch {
+    return makeSuffix();
+  }
+}
+
 /** The last `[{ id, enabled }]` layout for this PC, or null. */
 export function readLayout(storage, hostId) {
   const value = readJson(storage, layoutKey(hostId));

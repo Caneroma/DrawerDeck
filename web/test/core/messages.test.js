@@ -32,11 +32,28 @@ test("browser device names say which kind of device is asking", () => {
     browserDeviceName("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari"),
     "Browser on iPhone",
   );
-  assert.equal(browserDeviceName("Mozilla/5.0 (Linux; Android 15; Pixel 9)"), "Browser on Android");
+  assert.equal(browserDeviceName("Mozilla/5.0 (Linux; Android 15; Pixel 9)"), "Browser on Android (Pixel 9)");
+  assert.equal(
+    browserDeviceName("Mozilla/5.0 (Linux; Android 14; CPH2649 Build/UP1A.231005.007; wv) AppleWebKit/537.36 Chrome/120 Mobile"),
+    "Browser on Android (CPH2649)",
+  );
+  assert.equal(browserDeviceName("Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 Safari"), "Browser on Android (SM-X710)");
+  assert.equal(browserDeviceName("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/120 Mobile"), "Browser on Android");
+  assert.equal(
+    browserDeviceName("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/120 Mobile", "3fa9"),
+    "Browser on Android (3fa9)",
+  );
+  assert.equal(
+    browserDeviceName("Mozilla/5.0 (Linux; Android 13; wv) AppleWebKit/537.36", "00ff"),
+    "Browser on Android (00ff)",
+  );
+  assert.equal(browserDeviceName("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari", "3fa9"), "Browser on iPhone");
   assert.equal(browserDeviceName("Mozilla/5.0 (Windows NT 10.0; Win64)"), "Browser on Windows");
   assert.equal(browserDeviceName("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)"), "Browser on Mac");
   assert.equal(browserDeviceName(""), "Web browser");
   assert.ok(browserDeviceName("x".repeat(300)).length <= 64);
+  const longModel = `Mozilla/5.0 (Linux; Android 14; ${"M".repeat(200)}) Chrome/120`;
+  assert.ok(browserDeviceName(longModel).length <= 64);
 });
 
 test("close codes map to short plain sentences", () => {

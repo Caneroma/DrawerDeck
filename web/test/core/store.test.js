@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { createStore } from "../../public/js/core/store.js";
 import { decode } from "../../public/js/core/proto.js";
 import { DEFAULT_LAYOUT } from "../../public/js/core/layout.js";
-import { memoryStorage, writeIdentity, writeLayout } from "../../public/js/core/persist.js";
+import { memoryStorage, stableDeviceSuffix, writeIdentity, writeLayout } from "../../public/js/core/persist.js";
+import { browserDeviceName } from "../../public/js/core/messages.js";
 import { FakeSocket, fakeClock, fakeKeys, serverFrame, serverHello } from "./fakes.js";
 
 const TOKEN = "ef".repeat(32);
@@ -463,6 +464,47 @@ test("forget removes the identity, the layout and the key, and resets the state"
   assert.equal(state.hostId, null);
   assert.equal(state.layout, null);
   assert.deepEqual(await h.store.connect(), { ok: false, message: "This browser is not paired with a PC yet." });
+});
+
+test("a PC that no longer knows this device clears the identity and asks for a new pairing", async () => {
+  const identity = { deviceId: "dev-1", hostId: "host-1", hostName: "Studio PC" };
+  const h = harness({ identity, layout: [{ id: "usage", enabled: true }] });
+  h.store.init();
+  h.socket().serverOpen();
+  h.socket().serverSend(serverHello());
+  await flush();
+  h.socket().serverSend(serverFrame({ authResult: { ok: false, grantedScopes: [], reason: "Authentication failed", serverTimeMs: 1 } }));
+  assert.equal(h.storage.getItem("open-deck.identity"), null);
+  assert.equal(h.storage.getItem("open-deck.layout.host-1"), null);
+  const state = h.store.getState();
+  assert.equal(state.connection, "failed");
+  assert.equal(state.error, "This PC no longer knows this device. Scan its QR code again to pair.");
+  assert.equal(state.deviceId, null);
+  assert.equal(state.hostId, null);
+  assert.equal(state.layout, null);
+  h.clock.advance(60000);
+  assert.equal(FakeSocket.instances.length, 1);
+  assert.deepEqual(await h.store.connect(), { ok: false, message: "This browser is not paired with a PC yet." });
+});
+
+test("a network drop keeps the identity and the layout", async () => {
+  const h = await readyStore({ layout: [{ id: "usage", enabled: true }] });
+  h.socket.onclose({ code: 1006 });
+  assert.equal(h.storage.getItem("open-deck.identity") !== null, true);
+  assert.equal(h.storage.getItem("open-deck.layout.host-1") !== null, true);
+  assert.equal(h.store.getState().deviceId, "dev-1");
+});
+
+test("the device name keeps one random suffix per browser for Android without a model", async () => {
+  const storage = memoryStorage();
+  const ua = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/120 Mobile";
+  const first = stableDeviceSuffix(storage, () => "3fa9");
+  assert.equal(first, "3fa9");
+  assert.equal(stableDeviceSuffix(storage, () => "ffff"), "3fa9");
+  assert.equal(browserDeviceName(ua, first), "Browser on Android (3fa9)");
+  assert.equal(browserDeviceName(ua, stableDeviceSuffix(storage, () => "1234")), "Browser on Android (3fa9)");
+  const other = stableDeviceSuffix(memoryStorage(), () => "1234");
+  assert.notEqual(other, first);
 });
 
 test("the browser coming back online retries a waiting connection at once", () => {

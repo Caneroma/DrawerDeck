@@ -38,14 +38,34 @@ function safeDecode(value) {
   }
 }
 
-/** A short name for this browser, shown to the person approving the pairing on the PC. */
-export function browserDeviceName(userAgent = "") {
+const GENERIC_ANDROID_MODELS = new Set(["", "K", "wv"]);
+const MAX_MODEL_LENGTH = 40;
+
+/** The phone or tablet model from an Android user agent, or "" when the browser hides it. */
+export function androidModel(userAgent = "") {
+  const match = /Android[^;)]*;\s*([^;)]*)/.exec(String(userAgent));
+  if (!match) return "";
+  const model = match[1].replace(/\bBuild\/\S*/, "").replace(/\bwv\b/, "").trim();
+  if (GENERIC_ANDROID_MODELS.has(model)) return "";
+  return model.slice(0, MAX_MODEL_LENGTH).trim();
+}
+
+/**
+ * A short name for this browser, shown to the person approving the pairing on the PC. Two Android
+ * devices get different names from their model; an Android browser that hides its model uses the
+ * short `suffix` (stored per browser), so two such devices still differ. Other platforms keep
+ * their plain names, because the host replaces a paired device that has the same name.
+ */
+export function browserDeviceName(userAgent = "", suffix = "") {
   const agent = String(userAgent);
   let platform = "Web browser";
   if (/iPhone/.test(agent)) platform = "Browser on iPhone";
   else if (/iPad/.test(agent)) platform = "Browser on iPad";
-  else if (/Android/.test(agent)) platform = "Browser on Android";
-  else if (/Windows/.test(agent)) platform = "Browser on Windows";
+  else if (/Android/.test(agent)) {
+    const model = androidModel(agent);
+    const label = model || suffix;
+    platform = label ? `Browser on Android (${label})` : "Browser on Android";
+  } else if (/Windows/.test(agent)) platform = "Browser on Windows";
   else if (/Macintosh|Mac OS X/.test(agent)) platform = "Browser on Mac";
   else if (/CrOS/.test(agent)) platform = "Browser on Chromebook";
   else if (/Linux/.test(agent)) platform = "Browser on Linux";

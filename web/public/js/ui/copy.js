@@ -46,6 +46,7 @@ export const copy = Object.freeze({
     failed: 'Pairing did not finish. Copy a new browser link from Open Deck on your PC and try again.',
     linkEmpty: 'Paste the browser link first.',
     linkNotRead: 'This browser could not read that link. Copy the browser link again from Open Deck on your PC.',
+    unknownDevice: 'This PC no longer knows this device. Scan its QR code again to pair.',
   }),
   state: Object.freeze({
     loadingTitle: 'Loading',

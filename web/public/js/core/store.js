@@ -20,11 +20,13 @@ import {
   clearLayout,
   readIdentity,
   readLayout,
+  stableDeviceSuffix,
   writeIdentity,
   writeLayout,
 } from "./persist.js";
 import { createStateBox } from "./state-box.js";
 import { initialState, STREAM_NAMES } from "./state-shape.js";
+import { t } from "../ui/copy.js";
 
 export { initialState, STREAM_NAMES };
 
@@ -68,7 +70,9 @@ export function createStore(deps = {}) {
   const location = deps.location ?? globalThis.location;
   const history = deps.history ?? globalThis.history;
   const eventTarget = deps.eventTarget ?? globalThis;
-  const deviceName = deps.deviceName ?? (() => browserDeviceName(globalThis.navigator?.userAgent));
+  const deviceName =
+    deps.deviceName ??
+    (() => browserDeviceName(globalThis.navigator?.userAgent, stableDeviceSuffix(storage)));
   const connection = createConnection({
     keys,
     clock,
@@ -147,6 +151,19 @@ export function createStore(deps = {}) {
     });
   }
 
+  /** The PC answered the sign-in with ok=false: forget this PC's identity so the pairing screen shows. */
+  function onRejected({ hostId }) {
+    const forgotten = readIdentity(storage)?.hostId ?? state().hostId ?? hostId ?? null;
+    cancelLayoutFallback();
+    clearIdentity(storage);
+    if (forgotten) clearLayout(storage, forgotten);
+    watchCounts.clear();
+    artwork.clear();
+    artworkPending.clear();
+    iconCache.clear();
+    set({ ...initialState(), connection: "failed", error: t("pair.unknownDevice") });
+  }
+
   function onReady({ identity, hostName, scopes }) {
     const name = hostName || identity.hostName;
     writeIdentity(storage, { ...identity, hostName: name });
@@ -182,6 +199,9 @@ export function createStore(deps = {}) {
         break;
       case "ready":
         onReady(event);
+        break;
+      case "rejected":
+        onRejected(event);
         break;
       case "event":
         onEvent(event.event);

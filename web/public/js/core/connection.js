@@ -7,6 +7,7 @@ import { authTranscript, pairingTranscript, KeyError } from "./keys.js";
 import { randomBytes, toHex, utf8 } from "./bytes.js";
 import { closeReasonText, reconnectDelayMs } from "./messages.js";
 import { createRequestTracker, failure } from "./requests.js";
+import { t } from "../ui/copy.js";
 
 export const PROTOCOL_VERSION = 1;
 export const HANDSHAKE_TIMEOUT_MS = 10000;
@@ -24,7 +25,6 @@ const NONCE_BYTES = 32;
 const DENIED_BY_HOST = "Denied on host";
 const NOT_APPROVED = "The PC did not approve this browser.";
 const PROTOCOL_TEXT = "The PC sent something this browser does not understand.";
-const NOT_PAIRED_TEXT = "This browser is no longer paired with the PC. Pair it again from the PC.";
 
 const defaultClock = {
   setTimeout: (callback, ms) => globalThis.setTimeout(callback, ms),
@@ -45,6 +45,8 @@ export function defaultSocketUrl() {
  * - `{ type: 'ready', identity, hostName, scopes }` after the device is authenticated.
  * - `{ type: 'event', event }` for each pushed Event (the decoded object, e.g. `{ usage: {...} }`).
  * - `{ type: 'rtt', rttMs }` after each answered ping.
+ * - `{ type: 'rejected', hostId }` when the PC answers the sign-in with ok=false (it does not know
+ *   this device). Followed by a `failed` status. Network failures never send this.
  */
 export function createConnection(options = {}) {
   const {
@@ -398,7 +400,8 @@ export function createConnection(options = {}) {
       return;
     }
     if (!result.ok) {
-      fail(NOT_PAIRED_TEXT);
+      emit({ type: "rejected", hostId: identity?.hostId ?? "" });
+      fail(t("pair.unknownDevice"));
       return;
     }
     phase = "ready";
