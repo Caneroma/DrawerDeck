@@ -562,9 +562,9 @@ fn format_pairing_panel(data: &PairingPanelData, pairing_link: &str, qr: &str) -
     }
 
     out.push('\n');
-    out.push_str("PAIR A PHONE\n");
-    out.push_str("  1. Open Deck on your phone and tap Scan QR on PC.\n");
-    out.push_str("  2. Scan the QR code below, or paste the pairing link.\n");
+    out.push_str("PAIR A PHONE OR TABLET\n");
+    out.push_str("  1. Make sure the phone or tablet is on the same network as this PC.\n");
+    out.push_str("  2. Scan the QR code below, or open the pairing link in a browser.\n");
     out.push_str("  3. Approve the request that appears here on this PC.\n");
 
     out.push('\n');
@@ -927,9 +927,9 @@ mod tests {
         assert!(panel.contains("This host is listening on loopback only"));
         assert!(panel.contains("For a real phone, restart with --bind 0.0.0.0:47653."));
         assert!(panel.contains("--advertise"));
-        assert!(panel.contains("PAIR A PHONE"));
-        assert!(panel.contains("Scan QR on PC"));
-        assert!(panel.contains("paste the pairing link"));
+        assert!(panel.contains("PAIR A PHONE OR TABLET"));
+        assert!(panel.contains("same network as this PC"));
+        assert!(panel.contains("open the pairing link in a browser"));
         assert!(panel.contains("Approve the request"));
         assert!(panel.contains("A fresh code prints automatically every 240 seconds."));
         assert!(panel.contains("single-use"));

@@ -14,6 +14,7 @@ No changes yet.
 ### Fixed
 
 - The Linux menu entry and package description now say that Open Deck serves a browser client to phones and tablets.
+- The pairing steps printed on the command line now describe the browser flow.
 
 ## [0.1.1] - 2026-12-21
 
