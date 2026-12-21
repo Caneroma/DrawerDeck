@@ -193,6 +193,11 @@ The owner approved these Dependabot bumps for this pass, one commit each (see `A
   `Color` and `render::unicode` calls compile unchanged. Pairing QR output is checked by the existing host and
   desktop tests; a real phone camera scan is still unverified.
 
+- `sha2` 0.10.9 to 0.11.3 (`crates/host`). Used for the update download and install hash checks, the
+  identity fingerprint, icon and artwork cache keys. The `Sha256::digest` and `Digest` calls compile unchanged,
+  and the update tests that reject a mismatched hash still pass without any check being changed. Until the
+  `p256` 0.13 to 0.14 bump below, `sha2` 0.10.9 stays in the lock for `p256` 0.13.
+
 ### Dependencies added in the polish pass
 
 Dependencies are frozen. The polish pass added the following, each with a reason:
