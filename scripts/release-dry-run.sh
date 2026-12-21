@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Dry run of the release asset pipeline, locally, with a throwaway signing key.
 #
-# Builds the same artifacts the release workflow builds (desktop via scripts/build-desktop.sh,
-# Android debug APK), stages them under the release names, writes SHA256SUMS, signs it with
+# Builds the same artifacts the release workflow builds (desktop via scripts/build-desktop.sh),
+# stages them under the release names, writes SHA256SUMS, signs it with
 # a throwaway key, and verifies the result the way the app does. Nothing is pushed or published.
 #
 # Usage:
@@ -31,11 +31,8 @@ ASSETS="$OUT/assets"
 if [[ "$SKIP_BUILD" -eq 0 ]]; then
     echo "==> Desktop artifacts (Linux portable pipeline, Windows exe and installer)"
     (cd "$ROOT_DIR" && ./scripts/build-desktop.sh --no-smoke)
-    echo "==> Android debug APK (no keystore in a dry run)"
-    (cd "$ROOT_DIR/android" && ./gradlew :app:assembleDebug --no-daemon)
 fi
 
-APK_SRC="$ROOT_DIR/android/app/build/outputs/apk/debug/app-debug.apk"
 rm -rf "$ASSETS"
 mkdir -p "$ASSETS"
 stage() { # source name
@@ -47,7 +44,6 @@ stage "$ROOT_DIR/dist/windows/DeckHost-Setup.exe" "DeckHost-Setup.exe"
 stage "$ROOT_DIR/dist/windows/DeckHost.exe" "DeckHost.exe"
 stage "$ROOT_DIR/dist/linux/deck-host_${VERSION}_amd64.deb" "deck-host_${VERSION}_amd64.deb"
 stage "$ROOT_DIR/dist/linux/deck-host-${VERSION}-linux-x86_64.tar.gz" "deck-host-${VERSION}-linux-x86_64.tar.gz"
-stage "$APK_SRC" "OpenDeck-android-debug-signed.apk"
 
 KEY_DIR="$(mktemp -d)"
 KEY="$KEY_DIR/throwaway-key.pem"

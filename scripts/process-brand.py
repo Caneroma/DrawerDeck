@@ -11,8 +11,6 @@ Outputs go to packaging/brand/ (relative to this repository):
   open-deck-{16,32,48,64,128,192,256,512}.png
   open-deck.ico                      PNG entries 16, 32, 48, 64, 128, 256
   open-deck-256.rgba                 raw 256 x 256 RGBA, straight alpha
-  android/                           launcher foreground and mono, notification
-                                     silhouettes, lockup_480, mark_256
 
 Usage:
   python3 scripts/process-brand.py [source_dir]     regenerate, then self-check
@@ -33,7 +31,6 @@ from PIL import Image, ImageFilter
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(REPO_ROOT, "packaging", "brand")
-ANDROID_DIR = os.path.join(OUT_DIR, "android")
 DEFAULT_SOURCE = "~/Downloads"
 
 MARK_SRC = "OpenDeckLogo.webp"
@@ -49,15 +46,11 @@ LOCKUP_MIN_PART = 40 # wordmark letters and mark parts smaller than this are dro
 
 MARK_LADDER = [16, 32, 48, 64, 128, 192, 256, 512]
 ICO_SIZES = [16, 32, 48, 64, 128, 256]
-NOTIFY_SIZES = [24, 36, 48, 72, 96]
 
 OUTPUT_FILES = (
     ["open-deck-mark.png", "open-deck-mark.webp", "open-deck-lockup.png",
      "open-deck-lockup.webp", "open-deck.ico", "open-deck-256.rgba"]
     + ["open-deck-%d.png" % s for s in MARK_LADDER]
-    + ["android/ic_launcher_fg.png", "android/ic_launcher_mono.png"]
-    + ["android/ic_notify_%d.png" % s for s in NOTIFY_SIZES]
-    + ["android/lockup_480.png", "android/mark_256.png"]
 )
 
 
@@ -233,10 +226,6 @@ def render(alpha, rgb, box, size):
     return out
 
 
-def white_like(rgb):
-    return np.full(rgb.shape, 255, np.uint8)
-
-
 # ------------------------------------------------------------- the lockup
 
 def clean_lockup(src, palette):
@@ -291,27 +280,6 @@ def lockup_crop(rgba):
     return crop_pad(rgba, (x0 - pad, y0 - pad, x1 + pad, y1 + pad))
 
 
-def resize_straight(rgba, out_w, out_h):
-    """Resize straight-alpha RGBA without dark fringes (premultiplied Lanczos)."""
-    alpha = rgba[..., 3].astype(np.float32) / 255.0
-    prem = rgba[..., :3].astype(np.float32) * alpha[..., None]
-
-    def resize_plane(plane):
-        img = Image.fromarray(np.ascontiguousarray(plane, dtype=np.float32))
-        return np.asarray(img.resize((out_w, out_h), Image.Resampling.LANCZOS))
-
-    a_out = np.clip(resize_plane(alpha), 0.0, 1.0)
-    p_out = np.stack([resize_plane(prem[..., i]) for i in range(3)], axis=-1)
-    colour = np.where(a_out[..., None] > 1e-6,
-                      p_out / np.maximum(a_out[..., None], 1e-6), 0.0)
-    out = np.zeros((out_h, out_w, 4), np.uint8)
-    out[..., :3] = np.clip(np.rint(colour), 0, 255).astype(np.uint8)
-    out[..., 3] = np.rint(a_out * 255).astype(np.uint8)
-    return out
-
-
-# ------------------------------------------------------------- writing
-
 def png_bytes(arr):
     buf = io.BytesIO()
     Image.fromarray(arr, "RGBA").save(buf, format="PNG", optimize=True)
@@ -351,7 +319,6 @@ def load_sources(source_dir):
 
 def generate(source_dir):
     mark_src, lockup_src = load_sources(source_dir)
-    os.makedirs(ANDROID_DIR, exist_ok=True)
 
     alpha, rgb, palette, shape = clean_mark(mark_src)
     bbox = bbox_of(alpha >= 128)
@@ -375,33 +342,11 @@ def generate(source_dir):
     raw = render(alpha, rgb, mark_box, 256)
     with open(os.path.join(OUT_DIR, "open-deck-256.rgba"), "wb") as fh:
         fh.write(raw.tobytes())
-    save_png(raw, os.path.join(ANDROID_DIR, "mark_256.png"))
 
-    # Clean lockup, native scale, then the 480 px wide variant.
+    # Clean lockup, native scale.
     lockup = lockup_crop(clean_lockup(lockup_src, palette))
     save_png(lockup, os.path.join(OUT_DIR, "open-deck-lockup.png"))
     save_webp(lockup, os.path.join(OUT_DIR, "open-deck-lockup.webp"))
-    lh, lw = lockup.shape[:2]
-    lock480 = resize_straight(lockup, 480, int(round(480 * lh / lw)))
-    save_png(lock480, os.path.join(ANDROID_DIR, "lockup_480.png"))
-
-    # Android adaptive foreground and mono: 432 px canvas, shape at most 264 px,
-    # centred (the adaptive icon safe zone).
-    fg_box = square_box(bbox, 0.0)
-    fg_shape = render(alpha, rgb, fg_box, 264)
-    canvas = np.zeros((432, 432, 4), np.uint8)
-    canvas[84:348, 84:348] = fg_shape
-    save_png(canvas, os.path.join(ANDROID_DIR, "ic_launcher_fg.png"))
-
-    mono_shape = render(alpha, white_like(rgb), fg_box, 264)
-    canvas = np.zeros((432, 432, 4), np.uint8)
-    canvas[84:348, 84:348] = mono_shape
-    save_png(canvas, os.path.join(ANDROID_DIR, "ic_launcher_mono.png"))
-
-    # Notification silhouettes: white, 6 percent padding.
-    for size in NOTIFY_SIZES:
-        img = render(alpha, white_like(rgb), mark_box, size)
-        save_png(img, os.path.join(ANDROID_DIR, "ic_notify_%d.png" % size))
 
     print("wrote %d outputs to %s" % (len(OUTPUT_FILES), OUT_DIR))
 

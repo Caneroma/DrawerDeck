@@ -7,13 +7,6 @@
 .env
 .env.*
 
-# Android / Gradle
-android/.gradle/
-android/**/build/
-local.properties
-*.iml
-.kotlin/
-
 # IDEs
 .idea/
 .vscode/

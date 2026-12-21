@@ -38,31 +38,9 @@ else
     WEB_TESTS="skipped (node not installed)"
 fi
 
-echo "==> Android JVM tests and debug APK"
-if [[ -z "${ANDROID_HOME:-}" && -d "$HOME/Android/Sdk" ]]; then
-    export ANDROID_HOME="$HOME/Android/Sdk"
-fi
-(
-    cd "$ROOT_DIR/android"
-    ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon
-)
-
-APK="$ROOT_DIR/android/app/build/outputs/apk/debug/app-debug.apk"
-if [[ ! -f "$APK" ]]; then
-    echo "ERROR: expected debug APK not found at $APK" >&2
-    exit 1
-fi
-APK_SIZE_BYTES="$(stat -c '%s' "$APK")"
-APK_SHA256="$(sha256sum "$APK" | awk '{print $1}')"
-
 echo
 echo "==> Deck check summary"
 echo "Rust fmt/clippy: passed"
 echo "Rust workspace tests: passed"
 echo "Windows target checks (host + desktop): $WINDOWS_CHECK"
 echo "Web client tests (node --test): $WEB_TESTS"
-echo "Android JVM tests (:app:testDebugUnitTest): passed"
-echo "Android debug APK (:app:assembleDebug): built"
-echo "APK path: $APK"
-echo "APK size: $APK_SIZE_BYTES bytes"
-echo "APK sha256: $APK_SHA256"

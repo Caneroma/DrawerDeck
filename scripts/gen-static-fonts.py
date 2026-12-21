@@ -14,7 +14,7 @@ Martian Mono has no wdth axis, so only wght is pinned there. The variation
 tables are dropped and the name records are rewritten for each instance. The
 output is deterministic: the timestamps are not recalculated, so re-running the
 script rewrites identical bytes. The variable originals stay in place because
-the Android app uses them.
+the desktop window uses them.
 
 The script also checks that every static instance covers printable ASCII plus
 the symbols the window uses (middle dot, degree sign, ellipsis, multiplication

@@ -8,7 +8,6 @@
 # Files written or checked:
 #   crates/{protocol,host,desktop}/Cargo.toml   package version
 #   Cargo.lock                                   deck-* package versions (check only; run cargo to refresh)
-#   android/app/build.gradle.kts                 versionName (full) and versionCode (M*10000 + m*100 + p)
 #   web/public/js/version.js                     APP_VERSION
 #   packaging/windows/deck-host.rc               FILEVERSION, PRODUCTVERSION, FileVersion, ProductVersion (numeric)
 #   packaging/windows/installer.nsi              default VERSION define (numeric part is used by VIProductVersion)
@@ -20,7 +19,6 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="${DECK_ROOT:-$(cd -- "$SCRIPT_DIR/.." && pwd)}"
 VERSION_FILE="$ROOT_DIR/VERSION"
 CARGO_FILES=(crates/protocol/Cargo.toml crates/host/Cargo.toml crates/desktop/Cargo.toml)
-GRADLE_FILE=android/app/build.gradle.kts
 JS_FILE=web/public/js/version.js
 RC_FILE=packaging/windows/deck-host.rc
 NSI_FILE=packaging/windows/installer.nsi
@@ -38,22 +36,8 @@ valid_version() {
 # Numeric core X.Y.Z of a version string.
 core_of() { printf '%s\n' "${1%%-*}"; }
 
-# Android versionCode: M*10000 + m*100 + p (0.1.0 gives 100). Requires minor and patch below 100.
-version_code_of() {
-    local core major minor patch
-    core="$(core_of "$1")"
-    IFS=. read -r major minor patch <<<"$core"
-    if (( minor > 99 || patch > 99 )); then
-        echo "ERROR: minor and patch must be below 100 for the Android versionCode" >&2
-        exit 1
-    fi
-    printf '%d\n' $(( major * 10000 + minor * 100 + patch ))
-}
-
 # Readers: each prints the value currently stored in one file.
 read_cargo() { awk -F'"' '/^version = "/ {print $2; exit}' "$ROOT_DIR/$1"; }
-read_gradle_name() { awk -F'"' '/^[[:space:]]*versionName = "/ {print $2; exit}' "$ROOT_DIR/$GRADLE_FILE"; }
-read_gradle_code() { awk '/^[[:space:]]*versionCode = / {print $3; exit}' "$ROOT_DIR/$GRADLE_FILE"; }
 read_js() { sed -n 's/^export const APP_VERSION = "\(.*\)";$/\1/p' "$ROOT_DIR/$JS_FILE" | head -n 1; }
 read_rc_numeric() { sed -n -E 's/^FILEVERSION[[:space:]]+([0-9]+),([0-9]+),([0-9]+),0$/\1.\2.\3/p' "$ROOT_DIR/$RC_FILE" | head -n 1; }
 read_rc_string() { sed -n -E 's/^[[:space:]]*VALUE "FileVersion",[[:space:]]+"([^"]*)"$/\1/p' "$ROOT_DIR/$RC_FILE" | head -n 1; }
@@ -66,14 +50,13 @@ read_lock() {
 }
 
 check() {
-    local want want_core code problems=0 f got name
+    local want want_core problems=0 f got name
     want="$(tr -d '[:space:]' < "$VERSION_FILE")"
     if ! valid_version "$want"; then
         echo "ERROR: VERSION is not X.Y.Z[-suffix]: '$want'" >&2
         exit 1
     fi
     want_core="$(core_of "$want")"
-    want_code="$(version_code_of "$want")"
     expect() { # label expected actual
         if [[ "$2" != "$3" ]]; then
             echo "MISMATCH $1: expected '$2', found '${3:-<missing>}'" >&2
@@ -81,8 +64,6 @@ check() {
         fi
     }
     for f in "${CARGO_FILES[@]}"; do expect "$f" "$want" "$(read_cargo "$f")"; done
-    expect "$GRADLE_FILE versionName" "$want" "$(read_gradle_name)"
-    expect "$GRADLE_FILE versionCode" "$want_code" "$(read_gradle_code)"
     expect "$JS_FILE APP_VERSION" "$want" "$(read_js)"
     expect "$RC_FILE FILEVERSION" "$want_core" "$(read_rc_numeric)"
     expect "$RC_FILE FileVersion" "$want_core.0" "$(read_rc_string)"
@@ -101,15 +82,12 @@ check() {
 }
 
 write_all() {
-    local v="$1" core code f
+    local v="$1" core f
     core="$(core_of "$v")"
-    code="$(version_code_of "$v")"
     printf '%s\n' "$v" > "$VERSION_FILE"
     for f in "${CARGO_FILES[@]}"; do
         sed -i -E '0,/^version = "[^"]*"$/s//version = "'"$v"'"/' "$ROOT_DIR/$f"
     done
-    sed -i -E "s/^([[:space:]]*)versionName = \"[^\"]*\"/\1versionName = \"$v\"/" "$ROOT_DIR/$GRADLE_FILE"
-    sed -i -E "s/^([[:space:]]*)versionCode = [0-9]+/\1versionCode = $code/" "$ROOT_DIR/$GRADLE_FILE"
     mkdir -p "$(dirname -- "$ROOT_DIR/$JS_FILE")"
     {
         printf '// Written by scripts/set-version.sh from the VERSION file. Do not edit by hand.\n'
