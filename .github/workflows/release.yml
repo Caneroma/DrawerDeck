@@ -107,7 +107,7 @@ jobs:
             "dist/linux/deck-host-${VERSION}-linux-x86_64.tar.gz" \
             release-assets/
           ls -l release-assets
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-linux
           path: release-assets/*
@@ -147,7 +147,7 @@ jobs:
           mkdir -p release-assets
           cp dist/windows/DeckHost.exe dist/windows/DeckHost-Setup.exe release-assets/
           ls -l release-assets
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-windows
           path: release-assets/*
@@ -239,7 +239,7 @@ jobs:
             cat release-assets/SHA256SUMS
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ needs.check-tag.outputs.dry_run == 'true' && 'dry-run-signed' || 'release-signed' }}
           path: release-assets/*
