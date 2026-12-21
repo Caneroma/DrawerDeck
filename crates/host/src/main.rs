@@ -17,6 +17,7 @@ use deck_host::media::{
     MediaBackend, MediaService, MediaSettings, MockMediaBackend, platform_backend,
 };
 use deck_host::pairing::{ApprovalRequest, ClientKind, PairingApprover, PairingManager};
+use deck_host::power::{self, PowerBackend, RefusingPowerBackend};
 use deck_host::qr::{PairingInfo, render_terminal_qr};
 use deck_host::server::{Server, ServerDeps, ensure_crypto_provider};
 use deck_host::system::{MockSystemSource, NativeSystemSource, SystemService, SystemSource};
@@ -181,6 +182,11 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         Arc::new(TerminalApprover::new())
     };
     let layout = Arc::new(LayoutStore::load(data_dir.join("layout.toml")));
+    let power: Arc<dyn PowerBackend> = if dev {
+        Arc::new(RefusingPowerBackend)
+    } else {
+        power::platform_backend()
+    };
     let deps = ServerDeps {
         identity: identity.clone(),
         devices,
@@ -192,6 +198,7 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         media,
         input,
         layout,
+        power,
         web: WebConfig::embedded(config.web.enabled),
     };
     let server = Server::new(deps);

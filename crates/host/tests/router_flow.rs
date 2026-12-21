@@ -1,5 +1,6 @@
 mod common;
 
+use std::sync::Arc;
 use std::time::Duration;
 #[cfg(unix)]
 use std::time::SystemTime;
@@ -14,11 +15,12 @@ use deck_host::input::InputCall;
 #[cfg(unix)]
 use deck_host::macros::MacroRegistry;
 use deck_host::macros::MacroStore;
+use deck_host::power::{FakePowerBackend, PowerAction as HostPowerAction, PowerError};
 use deck_protocol::{
     Event, GetMacroIconRequest, GetMediaArtworkRequest, MediaAction, MediaControlRequest,
-    MediaSnapshot, PlaybackState, ProtocolError, RepeatMode, Request, Response, Scope, Stream,
-    SystemSnapshot, UnwatchRequest, UsageSnapshot, WatchRequest, envelope, event, input_event,
-    request, response,
+    MediaSnapshot, PlaybackState, PowerAction, ProtocolError, RepeatMode, Request, Response, Scope,
+    Stream, SystemPowerRequest, SystemSnapshot, UnwatchRequest, UsageSnapshot, WatchRequest,
+    envelope, event, input_event, request, response,
 };
 #[cfg(unix)]
 use deck_protocol::{MacroList, MacroRun, MacroRunState};
@@ -1505,16 +1507,88 @@ async fn system_power_needs_the_power_scope() {
 }
 
 #[tokio::test]
-async fn system_power_with_the_scope_answers_plainly_until_execution_lands() {
-    let (harness, creds, device_id) =
-        harness_with_device(&[Scope::SystemPower, Scope::SystemRead]).await;
+async fn system_power_executes_through_the_backend() {
+    let backend = Arc::new(FakePowerBackend::new());
+    let creds = DeviceCreds::generate();
+    let harness = start_harness(HostOptions {
+        pre_paired: Some(PrePairedDevice {
+            name: "Power Phone".to_string(),
+            public_key_der: creds.public_key_der.clone(),
+            scopes: vec![Scope::SystemPower],
+        }),
+        power: Some(backend.clone()),
+        ..HostOptions::default()
+    })
+    .await;
+    let device_id = harness
+        .pre_paired
+        .as_ref()
+        .expect("pre-paired device")
+        .device_id
+        .clone();
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+
+    let cases = [
+        (1, PowerAction::PowerOff, HostPowerAction::PowerOff),
+        (2, PowerAction::Suspend, HostPowerAction::Suspend),
+        (3, PowerAction::Restart, HostPowerAction::Restart),
+    ];
+    for (id, proto_action, expected) in cases {
+        let response = client
+            .send_request(
+                id,
+                request::Body::SystemPower(SystemPowerRequest {
+                    action: proto_action as i32,
+                }),
+            )
+            .await;
+        assert!(response.ok, "power action failed: {:?}", response.error);
+        assert!(response.error.is_none());
+        match response.result {
+            Some(response::Result::SystemPowerResult(result)) => {
+                assert_eq!(result.action, proto_action as i32);
+            }
+            other => panic!("expected SystemPowerResult, got {other:?}"),
+        }
+        assert_eq!(backend.actions().last(), Some(&expected));
+    }
+    assert_eq!(
+        backend.actions(),
+        vec![
+            HostPowerAction::PowerOff,
+            HostPowerAction::Suspend,
+            HostPowerAction::Restart
+        ]
+    );
+
+    let invalid = client
+        .send_request(
+            4,
+            request::Body::SystemPower(SystemPowerRequest {
+                action: PowerAction::Unspecified as i32,
+            }),
+        )
+        .await;
+    let error = expect_error(invalid, "INVALID_ARGUMENT");
+    assert_eq!(error.message, "Invalid power action");
+    assert!(!error.retryable);
+    assert_eq!(
+        backend.actions().len(),
+        3,
+        "invalid action never reaches the backend"
+    );
+}
+
+#[tokio::test]
+async fn system_power_dev_backend_refuses_with_a_plain_message() {
+    let (harness, creds, device_id) = harness_with_device(&[Scope::SystemPower]).await;
     let mut client = connect_authenticated(&harness, &creds, &device_id).await;
 
     let response = client
         .send_request(
             1,
-            request::Body::SystemPower(deck_protocol::SystemPowerRequest {
-                action: deck_protocol::PowerAction::PowerOff as i32,
+            request::Body::SystemPower(SystemPowerRequest {
+                action: PowerAction::PowerOff as i32,
             }),
         )
         .await;
@@ -1522,8 +1596,47 @@ async fn system_power_with_the_scope_answers_plainly_until_execution_lands() {
     assert!(response.result.is_none());
     let error = response.error.expect("power refusal carries an error");
     assert_eq!(error.code, "INTERNAL");
-    assert_eq!(error.message, "Power controls are not available.");
+    assert_eq!(error.message, "Power controls are off in development mode.");
     assert!(!error.retryable);
+}
+
+#[tokio::test]
+async fn system_power_backend_failure_is_a_plain_error() {
+    let backend = Arc::new(FakePowerBackend::failing(PowerError::Unavailable));
+    let creds = DeviceCreds::generate();
+    let harness = start_harness(HostOptions {
+        pre_paired: Some(PrePairedDevice {
+            name: "Power Phone".to_string(),
+            public_key_der: creds.public_key_der.clone(),
+            scopes: vec![Scope::SystemPower],
+        }),
+        power: Some(backend.clone()),
+        ..HostOptions::default()
+    })
+    .await;
+    let device_id = harness
+        .pre_paired
+        .as_ref()
+        .expect("pre-paired device")
+        .device_id
+        .clone();
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+
+    let response = client
+        .send_request(
+            1,
+            request::Body::SystemPower(SystemPowerRequest {
+                action: PowerAction::Suspend as i32,
+            }),
+        )
+        .await;
+    assert!(!response.ok);
+    assert!(response.result.is_none());
+    let error = response.error.expect("power failure carries an error");
+    assert_eq!(error.code, "INTERNAL");
+    assert_eq!(error.message, "Power controls are not available right now.");
+    assert!(!error.retryable);
+    assert_eq!(backend.actions(), vec![HostPowerAction::Suspend]);
 }
 
 #[tokio::test]

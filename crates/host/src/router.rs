@@ -7,8 +7,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use deck_protocol::{
     Ack, Envelope, Event, HostConfig, MacroIcon, MacroList, MacroRunAck, PingRequest, Pong,
-    ProtocolError, Request, Response, Scope, Stream, SystemSnapshot, UnwatchRequest, UsageSnapshot,
-    WatchRequest, envelope, event, request, response,
+    ProtocolError, Request, Response, Scope, Stream, SystemPowerResult, SystemSnapshot,
+    UnwatchRequest, UsageSnapshot, WatchRequest, envelope, event, request, response,
 };
 use thiserror::Error;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -19,6 +19,7 @@ use crate::input::InputController;
 use crate::layout::LayoutStore;
 use crate::macros::{MacroError, MacroService};
 use crate::media::{MediaCommand, MediaError, MediaService, MediaSnapshotData};
+use crate::power::{PowerAction, PowerBackend, PowerError};
 use crate::server::encode_message;
 use crate::system::SystemService;
 use crate::usage::{UsageError, UsageService, WatcherGuard};
@@ -43,6 +44,7 @@ pub struct RouterServices {
     pub media: MediaService,
     pub input: InputController,
     pub layout: Arc<LayoutStore>,
+    pub power: Arc<dyn PowerBackend>,
 }
 
 /// Per-connection router owning the set of active watch forwarders.
@@ -53,6 +55,7 @@ pub struct Router {
     media: MediaService,
     input: InputController,
     layout: Arc<LayoutStore>,
+    power: Arc<dyn PowerBackend>,
     scopes: Vec<i32>,
     out_tx: mpsc::Sender<Message>,
     watches: HashMap<Stream, oneshot::Sender<()>>,
@@ -72,6 +75,7 @@ impl Router {
             media: services.media,
             input: services.input,
             layout: services.layout,
+            power: services.power,
             scopes,
             out_tx,
             watches: HashMap::new(),
@@ -249,12 +253,56 @@ impl Router {
                 });
                 Ok(())
             }
-            request::Body::SystemPower(_power) => {
+            request::Body::SystemPower(power) => {
                 if !self.require_scope(id, Scope::SystemPower).await? {
                     return Ok(());
                 }
-                // Power execution lands separately; until then answer plainly.
-                self.send_error(id, ErrorSpec::power_unavailable()).await
+                let Some(action) = PowerAction::from_proto(power.action) else {
+                    return self
+                        .send_error(id, ErrorSpec::invalid_argument("Invalid power action"))
+                        .await;
+                };
+                let backend = Arc::clone(&self.power);
+                let out_tx = self.out_tx.clone();
+                tokio::spawn(async move {
+                    let result = tokio::task::spawn_blocking(move || backend.perform(action)).await;
+                    match result {
+                        Ok(Ok(())) => {
+                            let response = Response {
+                                id,
+                                ok: true,
+                                error: None,
+                                result: Some(response::Result::SystemPowerResult(
+                                    SystemPowerResult {
+                                        action: action.to_proto(),
+                                    },
+                                )),
+                            };
+                            let _ = send_response(&out_tx, response).await;
+                        }
+                        Ok(Err(error)) => {
+                            let _ = send_error_with_message(
+                                &out_tx,
+                                id,
+                                "INTERNAL",
+                                &error.to_string(),
+                                false,
+                            )
+                            .await;
+                        }
+                        Err(_) => {
+                            let _ = send_error_with_message(
+                                &out_tx,
+                                id,
+                                "INTERNAL",
+                                &PowerError::Unavailable.to_string(),
+                                false,
+                            )
+                            .await;
+                        }
+                    }
+                });
+                Ok(())
             }
             request::Body::GetMediaArtwork(artwork) => {
                 if !self.require_scope(id, Scope::SystemRead).await? {
@@ -474,14 +522,6 @@ impl ErrorSpec {
             code: "RATE_LIMITED",
             message: "Too many media controls. Slow down.",
             retryable: true,
-        }
-    }
-
-    fn power_unavailable() -> Self {
-        Self {
-            code: "INTERNAL",
-            message: "Power controls are not available.",
-            retryable: false,
         }
     }
 }

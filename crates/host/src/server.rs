@@ -30,6 +30,7 @@ use crate::pairing::{
     ApprovalRequest, ClientKind, PairingApprover, PairingManager, auth_signing_bytes,
     verify_device_signature,
 };
+use crate::power::PowerBackend;
 use crate::router::{Router, RouterServices};
 use crate::system::SystemService;
 use crate::usage::UsageService;
@@ -57,6 +58,7 @@ pub struct ServerDeps {
     pub media: MediaService,
     pub input: InputController,
     pub layout: Arc<LayoutStore>,
+    pub power: Arc<dyn PowerBackend>,
     /// Browser client files and the `web.enabled` switch.
     pub web: WebConfig,
 }
@@ -131,6 +133,7 @@ pub struct Server {
     media: MediaService,
     input: InputController,
     layout: Arc<LayoutStore>,
+    power: Arc<dyn PowerBackend>,
     web: WebConfig,
     /// Serializes pairing verification, host approval, device persistence, and
     /// token consumption so a single-use token can never admit two devices.
@@ -152,6 +155,7 @@ impl Server {
             media: deps.media,
             input: deps.input,
             layout: deps.layout,
+            power: deps.power,
             web: deps.web,
             pairing_gate: Mutex::new(()),
         }
@@ -613,6 +617,7 @@ async fn run_authenticated(
             media: server.media.clone(),
             input: server.input.clone(),
             layout: Arc::clone(&server.layout),
+            power: Arc::clone(&server.power),
         },
         scopes,
         out_tx.clone(),

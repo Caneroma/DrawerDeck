@@ -11,6 +11,7 @@ pub mod layout;
 pub mod macros;
 pub mod media;
 pub mod pairing;
+pub mod power;
 pub mod qr;
 pub mod router;
 pub mod server;

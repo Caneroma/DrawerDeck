@@ -14,6 +14,7 @@ use deck_host::media::{MediaBackend, MediaService, MediaSettings, MockMediaBacke
 use deck_host::pairing::{
     ApprovalRequest, PairingApprover, PairingManager, auth_signing_bytes, pairing_signing_bytes,
 };
+use deck_host::power::{PowerBackend, RefusingPowerBackend};
 use deck_host::server::{Server, ServerDeps, ensure_crypto_provider};
 use deck_host::system::{MockSystemSource, SystemService};
 use deck_host::usage::{MockUsageAdapter, UsageAdapter, UsageService, UsageSettings};
@@ -498,6 +499,8 @@ pub struct HostOptions {
     pub pre_paired: Option<PrePairedDevice>,
     /// Media backend for the test host. `None` uses the simulated backend.
     pub media: Option<Arc<dyn MediaBackend>>,
+    /// Power backend for the test host. `None` uses the refusing backend.
+    pub power: Option<Arc<dyn PowerBackend>>,
     /// Browser client files and switch. `None` serves the embedded client, enabled.
     pub web: Option<WebConfig>,
 }
@@ -518,6 +521,7 @@ impl Default for HostOptions {
             system_interval: Duration::from_millis(25),
             pre_paired: None,
             media: None,
+            power: None,
             web: None,
         }
     }
@@ -628,6 +632,9 @@ pub async fn start_harness(options: HostOptions) -> Harness {
         media: media.clone(),
         input,
         layout: Arc::clone(&layout),
+        power: options
+            .power
+            .unwrap_or_else(|| Arc::new(RefusingPowerBackend)),
         web: options.web.unwrap_or_default(),
     });
     let pairing = server.pairing();
