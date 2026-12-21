@@ -528,6 +528,19 @@ verified in headless Chromium only (see [smoke-test.md](smoke-test.md)).
   same folder, synced, then renamed over the target; an existing file keeps its mode.
 - Nothing installs without a click. The embedded key is a placeholder until the owner embeds the
   output of `scripts/gen-update-key.sh`; while it is present, downloads fail closed.
+- Besides `SHA256SUMS` and its signature, only the asset this install needs is fetched: the AppImage
+  on Linux AppImage, the setup program on Windows, and the tarball on other Linux installs and
+  development runs. Nothing is run by the download.
+- Before a verified file is used it is checked again. The name must match the expected asset, and the
+  bytes must still hash to the value from the signed list.
+- Linux AppImage: the file is copied beside the running AppImage under a temporary name, hashed again,
+  made executable, then renamed over the AppImage in one step. The previous file is kept as
+  `<name>.previous`, one backup that the next update overwrites. If any step fails the current file is
+  left as it was.
+- Windows: the setup program runs only after the second click (**Run installer**). Open Deck closes
+  first. The signature was checked at download time; the hash is checked again before the run.
+- Linux packages and tarballs are only saved to `<data folder>/updates`. Open Deck does not install
+  them.
 - Update errors are plain sentences with no URLs, paths or tokens. Tokens and full URLs with query
   strings are never logged.
 

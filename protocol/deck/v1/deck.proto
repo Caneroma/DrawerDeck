@@ -452,7 +452,7 @@ message MacroIcon {
   bytes data = 2;
 }
 
-// One page of the phone app. Ids are usage, system, macros, media, keyboard, touchpad.
+// One page of the browser client. Ids are usage, system, macros, media, keyboard, touchpad.
 message PageConfig {
   string id = 1;
   bool enabled = 2;

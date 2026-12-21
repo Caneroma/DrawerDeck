@@ -596,7 +596,7 @@ mod tests {
         assert_eq!(
             route(&head(text), &fake_web(false)),
             Route::WebSocket(ClientKind::Native),
-            "phone apps are not affected by web.enabled"
+            "other kinds of client are not affected by web.enabled"
         );
     }
 

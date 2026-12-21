@@ -1,5 +1,5 @@
 //! Browser clients pair through the same single-use token and operator approval
-//! as phone apps. The approval request says which kind of client asks, and
+//! as other clients. The approval request says which kind of client asks, and
 //! `web.enabled = false` refuses browsers before any pairing request is read.
 
 mod common;

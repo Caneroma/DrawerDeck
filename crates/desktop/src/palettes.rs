@@ -454,11 +454,11 @@ mod tests {
             ];
             for (field, value) in pairs {
                 let expected = kotlin_colour(block, field)
-                    .unwrap_or_else(|| panic!("{}: {field} missing in Kotlin", palette.id));
+                    .unwrap_or_else(|| panic!("{}: {field} missing in Palettes.kt", palette.id));
                 assert_eq!(value, expected, "{}: {field}", palette.id);
             }
             let secondary = kotlin_colour(block, "secondary").unwrap_or_else(|| {
-                // Kotlin default: lerp(text, muted, 0.5).
+                // Default in Palettes.kt: lerp(text, muted, 0.5).
                 let from = kotlin_colour(block, "text").expect("text");
                 let to = kotlin_colour(block, "muted").expect("muted");
                 mix(from, to, 0.5)

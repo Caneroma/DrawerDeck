@@ -76,7 +76,7 @@ sample_interval_ms = 1000
 
 [web]
 # Serve the browser app on this port and accept browser pairing. Turn off to
-# refuse browsers; phone apps are not affected.
+# refuse browsers. Other kinds of client are not affected.
 enabled = true
 
 [update]
@@ -115,7 +115,7 @@ impl Default for UpdateSection {
 #[serde(default)]
 pub struct WebSection {
     /// When false, browsers get a plain "off" page and cannot pair or connect.
-    /// Phone apps are not affected.
+    /// Other kinds of client are not affected.
     pub enabled: bool,
 }
 

@@ -46,9 +46,18 @@ the phone.
 - Browser settings: pointer sensitivity, natural scrolling, haptic feedback, keep the screen
   awake, and colour themes (ten themes, shared with the PC window).
 - Full-screen button in the browser client.
-- Update check in the PC app. It checks the latest GitHub release at most once a day, or
-  when asked, and shows a notice with a link. A download is verified against the signed
-  checksum list before it is used.
+- In-app updates. An **Updates** section in the PC window (sidebar, Ctrl+5) shows the running
+  version, the last check, a manual check, an automatic check switch (at most once a day) and
+  the first 20 lines of the release notes. A dot on the sidebar entry means a newer signed
+  release is known. A banner appears above every section while an offer is pending, with
+  Later and View update.
+- One step to update, and nothing installs without a click. A Linux AppImage is verified, put
+  beside the running file with the old one kept as `<name>.previous`, and **Restart now** starts
+  the new one. A Windows download runs the installer after a second click. Other Linux installs
+  get the verified tarball saved to the data folder, with its path shown.
+- Downloads are used only when `SHA256SUMS` and `SHA256SUMS.sig` are in the release and the
+  signature verifies with the key built into the app. Builds with the placeholder key say
+  that updates are not set up yet.
 - Linux packages: an AppImage, a `.deb` package and a tarball with per-user install and
   uninstall scripts. The Linux build runs in a Debian 11 container, so it runs on older
   distributions.

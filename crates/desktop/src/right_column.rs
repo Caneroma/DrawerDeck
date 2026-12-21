@@ -48,7 +48,7 @@ pub struct ApprovalDisplay {
     pub device_name: String,
     pub address: String,
     pub scopes: Vec<Scope>,
-    /// True when a browser asks, not a phone app.
+    /// True when a browser asks, not another kind of client.
     pub browser: bool,
     /// "This replaces the earlier ..." when the request replaces a phone.
     pub replaces: Option<String>,

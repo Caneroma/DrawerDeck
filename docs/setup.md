@@ -298,6 +298,45 @@ Retry, after a fix, and every 30 seconds. When every check passes, the card coll
 The network check does not read `advertised_addrs` from `config.toml`. It uses the detected LAN
 addresses only.
 
+### Updates
+
+The window checks GitHub for a newer release. The **Updates** entry in the sidebar (Ctrl+5) shows a
+dot when a release that has `SHA256SUMS` and `SHA256SUMS.sig` is known. The section shows:
+
+- the running version and when the last check ran;
+- **Check for updates**, which asks GitHub now;
+- an automatic check switch. With it on, the app checks at most once every 24 hours while it is open;
+- the first 20 lines of the release notes;
+- one step button. On Linux AppImage and Windows it reads **Download and install**. On a Linux package
+  or tarball it reads **Download**, and with no verified file yet it reads **Download from GitHub**
+  and opens the release page in the browser.
+
+A banner above every section appears only while an offer is pending. It has **Later** (hides the
+banner for that version) and **View update** (opens the Updates section).
+
+Nothing installs without a click. What the button does depends on how the app was started:
+
+- **Linux AppImage.** The verified file is saved in `<data folder>/updates`, its hash is checked
+  again, and it is copied beside the running AppImage. The old file is kept as `<name>.previous`.
+  The previous file is one backup and is overwritten by the next update. **Restart now** starts the
+  new file and quits the old window.
+- **Linux package or tarball, or a development run.** The tarball is saved to `<data folder>/updates`
+  and the window shows the path. You install it yourself and restart Open Deck.
+- **Windows.** **Install update** asks you to confirm. After **Run installer**, Open Deck closes and
+  the installer opens. The hash is checked again before the installer runs. The signature was checked
+  when the file was downloaded. There is no silent install.
+
+The download only goes through when the release lists `SHA256SUMS` and `SHA256SUMS.sig` and the
+signature verifies with the key built into the app. A build with the placeholder key shows
+"Updates are not set up in this build yet." and downloads are refused. The app looks for these
+release files: `DeckHost-x86_64.AppImage`, `DeckHost-Setup.exe`, `deck-host-<version>-linux-x86_64.tar.gz`,
+`SHA256SUMS` and `SHA256SUMS.sig`.
+
+Other people's update checks reach GitHub only while the repository is public. While it is private,
+GitHub does not answer anonymous requests for the latest release, and the check says it could not
+reach the update server. The real GitHub round trip, the AppImage swap and the Windows installer
+have not been run yet. See [smoke-test.md](smoke-test.md), section 23.
+
 ### Phone pairing from the window
 
 Open the phone's or tablet's camera app and scan the QR code shown in the window. The QR encodes the

@@ -349,7 +349,7 @@ See [smoke-test.md](smoke-test.md).
 
 ## Architecture summary and key decisions
 
-- **Browser client, not a phone app:** the Android app was removed in favour of the browser client, which the PC serves to phones and tablets.
+- **Browser client:** phones and tablets use the browser client, which the PC serves on the local network.
 - **Rust host, one binary** (`deck-host`) with library modules so integration tests can construct a
   `Server` with fakes. Rustls TLS 1.3 on one port; `tokio-tungstenite` binary WebSocket frames carrying
   protobuf `Envelope`s. Handshake and post-auth routing are split: `server.rs` handles TLS and
@@ -455,6 +455,27 @@ See [smoke-test.md](smoke-test.md).
   virtual relative mouse and keyboard: pointer buttons, move and scroll, key chords, media keys, and
   US-layout printable ASCII, newline and tab text through a background worker). Input is fire-and-forget
   and unlogged. The `evdev` crate is a target-Linux dependency only.
+## In-app updates
+
+The update code is split between the host and the window:
+
+- `crates/host/src/update.rs`: `UpdateChecker` (release check, once a day for automatic checks, state in
+  `update.json`), `UpdateInfo` and `UpdateAsset`, and the embedded key (`update_key.pem`). Tests use a
+  local plain-http server through `with_test_endpoints`.
+- `crates/host/src/update/`: `release.rs` (GitHub JSON, asset names, notes cleanup), `verify.rs` (signature
+  over `SHA256SUMS`), `download.rs` (size-capped streaming, hash check, temp file then rename), `install.rs`
+  (`detect`, `recheck`, AppImage `replace_appimage` with `<name>.previous`), `state.rs`, `version.rs`,
+  `http.rs` (allow list for hosts and redirects), `error.rs` (plain messages).
+- `crates/desktop/src/update_model.rs`: the state machine, the sidebar dot, banner rules, button labels and
+  the notes preview (20 lines). `update_worker.rs` runs checks and downloads off the UI thread.
+  `update_ui.rs` handles the banner, the install confirm and restart. `updates_section.rs` draws the
+  Updates section (sidebar entry `Section::Updates`, Ctrl+5).
+
+The window tests (`cargo test -p deck-desktop`) cover the model and the section text. Nothing in the test
+suite reaches GitHub or swaps a real AppImage. In debug builds only, the `OPEN_DECK_UPDATE_FAKE` environment variable makes the
+window show a made-up offer for manual look-throughs. Real checks are in
+[smoke-test.md](smoke-test.md), section 23.
+
 ## Subagent-driven review loop
 
 The polish pass followed `docs/superpowers/plans/2026-12-19-deck-polish.md` with an implementer, a

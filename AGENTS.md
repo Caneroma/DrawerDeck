@@ -26,7 +26,8 @@ file names, crate and package names, install paths and the `deck-host` binary ke
   discovery (`discovery.rs`), config, CLI, tests.
 - `crates/desktop/`: `deck-desktop` eframe/egui desktop window, Open Deck: Connect, Macros, Pages and
   Settings sections (`sections.rs`), the macro editor (`macros/`), the Pages model (`pages_model.rs`), pairing
-  QR, approvals, Checks card, paired devices, settings (keep running, start at login, PC name, theme) and
+  QR, approvals, Checks card, paired devices, settings (keep running, start at login, PC name, theme), the
+  Updates section and banner (`updates_section.rs`, `update_ui.rs`, `update_model.rs`, `update_worker.rs`) and
   widgets. `build.rs` embeds the Windows resources from `packaging/windows/`.
 - `web/`: the browser client (plain ES modules, no bundler, no CDN, no npm packages), served by the host
   from its embedded copy of `web/public/`. The grouped remote home (`js/core/home-model.js`,
@@ -56,7 +57,8 @@ file names, crate and package names, install paths and the `deck-host` binary ke
 - `.github/workflows/`: `ci.yml` (Rust, Windows target, web and the version check) and `release.yml`.
 - `VERSION` (the one version number the scripts read) and `CHANGELOG.md` (Keep a Changelog; the release
   workflow copies the section for a tag into the release notes).
-- `crates/host/src/update.rs` and `crates/host/src/update/`: update checks and verified downloads.
+- `crates/host/src/update.rs` and `crates/host/src/update/`: update checks, signed `SHA256SUMS` verification,
+  verified downloads and the install step (AppImage replace with `<name>.previous`, Windows installer run on a click).
   `crates/host/src/web.rs`: the browser client server (static files, Origin rule, `web.enabled`).
 - `scripts/build-desktop.sh`, `scripts/build-linux-portable.sh`: desktop release builds.
 - `scripts/verify-linux-matrix.sh`, `scripts/verify-windows-wine.sh`: artifact smoke runs in containers.

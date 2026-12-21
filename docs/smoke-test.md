@@ -803,3 +803,57 @@ Unit tests and the headless Chromium check cover the logic; record what actually
 
 - [ ] Power off, suspend and restart from the phone on a Linux desktop. Expect logind to act without a
       password prompt. This is not yet run.
+
+## 23. In-app updates (not run yet, 2026-12-21)
+
+Nothing here has been run. The release check needs a public repository with a signed release, and the
+AppImage and Windows steps need real files. Record the result and the date under each item.
+
+**Before any of these:** the build must carry the real public key in `crates/host/src/update_key.pem`
+(otherwise the check says "Updates are not set up in this build yet"), and the release must list
+`SHA256SUMS` and `SHA256SUMS.sig`.
+
+**Sidebar and section (any platform)**
+
+- [ ] With an older build and a newer signed release published, the sidebar **Updates** entry (Ctrl+5)
+      shows a dot. Without a signed release, or on the placeholder key build, there is no dot.
+- [ ] The Updates section shows the running version, the time of the last check, and the auto-check
+      switch. Turning the switch off and on keeps its state after a restart.
+- [ ] **Check for updates** reports "up to date" on the newest build and an offer on an older build.
+- [ ] The notes show the first 20 lines of the release notes, with links and headings cleaned up.
+- [ ] The automatic check runs at most once in 24 hours (`update.json` holds the last check time).
+
+**Banner**
+
+- [ ] The banner appears above every section only while an offer is pending.
+- [ ] **Later** hides the banner for that version. A newer version shows the banner again.
+- [ ] **View update** opens the Updates section.
+
+**Linux AppImage (real swap and restart)**
+
+- [ ] Run the older AppImage from a folder you own. Click **Download and install**. The file appears in
+      `<data folder>/updates` first, then the new file is copied beside the running AppImage.
+- [ ] After the swap, `<name>.previous` exists with the old bytes, and only one such backup remains after
+      a second update.
+- [ ] **Restart now** starts the new AppImage and the old window closes. The new window reports the new
+      version.
+- [ ] Break the download on purpose (wrong bytes in a test release, or a changed hash) and confirm the
+      current AppImage is unchanged and the window shows a plain error.
+
+**Linux package or tarball, or a development run**
+
+- [ ] **Download** saves `deck-host-<version>-linux-x86_64.tar.gz` under `<data folder>/updates`, and the
+      window shows the full path. Nothing else is replaced.
+
+**Windows installer (real Windows, not Wine)**
+
+- [ ] **Install update** asks for confirmation. Cancel leaves everything as it was.
+- [ ] **Run installer** closes Open Deck, starts `DeckHost-Setup.exe`, and the per-user install completes.
+- [ ] A changed setup file (hash mismatch) is refused before the installer runs.
+- [ ] No installer starts without the confirm click.
+
+**Repository visibility**
+
+- [ ] While the repository is private, the check from a machine without the owner's login reports that
+      it could not reach the update server. After the repository is public, the same check finds the
+      release. The owner makes that change; this checklist does not.
