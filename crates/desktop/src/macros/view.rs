@@ -351,7 +351,6 @@ impl MacrosView {
                 self.form_note = None;
             }
             FormAction::Save => {
-                let icon_removed = self.icon_removed;
                 let Some(editor) = self.editor.as_mut() else {
                     return;
                 };
@@ -360,6 +359,10 @@ impl MacrosView {
                     .as_deref()
                     .and_then(|id| existing.iter().find(|definition| definition.id == id))
                     .is_some_and(|stored| site_icon::url_changed(&editor.form, stored));
+                if url_changed {
+                    self.icon_removed = false;
+                }
+                let icon_removed = self.icon_removed;
                 match ops::save(&handles.store, &editor.form, existing) {
                     Ok(id) => {
                         if site_icon::tries_icon_on_save(&editor.form, url_changed, icon_removed) {
@@ -614,6 +617,7 @@ fn start_icon_job(
         return;
     };
     let repaint = ctx.clone();
+    jobs.retain(|entry| entry.job.macro_id != id);
     jobs.push(IconJobEntry {
         job: IconJob::start(
             id.to_string(),
@@ -820,6 +824,129 @@ mod tests {
         assert_eq!(handles.store.list()[0].site_icon, None);
         assert_eq!(view.editor.as_ref().expect("editor").form.site_icon, None);
         assert!(view.icon_note.is_none());
+    }
+
+    #[test]
+    fn a_url_change_clears_the_removed_icon_flag_so_a_later_save_tries_again() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let handles = handles_in(dir.path());
+        let id = saved_web_with_icon(&handles, "http://127.0.0.1:1/docs");
+        let mut view = MacrosView::new();
+        open_saved(&mut view, &handles, &id);
+        let ctx = egui::Context::default();
+
+        view.remove_icon(&handles);
+        assert!(view.icon_removed);
+        view.editor.as_mut().expect("editor").form.url = "http://127.0.0.1:1/other".into();
+        let existing = handles.store.list();
+        view.apply_form(FormAction::Save, &handles, &existing, &ctx);
+        assert_eq!(view.jobs.len(), 1, "a new address fetches again");
+        assert!(
+            !view.icon_removed,
+            "the address change replaces the removal"
+        );
+
+        view.jobs.clear();
+        view.jobs.push(IconJobEntry {
+            job: IconJob::start(
+                id.clone(),
+                true,
+                || Err(deck_host::macros::icons::IconError::Unavailable),
+                || {},
+            ),
+            clear_on_failure: true,
+        });
+        finish_jobs(&mut view, &handles);
+        assert_eq!(handles.store.list()[0].site_icon, None);
+
+        let existing = handles.store.list();
+        view.apply_form(FormAction::Save, &handles, &existing, &ctx);
+        assert_eq!(
+            view.jobs.len(),
+            1,
+            "a later save without editing the address tries the missing icon again"
+        );
+        assert!(!view.jobs[0].clear_on_failure);
+    }
+
+    #[test]
+    fn a_newer_icon_job_replaces_an_older_one_for_the_same_button() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let handles = handles_in(dir.path());
+        let id = saved_web_with_icon(&handles, "http://127.0.0.1:1/docs");
+        let mut view = MacrosView::new();
+        open_saved(&mut view, &handles, &id);
+        let ctx = egui::Context::default();
+
+        let release = Arc::new(AtomicBool::new(false));
+        let old_done = Arc::new(AtomicBool::new(false));
+        let release_old = release.clone();
+        let mark_done = old_done.clone();
+        let older = IconJob::start(
+            id.clone(),
+            true,
+            move || {
+                while !release_old.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Ok(png_icon())
+            },
+            move || mark_done.store(true, Ordering::SeqCst),
+        );
+        view.jobs.push(IconJobEntry {
+            job: older,
+            clear_on_failure: false,
+        });
+
+        start_icon_job(&mut view.jobs, &ctx, &handles, &id, true, true);
+        assert_eq!(
+            view.jobs.len(),
+            1,
+            "only the latest job for a button is kept"
+        );
+
+        finish_jobs(&mut view, &handles);
+        assert_eq!(handles.store.list()[0].site_icon, None);
+
+        release.store(true, Ordering::SeqCst);
+        for _ in 0..500 {
+            if old_done.load(Ordering::SeqCst) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        view.poll_icon_jobs(&handles);
+        assert_eq!(
+            handles.store.list()[0].site_icon,
+            None,
+            "a replaced job's success must not restore an old icon"
+        );
+    }
+
+    #[test]
+    fn saving_an_existing_web_button_without_an_icon_starts_a_fetch() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let handles = handles_in(dir.path());
+        let form = MacroForm {
+            label: "Docs".into(),
+            kind: deck_host::macros::MacroKind::Url,
+            url: "http://127.0.0.1:1/docs".into(),
+            ..MacroForm::default()
+        };
+        let id = ops::save(&handles.store, &form, &[]).expect("saved");
+        let mut view = MacrosView::new();
+        open_saved(&mut view, &handles, &id);
+        let ctx = egui::Context::default();
+        let existing = handles.store.list();
+
+        view.apply_form(FormAction::Save, &handles, &existing, &ctx);
+        assert_eq!(view.jobs.len(), 1, "a missing icon fetches on a plain save");
+        assert_eq!(view.jobs[0].job.macro_id, id);
+        assert!(view.jobs[0].job.silent);
+        assert!(!view.jobs[0].clear_on_failure);
     }
 
     #[test]
