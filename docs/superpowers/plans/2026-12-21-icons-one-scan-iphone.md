@@ -321,6 +321,117 @@ git commit -m "web: fix the touchpad pointer stream in real browsers"
 
 (Add the touched page and test files with their explicit paths.)
 
+### Task 9: The certificate warning is expected, not alarming
+
+The owner approved this on 2026-12-21 after the why-behind-https was answered. Three plain additions, no
+security change, no attempt to remove the browser's warning screen.
+
+**Files:**
+- Modify: the Connect page numbered steps in `crates/desktop` (the pairing QR area; start from Task 3's landed state), the web pairing view first-run note (`web/public/js/ui/pairing.js` plus `copy.js`; start after Task 4's fix round lands), `docs/setup.md`.
+- Test: following the existing desktop copy and web pairing view test patterns.
+
+**Interfaces:**
+- Consumes: the existing numbered-steps copy structure on the Connect page and the browser storage helper in the web store.
+- Produces: one numbered step on the PC's Connect page; a once-per-device note on the web pairing page (a stored flag, shown once, never again); a troubleshooting paragraph in `docs/setup.md`.
+
+**Wording (approved; the owner made step 3 browser-neutral on 2026-12-21 so it covers Chrome's
+Advanced/Proceed and iPhone Safari's Show Details/visit this website alike):**
+- Connect page step: "If your browser shows a privacy warning the first time, it is expected. This PC issues its own certificate. Open the details and continue to the page."
+- Web pairing note, once: "Your browser warned you because this PC issues its own certificate. That is normal here."
+- Setup guide: the same explanation in the troubleshooting section, with "Open the details and continue to the page."
+
+- [ ] **Step 1: Write the failing tests** — the Connect steps include the new step; the web note renders once and not again once the flag is stored.
+- [ ] **Step 2: Implement** with the wording above, no exclamation marks, no em dashes.
+- [ ] **Step 3: Run the gates** — `cargo test -p deck-desktop` and `node --test 'web/test/**/*.test.js'`.
+- [ ] **Step 4: Commit**
+
+```bash
+git add docs/setup.md
+git commit -m "pairing: explain the browser certificate warning where people meet it"
+```
+
+(Add the desktop steps file and the web pairing files with their explicit paths.)
+
+### Task 10: Sharper radius family (Android and web)
+
+Owner-approved on 2026-12-21: the current radii read too rounded. Spec:
+`docs/superpowers/specs/2026-12-21-grouped-remote-home-design.md` (section "Sharper radius family").
+
+**Files:**
+- Modify: `android/app/src/main/java/com/rijhan/deck/ui/theme/Dimensions.kt`; `web/public/css/tokens.css`; every CSS file using the old web radius tokens (`web/public/css/`).
+- Test: the existing Android JVM tests and web tests; add or update token tests only if one already asserts the tokens.
+
+**Interfaces:**
+- Consumes: nothing.
+- Produces: Android `DeckShapes` values: card 16, tile 16, sheet top 20, trackpad 20, tray 14, dialog 18, control 12, field 12, segment 12, inset 12, banner 10, key 8, badge 6. Web tokens: `--r-8: 8px`, `--r-12: 12px`, `--r-16: 16px`, `--r-20: 20px` (old 12 to 8, 16 to 12, 22 to 16, 28 to 20), every usage updated, no old names left.
+
+- [ ] **Step 1: Update the Android shapes.** Change the `DeckShapes` values to the table. Grep the Android UI for `RoundedCornerShape(` literals outside Dimensions.kt and map any that belong to the family the same way (leave `CircleShape` and pill shapes alone).
+- [ ] **Step 2: Update the web tokens.** Rename the four tokens in `tokens.css` to the value names and update every `var(--r-12|16|22|28)` usage per the mapping. Grep to confirm no old token name remains.
+- [ ] **Step 3: Run the gates.** `export ANDROID_HOME="$HOME/Android/Sdk" JAVA_HOME=/home/cane/.jdks/temurin-17 && cd android && ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon`, then from the root `node --test 'web/test/**/*.test.js'`. Both pass.
+- [ ] **Step 4: Commit**
+
+```bash
+git add android/app/src/main/java/com/rijhan/deck/ui/theme/Dimensions.kt web/public/css/tokens.css
+git commit -m "ui: sharper corner radii across the app and the web client"
+```
+
+(Add any other CSS file you changed with its explicit path.)
+
+### Task 11: Android grouped remote home (replaces the bottom bar and rail)
+
+Spec: `docs/superpowers/specs/2026-12-21-grouped-remote-home-design.md`. Owner approved direction A on
+2026-12-21 from mockup v3. Start after Task 10 lands so the new components use the sharper shapes.
+
+**Files:**
+- Create: `android/app/src/main/java/com/rijhan/deck/ui/home/HomeModel.kt` (pure group and card model), `android/app/src/main/java/com/rijhan/deck/ui/home/HomeScreen.kt` (home composable and its cards), `android/app/src/main/java/com/rijhan/deck/ui/home/HomeHeader.kt` if needed.
+- Modify: `android/app/src/main/java/com/rijhan/deck/ui/DeckHome.kt` (destination state: home, group, page; system back; streams per destination), `android/app/src/main/java/com/rijhan/deck/ui/shell/DeckShell.kt` (no tab bar or rail; group header with back chevron and segment switcher), delete dead shell files (`DeckTabBar.kt`, `DeckRail.kt`, `NavItem.kt`, `TabBarSizing.kt`, `TabLabelFit.kt`, `RailFit.kt`, `RailScrollHint.kt`, `TabPresence.kt`, `PageIcons.kt`, `SettingsNavItem.kt` and their tests) once nothing references them.
+- Test: `android/app/src/test/java/com/rijhan/deck/ui/home/` new JVM tests; update `android/app/src/test/java/com/rijhan/deck/ui/DeckHomeStreamsTest.kt` and the shell tests.
+
+**Interfaces:**
+- Consumes: `PageLayout.resolve`, `PageConfig`, `PageType`, `streamsFor`, `state.system`, `state.macros`, `state.media`, `controller.runMacro`, `controller.mediaControl`, `controller.watch`, `SettingsSheet`, `ConnectionIndicator`, `ConnectionBanner`.
+- Produces: `enum class HomeGroupId { MONITOR, BUTTONS, MEDIA, INPUT }`; `data class HomeGroup(val id: HomeGroupId, val title: String, val pages: List<PageConfig>)`; `fun homeGroups(pages: List<PageConfig>): List<HomeGroup>` (fixed membership; group order by first enabled page in the layout; pages in layout order; empty groups dropped); `fun homeStreams(): Set<Stream>` (STREAM_SYSTEM, STREAM_MACROS, STREAM_MEDIA); destination helpers for home, group with selected page, and back.
+
+- [ ] **Step 1: Write the failing model tests first.** `homeGroups`: membership and titles; order follows the layout; disabled pages dropped; a group with all pages disabled is dropped; empty list returns empty; two-page groups keep layout order. `homeStreams` equals the three streams. Destination transitions: open group, switch segment, back to home. Home card model: first four macros in the existing section order, media transport state, monitor placeholder before the first snapshot.
+- [ ] **Step 2: Run to verify they fail.** `cd android && ./gradlew :app:testDebugUnitTest --no-daemon`; the new tests fail to compile or fail.
+- [ ] **Step 3: Implement the home and group pages.** Build `HomeScreen` per the spec (header with PC name and connection indicator; Monitor, Buttons, Media, Input cards in group order; Settings row opening the existing sheet). Macro keys reuse the Macros page key design (favicon via `controller.macroIcon`, glyph fallback, confirm dot, confirm dialog for confirm macros). Media transport calls `controller.mediaControl` with the same actions and enabled rules as the media page. Chips open the group with the chosen segment. Two-page groups show the group title and a segment switcher; single-page groups open straight to the page title without segments. Back chevron and system back return home. Replace the shell: no tab bar, no rail; the home uses a two-column grid at wide widths; opened pages keep their content unchanged. Home watches `homeStreams()` while active and group pages watch `streamsFor(page.type)` as today.
+- [ ] **Step 4: Run the Android gate.** `./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon`; all pass, APK built.
+- [ ] **Step 5: Commit**
+
+```bash
+git add android/app/src/main/java/com/rijhan/deck/ui/home android/app/src/main/java/com/rijhan/deck/ui/DeckHome.kt android/app/src/main/java/com/rijhan/deck/ui/shell/DeckShell.kt
+git commit -m "android: grouped remote home replaces the bottom bar and rail"
+```
+
+(Add every deleted shell file and test path with its explicit path.)
+
+### Task 12: Web client grouped home (same pattern)
+
+Spec: `docs/superpowers/specs/2026-12-21-grouped-remote-home-design.md`. Start after Task 10 lands.
+Can run in parallel with Task 11 (web and Android files are disjoint).
+
+**Files:**
+- Create: `web/public/js/core/home-model.js` (pure group model, mirrors Android `homeGroups`), `web/public/js/ui/home.js` (home view and group view), tests `web/test/ui/home.test.js` and `web/test/core/home-model.test.js`.
+- Modify: `web/public/js/ui/shell.js`, `web/public/js/ui/nav.js` (replace with home navigation; delete dead helpers and their tests), `web/public/js/ui/router.js` (home route `#/`), `web/public/js/ui/copy.js` (any new plain labels), CSS in `web/public/css/`.
+
+**Interfaces:**
+- Consumes: the store state (`system`, `macros`, `media`, `layout`, `status`), `routeHash`, `copy`, the icons helper, `bindFullscreenButton`, the existing page views.
+- Produces: home route `#/`; `homeGroups(pages)` returning the same groups as Android (ids `monitor`, `buttons`, `media`, `input`; titles Monitor, Buttons, Media, Input); group view with back link and segments; home watches the system, macros and media streams while active.
+
+- [ ] **Step 1: Write the failing model tests first.** `homeGroups` mirrors the Android cases (membership, order, disabled pages, empty groups); the home route resolves to the home view; segment selection routes to the right page; the old nav helpers are gone.
+- [ ] **Step 2: Run to verify they fail.** `node --test 'web/test/**/*.test.js'`.
+- [ ] **Step 3: Implement the home and group views** per the spec: header with PC name, connection dot and the full screen button; Monitor, Buttons (macro keys with favicons and confirm handling), Media (transport), Input (chips), Settings row opening the existing sheet; opened groups with back header and segments; page routes unchanged; landscape uses the two-column grid; the pairing landing and its iPhone hint stay untouched.
+- [ ] **Step 4: Run the web gate.** `node --test 'web/test/**/*.test.js'` and `unset DISPLAY WAYLAND_DISPLAY && ./scripts/verify-web.sh` (the driver's page routes may need updating for the home/group paths; keep the checks' intent).
+- [ ] **Step 5: Commit**
+
+```bash
+git add web/public/js/core/home-model.js web/public/js/ui/home.js web/test/ui/home.test.js web/test/core/home-model.test.js
+git commit -m "web: grouped remote home replaces the bottom bar and rail"
+```
+
+(Add every modified and deleted file with its explicit path.)
+
 ## Execution order for parallel workers
 
 Wave 1 (files disjoint): Task 1 (capable model), Task 3 (capable model), Task 4, Task 5, Task 8 (capable model, debug). Wave 2: Task 2 (after Task 1's review), Task 6 (after Task 4's review, shared web files). Wave 3: Task 7 after everything. Gradle runs only in Task 5; cargo workers serialize on the target lock, which is expected.
+
+Navbar follow-up (owner approved direction A on 2026-12-21, sharper radii): Task 10 (radii, Android + web) first; then Task 11 (Android home, Gradle) and Task 12 (web home) in parallel (disjoint surfaces); then Task 7's docs and full gates extend to cover them and a final whole-branch review runs on flash.
