@@ -764,3 +764,38 @@ the Pages list (switches and move buttons), the Macros layout at 1280 x 800.
 
 Not verified: the browser approval card and a replacing pairing on screen (no pending request was seeded; wording is
 unit tested); the Details for support alignment in a capture (checked by code); keyboard Tab order by hand; Windows runtime.
+
+## Grouped remote home and sharper radii, 2026-12-21
+
+The phone app and the browser client replace the bottom bar and the landscape rail with a grouped remote
+home. The home is one scrolling screen: a header with the PC name, connection state and full screen
+button (browser), then four group cards in the order of their first enabled page in the PC layout, and a
+Settings row at the bottom. Cards carry live previews and quick actions: Monitor shows CPU and GPU
+with bars and opens Usage and System with a segment switcher; Buttons shows the first four macro keys
+with favicons or glyphs, confirm dots and the run confirm dialog and opens Macros; Media shows the track
+caption and previous, play or pause and next, and opens Media; Input shows Keyboard and Touchpad chips
+and opens that group with the chosen segment. A group with no enabled page is hidden, and the existing
+empty state shows when every page is off. Two-page groups open with a back chevron, the group title and
+a segment switcher; single-page groups open directly to the page title. The page content below is
+unchanged, back and the system back button return home, rotation keeps the destination, wide screens
+use a two-column home grid, and the home watches the system, macros and media streams only while it is
+the active destination. The old shell files (`DeckTabBar`, `DeckRail`, `NavItem`, `TabBarSizing`,
+`TabLabelFit`, `RailFit`, `RailScrollHint`, `TabPresence`, `PageIcons`, `SettingsNavItem` and their
+tests) are deleted.
+
+The browser client follows the same model: home route `#/`, `core/home-model.js` for the pure groups and
+card state, `ui/home.js` for the cards and opened group header, and the old nav module is removed.
+Page hash routes (`#/usage` and so on) still open their page with the group back header, Settings stays
+at `#/settings`, and the iPhone Add to Home Screen hint stays on the pairing landing.
+
+Sharper radii, per the owner's request: Android `DeckShapes` now uses card and tile 16, sheet top and
+trackpad 20, tray 14, dialog 18, control, field, segment and inset 12, banner 10, key 8 and badge 6 dp.
+The browser tokens are value-named `--r-8` 8, `--r-12` 12, `--r-16` 16 and `--r-20` 20 px, with every
+usage updated and no old token names left. The desktop window keeps its own radii.
+
+Verification: the grouped home, radii and favicon keys are covered by Android JVM tests, Node tests and
+the headless Chromium driver (home cards, group header segments, back link, touchpad finger-sized touch
+and drags outside the pad). They have not been looked at on a real phone or a real phone browser; the
+phone rows are in [smoke-test.md](smoke-test.md), section 21. The desktop window has not been recaptured
+for the site icon and pairing copy changes; those are unit tested and the pairing card copy is checked
+by the tests only.

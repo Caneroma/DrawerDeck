@@ -19,6 +19,61 @@ driver, and no session services. A PASS below means the binary started, listened
 its window in that environment. It does not mean the app works on that distribution's
 desktop.
 
+## Icons, one-scan pairing, grouped remote home and fixes (2026-12-21)
+
+This section is the current record for the plan that added site icons for every web macro, one QR code
+for the app and the browser, the iPhone Add to Home Screen hint, the certificate warning explainer, the
+touchpad fix, the sharper radius family, the grouped remote home on Android and the web client, and the
+browser check's pairing-token fix. The older sections below are kept as history.
+
+### Full gates (`./scripts/check.sh` and `./scripts/verify-web.sh`)
+
+Run once on 2026-12-21 from the repository root with `PATH`, `ANDROID_HOME` and `JAVA_HOME` set for the
+pinned toolchains and `DISPLAY` and `WAYLAND_DISPLAY` unset. Both scripts exited 0.
+
+| Step | Result |
+|---|---|
+| `cargo fmt --all -- --check` | PASS (exit 0) |
+| `cargo clippy --workspace --all-targets -- -D warnings` | PASS (exit 0, no warnings) |
+| `cargo test --workspace` | PASS: 957 passed, 0 failed, 0 ignored (33 test result groups) |
+| `cargo check -p deck-host --target x86_64-pc-windows-gnu` | PASS (exit 0) |
+| `cargo check -p deck-desktop --target x86_64-pc-windows-gnu` | PASS (exit 0) |
+| Web client tests (`node --test 'web/test/**/*.test.js'`) | PASS: 435 tests, 435 pass, 0 fail |
+| Android JVM tests (`:app:testDebugUnitTest`) | PASS: 59 classes, 592 tests, 0 failures, 0 errors, 0 skipped |
+| Android debug APK (`:app:assembleDebug`) | built: 36806364 bytes, SHA-256 `3d75669b884caf414965afa2b43654479e3d9c81dc4d5e0496c9839b8739f2dd` |
+
+The Windows checks are GNU cross-target type-checks, not an MSVC build and not a Windows runtime test.
+Gradle reported all 49 tasks `UP-TO-DATE`, including `:app:testDebugUnitTest` and `:app:assembleDebug`,
+so the APK is the one built for the grouped-home Android commits; the 592 test results were read from
+the JUnit XML reports and were not re-executed in this run. The APK size and SHA-256 are the values
+`scripts/check.sh` printed for the existing APK.
+
+### Browser client (`scripts/verify-web.sh`, headless Chromium in Docker)
+
+One run, exit 0, no failures and no flakes observed. The media volume wheel check passed on this run
+(`volume 60% then 100%`).
+
+- Origin rule: 3 checks passed (wrong Origin refused with 403, own Origin accepted with 101, no Origin
+  accepted with 101).
+- Phase `pair`: 15 checks passed, including pairing with the browser link, usage, system, a macro run,
+  the media volume wheel, keyboard input, touchpad pointer events, a drag leaving the pad with capture,
+  a touch stream, a finger-sized touch contact (Chrome reported `width: 40, height: 40`), the home's
+  grouped cards and Settings row, the group header segment and Back link, the theme switch, the full
+  screen button and reload keeping the pairing.
+- Phase `layout`: 2 checks passed (turning Media off removes it from the home; Forget clears the pairing
+  and returns to the pairing screen).
+
+### Not run, and why
+
+- Real phone hardware: the camera-app scan with and without the app, the `deck://pair` intent on cold
+  start and `onNewIntent`, the already-paired notes, the iPhone Add to Home Screen hint, the real
+  certificate warning screen, touchpad input with a real finger in Chrome, the grouped home on a device
+  and favicons on the phone. These are listed in [smoke-test.md](smoke-test.md), sections 6, 10, 15 and 21.
+- No desktop-window screenshot recapture for the new pairing copy and copy buttons; the copy is unit
+  tested only.
+- Windows runtime, the desktop artifact builds, the Linux distro matrix, Wine and the MPRIS check were
+  not re-run for this record; they are unchanged from the sections below.
+
 ## Final verification, web client and release pipeline (2026-12-20, Task R5)
 
 This section is the current record for the sprint that added the browser client, the fix wave and the

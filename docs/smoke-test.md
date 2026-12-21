@@ -142,7 +142,27 @@ identifier names (`DeckHost.exe`, `DeckHost-x86_64.AppImage`, `deck-host`, `deck
 - [ ] Scanning the terminal QR pairs successfully; an unrelated QR shows an invalid-code
       error and does not send a request.
 - [ ] Pasting the raw `deck://pair?...` link works; malformed/unknown-version/missing-field/
-      bad-address/bad-pin links are rejected.
+      bad-address/bad-pin links are rejected. Pasting the `https://<address>/#pair=...&fp=...&host=...&name=...&addr=...`
+      browser link works the same way, and malformed links, a short fingerprint or a missing name are rejected.
+- [ ] **One-scan with the camera app, app installed:** scan the PC's QR code with the phone's own camera app.
+      The `deck://pair` link opens Open Deck on cold start and through `onNewIntent` when the app was already
+      running, and the pairing screen waits for approval on the PC. Nothing needs to be pasted or scanned inside
+      the app.
+- [ ] **One-scan with the camera app, no app installed:** uninstall the app, then scan the same QR code with the
+      phone's camera app. The `https://` link opens in the phone browser; on Android the page briefly tries
+      `deck://pair` once, shows the "Open the app" fallback link during the attempt, and then continues in the
+      browser when the app does not open. On iPhone the browser opens directly with no handoff attempt and the
+      pairing page shows the Add to Home Screen hint.
+- [ ] **Browser page stands down when the app takes over:** with the app installed, open the browser link from
+      the PC window in Chrome on Android. The Chrome page becomes hidden as the app opens. Only one pairing
+      request reaches the PC; the browser page never sends a second one with the same token. If Chrome stays
+      visible (app did not open), browser pairing continues after about 1.5 seconds.
+- [ ] **Already paired:** with the app paired to this PC, scan a fresh QR code. The app opens with a plain
+      "already paired with this PC" note and sends no new pairing request. With the app paired to a different PC,
+      scanning shows a plain note to remove the current PC in Settings first, and no pairing starts.
+- [ ] In the PC window, **Copy pairing link** copies the `https://...` link and **Copy app link** copies the
+      `deck://pair?...` link; both carry the same token and work when pasted into the app's pairing field or
+      the browser page.
 - [ ] After scanning/pasting, phone shows "Waiting for approval on your PC..." (host sent
       `PairPending`), and host terminal shows a `PAIRING REQUEST` block with device name,
       remote address, requested access in plain names, the trust reminder ("Only approve
@@ -229,6 +249,10 @@ identifier names (`DeckHost.exe`, `DeckHost-x86_64.AppImage`, `deck-host`, `deck
       recovery behavior and do not expect disconnect/hide-while-disconnected release.
 - [ ] Touchpad/Keyboard show a clear disabled message when not connected; inputs do nothing
       while disconnected.
+- [ ] **Phone browser touchpad:** in Chrome on Android (and any phone browser), open the browser client's
+      Touchpad page. One finger drags the pointer, a tap clicks, two fingers scroll, and dragging past the edge
+      of the pad keeps moving the pointer until release. Confirm no palm filter drops the finger touch. Record
+      the browser and phone versions.
 
 ## 11. Keyboard input
 
@@ -283,26 +307,26 @@ Windows PC. Use a build from the current commit, with the PC running Open Deck a
 
 - [ ] The Pages section lists Usage, System, Macros, Media, Keyboard and Touchpad, all on, in that order, and the
       phone shows the same order.
-- [ ] Turn **Media** off and Save. The Media tab disappears on the phone within one second. If the phone was on
-      Media, it moves to the first enabled page.
-- [ ] Turn Media back on and Save. The tab returns in the PC's order.
+- [ ] Turn **Media** off and Save. The Media card disappears on the phone within one second. If the phone was on
+      the Media page, it returns to the home screen.
+- [ ] Turn Media back on and Save. The card and page return in the PC's order.
 - [ ] The last page that is on cannot be turned off. Its switch is faded and the tooltip reads "At least one page
       stays on."
-- [ ] Move a page up and down and Save. The phone's tab order follows.
+- [ ] Move a page up and down and Save. The phone's home card order (by each group's first enabled page) and
+      page order inside two-page groups follow.
 - [ ] With unsaved changes, leaving the Pages section, or switching to another section, is refused until the
       changes are saved or reverted.
 - [ ] The phone's Settings sheet lists the PC's pages with "Pages are set in Open Deck on your PC." and has no
       switches or reorder controls.
-- [ ] With the phone closed and the PC off, relaunch the phone app: the tabs match the last layout the PC sent.
-      Record the result.
+- [ ] With the phone closed and the PC off, relaunch the phone app: the home cards and pages match the last
+      layout the PC sent. Record the result.
 
 **Phone shell and Settings**
 
-- [ ] No page has a header row. The page starts directly under the status bar.
-- [ ] The bottom bar (the rail in landscape) shows the enabled pages, and Settings is the last item, with a gear
-      icon. At 320 dp with six pages, Settings stays at the end of the bar and is never scrolled out of view.
-- [ ] The dot on the Settings icon is green when connected, amber while reconnecting and red when offline. About
-      says the same in words.
+- [ ] The phone opens on the grouped home screen with Monitor, Buttons, Media and Input cards and a Settings
+      row at the bottom. No bottom bar and no rail appear in either orientation.
+- [ ] The Settings row has a gear icon, and its dot is green when connected, amber while reconnecting and red
+      when offline. About says the same in words.
 - [ ] Switch the PC's network off. A slim banner slides in at the top of the page with "Reconnecting to <PC name>"
       or "Offline. <PC name> is not connected". The page content does not move. Tapping the banner opens Settings.
       The banner goes away when the phone is connected again.
@@ -315,7 +339,7 @@ Windows PC. Use a build from the current commit, with the PC running Open Deck a
 - [ ] The Settings sheet sections are Appearance, Controls, Pages and About, in that order.
 - [ ] About shows the PC name. Rename the PC in the Settings section of the window and Save. The phone shows the
       new name after its next connect. The PC's name is applied when Open Deck next starts.
-- [ ] Forget this PC asks for confirmation. After Forget, the tabs keep the last PC layout until the next pairing
+- [ ] Forget this PC asks for confirmation. After Forget, the home keeps the last PC layout until the next pairing
       replaces it.
 - [ ] Haptics on: a tick when a pull reaches the threshold and a soft tick when it finishes. Haptics off: no ticks.
 
@@ -358,7 +382,7 @@ Windows PC. Use a build from the current commit, with the PC running Open Deck a
       fields/buttons remain usable; scroll works on Usage, System, Macros, Media, Keyboard, the
       Settings sheet, Pairing and the QR scanner.
 - [ ] Safe-area/edge-to-edge handling around status/navigation bars and camera cutouts.
-- [ ] Touch targets remain reasonably large (48dp+) and tab rail scrolls horizontally.
+- [ ] Touch targets remain reasonably large (48dp+) on the home cards, chips, macro keys and segment switches.
 
 ## 16. Final UI polish items (verify on hardware)
 
@@ -366,10 +390,10 @@ The presentation work is recorded in [ui-review.md](ui-review.md). No emulator o
 verification exists. On hardware, verify:
 
 - [ ] Android visual system: dark Material roles (no default purple or pink fallbacks), tracked display
-      and title type, tabular numerals, 20dp gutters, 22dp cards, 16dp wells and controls, 12dp keycaps; no
-      clipped text at 360dp or large font scale.
-- [ ] Bottom bar at 360dp with six PC pages: seven items share the width, each at least 48dp, and the Settings
-      item is visible without scrolling. At 320dp the bar scrolls and the selected item stays in view.
+      and title type, tabular numerals, 20dp gutters, 16dp cards and tiles, 20dp sheet and trackpad,
+      12dp controls and 8dp keys; no clipped text at 360dp or large font scale.
+- [ ] Home at phone and tablet widths: the four cards fit, a two-column grid appears at wide widths, no text
+      clips, and the Settings row stays at the bottom.
 - [ ] Usage: plan label and provider hierarchy, status badge, refresh icon, semantic banners, right-aligned large
       percentages, 8dp animated meters, limit-reached danger state, stale data retained while reconnecting.
 - [ ] System: CPU hero tile with its sparkline and no backward hook near the newest sample, the Disk space
@@ -385,7 +409,7 @@ verification exists. On hardware, verify:
       corner brackets and scrimmed hint, error and action remain readable over bright and dark camera scenes;
       permission screens and exact error strings intact.
 - [ ] Settings sheet: see section 12 and section 20.
-- [ ] Motion and accessibility: press feedback starts on touch-down for tiles, keys, buttons, tabs, scanner
+- [ ] Motion and accessibility: press feedback starts on touch-down for tiles, keys, buttons, cards, scanner
       actions and drag segments; no bounce and no infinite loops; reduced motion or animator scale 0 turns
       animations off or down; TalkBack roles and content descriptions; 48dp+ targets everywhere.
 - [ ] Rust PC host in a real terminal or Windows Terminal: `--help` text; startup panel hierarchy; long paths,
@@ -441,10 +465,12 @@ link, Retry, Remove, Remove all, Fix or the window close button with a mouse on 
 **Pairing from the window**
 
 - [ ] The QR is black on white with a quiet zone, and it scans from the screen with the Open Deck phone
-      camera. A long link fits its card.
-- [ ] The `deck://pair?...` link can be selected, and **Copy link** copies it so it pastes into the
-      phone's pairing screen.
+      camera app. A long link fits its card.
+- [ ] **Copy pairing link** copies the `https://` link and **Copy app link** copies the `deck://pair?...`
+      link, so either pastes into the phone app or browser. Both are shown when browsers are on.
 - [ ] With a small `pairing_ttl_secs` the QR and link rotate, and the previous link is rejected.
+- [ ] Scanning with the phone camera app pairs through the app if installed, or opens the browser if not
+      (see section 6). The four numbered steps on the card include the browser certificate warning sentence.
 - [ ] Scanning or pasting on the phone shows a **Pairing request** card at the top of the window. It
       lists the device name, the address and the access in plain words. Approve admits the phone and
       the **Paired devices** card lists it. Deny makes the phone show "Denied on host".
@@ -486,13 +512,13 @@ a real desktop session or real Windows.
 
 **Phone: every page in both orientations**
 
-- [ ] Usage, Macros, Media, System, Touchpad and Keyboard in portrait and landscape on a phone about 360 dp
-      wide. Tab bar and rail icons fit, nothing clips, and the content starts under the status bar with no header
-      row. The rail shows the pages down the side, with the Settings gear at the bottom.
-- [ ] Landscape on a short phone (height below 480 dp): the rail still shows the Settings gear at its bottom and
-      the page content still scrolls.
-- [ ] Font scale 1.3 on Touchpad and Keyboard: the hint line and key labels do not overlap. The tab
-      bar scrolls, which is the intended fallback.
+- [ ] Home, Usage, Macros, Media, System, Touchpad and Keyboard in portrait and landscape on a phone about
+      360 dp wide. Nothing clips, and opened pages start under the status bar with the back header; the
+      home screen has the four group cards and the Settings row.
+- [ ] Landscape on a short phone (height below 480 dp): the home still shows all four cards and the Settings
+      row can be reached, and the page content still scrolls.
+- [ ] Font scale 1.3 on Touchpad and Keyboard: the hint line and key labels do not overlap. Record any
+      clipped control.
 - [ ] Usage in landscape on a wide phone shows two provider columns. System shows its tiles two
       across in portrait on a 360 dp phone.
 
@@ -508,8 +534,8 @@ a real desktop session or real Windows.
 
 - [ ] Open the keyboard in landscape. The text field stays visible at the top of the left pane. Send
       and Backspace are reachable by scrolling that pane. The right pane scrolls on its own.
-- [ ] In portrait with the keyboard open, the tab bar is hidden and comes back when the keyboard
-      closes.
+- [ ] In portrait with the keyboard open, the opened page keeps its back header and the keyboard
+      closes back to the same destination.
 - [ ] Type text, rotate the phone, and confirm the text is still in the field. Record whether the
       keyboard closes on rotation.
 
@@ -638,15 +664,15 @@ referenced, not repeated.
 
 **Phone, every page in both orientations**
 
-- [ ] Usage, Macros, Media, System, Touchpad and Keyboard in portrait and landscape at about 360 dp wide
-      (section 18 has the details).
-- [ ] Each page opens from its tab, and the selected tab shows its icon and title. The tab order follows the
-      Pages section on the PC.
+- [ ] Open the home screen, then each of Usage, Macros, Media, System, Touchpad and Keyboard in portrait
+      and landscape at about 360 dp wide (section 18 has the details).
+- [ ] Each page opens from its home card, and the card order follows the Pages section on the PC. A two-page
+      group shows its group title and segment switch with a back chevron.
 
-**Bottom bar at 320 dp**
+**Home at 320 dp**
 
-- [ ] At 320 dp width, on Usage, the bottom bar scrolls with every target at least 48 dp. The Settings item
-      stays pinned at the end of the bar and does not scroll away, and nothing overlaps. Record the page you used.
+- [ ] At 320 dp width, the four cards and the Settings row fit with targets at least 48 dp and nothing
+      overlaps. Record any card that clips.
 
 **Settings sheet with TalkBack**
 
@@ -667,8 +693,8 @@ referenced, not repeated.
 
 - [ ] Open the Theme dropdown in the Settings section and pick each theme. The window restyles without a restart.
 - [ ] After a pick, `desktop.json` holds the new `theme_id`. Restarting the app keeps that theme.
-- [ ] The Quiet buttons (Remove, Cancel, Retry and Copy link where they are secondary) remain readable in
-      each theme.
+- [ ] The Quiet buttons (Remove, Cancel, Retry and the Copy pairing link / Copy app link buttons where they
+      are secondary) remain readable in each theme.
 
 **Media page against Spotify, YouTube and Netflix**
 
@@ -727,16 +753,111 @@ Headless Chromium in Docker is covered by `scripts/verify-web.sh`, which runs wi
 It does not replace these steps on a real phone or PC browser. Status: **pending**. Record the
 browser, the OS and the date next to each step.
 
-1. Turn browser access on in Settings on the PC window. Open the browser link on a phone on the same
-   network. Expect a certificate warning once, then the pairing prompt on the PC.
-2. Approve the browser on the PC. Expect the Usage and System pages to show real readings.
-3. Run one macro from the Macros page. Expect the key to show it ran or failed.
-4. On the Media page, drag the volume wheel. Expect the volume to change on the PC.
-5. Type on the Keyboard page and press Send. Expect the text to appear in the focused PC app.
-6. Use the Touchpad page: move, tap, two-finger scroll. Expect the pointer to move on the PC.
-7. Add to Home Screen, open from the home screen, and press the full screen button. Expect full
-   screen where the browser allows it.
-8. Switch the PC layout (turn a page off) while the phone is connected. Expect the page list to change.
-9. Forget this PC on the Settings page. Expect the pairing screen. Expect the PC still lists the browser
-   until it is removed there.
-10. Turn browser access off in Settings and reload the phone page. Expect the "off" page.
+1. Turn browser access on in Settings on the PC window. Scan the QR code in the PC window with the
+   phone's camera app. On Android with the app installed, expect the app to open and handle the
+   pairing; otherwise expect the browser to open with the pairing page. On iPhone, expect the
+   browser to open directly with no app attempt.
+2. The first visit shows the browser certificate warning. Expect the pairing page to explain it once
+   ("Your browser warned you because this PC issues its own certificate. That is normal here.") and
+   not again after a reload. Open the details and continue to the page.
+3. Approve the browser on the PC. Expect the grouped home screen with Monitor, Buttons, Media and
+   Input cards and a Settings row. Approve the first request once and check no second request arrives
+   from the browser page.
+4. Open Monitor (Usage and System segments) and expect real readings. On iPhone, check that the pairing
+   page showed the Add to Home Screen hint before pairing, choose Share, Add to Home Screen, open from
+   the home screen, and check the page opens standalone. On a browser with full screen, press the full
+   screen button in the home header.
+5. Run one macro from the Buttons card or Macros page. Expect the key to show a favicon or its symbol,
+   and to show that it ran or failed.
+6. On the Media card or page, drag the volume wheel. Expect the volume to change on the PC.
+7. Type on the Keyboard page and press Send. Expect the text to appear in the focused PC app.
+8. Use the Touchpad page with one finger: move, tap, two-finger scroll, and drag past the pad edge
+   while holding. Expect the pointer to move on the PC and the drag to keep going until release.
+9. Run a two-page group back and forth (Input: Keyboard / Touchpad). Expect the back chevron returns
+   to home and the Page hash routes (`#/usage` and so on) open the page with the back header.
+10. Switch the PC layout (turn a page off) while the phone is connected. Expect the group card to
+    disappear or update while the page list follows.
+11. Forget this PC on the Settings page. Expect the pairing screen. Expect the PC still lists the
+    browser until it is removed there.
+12. Turn browser access off in Settings and reload the phone page. Expect the "off" page.
+
+## 21. Icons, one-scan pairing, grouped home and fixes (2026-12-21, pending hardware)
+
+Everything in this section is pending a real phone, a real phone browser and a real Windows PC.
+Unit tests and the headless Chromium check cover the logic; record what actually happens beside each row.
+
+**Favicons on the phone and PC window**
+
+- [ ] Save a web link macro for a site whose best icon is JPEG, PNG, GIF, WebP or ICO (for example a
+      news site or YouTube). Expect the site's icon on the PC window, the phone Macros page and the
+      phone's Buttons card, not just on one surface.
+- [ ] Save a web link macro that has no stored icon yet (edit an older macro or add a new one), then
+      save it without changing the address. Expect the icon to be fetched and shown.
+- [ ] Change a web link macro's address to another site and save. Expect the new site's icon after the
+      fetch. Change it to a site with no usable icon and save; expect the old icon to clear to the
+      text symbol.
+- [ ] In the editor, press Remove icon, then Save. Expect the text symbol to stay for that editing
+      session. Change the address and save; expect a fetch again.
+- [ ] A site that publishes only an SVG icon keeps its text symbol. The PC window shows the plain
+      message when no usable image is found.
+
+**Scan with the camera app, app installed and not installed**
+
+- [ ] With the Android app installed, scan the PC window's QR code with the phone's camera app.
+      Expect Open Deck to open (cold and while already running) and the pairing screen to wait for
+      approval on the PC.
+- [ ] Without the app installed, scan the same QR code with the phone's camera app. Expect the
+      browser to open the pairing page and pair the browser after approval.
+- [ ] On Android with the app installed, open the browser link from the PC window in Chrome. Expect
+      Chrome to hide as the app opens, and only the app's pairing request to reach the PC. If Chrome
+      stays visible, expect browser pairing to continue and an "Open the app" link during the brief
+      attempt.
+- [ ] With the app already paired to this PC, scan a fresh QR code. Expect the app to open with the
+      already-paired note and no new request. With the app paired to another PC, expect the note to
+      remove the current PC in Settings first.
+- [ ] Paste the `https://...#pair=...&fp=...&host=...&name=...&addr=...` link into the app's pairing
+      field and into the browser page. Expect both to parse and pair. A malformed link, a short
+      fingerprint or a missing name shows the plain error and no crash.
+
+**Add to Home Screen on iPhone**
+
+- [ ] On an iPhone, scan the QR code with the camera app. Expect the pairing page to open in Safari
+      with the Add to Home Screen hint visible, and no "cannot open app" alert.
+- [ ] Choose Share, Add to Home Screen, open Open Deck from the home screen, and pair the browser.
+      Expect the home screen to show the grouped home without the hint.
+
+**Certificate warning flow**
+
+- [ ] On the first browser visit, expect the privacy warning before the pairing page loads. Open the
+      details and continue to the page. Expect the pairing page's one-time sentence about the PC's
+      own certificate.
+- [ ] Reload the pairing page or pair again in the same browser. Expect the sentence not to appear a
+      second time. Confirm the PC window's four numbered steps include the same plain sentence.
+
+**Touchpad in Chrome with a finger**
+
+- [ ] On a real Android phone in Chrome, open the Touchpad page and drag with one finger. Expect the
+      PC pointer to move smoothly, with no dropped touch from palm rejection. Tap clicks, two-finger
+      drag scrolls, and dragging past the pad edge keeps moving until release.
+- [ ] On iPhone Safari, check the same touchpad moves. Record any gesture the browser claims.
+
+**Grouped home on device**
+
+- [ ] Open the app on a phone: expect four cards (Monitor, Buttons, Media, Input) and a Settings row,
+      with no bottom bar or rail in portrait or landscape.
+- [ ] Tap each card header: Monitor opens with Usage / System segments, Input with Keyboard / Touchpad
+      segments, Buttons and Media open directly. Use the back chevron and the Android back button to
+      return home.
+- [ ] Rotate with a group page open. Expect the same group, page and selected segment to stay open.
+- [ ] Turn a page off in the PC's Pages section. Expect its card or segment to disappear while the
+      others stay, and an empty group to hide.
+- [ ] Check the home cards update live (CPU/GPU, first macro keys, media transport) and stop
+      watching streams while a group page is open.
+
+**Web grouped home**
+
+- [ ] Open the browser client: home route `#/` shows the four cards and Settings row with no bottom
+      bar or rail, the PC name in the header, the connection dot and the full screen button.
+- [ ] Open a group, switch a segment, and use the browser back button. Expect the back chevron and
+      the browser back button to return to the matching page or home.
+- [ ] On a wide window or tablet, expect the two-column card grid; on a phone, one column.

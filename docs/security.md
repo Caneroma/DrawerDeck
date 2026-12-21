@@ -118,6 +118,19 @@ Implementation details and prototype limits:
   window stops the in-process host and releases its listening port; the same core server,
   identity, certificate, `devices.json`, scopes, and data directory are used as the CLI.
 
+### One-scan pairing handoff
+
+The pairing QR encodes the browser pairing link and carries the app payload in its URL fragment:
+`pair` (the token), `fp` (the certificate fingerprint), `host`, `name` and one `addr` per advertised
+address. Browsers never send the fragment to the server. The web page on Android builds the matching
+`deck://pair` link from those fields and tries it once; if the page becomes hidden within about 1.5
+seconds, the app took over, so the page stands down, shows a note, and never sends its own pairing
+request, leaving the single-use token for the app. If the page stays visible, the browser pairing
+continues on its own. This hands over only fields the QR already carried, with no new trust: the app
+reads the browser link form with the same strict validation as `deck://pair`, and the same single-use
+token, device signature, explicit owner approval and certificate pin by `fp` apply on both paths.
+iPhone and other browsers skip the handoff and pair in the browser directly.
+
 ### Duplicate devices
 
 Approving a pairing whose device name matches a device already paired replaces that older entry, and
@@ -409,13 +422,16 @@ not use a provider login for media.
 
 ## Site icons for web macros
 
-When the owner saves a `url` macro's site icon, the PC contacts that site once, over http or https
-only, and keeps the image it finds under `macro-icons` in the data directory. The request has a
+When the owner saves a `url` macro or changes its address, the PC contacts that site once, over http or
+https only, and keeps the image it finds under `macro-icons` in the data directory. The request has a
 10 second limit, follows at most 3 redirects, sends no cookies and a plain `OpenDeck` user agent,
-and reads at most 256 KiB of HTML and 64 KiB of image. The image type comes from its bytes, and anything
-that is not a PNG, JPEG, GIF, WebP or ICO file is refused. Redirects and icon links that point at loopback or local-network
-addresses are refused unless the owner's own URL already pointed there. Phones never contact the
-site: they receive the stored bytes through `GetMacroIcon`, which needs `SCOPE_MACROS_READ`.
+and reads at most 256 KiB of HTML and 64 KiB of image. The image type comes from its bytes; PNG passes
+through and JPEG, GIF, WebP and ICO files are decoded, downscaled to at most 256 px on the long edge and
+re-encoded as PNG. Anything else, an image that fails to decode, or a result over 64 KiB is refused and
+the next candidate is tried. The window, phone and browser therefore only ever receive PNG. Redirects
+and icon links that point at loopback or local-network addresses are refused unless the owner's own URL
+already pointed there. Phones never contact the site: they receive the stored bytes through
+`GetMacroIcon`, which needs `SCOPE_MACROS_READ`.
 
 No third-party icon service is used. Known limit: a public name that resolves to a private address
 is not blocked, because only redirects and icon links are checked against local-network addresses.

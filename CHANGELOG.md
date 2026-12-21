@@ -7,6 +7,38 @@ a tag into the GitHub release notes.
 
 ## [Unreleased]
 
+### Added
+
+- Site icons for every web link macro. When the owner saves a web macro, or changes its address, the PC
+  fetches the site's icon once, converts it to PNG and keeps it on the PC. The PC window, the phone app and
+  the browser client show that icon on every surface. Sites that offer JPEG, GIF, WebP or ICO icons now
+  show them too; a site that offers only an SVG icon, blocks the fetch or has no icon keeps the text symbol.
+  Removing an icon in the editor keeps the text symbol for that editing session until the address changes.
+- One pairing code for the app and the browser. Scanning the QR code with the phone camera pairs through
+  the app when it is installed, and through the browser when it is not. The app opens `deck://pair` links
+  from the camera or any other app and reads both the app link and the browser link with the same strict
+  checks. The PC window has Copy pairing link and Copy app link buttons, and the command line prints both
+  links. A phone that is already paired shows a plain note instead of starting a new pairing.
+- The iPhone Add to Home Screen hint appears on the pairing page, where iPhone owners land first.
+- The browser certificate warning is explained in plain words on the PC window's pairing steps, once on
+  the browser pairing page, and in the setup guide.
+- Grouped remote home on the Android app and the browser client: four cards for Monitor, Buttons, Media and
+  Input, with live readings, macro keys with their icons, media controls and input shortcuts, plus a
+  Settings row. Two-page groups open with a back chevron and a segment switch. The bottom bar and the
+  landscape rail are removed.
+
+### Changed
+
+- Sharper corner radii across the Android app and the browser client. Android cards and tiles are 16,
+  controls 12 and keys 8; the browser uses the 8, 12, 16 and 20 family throughout.
+
+### Fixed
+
+- The touchpad works in phone browsers again. A palm filter dropped real finger touches; it has been
+  removed, and the browser check covers a finger-sized touch, a drag that leaves the pad and mouse drags.
+- Saving a web macro with a changed address clears the old site's icon when the new site has no usable
+  icon, so a button never keeps the wrong site's icon. A failed icon fetch after a URL change is silent.
+
 ## [0.1.0] - 2026-12-20
 
 First release. Open Deck is a PC app (Windows and Linux) and a phone app (Android) that

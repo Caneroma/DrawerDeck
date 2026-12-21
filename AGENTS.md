@@ -17,7 +17,8 @@ file names, crate and package names, install paths and the `deck-host` binary ke
   store (with removal), TLS WebSocket server/router, usage adapters and scheduler (demand driven, persisted
   backoff), system telemetry (LHM + Linux hwmon/NVIDIA), macros (command, hotkey, url and script kinds):
   the registry (`macros/registry.rs`), the TOML reader and writer (`macros/writer.rs`), the editable store
-  that saves `macros.toml` with a `.bak` (`macros/store.rs`), script runs (`macros/script.rs`), the page
+  that saves `macros.toml` with a `.bak` (`macros/store.rs`), script runs (`macros/script.rs`), site icon
+  fetching that converts what it keeps to PNG (`macros/icons.rs`, `macros/icon_html.rs`), the page
   layout (`layout.rs`, `layout.toml`, `STREAM_CONFIG`), input controller + Windows `SendInput` and Linux
   `/dev/uinput` sinks (including media keys), health checks and the Linux input helper (`health.rs`), mDNS
   discovery (`discovery.rs`), config, CLI, tests.
@@ -25,10 +26,16 @@ file names, crate and package names, install paths and the `deck-host` binary ke
   Settings sections (`sections.rs`), the macro editor (`macros/`), the Pages model (`pages_model.rs`), pairing
   QR, approvals, Checks card, paired devices, settings (keep running, start at login, PC name, theme) and
   widgets. `build.rs` embeds the Windows resources from `packaging/windows/`.
-- `android/`: native Kotlin + Jetpack Compose app, package `com.rijhan.deck`; JVM unit tests under
-  `android/app/src/test/`.
-- `web/`: the browser client (plain ES modules, no bundler, no CDN), served by the host from its
-  embedded copy of `web/public/`. Node tests under `web/test/` run with `node --test 'web/test/**/*.test.js'`.
+- `android/`: native Kotlin + Jetpack Compose app, package `com.rijhan.deck`; grouped remote home
+  (`ui/home/HomeModel.kt`, `HomeScreen.kt`, `HomeHeader.kt`) with Monitor, Buttons, Media and Input cards
+  and a Settings row, opened groups with a back chevron and segment switcher, no bottom bar or rail; JVM
+  unit tests under `android/app/src/test/`.
+- `web/`: the browser client (plain ES modules, no bundler, no CDN, no npm packages), served by the host
+  from its embedded copy of `web/public/`. The grouped remote home (`js/core/home-model.js`,
+  `js/ui/home.js`) uses home route `#/` with the same group cards and opened group headers; no nav bar or
+  rail. Node tests under `web/test/` run with `node --test 'web/test/**/*.test.js'`.
+  `scripts/gen-web-fonts.py`, `scripts/gen-web-palettes.py`, `scripts/gen-web-proto.py` generate its
+  files; `scripts/verify-web-driver.mjs` and `scripts/web-screenshot.sh` drive headless Chromium in Docker.
 - `docs/`: `protocol.md`, `setup.md`, `security.md`, `development.md`, `compatibility.md`, `ui-review.md`,
   `smoke-test.md`, `brand.md`, `brand/` (README lockup on a dark panel), `screenshots/` (first prototype only),
   plus `superpowers/specs/` and `superpowers/plans/`.
@@ -45,10 +52,6 @@ file names, crate and package names, install paths and the `deck-host` binary ke
   `packaging/fonts/` (bundled font files, OFL texts, and `static/` instances from `scripts/gen-static-fonts.py`).
 - `scripts/check.sh`: full local verification (includes the web client's Node tests).
 - `scripts/verify-web.sh`: browser check of the web client in Docker (see the commands table).
-- `web/`: the browser client, plain ES modules with no bundler, no CDN and no npm packages. `web/public/` is
-  served by the host; `web/test/` holds the Node tests (`node --test 'web/test/**/*.test.js'`).
-  `scripts/gen-web-fonts.py`, `scripts/gen-web-palettes.py`, `scripts/gen-web-proto.py` generate its files;
-  `scripts/verify-web-driver.mjs` and `scripts/web-screenshot.sh` drive headless Chromium in Docker.
 - `scripts/set-version.sh`, `scripts/release-dry-run.sh`, `scripts/sign-release.sh`,
   `scripts/verify-release-signature.sh`, `scripts/gen-update-key.sh`: version, release and signing helpers.
   See [docs/releasing.md](docs/releasing.md).
@@ -124,10 +127,12 @@ Do not install, upgrade, downgrade, or modify these without explicit user approv
   (`crates/host`, Windows only: media sessions via `Media_Control`, Core Audio via `Win32_Media_Audio*`),
   the tokio `test-util` feature (dev feature only), and `egui` 0.38.1 as a direct dependency of
   `deck-desktop` with the `monochrome_emoji_fonts` feature (the same version already resolved, one
-  `Cargo.lock` line) so symbols typed in the window draw, and `image` 0.25 as a direct dependency of `deck-desktop` with
+  `Cargo.lock` line) so symbols typed in the window draw, `image` 0.25 as a direct dependency of `deck-desktop` with
   only the `png` feature (default features off; the same version already resolved, one `Cargo.lock` line)
-  for decoding site icons in the macro editor. `Cargo.lock` was changed by cargo only. See
-  [docs/development.md](docs/development.md#dependencies-added-in-the-polish-pass).
+  for decoding site icons in the macro editor, and `image` 0.25 as a direct dependency of `deck-host` with
+  default features off and only the decode features `png`, `jpeg`, `gif`, `ico` and `webp` (the same
+  version already resolved) so the host converts fetched site icons to PNG at save time. `Cargo.lock` was
+  changed by cargo only. See [docs/development.md](docs/development.md#dependencies-added-in-the-polish-pass).
 
 ## Security invariants
 
@@ -182,7 +187,8 @@ Do not install, upgrade, downgrade, or modify these without explicit user approv
   app is killed mid-drag, the release cannot be sent (no host release-on-disconnect state);
   after reconnecting, tap Left once to clear a stuck held button. Documented as a follow-up,
   not a working claim.
-- Work is split into tasks in `docs/superpowers/plans/2026-12-19-deck-prototype.md`.
+- The host converts every fetched site icon to PNG at save time (PNG passes through, JPEG, GIF, WebP and ICO are decoded, downscaled to at most 256 px on the long edge and re-encoded; an oversized or undecodable result is skipped). The window, phone and browser only ever receive PNG. A site that offers only an SVG icon or blocks the fetch shows the text symbol.
+- Work is split into tasks in `docs/superpowers/plans/2026-12-19-deck-prototype.md` and later dated plans under `docs/superpowers/plans/`.
   Implementers touch only their task's files; fresh reviewers check spec compliance and
   quality before the next task. Commit locally per task with a focused message.
 - Never claim unverified hardware behavior (Windows runtime, real Android device, camera/ML

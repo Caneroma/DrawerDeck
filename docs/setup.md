@@ -234,7 +234,7 @@ The window has four sections: **Connect**, **Macros**, **Pages** and **Settings*
 between them, and the section you were in is remembered as `last_section`.
 
 - **Macros** makes and edits the buttons the phones show. See [Macros file](#macros-file).
-- **Pages** turns the phone's tabs on and off and sets their order. The layout is saved to `layout.toml`, and the
+- **Pages** turns the phone's pages on and off and sets their order. The layout is saved to `layout.toml`, and the
   phones follow it live. At least one page must stay on. Unsaved changes stop you from leaving the section until
   you save or revert them.
 - **Settings** holds keep running, start at login, the theme, and the **PC name**. The PC name defaults to the
@@ -245,9 +245,13 @@ between them, and the section you were in is remembered as `last_section`.
 ### Site icons for web macros
 
 When you save a web macro, the PC contacts that site once to fetch its icon (the touch icon, then the
-largest page icon, then `/favicon.ico`). It keeps the image on the PC and sends it to the phone and the
-browser client. No third-party icon service is used, and phones never contact the site. If the site
-cannot be reached or gives no usable image, the button shows its text symbol. See
+largest page icon, then `/favicon.ico`). The PC converts the image to PNG and keeps it on the PC, then
+sends it to the phone app and the browser client. No third-party icon service is used, and phones never
+contact the site. Saving a macro that has no icon yet tries again, and changing the macro's address
+fetches the new site's icon. If the new site gives no usable image, the old icon is cleared. If you
+remove an icon in the editor, the button keeps its text symbol for that editing session until the
+address changes. If the site cannot be reached, blocks the fetch, or gives no usable image (including
+an SVG-only icon), the button shows its text symbol. See
 [security.md](security.md#site-icons-for-web-macros) for the limits.
 
 ### Colour themes
@@ -268,7 +272,7 @@ surfaces, text, and an accent colour that marks the controls you act on and the 
 | `rose-pine` | Rosé Pine |
 | `one-dark` | One Dark |
 
-- **On the phone:** open **Settings** from the bottom bar, then pick a theme from the **Colour theme**
+- **On the phone:** open **Settings** from the Settings row at the bottom of the home screen, then pick a theme from the **Colour theme**
   list under **Appearance**. The theme applies at once and is saved on the phone.
 - **On the PC:** open the **Settings** section, then pick a name from the **Theme** dropdown. The choice
   is saved as `theme_id` in `desktop.json`.
@@ -296,15 +300,22 @@ addresses only.
 
 ### Phone pairing from the window
 
-Open Deck on the phone, tap **Scan QR on PC**, and scan the QR code shown in the window. You can also
-use **Copy link** on the PC and paste the `deck://pair?...` text on the phone. When the phone's
-request reaches the PC, a **Pairing request** card appears at the top of the window. It lists the
-device name, the remote address, and the access the phone asked for, in plain words: Usage limits,
-PC metrics, Macros (view), Macros (run), and Mouse and keyboard. Click **Approve** to admit the phone
-or **Deny** to reject it. Nothing is approved automatically. After approval, a short "Paired <name>"
-note appears and the phone is listed in **Paired devices**.
+Open the phone's camera app and scan the QR code shown in the window. One scan pairs any phone: if the
+Open Deck app is installed, the app opens and pairs; if it is not, the phone's browser opens and pairs
+in the browser. Leave the app's first-run screen open if it asks, or scan from inside the app with
+**Scan QR on PC**. The PC window also has **Copy pairing link** (the `https://` link) and **Copy app
+link** (the `deck://pair?...` link); paste either one on the phone to pair that way. Both links carry
+the same single-use token. When the phone's request reaches the PC, a **Pairing request** card appears at
+the top of the window. It lists the device name, the remote address, and the access the phone asked
+for, in plain words: Usage limits, PC metrics, Macros (view), Macros (run), and Mouse and keyboard.
+Click **Approve** to admit the phone or **Deny** to reject it. Nothing is approved automatically. After
+approval, a short "Paired <name>" note appears and the phone is listed in **Paired devices**.
 
-The QR code and link are replaced automatically every `max(pairing_ttl_secs - 60, 30)` seconds
+If the phone already has the app paired to this PC, scanning the code opens the app with a plain note
+that it is already paired with this PC. If it is paired to a different PC, the app says to remove the
+current PC in Settings first. No new pairing starts in either case.
+
+The QR code and links are replaced automatically every `max(pairing_ttl_secs - 60, 30)` seconds
 (240 seconds by default). Each code is single-use.
 
 If the same device pairs again under the same name, the approval card says that it replaces the older
@@ -850,8 +861,11 @@ On startup the host prints a pairing panel with:
 - host name and `host_id`, `Mode` (`Development: simulated usage, sensors, and input`
   or `Live: real providers and PC sensors`), advertised addresses, data dir, config and
   macros paths, and the certificate `SHA-256 fingerprint`;
-- a `PAIR A PHONE` block with three steps;
-- a terminal QR code and the raw `Pairing link: deck://pair?...` URI;
+- a `PAIR A PHONE` block with the steps;
+- a terminal QR code for the browser pairing link
+  `https://<address>/#pair=<token>&fp=<fingerprint>&host=<id>&name=<name>&addr=<address>`, and two
+  single-line links: `Pairing link: https://...` (the browser link, also what the QR encodes) and
+  `App link: deck://pair?...` (the app link);
 - the reprint cadence, a reminder that each code is single-use, and a note to approve only
   a phone you just tried to pair.
 
@@ -885,15 +899,23 @@ timeout.
 
 ### Pairing steps on the phone
 
-1. Build and install the Android app (section 6), connect the phone to the **same LAN/Wi-Fi
-   as the PC** (guest/AP isolation can block this), and open **Open Deck**.
-2. Tap **Scan QR on PC**. The first time, grant camera permission. Point the camera at the
-   terminal QR code. Alternatively tap **Paste pairing link**, paste the raw `deck://pair?...`
-   line from the host terminal, and tap **Pair**.
-3. The app shows "Connecting to host..." then "Waiting for approval on your PC...". Approve
-   the prompt on the PC (above). If you deny, the app shows "Denied on host" (or a generic
-   pairing-code error for invalid/expired links) and you can retry with a fresh QR.
-4. After approval the phone saves the pairing, reconnects by signing the auth challenge, and
+1. Build and install the Android app (section 6), or leave it uninstalled to use the browser. Connect
+   the phone to the **same LAN/Wi-Fi as the PC** (guest/AP isolation can block this).
+2. With the Open Deck app installed, open the phone's camera app and scan the QR code shown on the PC
+   window or terminal. The phone offers or opens Open Deck for the `deck://pair` link; tap through to
+   the app. If the app is not installed, the camera opens the `https://` link in the phone's browser
+   instead, and that page pairs the browser. The first time, the browser shows a certificate warning;
+   open the details and continue to the page. The web page shows the certificate note once per browser.
+3. You can also pair from inside the app: tap **Scan QR on PC**, allow camera permission, and point
+   the camera at the QR code. Or tap **Paste pairing link**, paste either link printed by the host or
+   copied from the PC window, and tap **Pair**; the app reads both the `https://` browser link and the
+   `deck://pair?...` app link.
+4. The app shows "Connecting to host..." then "Waiting for approval on your PC...". Approve the request
+   on the PC (above). If you deny, the app shows "Denied on host" (or a generic pairing-code error for
+   invalid/expired links) and you can retry with a fresh QR. On a phone that is paired to the PC
+   already, scanning opens the app with an "already paired" note instead of pairing again; if the app
+   is paired to a different PC, it says to remove that PC in Settings first.
+5. After approval the phone saves the pairing, reconnects by signing the auth challenge, and
    opens the home screen. On Android 13+ it also requests notification permission; allow it
    so the foreground connection notification can be displayed. The app starts a foreground
    service (`connectedDevice`) with an ongoing notification while paired.
@@ -905,25 +927,35 @@ can use it, with no app to install. Browser access is switched on by default. It
 in Settings on the PC window (the same setting as `web.enabled` in the config file). When it is off,
 browsers get a short "off" page and cannot pair.
 
-1. Start Open Deck on the PC and open the browser link from the PC window. It has the form
-   `https://<PC address>:<port>/#pair=<token>`. The token is single-use and expires, so use the
-   link that is showing now.
-2. Open the link in the phone's browser. The first visit shows a certificate warning (see below).
-   Continue past it.
-3. The PC asks "Approve this browser?". Approve only when you just opened the link from this PC.
+1. Start Open Deck on the PC and scan the QR code in the PC window with the phone's camera app. With
+   no app installed, the camera opens the browser link, which has the form
+   `https://<PC address>:<port>/#pair=<token>&fp=<fingerprint>&host=<id>&name=<name>&addr=<address>`.
+   You can also open the **Copy pairing link** button in the PC window and paste that link into the
+   phone's browser. The token is single-use and expires, so use the link that is showing now.
+2. On Android, the page first tries the app once: if Open Deck is installed it opens and pairs there,
+   and this browser page stands down with a note that the app is handling the pairing. If the app does
+   not open within about a second and a half, or on iPhone and other devices, the browser page continues
+   on its own. During the attempt an "Open the app" link is shown as a fallback.
+3. The first visit shows a certificate warning (see below). Open the details and continue to the page.
+   The pairing page explains this warning once per browser.
+4. The PC asks "Approve this browser?". Approve only when you just opened the link from this PC.
    Say no to anything you did not expect.
-4. The browser shows the same pages as the phone app: Usage, System, Macros, Media, Keyboard,
-   Touchpad and Settings.
+5. The browser shows the same pages as the phone app: a home screen with Monitor, Buttons, Media and
+   Input cards and a Settings row, and the Usage, System, Macros, Media, Keyboard and Touchpad pages
+   behind those cards.
 
 **The certificate warning.** Open Deck makes its own certificate on the PC, and no browser trusts
 that certificate, so the browser warns once for this PC. The warning means the connection is
 encrypted but the browser cannot check who the PC is. That check is why the PC asks you to approve
-the browser, and why you should only continue when the link came from your own PC window.
+the browser, and why you should only continue when the link came from your own PC window. The same
+note appears once on the pairing page and in the PC window's pairing steps.
 
-**Full screen.** Browsers do not show a full screen mode on their own. Use Add to Home Screen in
-the browser menu, then open Open Deck from the home screen. The full screen button in the page
-works where the browser allows it. Headless tests cover the button, but a real phone browser has
-not been checked for this (see [smoke-test.md](smoke-test.md)).
+**Full screen and the iPhone.** Browsers do not show a full screen mode on their own. On iPhone and
+iPad, open the Share menu and choose Add to Home Screen, then open Open Deck from the home screen.
+The pairing page shows this hint when full screen is not available, so it appears where iPhone owners
+land first. On browsers that support full screen, the button in the home header and the Settings
+sheet works where the browser allows it. Headless tests cover the button, the hint and the page flow,
+but a real phone browser has not been checked for this (see [smoke-test.md](smoke-test.md)).
 
 **Browser limits.**
 
@@ -934,8 +966,10 @@ not been checked for this (see [smoke-test.md](smoke-test.md)).
   does Forget this PC in the page's Settings. Forgetting only clears this browser. The PC still
   lists the browser until it is removed on the PC.
 - Keyboard and touchpad input use the browser's own events, so some keys and gestures a phone's
-  own keyboard or the Android app handles may behave differently.
-- Only the pages the PC has switched on appear.
+  own keyboard or the Android app handles may behave differently. On the Touchpad page, use one
+  finger to move the pointer and two fingers to scroll, and keep the finger on the pad; the browser
+  check covers finger-sized touch contacts and drags that leave the pad.
+- Only the pages the PC has switched on appear; a hidden page's group card is hidden too.
 
 ## 6. Build and install the Android app
 
@@ -978,19 +1012,33 @@ loopback or adb reverse; for a physical phone use `--bind 0.0.0.0:47653` (and
 
 The pages and their order come from the PC. In the **Pages** section of Open Deck on the PC, each
 page can be turned on or off and moved up or down. The phone follows that layout live, and it keeps
-the last layout it received for each paired PC, so its tabs are right at launch and while the PC is
+the last layout it received for each paired PC, so its cards are right at launch and while the PC is
 offline. At least one page must stay on. The six pages are Usage, Macros, Media, System, Touchpad and
-Keyboard. A phone cannot add or remove a page. When the PC turns off the page that is open, the phone
-moves to the first enabled page.
+Keyboard. A phone cannot add or remove a page.
 
+The phone opens on a **grouped home screen** with four cards, in the order of their first enabled page
+in the PC layout:
+
+- **Monitor** shows live CPU and GPU readings and opens the Usage and System pages with a Usage /
+  System segment switch.
+- **Buttons** shows up to four macro keys with their icons and opens the Macros page.
+- **Media** shows what is playing and play, pause, previous and next, and opens the Media page.
+- **Input** shows Keyboard and Touchpad shortcuts and opens those pages with a Keyboard / Touchpad
+  segment switch.
+
+Disabled pages drop out of their card, a card with no enabled page is hidden, and a **Settings** row
+sits at the bottom of the home screen. The home screen watches the System, Macros and Media streams
+while it is open; opening a group watches that page's streams. The opened page has a back chevron to
+return home, and the Android back button also returns home. Rotation keeps the open page and the
+selected segment. When no page is enabled at all, an empty state with an open-settings action shows.
 A phone that talks to an older PC, one without the page layout, waits 3 seconds for a layout and then
 shows all six pages in the default order.
 
-**Settings** is the last item of the bottom bar, or the gear at the bottom of the rail in landscape. Its
-dot shows the connection: green when connected, amber while reconnecting and red when offline. While the
-phone is reconnecting or offline, a slim banner slides in over the top of the page with the PC name. The
-banner does not move the page content, and tapping it opens Settings. The Settings sheet has these
-sections, in this order:
+The **Settings sheet** opens from the Settings row at the bottom of the home screen. Its dot shows
+the connection: green when connected, amber while reconnecting and red when offline. While the
+phone is reconnecting or offline, a slim banner slides in over the top of the page with the PC name.
+The banner does not move the page content, and tapping it opens Settings. The Settings sheet has
+these sections, in this order:
 
 - **Appearance.** **Colour theme** shows the current theme. Tapping it opens a list of the ten themes, each
   with its colours. The theme applies at once and is saved on the phone.
@@ -1046,7 +1094,16 @@ layout is stored in the phone's `deck_pages` DataStore, under one key for each p
   own certificate, so the browser warns you before it trusts the page. Open the details and
   continue to the page.
   The connection is still encrypted, and the PC still asks you to approve the browser. Only
-  continue when the link came from your own PC window.
+  continue when the link came from your own PC window. The pairing page shows this note once per
+  browser, and the PC window's pairing steps say the same.
+- **The touchpad does not move the pointer in a phone browser:** use one finger on the pad and keep
+  the finger on the pad while dragging. Two fingers scroll. The page uses the browser's own pointer
+  and touch events. Record the browser, phone and what happened for [smoke-test.md](smoke-test.md).
+- **Scanning the QR code on the phone does nothing with the camera app:** the camera app opens
+  `deck://pair` links when the Open Deck app is installed, and opens the `https://` browser link when
+  it is not. If the camera app ignores `deck://`, open the link with a browser instead, or open Open
+  Deck and use **Scan QR on PC** or **Paste pairing link**. On iPhone, scan with the camera app to
+  open the browser, then choose Add to Home Screen from the Share menu if you want full screen.
 - **"Denied on host":** the operator answered anything other than `y`/`yes` (or stdin
   closed) in the CLI, or clicked **Deny** in the desktop window (closing the window while a
   request is pending also denies). Start pairing again with a fresh QR and approve.

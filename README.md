@@ -33,11 +33,18 @@ serves a **browser version** that works in any modern browser on the same networ
   speed. Linux reads hardware sensors directly. Windows reads LibreHardwareMonitor when it runs with its web
   server turned on.
 - **Macros.** Four kinds: a program, a web link, a key combination and a script. A phone sees only a macro's
-  name, icon and colour. Commands and script text stay on the PC.
+  name, icon and colour. Commands and script text stay on the PC. A web link macro shows its site's icon on
+  the PC, the phone and the browser; the PC converts the icon to PNG on the PC when you save the macro or
+  change its address.
 - **Media.** Shows the title, artist, artwork and position of what the PC is playing, with play, pause, next,
   previous, seek, shuffle, repeat, volume and mute.
 - **Touchpad and keyboard.** Pointer movement, clicks, two-finger scrolling, drag lock, text entry, special
   keys, shortcuts and media keys.
+- **One scan to pair.** Scan the QR code with the phone camera: with the app installed it opens and pairs,
+  without the app the browser opens and pairs. Each pairing still needs your approval on the PC.
+- **Grouped remote home.** The phone app and the browser client open on four cards for Monitor, Buttons, Media
+  and Input, with live readings, macro keys, media controls and shortcuts, plus a Settings row. The pages open
+  from the cards with a back button, and the PC's page choices and order still apply.
 - **Pages you choose.** The Pages section on the PC turns pages on or off and sets their order. The phone
   follows that layout.
 - **Ten colour themes.** Deck is the default. Each device keeps its own choice.
@@ -69,9 +76,9 @@ browser screenshots use simulated data and example names, not a real PC.
      On Debian, Ubuntu or Mint, `sudo apt install ./deck-host_<version>_amd64.deb` also works.
 3. **Install the phone app.** Download the Android APK from the same release and open it on the phone. Android
    asks you to allow installs from the app you opened it with. Allow that once, then install.
-4. **Pair.** Open Open Deck on the PC and keep the window open. It shows a QR code. On the phone, open Open Deck,
-   tap **Scan QR on PC** and scan the code. Then click **Approve** on the request in the PC window. Nothing is
-   paired until you approve it.
+4. **Pair.** Open Open Deck on the PC and keep the window open. It shows a QR code. Scan the code with the
+   phone's camera app: if the phone app is installed it opens and pairs, otherwise the browser opens and
+   pairs. Then click **Approve** on the request in the PC window. Nothing is paired until you approve it.
 5. **Use it.** Make sure the phone and the PC are on the same Wi-Fi. The Usage page should fill in within a few
    seconds.
 
@@ -92,17 +99,21 @@ Macros run only on the PC, and only when a paired phone asks for them. Read each
 ## Use it in a browser
 
 The PC serves the phone pages on the same address and port as the phone app, so any browser on the same network
-can open them. There is nothing to install. Open the browser link that the PC window shows (or scan its QR code
-with the camera app) to pair the browser.
+can open them. There is nothing to install. Scan the QR code in the PC window with the phone's camera app, or
+use **Copy pairing link** in the PC window. If the Android app is installed, the page tries the app
+once and stands down if the app opens; otherwise pairing continues in the browser. On iPhone the camera opens
+the browser directly.
 
 - **The certificate warning.** Open Deck makes its own certificate on your PC, and browsers do not trust it, so the
   browser warns once. The connection is encrypted, but the browser cannot check that it is your PC, so continue only
-  from a link you have just opened from the Open Deck window.
-- **Full screen.** The full screen button in the page hides the browser's address bar where the browser allows it.
-  On iPhone, full screen for a web page is not available, so use **Add to Home Screen** in the browser menu and open
-  Open Deck from the home screen instead.
+  from a link you have just opened from the Open Deck window. The PC window's pairing steps, the browser pairing
+  page's first visit and the setup guide all explain this warning in plain words.
+- **Full screen.** The full screen button in the home header hides the browser's address bar where the browser
+  allows it. On iPhone, full screen for a web page is not available, so the pairing page shows how to use
+  **Add to Home Screen** in the Share menu and open Open Deck from the home screen instead.
 - **Limits.** The PC must be running and reachable. iPhone browsers do not vibrate, and the page draws its own pull to
-  refresh. Keyboard and touchpad input use the browser's own events. Full details are in
+  refresh. Keyboard and touchpad input use the browser's own events: on the touchpad, use one finger and keep it on
+  the pad, and two fingers to scroll. Full details are in
   [docs/setup.md](docs/setup.md#use-open-deck-in-a-browser).
 
 ## Updates
@@ -145,8 +156,8 @@ logins stay on the PC. See [docs/protocol.md](docs/protocol.md) for the wire for
   written to a log.
 - **Pairing needs your approval.** Each pairing uses a single-use code, and the PC asks you to approve it. Each phone
   or browser has its own key, and what it may do is granted per device.
-- **The phone checks the PC.** The app pins the PC's certificate from the QR code. Browsers cannot pin it, which is
-  why they warn once.
+- **The phone checks the PC.** The app pins the PC's certificate from the QR code, whether it pairs from the app
+  link or the browser link. Browsers cannot pin it, which is why they warn once.
 - **Macros run without a shell.** A program macro runs with a fixed list of arguments. A phone can run a macro but
   never sees or changes its command.
 
@@ -182,16 +193,31 @@ More help is in [docs/setup.md](docs/setup.md#7-troubleshooting).
   sites refuse seeking.
 - **Usage sources can change.** Provider data comes from the providers' own tools and endpoints, which can change.
   When data is old, the row says so and never shows invented numbers.
+- **Site icons.** The PC converts JPEG, GIF, WebP and ICO icons to PNG when it saves a web link, so non-PNG
+  icons are no longer rejected. A site that offers only an SVG icon, blocks the fetch or has no usable icon
+  keeps the text symbol, and phones never contact the site.
+- **Grouped remote home.** The grouped home is checked by JVM and Node tests and in headless Chromium. It has
+  not yet been looked at on a real phone.
 - **Touchpad drag lock.** If the connection drops while a drag is held, the left button may stay down on the PC.
   Tap **Left** once after reconnecting to clear it.
 - **Saving macros rewrites the file.** Comments written by hand in `macros.toml` are lost on the first save from the
   window. The old file is kept as `macros.toml.bak`.
-- **Browser client.** It is checked in headless Chromium only. Real phone browsers have not been checked.
+- **Browser client.** It is checked in headless Chromium only. Real phone browsers have not been checked for
+  touch input, the iPhone Add to Home Screen hint, the one-scan handoff from the camera, or the certificate
+  warning flow.
 
 ## Verification
 
 What has been run, and where the record is:
 
+- The full local check on 2026-12-21: Rust format, lint and workspace tests (957 tests, including the
+  site icon conversion, one-scan pairing and grouped home logic), the Windows cross-target checks, the
+  web client's Node tests (435 tests) and the Android unit tests (592 tests in 59 classes; Gradle reused
+  the build from the Android grouped-home commits) with the debug APK (36,806,364 bytes, SHA-256
+  `3d75669b884caf414965afa2b43654479e3d9c81dc4d5e0496c9839b8739f2dd`).
+- The web client's browser check in headless Chromium inside Docker (`scripts/verify-web.sh`) on 2026-12-21,
+  one green run: 3 origin checks, 15 pairing and page checks (including the media volume wheel, a
+  finger-sized touchpad contact and the grouped home) and 2 layout checks.
 - The full local check on 2026-12-20: Rust format, lint and workspace tests (929 tests, including the
   host's loopback TLS tests for pairing, scopes, watch streams and input), the Windows cross-target
   checks, the web client's Node tests (400 tests) and the Android unit tests (592 tests) with the debug APK.
@@ -205,7 +231,10 @@ What has been run, and where the record is:
 - The release asset pipeline was rehearsed locally end to end with a throwaway signing key
   (`scripts/release-dry-run.sh`). The GitHub workflows themselves have never run.
 - The desktop window was captured under a virtual display in a container. Nothing was clicked on a real desktop.
-- The phone app was installed on one OnePlus phone and looked at for the pages in the screenshots above.
+- The phone app was installed on one OnePlus phone and looked at for the pages in the screenshots above. The
+  grouped remote home, the favicon keys, the one-scan pairing handoff and the touchpad fix are covered by tests
+  and the headless browser check; they have not been checked on a real phone yet (see
+  [smoke-test.md](docs/smoke-test.md)).
 
 The full dated record, and what is still to be checked by hand, is in
 [docs/compatibility.md](docs/compatibility.md), [docs/ui-review.md](docs/ui-review.md) and
