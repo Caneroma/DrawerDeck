@@ -83,7 +83,7 @@
   justify-content: space-between;
   gap: var(--s-2);
   min-width: 0;
-  min-height: 36px;
+  min-height: var(--target);
   color: var(--text);
   text-decoration: none;
 }

@@ -116,7 +116,7 @@ export function monitorCard(system) {
   const gpuSensor = gpuIndex === null || gpuIndex === undefined ? null : sensors[gpuIndex];
   const gpuTemp = gpuSensor && Number.isFinite(gpuSensor.value) ? gpuSensor.value : null;
   const fanSensor = sensors.find(
-    (sensor, index) => sectionOf[index] === 'GPU' && sensor.kind === 'SENSOR_KIND_FAN_RPM' && Number.isFinite(sensor.value),
+    (sensor) => sensor.kind === 'SENSOR_KIND_FAN_RPM' && Number.isFinite(sensor.value),
   );
   return {
     cpu: { text: `${Math.round(cpuLoad)}%`, fill: cpuLoad / 100, level: 'normal' },

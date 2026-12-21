@@ -398,6 +398,27 @@ test('media card shows the track and sends transport actions with the media page
   assert.equal(next.disabled, true);
 });
 
+test('media card play/pause flips immediately and resets on the next media snapshot', async (t) => {
+  withFakeDocument(t);
+  const { container, store } = mountView();
+  const card = byClass(container, 'home-card').find((node) => node.getAttribute('data-group') === 'media');
+  const play = oneByClass(card, 'home-media-play');
+  assert.equal(play.getAttribute('aria-label'), 'Pause');
+
+  play.click();
+  assert.equal(play.getAttribute('aria-label'), 'Play');
+  play.click();
+  assert.equal(play.getAttribute('aria-label'), 'Pause');
+  await flush();
+  assert.deepEqual(store.calls.filter(([name]) => name === 'mediaControl').map(([, request]) => request.action), [
+    'MEDIA_ACTION_PAUSE',
+    'MEDIA_ACTION_PLAY',
+  ]);
+
+  store.setState({ media: { ...sampleMedia(2000), state: 'PLAYBACK_STATE_PAUSED' }, mediaReceivedAtMs: 2000 });
+  assert.equal(play.getAttribute('aria-label'), 'Play');
+});
+
 test('input card chips open the input group with that segment selected', (t) => {
   withFakeDocument(t);
   const { container } = mountView();

@@ -110,6 +110,9 @@ export function mountHome(container, ctx) {
   const iconHashes = new Map();
   const lastTap = new Map();
   let tracked = null;
+  let pendingPlaying = null;
+  let lastMedia = null;
+  let lastMediaReceivedAt = null;
 
   function openSettings() {
     navigate('settings');
@@ -180,7 +183,10 @@ export function mountHome(container, ctx) {
       const state = store.getState();
       const card = mediaCard(state.media, state.connection);
       if (!card.controls.play) return;
-      store.mediaControl({ action: card.playing ? 'MEDIA_ACTION_PAUSE' : 'MEDIA_ACTION_PLAY' });
+      const target = !(pendingPlaying ?? card.playing);
+      pendingPlaying = target;
+      store.mediaControl({ action: target ? 'MEDIA_ACTION_PLAY' : 'MEDIA_ACTION_PAUSE' });
+      render();
     });
     const next = makeButton('next', MEDIA_COPY.next, 'home-media-next', () => {
       if (!mediaCard(store.getState().media, store.getState().connection).controls.next) return;
@@ -372,15 +378,21 @@ export function mountHome(container, ctx) {
 
   function paintMedia(state) {
     if (!cards?.media) return;
+    if (state.media !== lastMedia || state.mediaReceivedAtMs !== lastMediaReceivedAt) {
+      lastMedia = state.media;
+      lastMediaReceivedAt = state.mediaReceivedAtMs ?? null;
+      pendingPlaying = null;
+    }
     const model = mediaCard(state.media, state.connection);
+    const playing = pendingPlaying ?? model.playing;
     cards.media.caption.textContent = model.caption;
     cards.media.previous.disabled = !model.controls.previous;
     cards.media.next.disabled = !model.controls.next;
     cards.media.play.disabled = !model.controls.play;
-    const playLabel = model.playing ? MEDIA_COPY.pause : MEDIA_COPY.play;
+    const playLabel = playing ? MEDIA_COPY.pause : MEDIA_COPY.play;
     cards.media.play.setAttribute('aria-label', playLabel);
     cards.media.play.setAttribute('title', playLabel);
-    cards.media.play.replaceChildren(iconElement(model.playing ? 'pause' : 'play'));
+    cards.media.play.replaceChildren(iconElement(playing ? 'pause' : 'play'));
   }
 
   function paintHeader(state) {

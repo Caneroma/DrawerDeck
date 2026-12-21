@@ -130,14 +130,30 @@ test('monitor card is dashes before the first snapshot', () => {
 
 test('monitor card reads CPU load and the GPU temperature with a bar and fan', () => {
   const snapshot = sampleSystem(1000);
-  snapshot.sensors.push({ id: 'gpu-fan', label: 'GPU Fan', group: 'GPU', kind: 'SENSOR_KIND_FAN_RPM', value: 900 });
   const card = monitorCard(snapshot);
   assert.equal(card.cpu.text, '23%');
   assert.ok(Math.abs(card.cpu.fill - 0.234) < 1e-9);
   assert.equal(card.gpu.text, '54.0 °C');
   assert.ok(Math.abs(card.gpu.fill - 0.54) < 1e-9);
   assert.equal(card.gpu.level, 'normal');
-  assert.deepEqual(card.fan, { text: '900 RPM', valueRpm: 900 });
+  assert.deepEqual(card.fan, { text: '1180 RPM', valueRpm: 1180 });
+});
+
+test('monitor card uses the first finite fan sensor from any section', () => {
+  const generic = sampleSystem(1000);
+  generic.sensors = [
+    { id: 'gpu-temp', label: 'GPU Core', group: 'GPU', kind: 'SENSOR_KIND_TEMPERATURE_C', value: 54 },
+    { id: 'fan-1', label: 'Fan #1', group: 'Nuvoton', kind: 'SENSOR_KIND_FAN_RPM', value: 760 },
+    { id: 'gpu-fan', label: 'GPU Fan', group: 'GPU', kind: 'SENSOR_KIND_FAN_RPM', value: 900 },
+  ];
+  assert.deepEqual(monitorCard(generic).fan, { text: '760 RPM', valueRpm: 760 });
+
+  const skipped = sampleSystem(1000);
+  skipped.sensors = [
+    { id: 'fan-bad', label: 'Fan bad', group: 'Cooling', kind: 'SENSOR_KIND_FAN_RPM', value: null },
+    { id: 'fan-ok', label: 'Fan ok', group: 'Cooling', kind: 'SENSOR_KIND_FAN_RPM', value: 500 },
+  ];
+  assert.deepEqual(monitorCard(skipped).fan, { text: '500 RPM', valueRpm: 500 });
 });
 
 test('monitor card marks hot GPU readings and shows dashes when the sensor is missing', () => {
