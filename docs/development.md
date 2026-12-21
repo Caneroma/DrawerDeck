@@ -198,6 +198,13 @@ The owner approved these Dependabot bumps for this pass, one commit each (see `A
   and the update tests that reject a mismatched hash still pass without any check being changed. Until the
   `p256` 0.13 to 0.14 bump below, `sha2` 0.10.9 stays in the lock for `p256` 0.13.
 
+- `p256` 0.13.2 to 0.14.0 (`crates/host`, pairing signatures and the update trust anchor). Production code
+  (`pairing.rs`, `update/verify.rs`) compiles unchanged, and the verification policy is the same: raw and DER
+  signatures are accepted, high-S signatures are not rejected (`NORMALIZE_S` is false in both versions), and
+  every negative test still passes. p256 0.14 deprecates `SigningKey::random` and takes a rand_core 0.10 RNG,
+  so the three test helpers draw 32 OS random bytes and keep the first valid scalar. Only test code changed.
+  The lock drops `sha2` 0.10.9 and `digest` 0.10 (both were only used by p256 0.13).
+
 ### Dependencies added in the polish pass
 
 Dependencies are frozen. The polish pass added the following, each with a reason:

@@ -14,8 +14,20 @@ use std::time::{Duration, SystemTime};
 use url::Url;
 use uuid::Uuid;
 
+fn random_signing_key() -> SigningKey {
+    // p256 0.14 takes a rand_core 0.10 RNG, and the tests use rand 0.8 OsRng, so draw
+    // 32 random bytes until they form a valid scalar (almost always the first try).
+    loop {
+        let mut bytes = [0u8; 32];
+        rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut bytes);
+        if let Ok(key) = SigningKey::from_slice(&bytes) {
+            return key;
+        }
+    }
+}
+
 fn device_key() -> (SigningKey, Vec<u8>) {
-    let key = SigningKey::random(&mut rand::rngs::OsRng);
+    let key = random_signing_key();
     let spki = key
         .verifying_key()
         .to_public_key_der()
