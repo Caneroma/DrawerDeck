@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use eframe::egui::{self, Align, Align2, Key, Layout, RichText, Sense, Stroke, vec2};
 
-use crate::device_model::{self, DeviceRow, SeenStatus};
+use crate::device_model::{self, DeviceRow, POWER_CONTROLS_LABEL, SeenStatus};
 use crate::helpers::PairedDevice;
 use crate::theme::{self, danger, line, muted, sans_medium, sans_semibold, success, warning, well};
 use crate::widgets::{
@@ -63,6 +63,11 @@ pub enum DeviceAction {
     RemoveDuplicates,
     CancelAll,
     RemoveAll,
+    /// Turn the power controls grant on or off for one device.
+    SetPowerControls {
+        device_id: String,
+        enabled: bool,
+    },
 }
 
 impl RemovalState {
@@ -378,9 +383,22 @@ fn device_row(
                 status_line(ui, &row.status);
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
                 if pill_button(ui, "Remove", Tone::Quiet, vec2(width, height)).clicked() {
                     action = DeviceAction::Ask(device.id.clone());
                 }
+                let mut enabled = row.power_controls;
+                if crate::switch::switch(ui, POWER_CONTROLS_LABEL, &mut enabled) {
+                    action = DeviceAction::SetPowerControls {
+                        device_id: device.id.clone(),
+                        enabled,
+                    };
+                }
+                ui.label(
+                    RichText::new(POWER_CONTROLS_LABEL)
+                        .size(13.0)
+                        .color(theme::body()),
+                );
             });
         }
     });

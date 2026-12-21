@@ -578,6 +578,14 @@ impl Harness {
             .expect("remove paired device")
     }
 
+    /// Grant or revoke power controls the way the desktop window does. Returns
+    /// whether a device with that id existed.
+    pub fn set_power_control(&self, device_id: &str, enabled: bool) -> bool {
+        self.admin
+            .set_power_control(device_id, enabled)
+            .expect("set power control")
+    }
+
     /// Remove every paired device the way the desktop window does. Returns how
     /// many devices were removed.
     pub fn remove_all_devices(&self) -> usize {

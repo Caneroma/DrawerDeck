@@ -387,6 +387,21 @@ impl DeckApp {
         }
     }
 
+    /// Turns power controls on or off for one paired phone. Revoking closes
+    /// its live connection; a grant applies on its next connect.
+    fn set_power_controls(&mut self, device_id: &str, enabled: bool) {
+        let result = match &self.host {
+            Some(host) => host.set_power_control(device_id, enabled),
+            None => Err("Open Deck is not running.".to_string()),
+        };
+        match result {
+            Ok(_) => self.refresh_devices(false),
+            Err(error) => {
+                self.removal.error = Some(format!("Couldn't change power controls: {error}"));
+            }
+        }
+    }
+
     fn refresh_devices(&mut self, announce_new: bool) {
         let data_dir = match &self.screen {
             Screen::Running(info) => PathBuf::from(&info.data_dir),
@@ -515,6 +530,9 @@ impl DeckApp {
             DeviceAction::CancelAll => self.removal.cancel_all(),
             DeviceAction::RemoveAll => self.remove_all_devices(),
             DeviceAction::RemoveDuplicates => self.remove_duplicates(),
+            DeviceAction::SetPowerControls { device_id, enabled } => {
+                self.set_power_controls(&device_id, enabled)
+            }
         }
     }
 

@@ -5,7 +5,8 @@ use std::sync::{Arc, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use deck_protocol::{
-    AuthResult, ClientAuth, Envelope, PairDecision, PairPending, PairRequest, ServerHello, envelope,
+    AuthResult, ClientAuth, Envelope, PairDecision, PairPending, PairRequest, Scope, ServerHello,
+    envelope,
 };
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
@@ -95,6 +96,24 @@ impl DeviceAdmin {
             let _ = self.revoked.send(device_id);
         }
         Ok(count)
+    }
+
+    /// Turn power controls on or off for one paired device. A grant applies on
+    /// the device's next connect; a revoke is announced on the revocation
+    /// channel so its live connection closes at once. Returns `Ok(false)` when
+    /// no device has that id.
+    pub fn set_power_control(&self, device_id: &str, enabled: bool) -> Result<bool, HostError> {
+        let mut devices = lock_devices(&self.devices);
+        let had_power = devices
+            .get(device_id)
+            .is_some_and(|record| record.scope_numbers.contains(&(Scope::SystemPower as i32)));
+        let found = devices.set_scope(device_id, Scope::SystemPower, enabled)?;
+        drop(devices);
+        if found && !enabled && had_power {
+            // With no connection open there is no receiver, which is fine.
+            let _ = self.revoked.send(device_id.to_string());
+        }
+        Ok(found)
     }
 
     /// Groups of two or more paired devices that share a name. Each group lists

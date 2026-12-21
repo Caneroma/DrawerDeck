@@ -4,10 +4,14 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use deck_protocol::Scope;
+
 use crate::helpers::PairedDevice;
 
 /// A phone seen within this many milliseconds is shown as online.
 pub const ONLINE_WINDOW_MS: u64 = 2 * 60 * 1000;
+/// Plain label for the per-device power grant switch.
+pub const POWER_CONTROLS_LABEL: &str = "Power controls";
 
 const MINUTE_MS: u64 = 60 * 1000;
 const HOUR_MS: u64 = 60 * MINUTE_MS;
@@ -30,6 +34,8 @@ pub struct DeviceRow {
     pub initial: char,
     pub name: String,
     pub status: SeenStatus,
+    /// Whether the stored grant includes `SYSTEM_POWER`; off by default.
+    pub power_controls: bool,
 }
 
 /// Milliseconds since the Unix epoch, now.
@@ -100,12 +106,19 @@ pub fn initial_of(name: &str) -> char {
         .unwrap_or('?')
 }
 
+/// Whether the device's stored grants include the power scope. Off by default
+/// because pairing never requests it.
+pub fn power_controls_on(device: &PairedDevice) -> bool {
+    device.scope_numbers.contains(&(Scope::SystemPower as i32))
+}
+
 /// The row model for one paired phone.
 pub fn device_row(device: &PairedDevice, now_ms: u64) -> DeviceRow {
     DeviceRow {
         initial: initial_of(&device.name),
         name: device.name.clone(),
         status: seen_status(now_ms, device.last_seen_ms),
+        power_controls: power_controls_on(device),
     }
 }
 
@@ -170,11 +183,21 @@ mod tests {
     const NOW: u64 = 1_800_000_000_000;
 
     fn device(id: &str, name: &str, last_seen_ms: Option<u64>) -> PairedDevice {
+        device_with_scopes(id, name, last_seen_ms, vec![1, 2, 3, 4, 5])
+    }
+
+    fn device_with_scopes(
+        id: &str,
+        name: &str,
+        last_seen_ms: Option<u64>,
+        scope_numbers: Vec<i32>,
+    ) -> PairedDevice {
         PairedDevice {
             id: id.to_string(),
             name: name.to_string(),
             paired_at_ms: 1,
             last_seen_ms,
+            scope_numbers,
         }
     }
 
@@ -281,6 +304,28 @@ mod tests {
         let distinct = vec![device("a", "Pixel 9", None), device("b", "Tab", None)];
         assert_eq!(duplicate_sentence(&distinct), None);
         assert_eq!(duplicate_sentence(&[]), None);
+    }
+
+    #[test]
+    fn power_controls_are_off_by_default_and_follow_scope_six() {
+        let plain = device("a", "Pixel 9", Some(NOW));
+        assert!(!power_controls_on(&plain));
+        assert!(!device_row(&plain, NOW).power_controls);
+
+        let granted = device_with_scopes("b", "Pixel 9", Some(NOW), vec![1, 2, 3, 4, 5, 6]);
+        assert!(power_controls_on(&granted));
+        assert!(device_row(&granted, NOW).power_controls);
+
+        let without_six = device_with_scopes("c", "Tablet", Some(NOW), vec![2, 3, 4, 5]);
+        assert!(!power_controls_on(&without_six));
+        assert!(!device_row(&without_six, NOW).power_controls);
+    }
+
+    #[test]
+    fn power_controls_label_is_plain() {
+        assert_eq!(POWER_CONTROLS_LABEL, "Power controls");
+        assert!(!POWER_CONTROLS_LABEL.contains('!'));
+        assert!(!POWER_CONTROLS_LABEL.contains('\u{2014}'));
     }
 
     #[test]

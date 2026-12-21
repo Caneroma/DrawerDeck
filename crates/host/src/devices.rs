@@ -277,6 +277,45 @@ impl DeviceStore {
         })
     }
 
+    /// Turn one stored scope on or off for a paired device, persisting the
+    /// updated store atomically. Uses the stored-scope validation, so the
+    /// later-granted `SYSTEM_POWER` scope is allowed. Returns `false` when no
+    /// device has that id, in which case nothing is written.
+    pub fn set_scope(
+        &mut self,
+        device_id: &str,
+        scope: Scope,
+        enabled: bool,
+    ) -> Result<bool, HostError> {
+        let Some(index) = self
+            .records
+            .iter()
+            .position(|record| record.device_id == device_id)
+        else {
+            return Ok(false);
+        };
+        let number = scope as i32;
+        let mut scope_numbers = self.records[index].scope_numbers.clone();
+        if enabled {
+            if !scope_numbers.contains(&number) {
+                scope_numbers.push(number);
+            }
+        } else {
+            scope_numbers.retain(|&stored| stored != number);
+        }
+        if scope_numbers == self.records[index].scope_numbers {
+            return Ok(true);
+        }
+        let validated = validate_scope_numbers(&scope_numbers)
+            .map_err(|error| HostError::Invalid(error.to_string()))?;
+        let scope_numbers: Vec<i32> = validated.into_iter().map(|scope| scope as i32).collect();
+        let mut updated = self.records.clone();
+        updated[index].scope_numbers = scope_numbers;
+        self.persist(&updated)?;
+        self.records = updated;
+        Ok(true)
+    }
+
     /// Remove a paired device, persisting the updated store atomically. Returns
     /// `false` when no device has that id, in which case nothing is written.
     pub fn remove(&mut self, device_id: &str) -> Result<bool, HostError> {
@@ -738,6 +777,155 @@ mod tests {
         assert!(store.remove_older_duplicates().expect("prune").is_empty());
         let after = std::fs::read_to_string(dir.path().join("devices.json")).expect("read");
         assert_eq!(before, after);
+    }
+
+    #[test]
+    fn set_scope_grants_power_and_persists_without_touching_other_scopes() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut store = DeviceStore::load(dir.path()).expect("load empty");
+        let record = store
+            .add(
+                "Pixel 9".into(),
+                vec![1],
+                &[
+                    Scope::UsageRead,
+                    Scope::SystemRead,
+                    Scope::MacrosRead,
+                    Scope::MacrosRun,
+                    Scope::InputControl,
+                ],
+            )
+            .expect("add");
+
+        assert!(
+            store
+                .set_scope(&record.device_id, Scope::SystemPower, true)
+                .expect("grant")
+        );
+        let granted = store.get(&record.device_id).expect("record");
+        assert_eq!(
+            granted.scope_numbers,
+            vec![1, 2, 3, 4, 5, Scope::SystemPower as i32]
+        );
+
+        let reloaded = DeviceStore::load(dir.path()).expect("reload");
+        assert_eq!(
+            reloaded
+                .get(&record.device_id)
+                .map(|stored| stored.scope_numbers.clone()),
+            Some(vec![1, 2, 3, 4, 5, Scope::SystemPower as i32])
+        );
+    }
+
+    #[test]
+    fn set_scope_revokes_power_and_persists() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut store = DeviceStore::load(dir.path()).expect("load empty");
+        let record = store
+            .add(
+                "Pixel 9".into(),
+                vec![1],
+                &[Scope::UsageRead, Scope::SystemPower],
+            )
+            .expect("add");
+
+        assert!(
+            store
+                .set_scope(&record.device_id, Scope::SystemPower, false)
+                .expect("revoke")
+        );
+        assert_eq!(
+            store
+                .get(&record.device_id)
+                .map(|stored| stored.scope_numbers.clone()),
+            Some(vec![Scope::UsageRead as i32])
+        );
+        let reloaded = DeviceStore::load(dir.path()).expect("reload");
+        assert_eq!(
+            reloaded
+                .get(&record.device_id)
+                .map(|stored| stored.scope_numbers.clone()),
+            Some(vec![Scope::UsageRead as i32])
+        );
+    }
+
+    #[test]
+    fn set_scope_never_stores_duplicates_on_repeated_changes() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut store = DeviceStore::load(dir.path()).expect("load empty");
+        let record = store
+            .add("Pixel 9".into(), vec![1], &[Scope::UsageRead])
+            .expect("add");
+
+        assert!(
+            store
+                .set_scope(&record.device_id, Scope::SystemPower, true)
+                .expect("first grant")
+        );
+        assert!(
+            store
+                .set_scope(&record.device_id, Scope::SystemPower, true)
+                .expect("second grant")
+        );
+        let scopes = store
+            .get(&record.device_id)
+            .expect("record")
+            .scope_numbers
+            .clone();
+        assert_eq!(
+            scopes
+                .iter()
+                .filter(|&&scope| scope == Scope::SystemPower as i32)
+                .count(),
+            1
+        );
+
+        assert!(
+            store
+                .set_scope(&record.device_id, Scope::SystemPower, false)
+                .expect("first revoke")
+        );
+        assert!(
+            store
+                .set_scope(&record.device_id, Scope::SystemPower, false)
+                .expect("second revoke")
+        );
+        assert_eq!(
+            store
+                .get(&record.device_id)
+                .map(|stored| stored.scope_numbers.clone()),
+            Some(vec![Scope::UsageRead as i32])
+        );
+    }
+
+    #[test]
+    fn set_scope_of_absent_device_returns_false_and_writes_nothing() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut store = DeviceStore::load(dir.path()).expect("load empty");
+        assert!(
+            !store
+                .set_scope("missing", Scope::SystemPower, true)
+                .expect("grant absent")
+        );
+        assert!(!dir.path().join("devices.json").exists());
+
+        let record = store
+            .add("Pixel 9".into(), vec![1], &[Scope::UsageRead])
+            .expect("add");
+        let before = std::fs::read_to_string(dir.path().join("devices.json")).expect("read");
+        assert!(
+            !store
+                .set_scope("missing", Scope::SystemPower, true)
+                .expect("grant absent")
+        );
+        let after = std::fs::read_to_string(dir.path().join("devices.json")).expect("read");
+        assert_eq!(before, after);
+        assert_eq!(
+            store
+                .get(&record.device_id)
+                .map(|stored| stored.scope_numbers.clone()),
+            Some(vec![Scope::UsageRead as i32])
+        );
     }
 
     #[test]

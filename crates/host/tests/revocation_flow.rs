@@ -3,9 +3,10 @@ mod common;
 use std::time::Duration;
 
 use common::{
-    DeviceCreds, HostOptions, all_scopes, authenticate_client, pair_and_authenticate, start_harness,
+    DeviceCreds, HostOptions, PrePairedDevice, all_scopes, authenticate_client,
+    pair_and_authenticate, start_harness,
 };
-use deck_protocol::{PingRequest, request};
+use deck_protocol::{PingRequest, Scope, request};
 
 #[tokio::test]
 async fn removed_device_is_disconnected_and_cannot_authenticate_again() {
@@ -87,6 +88,72 @@ async fn remove_all_closes_every_live_connection_and_blocks_reauthentication() {
     }
 
     assert_eq!(harness.remove_all_devices(), 0, "nothing left to remove");
+}
+
+#[tokio::test]
+async fn revoking_power_control_closes_the_live_connection_and_reapplies_on_next_connect() {
+    let creds = DeviceCreds::generate();
+    let mut scopes = all_scopes();
+    scopes.push(Scope::SystemPower);
+    let harness = start_harness(HostOptions {
+        pre_paired: Some(PrePairedDevice {
+            name: "Pixel Phone".to_string(),
+            public_key_der: creds.public_key_der.clone(),
+            scopes,
+        }),
+        ..HostOptions::default()
+    })
+    .await;
+    let device_id = harness
+        .pre_paired
+        .as_ref()
+        .expect("paired")
+        .device_id
+        .clone();
+
+    let mut client = harness.connect().await;
+    let auth = authenticate_client(&mut client, &creds, &device_id).await;
+    assert!(auth.ok, "device authenticates");
+    assert!(
+        auth.granted_scopes.contains(&(Scope::SystemPower as i32)),
+        "power scope is granted while the toggle is on"
+    );
+    let ping = client
+        .send_request(
+            1,
+            request::Body::Ping(PingRequest {
+                client_time_ms: 1234,
+            }),
+        )
+        .await;
+    assert!(ping.ok, "live connection answers before the revoke");
+
+    assert!(!harness.set_power_control("missing", false));
+    assert!(harness.set_power_control(&device_id, false));
+    client.expect_closed_within(Duration::from_secs(1)).await;
+    assert!(
+        !harness.devices()[0]
+            .scope_numbers
+            .contains(&(Scope::SystemPower as i32)),
+        "revocation persists to the device store"
+    );
+
+    let mut next = harness.connect().await;
+    let auth = authenticate_client(&mut next, &creds, &device_id).await;
+    assert!(auth.ok, "device still pairs after the revoke");
+    assert!(
+        !auth.granted_scopes.contains(&(Scope::SystemPower as i32)),
+        "the next connect no longer receives the power scope"
+    );
+
+    assert!(harness.set_power_control(&device_id, true));
+    let mut granted = harness.connect().await;
+    let auth = authenticate_client(&mut granted, &creds, &device_id).await;
+    assert!(auth.ok, "device authenticates after the grant");
+    assert!(
+        auth.granted_scopes.contains(&(Scope::SystemPower as i32)),
+        "a grant applies on the next connect"
+    );
 }
 
 #[tokio::test]

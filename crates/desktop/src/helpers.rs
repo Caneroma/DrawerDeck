@@ -267,6 +267,8 @@ pub struct PairedDevice {
     pub paired_at_ms: u64,
     /// `None` until the phone has connected since sightings were recorded.
     pub last_seen_ms: Option<u64>,
+    /// Stored scope grant numbers, including the PC-granted power scope.
+    pub scope_numbers: Vec<i32>,
 }
 
 /// Read paired device names from `devices.json` under `data_dir`.
@@ -280,6 +282,7 @@ pub fn load_paired_devices(data_dir: &Path) -> Result<Vec<PairedDevice>, String>
             name: sanitize_display(&record.name, 80),
             paired_at_ms: record.paired_at_ms,
             last_seen_ms: record.last_seen_ms,
+            scope_numbers: record.scope_numbers,
         })
         .collect())
 }
@@ -663,5 +666,18 @@ mod tests {
         assert_eq!(devices[0].name, "Pixel 9");
         assert_eq!(devices[0].paired_at_ms, 1_700_000_000_000);
         assert_eq!(devices[0].last_seen_ms, None);
+        assert_eq!(devices[0].scope_numbers, vec![1]);
+    }
+
+    #[test]
+    fn paired_device_loading_reads_the_stored_scope_numbers() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        std::fs::write(
+            dir.path().join("devices.json"),
+            r#"[{"device_id":"d1","name":"Pixel 9","public_key_der":"AA==","scope_numbers":[1,2,3,4,5,6],"paired_at_ms":1700000000000}]"#,
+        )
+        .expect("write");
+        let devices = load_paired_devices(dir.path()).expect("valid file loads");
+        assert_eq!(devices[0].scope_numbers, vec![1, 2, 3, 4, 5, 6]);
     }
 }

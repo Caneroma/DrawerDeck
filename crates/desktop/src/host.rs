@@ -215,6 +215,20 @@ impl HostRuntime {
             .map_err(|error| format!("could not update devices.json: {error}"))
     }
 
+    /// Turn power controls on or off for one paired phone. Turning them off
+    /// closes its live connection at once; turning them on applies on the
+    /// phone's next connect. Returns whether a device with that id existed.
+    pub fn set_power_control(&self, device_id: &str, enabled: bool) -> Result<bool, String> {
+        let admin = self
+            .slots
+            .admin
+            .get()
+            .ok_or_else(|| "Open Deck is not running.".to_string())?;
+        admin
+            .set_power_control(device_id, enabled)
+            .map_err(|error| format!("could not update devices.json: {error}"))
+    }
+
     /// Remove the older copies of phones listed more than once. Returns how many
     /// were removed.
     pub fn remove_older_duplicates(&self) -> Result<usize, String> {
@@ -717,6 +731,57 @@ mod tests {
         assert_eq!(runtime.revoke_device(&record.device_id), Ok(false));
         let saved = DeviceStore::load(dir.path()).expect("reload store");
         assert!(saved.list().is_empty(), "removal is persisted");
+        runtime.stop();
+    }
+
+    #[test]
+    fn set_power_control_grants_and_revokes_the_scope_on_the_running_host() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut store = DeviceStore::load(dir.path()).expect("load store");
+        let record = store
+            .add("Pixel 9".into(), vec![1, 2, 3], &[Scope::UsageRead])
+            .expect("add device");
+        let launch = LaunchConfig {
+            data_dir: dir.path().to_path_buf(),
+            dev: true,
+            bind: Some("127.0.0.1:0".to_string()),
+            minimized: false,
+        };
+
+        let (events_tx, events_rx) = std::sync::mpsc::channel();
+        let (approvals_tx, _approvals_rx) = std::sync::mpsc::channel();
+        let runtime = HostRuntime::spawn(launch, events_tx, approvals_tx).expect("spawn");
+        match events_rx
+            .recv_timeout(Duration::from_secs(30))
+            .expect("ready event within timeout")
+        {
+            HostEvent::Ready(_) => {}
+            other => panic!("expected Ready, got {other:?}"),
+        }
+
+        assert_eq!(runtime.set_power_control("missing", true), Ok(false));
+        assert_eq!(runtime.set_power_control(&record.device_id, true), Ok(true));
+        let saved = DeviceStore::load(dir.path()).expect("reload store");
+        assert!(
+            saved
+                .get(&record.device_id)
+                .expect("device")
+                .scope_numbers
+                .contains(&(Scope::SystemPower as i32))
+        );
+
+        assert_eq!(
+            runtime.set_power_control(&record.device_id, false),
+            Ok(true)
+        );
+        let saved = DeviceStore::load(dir.path()).expect("reload store");
+        assert!(
+            !saved
+                .get(&record.device_id)
+                .expect("device")
+                .scope_numbers
+                .contains(&(Scope::SystemPower as i32))
+        );
         runtime.stop();
     }
 
