@@ -8,7 +8,7 @@
   [![CI status: build and checks on main](https://github.com/Caneroma/deck/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Caneroma/deck/actions/workflows/ci.yml)
   [![Latest release on GitHub](https://img.shields.io/github/v/release/Caneroma/deck?include_prereleases&label=release)](https://github.com/Caneroma/deck/releases)
   [![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](#licence)
-  [![Status: first release 0.1.0](https://img.shields.io/badge/status-first%20release%200.1.0-DAFA9C)](#status)
+  [![Status: first release 0.1.0](https://img.shields.io/badge/status-first%20release%200.1.0-4d7c0f)](#status)
 </p>
 
 <p align="center">
