@@ -30,7 +30,7 @@ test('every listed size fits one screen with no scrolling, with every option com
   }
 });
 
-test('the Android sizes also fit when the whole viewport is the page (no nav), as the Android test runs them', () => {
+test('the small-screen sizes also fit when the whole viewport is the page (no nav), as the test runs them', () => {
   for (const { size, landscape } of ALL) {
     for (const secondary of [false, true]) {
       for (const multiple of [false, true]) {
@@ -52,7 +52,7 @@ test('the transport row never overflows its column in landscape', () => {
   }
 });
 
-test('the full-screen phone sizes from the Android test keep their numbers', () => {
+test('the full-screen phone sizes keep their numbers', () => {
   // 320 x 568 with several players: the artwork takes what the stack leaves.
   const small = planFor([320, 568], false, { multiple: true });
   assert.ok(Math.abs(small.artworkPx - 210) < 0.5, `artwork ${small.artworkPx}`);

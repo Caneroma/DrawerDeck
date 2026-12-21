@@ -5,7 +5,7 @@ Reads scripts/data/Palettes.kt (checked-in copy of the palette table) and writes
   web/public/js/ui/palettes.js  (data for the theme picker and the contrast test)
   web/public/css/themes.css     (custom properties per theme, [data-theme=<id>])
 
-Derived colours are computed here with the same rules as the Kotlin code:
+Derived colours are computed here with the same rules as the palette table in scripts/data/Palettes.kt:
 accentLabel (moves toward the text colour until it reaches 4.5:1 on every fill)
 and the alpha overlays (hairline, strong hairline, outline, scrims).
 

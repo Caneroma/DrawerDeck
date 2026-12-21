@@ -45,7 +45,7 @@ sample_interval_ms = 1000
 
 [web]
 # Serve the browser app at https://<this PC>:47653/ and accept browser pairing.
-# Turn off to refuse browsers; phone apps are not affected.
+# Turn off to refuse browsers; phone and tablet browsers are not affected.
 enabled = true
 
 [update]

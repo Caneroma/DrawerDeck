@@ -26,7 +26,7 @@ test('a source with no title is nothing playing, and no source is listed for it'
   assert.equal(playerRowFor(idle).kind, 'none');
 });
 
-test('a title with no players is nothing playing, as the Android page shows it', () => {
+test('a title with no players is nothing playing, as the page shows it', () => {
   assert.deepEqual(mediaScreenFor({ ...TRACK, players: [] }), { kind: 'nothing' });
 });
 

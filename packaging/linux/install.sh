@@ -95,4 +95,4 @@ case ":$PATH:" in
     *) echo "Note: $BIN_DIR is not on your PATH. Start Open Deck from the application menu." ;;
 esac
 echo "One more step for mouse and keyboard control: in Open Deck, use the button"
-echo "that sets up input access. Pairing and the phone app work without it."
+echo "that sets up input access. Pairing and the phone or tablet browser work without it."

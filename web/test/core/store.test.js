@@ -495,7 +495,7 @@ test("a network drop keeps the identity and the layout", async () => {
   assert.equal(h.store.getState().deviceId, "dev-1");
 });
 
-test("the device name keeps one random suffix per browser for Android without a model", async () => {
+test("the device name keeps one random suffix per browser for an Android browser that hides its model", async () => {
   const storage = memoryStorage();
   const ua = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/120 Mobile";
   const first = stableDeviceSuffix(storage, () => "3fa9");

@@ -15,7 +15,7 @@ test('every macro sentence is plain: no exclamation marks, no dashes, no jargon'
   assert.doesNotMatch(confirmBody('Turns the PC off'), BANNED);
 });
 
-test('the empty state uses the sentence the Android app shows', () => {
+test('the empty state uses the expected sentence', () => {
   assert.equal(MACROS_COPY.empty.title, 'No macros on this PC yet');
   assert.equal(MACROS_COPY.empty.body, 'Make buttons in Open Deck on your PC and they show up here.');
 });
