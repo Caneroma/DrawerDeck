@@ -34,14 +34,15 @@ serves a **browser version** that works in any modern browser on the same networ
   server turned on.
 - **Macros.** Four kinds: a program, a web link, a key combination and a script. A phone sees only a macro's
   name, icon and colour. Commands and script text stay on the PC. A web link macro shows its site's icon on
-  the PC, the phone and the browser; the PC converts the icon to PNG on the PC when you save the macro or
+  the PC, the phone and the browser; the PC converts the icon to PNG when you save the macro or
   change its address.
 - **Media.** Shows the title, artist, artwork and position of what the PC is playing, with play, pause, next,
   previous, seek, shuffle, repeat, volume and mute.
 - **Touchpad and keyboard.** Pointer movement, clicks, two-finger scrolling, drag lock, text entry, special
   keys, shortcuts and media keys.
-- **One scan to pair.** Scan the QR code with the phone camera: with the app installed it opens and pairs,
-  without the app the browser opens and pairs. Each pairing still needs your approval on the PC.
+- **One scan to pair.** Scan the QR code with the phone camera: the camera opens the browser pairing page.
+  On Android with the app installed, the page tries the app once and the app opens and pairs; otherwise the
+  browser pairs. On iPhone the browser pairs directly. Each pairing still needs your approval on the PC.
 - **Grouped remote home.** The phone app and the browser client open on four cards for Monitor, Buttons, Media
   and Input, with live readings, macro keys, media controls and shortcuts, plus a Settings row. The pages open
   from the cards with a back button, and the PC's page choices and order still apply.
@@ -77,8 +78,9 @@ browser screenshots use simulated data and example names, not a real PC.
 3. **Install the phone app.** Download the Android APK from the same release and open it on the phone. Android
    asks you to allow installs from the app you opened it with. Allow that once, then install.
 4. **Pair.** Open Open Deck on the PC and keep the window open. It shows a QR code. Scan the code with the
-   phone's camera app: if the phone app is installed it opens and pairs, otherwise the browser opens and
-   pairs. Then click **Approve** on the request in the PC window. Nothing is paired until you approve it.
+   phone's camera app: the camera opens the browser pairing page. On Android with the phone app installed,
+   the page tries the app once and the app opens and pairs; otherwise the browser pairs. Then click
+   **Approve** on the request in the PC window. Nothing is paired until you approve it.
 5. **Use it.** Make sure the phone and the PC are on the same Wi-Fi. The Usage page should fill in within a few
    seconds.
 
@@ -211,7 +213,7 @@ More help is in [docs/setup.md](docs/setup.md#7-troubleshooting).
 What has been run, and where the record is:
 
 - The full local check on 2026-12-21: Rust format, lint and workspace tests (957 tests, including the
-  site icon conversion, one-scan pairing and grouped home logic), the Windows cross-target checks, the
+  site icon conversion, one-scan pairing links and the page layout), the Windows cross-target checks, the
   web client's Node tests (435 tests) and the Android unit tests (592 tests in 59 classes; Gradle reused
   the build from the Android grouped-home commits) with the debug APK (36,806,364 bytes, SHA-256
   `3d75669b884caf414965afa2b43654479e3d9c81dc4d5e0496c9839b8739f2dd`).

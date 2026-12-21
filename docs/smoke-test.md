@@ -27,8 +27,8 @@ identifier names (`DeckHost.exe`, `DeckHost-x86_64.AppImage`, `deck-host`, `deck
 - [ ] First real-mode run creates `%LOCALAPPDATA%\deck\config.toml`, `macros.toml`,
       `identity\host.json`, and prints the pairing panel: host id/name, `Mode` =
       `Live: real providers and PC sensors`, `SHA-256 fingerprint`, addresses, data
-      dir/config/macros paths, `PAIR A PHONE` steps, reprint timing, terminal QR, and
-      `Pairing link: deck://pair?...`.
+      dir/config/macros paths, `PAIR A PHONE` steps, reprint timing, terminal QR,
+      `Pairing link: https://...` and `App link: deck://pair?...`.
 - [ ] Second run reuses the same `host_id`/fingerprint and does not overwrite config/macros.
 - [ ] `--dev --data-dir .deck-dev --bind 127.0.0.1:47653` runs with `Mode` =
       `Development: simulated usage, sensors, and input`, creates the two dev sample
@@ -142,17 +142,18 @@ identifier names (`DeckHost.exe`, `DeckHost-x86_64.AppImage`, `deck-host`, `deck
 - [ ] Scanning the terminal QR pairs successfully; an unrelated QR shows an invalid-code
       error and does not send a request.
 - [ ] Pasting the raw `deck://pair?...` link works; malformed/unknown-version/missing-field/
-      bad-address/bad-pin links are rejected. Pasting the `https://<address>/#pair=...&fp=...&host=...&name=...&addr=...`
+      bad-address/bad-pin links are rejected. Pasting the `https://<PC address>:<port>/#pair=...&fp=...&host=...&name=...&addr=...`
       browser link works the same way, and malformed links, a short fingerprint or a missing name are rejected.
 - [ ] **One-scan with the camera app, app installed:** scan the PC's QR code with the phone's own camera app.
-      The `deck://pair` link opens Open Deck on cold start and through `onNewIntent` when the app was already
-      running, and the pairing screen waits for approval on the PC. Nothing needs to be pasted or scanned inside
-      the app.
+      The camera app opens the `https://` browser page, and on Android that page tries `deck://pair` once; Open
+      Deck receives the link from that handoff on cold start and through `onNewIntent` when the app was already
+      running, the browser page stands down, and the pairing screen waits for approval on the PC. Nothing needs
+      to be pasted or scanned inside the app.
 - [ ] **One-scan with the camera app, no app installed:** uninstall the app, then scan the same QR code with the
-      phone's camera app. The `https://` link opens in the phone browser; on Android the page briefly tries
-      `deck://pair` once, shows the "Open the app" fallback link during the attempt, and then continues in the
-      browser when the app does not open. On iPhone the browser opens directly with no handoff attempt and the
-      pairing page shows the Add to Home Screen hint.
+      phone's camera app. The camera app opens the `https://` browser page in the phone browser; on Android the
+      page briefly tries `deck://pair` once, shows the "Open the app" fallback link during the attempt, and
+      then continues in the browser when the app does not open. On iPhone the browser pairs directly with no
+      handoff attempt and the pairing page shows the Add to Home Screen hint.
 - [ ] **Browser page stands down when the app takes over:** with the app installed, open the browser link from
       the PC window in Chrome on Android. The Chrome page becomes hidden as the app opens. Only one pairing
       request reaches the PC; the browser page never sends a second one with the same token. If Chrome stays
@@ -469,8 +470,9 @@ link, Retry, Remove, Remove all, Fix or the window close button with a mouse on 
 - [ ] **Copy pairing link** copies the `https://` link and **Copy app link** copies the `deck://pair?...`
       link, so either pastes into the phone app or browser. Both are shown when browsers are on.
 - [ ] With a small `pairing_ttl_secs` the QR and link rotate, and the previous link is rejected.
-- [ ] Scanning with the phone camera app pairs through the app if installed, or opens the browser if not
-      (see section 6). The four numbered steps on the card include the browser certificate warning sentence.
+- [ ] Scanning with the phone camera app opens the browser page; with the app installed on Android the app
+      opens from the page's handoff and pairs, and otherwise the browser pairs (see section 6). The four
+      numbered steps on the card include the browser certificate warning sentence.
 - [ ] Scanning or pasting on the phone shows a **Pairing request** card at the top of the window. It
       lists the device name, the address and the access in plain words. Approve admits the phone and
       the **Paired devices** card lists it. Deny makes the phone show "Denied on host".
@@ -754,9 +756,9 @@ It does not replace these steps on a real phone or PC browser. Status: **pending
 browser, the OS and the date next to each step.
 
 1. Turn browser access on in Settings on the PC window. Scan the QR code in the PC window with the
-   phone's camera app. On Android with the app installed, expect the app to open and handle the
-   pairing; otherwise expect the browser to open with the pairing page. On iPhone, expect the
-   browser to open directly with no app attempt.
+   phone's camera app. The camera opens the browser pairing page. On Android with the app installed,
+   expect the page to try the app once and the app to open and handle the pairing; otherwise expect
+   the browser page to continue and pair. On iPhone, expect the browser to pair with no app attempt.
 2. The first visit shows the browser certificate warning. Expect the pairing page to explain it once
    ("Your browser warned you because this PC issues its own certificate. That is normal here.") and
    not again after a reload. Open the details and continue to the page.
@@ -804,10 +806,12 @@ Unit tests and the headless Chromium check cover the logic; record what actually
 **Scan with the camera app, app installed and not installed**
 
 - [ ] With the Android app installed, scan the PC window's QR code with the phone's camera app.
-      Expect Open Deck to open (cold and while already running) and the pairing screen to wait for
-      approval on the PC.
+      Expect the camera to open the `https://` browser page, the page to try `deck://pair` once, and
+      Open Deck to open from that handoff (cold and while already running); the browser page stands
+      down and the pairing screen waits for approval on the PC.
 - [ ] Without the app installed, scan the same QR code with the phone's camera app. Expect the
-      browser to open the pairing page and pair the browser after approval.
+      camera to open the `https://` browser page, the page's one attempt to find no app, and the
+      browser to pair after approval.
 - [ ] On Android with the app installed, open the browser link from the PC window in Chrome. Expect
       Chrome to hide as the app opens, and only the app's pairing request to reach the PC. If Chrome
       stays visible, expect browser pairing to continue and an "Open the app" link during the brief

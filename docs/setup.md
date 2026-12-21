@@ -300,11 +300,13 @@ addresses only.
 
 ### Phone pairing from the window
 
-Open the phone's camera app and scan the QR code shown in the window. One scan pairs any phone: if the
-Open Deck app is installed, the app opens and pairs; if it is not, the phone's browser opens and pairs
-in the browser. Leave the app's first-run screen open if it asks, or scan from inside the app with
-**Scan QR on PC**. The PC window also has **Copy pairing link** (the `https://` link) and **Copy app
-link** (the `deck://pair?...` link); paste either one on the phone to pair that way. Both links carry
+Open the phone's camera app and scan the QR code shown in the window. The QR encodes the `https://`
+browser pairing link, so the camera opens the browser page first. On Android the page builds the
+`deck://pair` link and tries the app once: with the Open Deck app installed, the app opens from that
+handoff and pairs; without it, the browser page pairs. On iPhone and iPad the browser pairs directly.
+Leave the app's first-run screen open if it asks, or scan from inside the app with **Scan QR on PC**.
+The PC window also has **Copy pairing link** (the `https://` link) and **Copy app link** (the
+`deck://pair?...` link); paste either one on the phone to pair that way. Both links carry
 the same single-use token. When the phone's request reaches the PC, a **Pairing request** card appears at
 the top of the window. It lists the device name, the remote address, and the access the phone asked
 for, in plain words: Usage limits, PC metrics, Macros (view), Macros (run), and Mouse and keyboard.
@@ -863,7 +865,7 @@ On startup the host prints a pairing panel with:
   macros paths, and the certificate `SHA-256 fingerprint`;
 - a `PAIR A PHONE` block with the steps;
 - a terminal QR code for the browser pairing link
-  `https://<address>/#pair=<token>&fp=<fingerprint>&host=<id>&name=<name>&addr=<address>`, and two
+  `https://<PC address>:<port>/#pair=<token>&fp=<fingerprint>&host=<id>&name=<name>&addr=<address>`, and two
   single-line links: `Pairing link: https://...` (the browser link, also what the QR encodes) and
   `App link: deck://pair?...` (the app link);
 - the reprint cadence, a reminder that each code is single-use, and a note to approve only
@@ -901,11 +903,14 @@ timeout.
 
 1. Build and install the Android app (section 6), or leave it uninstalled to use the browser. Connect
    the phone to the **same LAN/Wi-Fi as the PC** (guest/AP isolation can block this).
-2. With the Open Deck app installed, open the phone's camera app and scan the QR code shown on the PC
-   window or terminal. The phone offers or opens Open Deck for the `deck://pair` link; tap through to
-   the app. If the app is not installed, the camera opens the `https://` link in the phone's browser
-   instead, and that page pairs the browser. The first time, the browser shows a certificate warning;
-   open the details and continue to the page. The web page shows the certificate note once per browser.
+2. Open the phone's camera app and scan the QR code shown on the PC window or terminal. The QR always
+   encodes the `https://` browser pairing link with the app fields in the link, so the camera app opens
+   that browser page first. On Android, the page builds the `deck://pair` link from those fields and
+   tries the app once: with the Open Deck app installed, the app opens from that handoff and pairs, and
+   the page stands down; without the app, the browser page pairs. On iPhone, iPad and desktop browsers
+   the page pairs in the browser without trying the app. The first time, the browser shows a certificate
+   warning; open the details and continue to the page. The web page shows the certificate note once per
+   browser.
 3. You can also pair from inside the app: tap **Scan QR on PC**, allow camera permission, and point
    the camera at the QR code. Or tap **Paste pairing link**, paste either link printed by the host or
    copied from the PC window, and tap **Pair**; the app reads both the `https://` browser link and the
@@ -927,10 +932,10 @@ can use it, with no app to install. Browser access is switched on by default. It
 in Settings on the PC window (the same setting as `web.enabled` in the config file). When it is off,
 browsers get a short "off" page and cannot pair.
 
-1. Start Open Deck on the PC and scan the QR code in the PC window with the phone's camera app. With
-   no app installed, the camera opens the browser link, which has the form
+1. Start Open Deck on the PC and scan the QR code in the PC window with the phone's camera app. The
+   camera opens the browser link, which has the form
    `https://<PC address>:<port>/#pair=<token>&fp=<fingerprint>&host=<id>&name=<name>&addr=<address>`.
-   You can also open the **Copy pairing link** button in the PC window and paste that link into the
+   You can also press the **Copy pairing link** button in the PC window and paste that link into the
    phone's browser. The token is single-use and expires, so use the link that is showing now.
 2. On Android, the page first tries the app once: if Open Deck is installed it opens and pairs there,
    and this browser page stands down with a note that the app is handling the pairing. If the app does
@@ -953,9 +958,9 @@ note appears once on the pairing page and in the PC window's pairing steps.
 **Full screen and the iPhone.** Browsers do not show a full screen mode on their own. On iPhone and
 iPad, open the Share menu and choose Add to Home Screen, then open Open Deck from the home screen.
 The pairing page shows this hint when full screen is not available, so it appears where iPhone owners
-land first. On browsers that support full screen, the button in the home header and the Settings
-sheet works where the browser allows it. Headless tests cover the button, the hint and the page flow,
-but a real phone browser has not been checked for this (see [smoke-test.md](smoke-test.md)).
+land first. On browsers that allow it, the full screen button in the home header hides the browser's
+address bar. Headless tests cover the button, the hint and the page flow, but a real phone browser has
+not been checked for this (see [smoke-test.md](smoke-test.md)).
 
 **Browser limits.**
 
@@ -1099,11 +1104,12 @@ layout is stored in the phone's `deck_pages` DataStore, under one key for each p
 - **The touchpad does not move the pointer in a phone browser:** use one finger on the pad and keep
   the finger on the pad while dragging. Two fingers scroll. The page uses the browser's own pointer
   and touch events. Record the browser, phone and what happened for [smoke-test.md](smoke-test.md).
-- **Scanning the QR code on the phone does nothing with the camera app:** the camera app opens
-  `deck://pair` links when the Open Deck app is installed, and opens the `https://` browser link when
-  it is not. If the camera app ignores `deck://`, open the link with a browser instead, or open Open
-  Deck and use **Scan QR on PC** or **Paste pairing link**. On iPhone, scan with the camera app to
-  open the browser, then choose Add to Home Screen from the Share menu if you want full screen.
+- **Scanning the QR code on the phone does nothing with the camera app:** the camera app opens the
+  `https://` browser link, and on Android that page tries the `deck://pair` app link once. If the
+  camera app does not open the link, open the link in a browser instead, or open Open Deck and use
+  **Scan QR on PC** or **Paste pairing link**. If the page opens but the app does not, the browser
+  page continues on its own. On iPhone, scan with the camera app to open the browser, then choose
+  Add to Home Screen from the Share menu if you want full screen.
 - **"Denied on host":** the operator answered anything other than `y`/`yes` (or stdin
   closed) in the CLI, or clicked **Deny** in the desktop window (closing the window while a
   request is pending also denies). Start pairing again with a fresh QR and approve.

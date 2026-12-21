@@ -46,7 +46,9 @@ The Windows checks are GNU cross-target type-checks, not an MSVC build and not a
 Gradle reported all 49 tasks `UP-TO-DATE`, including `:app:testDebugUnitTest` and `:app:assembleDebug`,
 so the APK is the one built for the grouped-home Android commits; the 592 test results were read from
 the JUnit XML reports and were not re-executed in this run. The APK size and SHA-256 are the values
-`scripts/check.sh` printed for the existing APK.
+`scripts/check.sh` printed for the existing APK. The Android class count went from 62 to 59 with the
+deleted shell test classes, and the total stayed at 592 after the 22 new `HomeModelTest` cases, read
+from the JUnit XML of the up-to-date Gradle outputs.
 
 ### Browser client (`scripts/verify-web.sh`, headless Chromium in Docker)
 
