@@ -393,6 +393,7 @@ class DeckController(
      * short plain message on refusal; a failure shows that message in a notice. Success is silent.
      */
     fun sendSystemPower(action: PowerAction) {
+        if (action == PowerAction.POWER_ACTION_UNSPECIFIED || action == PowerAction.UNRECOGNIZED) return
         synchronized(lock) {
             if (!isTransportReady()) {
                 _notices.tryEmit(Notice(NOT_CONNECTED_NOTICE, NoticeKind.ERROR))
@@ -634,7 +635,7 @@ class DeckController(
         }
         val refreshed = PairedHostNames.refreshed(incoming, announcedHostName)
         val alreadyCurrent = currentHost != null && currentHost == refreshed
-        if (refreshed !== host && !alreadyCurrent) {
+        if (!alreadyCurrent) {
             try {
                 store.save(refreshed)
             } catch (e: CancellationException) {
@@ -775,7 +776,9 @@ class DeckController(
                 _notices.tryEmit(Notice(rateLimitedNotice(seconds), NoticeKind.INFO))
                 return
             }
-            val message = error.message.ifBlank { error.code }
+            val message = error.message.ifBlank {
+                if (pendingRequest.kind == PendingKind.SYSTEM_POWER) POWER_GENERIC_FAILURE else error.code
+            }
             if (pendingRequest.kind == PendingKind.SYSTEM_POWER && error.code == PERMISSION_DENIED_CODE) {
                 _notices.tryEmit(Notice(POWER_PERMISSION_NOTICE, NoticeKind.ERROR))
                 return
@@ -894,6 +897,8 @@ class DeckController(
         const val CONFIG_FALLBACK_MS = 3_000L
     }
 }
+
+private const val POWER_GENERIC_FAILURE = "Could not do that. Try again."
 
 private fun powerFailureNotice(action: PowerAction, message: String): String = when (action) {
     PowerAction.POWER_ACTION_POWER_OFF -> "Could not power off the PC: $message"

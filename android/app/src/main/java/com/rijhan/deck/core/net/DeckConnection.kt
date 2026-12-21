@@ -575,7 +575,14 @@ class DeckConnection(
                 reconnectAttempt = 0
                 remainingInPass = host.addresses.size
                 setStateLocked(ConnectionState.Ready(rttMs = null))
-                eventChannel.trySend(ConnectionEvent.Authenticated(host, announcedHostName))
+                // The PC may have granted or revoked scopes since pairing; adopt its current list.
+                val grantedNumbers = result.grantedScopesList.map { it.number }
+                val current = if (grantedNumbers == host.grantedScopeNumbers) {
+                    host
+                } else {
+                    host.copy(grantedScopeNumbers = grantedNumbers)
+                }
+                eventChannel.trySend(ConnectionEvent.Authenticated(current, announcedHostName))
             }
 
             Phase.Ready -> {

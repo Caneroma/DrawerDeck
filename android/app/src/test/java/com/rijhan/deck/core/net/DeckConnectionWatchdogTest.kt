@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -365,6 +366,44 @@ class DeckConnectionWatchdogTest {
         assertEquals(ConnectionState.Ready(rttMs = null), connection.state.value)
         assertEquals(1, client.sockets.size)
         assertFalse(socket.canceled)
+    }
+
+    @Test
+    fun reconnectWithChangedGrantedScopesEmitsAuthenticatedWithUpdatedHost() = runConnectionTest { connectionScope ->
+        val client = FakeOkHttpClient()
+        val connection = newConnection(client, connectionScope)
+        val authenticated = mutableListOf<PairedHost>()
+        connectionScope.launch {
+            connection.events.collect { event ->
+                if (event is ConnectionEvent.Authenticated) authenticated += event.host
+            }
+        }
+
+        connection.connect(host())
+        runCurrent()
+        val socket = client.sockets.single()
+        socket.open()
+        socket.receive(serverHello())
+        val regrant = Envelope.newBuilder()
+            .setProtocolVersion(1)
+            .setAuthResult(
+                AuthResult.newBuilder()
+                    .setOk(true)
+                    .addGrantedScopes(Scope.SCOPE_USAGE_READ)
+                    .addGrantedScopes(Scope.SCOPE_SYSTEM_POWER)
+                    .setServerTimeMs(1_700_000_000_000L)
+                    .build(),
+            )
+            .build()
+        socket.receive(regrant)
+        runCurrent()
+
+        assertEquals(ConnectionState.Ready(rttMs = null), connection.state.value)
+        assertEquals(1, authenticated.size)
+        assertEquals(
+            listOf(Scope.SCOPE_USAGE_READ.number, Scope.SCOPE_SYSTEM_POWER.number),
+            authenticated.single().grantedScopeNumbers,
+        )
     }
 
     @Test
