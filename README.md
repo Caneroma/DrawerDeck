@@ -72,7 +72,7 @@ for now, and there is no store listing.
 **Working and tested here**
 
 - The Linux desktop app, run in unprivileged containers on a virtual display.
-- The browser client in headless Chromium, and on an Android phone browser.
+- The browser client in headless Chromium, and by hand on one Android phone browser (pairing, pages and macros; not every page was exercised).
 
 **Not verified**
 
