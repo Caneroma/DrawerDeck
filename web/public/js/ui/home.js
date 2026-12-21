@@ -3,7 +3,7 @@
 // Home has a header (PC name, connection state, full screen), the group cards in the PC layout
 // order (Monitor, Buttons, Media, Input) and the Settings row. Each card carries live values and
 // quick actions; its header opens the group full screen. Two-page groups carry a back chevron,
-// the group title and a segment switcher; single-page groups open with the page title only.
+// the group title and a segment switcher on the same row; single-page groups open with the page title only.
 // Home watches the system, macros and media streams while it is active. Pure rules live in
 // core/home-model.js; DOM here. Tested in web/test/ui/home.test.js.
 import { el } from './dom.js';
@@ -44,9 +44,6 @@ export function buildGroupHeader({ groups, pageId, copy = defaultCopy }) {
     className: 'group-back',
     attrs: { href: routeHash(''), 'aria-label': copy.home.back },
   }, iconElement('chevron_left'));
-  const top = el('div', { className: 'group-header-top' },
-    back,
-    el('h2', { className: 'group-title', text: title }));
   const segments = header.showSegments
     ? el('nav', { className: 'group-segments', attrs: { 'aria-label': copy.home.pages } },
       header.pages.map((id) => el('a', {
@@ -55,7 +52,12 @@ export function buildGroupHeader({ groups, pageId, copy = defaultCopy }) {
         text: pageTitle(id),
       })))
     : null;
-  return el('header', { className: 'group-header', attrs: { 'data-group': header.groupId } }, top, segments);
+  // One row: back and title on the left, the segment switcher right aligned in the same row.
+  const top = el('div', { className: 'group-header-top' },
+    back,
+    el('h2', { className: 'group-title', text: title }),
+    segments);
+  return el('header', { className: 'group-header', attrs: { 'data-group': header.groupId } }, top);
 }
 
 function cardHead(title, targetPage) {

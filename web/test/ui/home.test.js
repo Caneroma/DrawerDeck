@@ -458,6 +458,11 @@ test('group header shows a back link and segments for two-page groups', (t) => {
   assert.equal(segments[0].getAttribute('aria-current'), null);
   assert.equal(segments[1].getAttribute('aria-current'), 'page');
 
+  // Back, title and segments share one row: no second row under the header.
+  const row = oneByClass(header, 'group-header-top');
+  assert.deepEqual(row.children.map((node) => classListOf(node)[0]), ['group-back', 'group-title', 'group-segments']);
+  assert.equal(header.children.length, 1);
+
   const target = parseRoute(segments[1].getAttribute('href'), ['usage', 'system', 'macros', 'media', 'keyboard', 'touchpad']);
   assert.deepEqual(target, { kind: 'page', page: 'system' });
 });
