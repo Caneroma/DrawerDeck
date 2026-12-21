@@ -9,6 +9,7 @@ import { applyLive, ensureStylesheet, focusedSlot, restoreSlotFocus } from './us
 import { pushSample, drawSparkline } from './system-chart.js';
 import { sectionCardNode, otherCardNode } from './system-cards.js';
 import { systemText } from './system-text.js';
+import { powerCardNode } from './system-power.js';
 
 const STYLESHEET = 'css/pages/system.css';
 // Meters, status dots and the expandable pattern live in usage.css; the System page shares them.
@@ -22,6 +23,9 @@ export function mount(container, ctx) {
   store.watch('system');
 
   const root = el('div', { className: 'sys-page' });
+  const content = el('div', { className: 'sys-content' });
+  const power = powerCardNode(ui, store);
+  root.append(content, power.node);
   container.append(root);
 
   let structure = null;
@@ -65,13 +69,13 @@ export function mount(container, ctx) {
 
   function build(view) {
     const focus = focusedSlot(root);
-    root.replaceChildren();
+    content.replaceChildren();
     canvas = null;
     sectionItems = [];
     otherNode = null;
     rowsHost = null;
     if (view.kind !== 'ready') {
-      root.append(stateFor(ui, view));
+      content.append(stateFor(ui, view));
       sectionsModel = null;
       return;
     }
@@ -87,7 +91,7 @@ export function mount(container, ctx) {
     }
     otherNode = model.other.length > 0 ? otherCardNode(ui, model.other, expanded.other) : null;
     rowsHost = el('div', { className: 'sys-grid' });
-    root.append(rowsHost);
+    content.append(rowsHost);
     layout();
     restoreSlotFocus(root, focus);
     drawChart();
@@ -121,6 +125,7 @@ export function mount(container, ctx) {
       build(view);
     }
     if (view.kind === 'ready') applyLive(root, view.model.values);
+    power.update(view.state);
     syncColumns();
   }
 

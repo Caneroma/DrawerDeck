@@ -327,6 +327,12 @@ export function createStore(deps = {}) {
     return result.ok ? { ok: true, message: null } : { ok: false, message: result.message };
   }
 
+  /** Asks the PC to power off, sleep or restart. The PC enforces scope 6; a refusal comes back as a message. */
+  async function systemPower(action) {
+    const result = await connection.request({ systemPower: { action } });
+    return result.ok ? { ok: true, message: null } : { ok: false, message: result.message };
+  }
+
   function setVolume(percent) {
     const number = Number(percent);
     const clamped = Number.isFinite(number) ? Math.min(100, Math.max(0, number)) : 0;
@@ -414,6 +420,7 @@ export function createStore(deps = {}) {
     mediaControl,
     setVolume,
     setMute,
+    systemPower,
     getMediaArtwork,
     getMacroIcon,
     sendInput,

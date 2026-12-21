@@ -316,6 +316,19 @@ test("media controls address the active player and volume is clamped to 0 to 1",
   assert.equal(mute.flag, true);
 });
 
+test("system power sends the action and reports a refusal message", async () => {
+  const h = await readyStore();
+  const sent = h.store.systemPower("POWER_ACTION_SUSPEND");
+  const request = lastRequest(h.socket, "systemPower");
+  assert.equal(request.systemPower.action, "POWER_ACTION_SUSPEND");
+  h.socket.serverSend(
+    serverFrame({ response: { id: request.id, ok: false, error: { code: "PERMISSION_DENIED", message: "", retryable: false } } }),
+  );
+  const result = await sent;
+  assert.equal(result.ok, false);
+  assert.equal(typeof result.message, "string");
+});
+
 test("media artwork is fetched once and then served from the cache", async () => {
   const h = await readyStore();
   const first = h.store.getMediaArtwork("0123456789abcdef");

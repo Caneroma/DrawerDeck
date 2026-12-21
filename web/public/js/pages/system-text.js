@@ -16,6 +16,34 @@ export const systemText = Object.freeze({
   errorBody: 'Try again in a moment. If it keeps happening, check that Open Deck is open on your PC.',
   expanded: 'Expanded',
   collapsed: 'Collapsed',
+  power: Object.freeze({
+    title: 'Power',
+    hint: 'Turn on power controls for this phone on the PC to use them here.',
+    failed: 'Could not do that. Try again.',
+    cancel: 'Cancel',
+    actions: Object.freeze({
+      POWER_ACTION_POWER_OFF: 'Power off',
+      POWER_ACTION_SUSPEND: 'Sleep',
+      POWER_ACTION_RESTART: 'Restart',
+    }),
+    confirm: Object.freeze({
+      POWER_ACTION_POWER_OFF: Object.freeze({
+        title: 'Power off this PC?',
+        body: 'The PC shuts down and anything open on it that is not saved may be lost.',
+        go: 'Power off',
+      }),
+      POWER_ACTION_SUSPEND: Object.freeze({
+        title: 'Sleep this PC?',
+        body: 'The PC goes to sleep and the connection closes until it wakes.',
+        go: 'Sleep',
+      }),
+      POWER_ACTION_RESTART: Object.freeze({
+        title: 'Restart this PC?',
+        body: 'The PC restarts and anything open on it that is not saved may be lost.',
+        go: 'Restart',
+      }),
+    }),
+  }),
   titles: Object.freeze({
     CPU: 'CPU',
     GPU: 'GPU',

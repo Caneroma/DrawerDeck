@@ -112,6 +112,10 @@ export function createMockStore(options = {}) {
     return applied ? { ok: true, message: null } : { ok: false, message: "This media action is not supported on this PC." };
   }
 
+  async function systemPower() {
+    return { ok: false, message: requestErrorText("NOT_CONNECTED") };
+  }
+
   async function runMacro(macroId, confirmAcknowledged = false) {
     const macro = state().macros?.macros.find((item) => item.id === macroId);
     if (!macro) return { ok: false, message: "Macro not found", runId: null };
@@ -196,6 +200,7 @@ export function createMockStore(options = {}) {
     },
     refreshUsage,
     runMacro,
+    systemPower,
     mediaControl,
     setVolume(percent) {
       const number = Number(percent);
