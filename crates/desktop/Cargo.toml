@@ -17,7 +17,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 egui = { version = "0.38.1", features = ["monochrome_emoji_fonts"] }
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "x11", "wayland", "clipboard"] }
 if-addrs = "0.16"
-qrcode = { version = "0.14", default-features = false }
+qrcode = { version = "0.15", default-features = false }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "net"] }
 tracing = "0.1"
