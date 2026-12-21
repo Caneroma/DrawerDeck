@@ -82,7 +82,7 @@ test('every palette id has a themes.css block with every variable', () => {
   }
 });
 
-test('generated theme files are up to date with Palettes.kt', () => {
+test('generated theme files are up to date with palettes.json', () => {
   const result = spawnSync('python3', ['-I', path.join(root, 'scripts/gen-web-palettes.py'), '--check'],
     { encoding: 'utf8' });
   if (result.error && result.error.code === 'ENOENT') return; // no python3 on this machine

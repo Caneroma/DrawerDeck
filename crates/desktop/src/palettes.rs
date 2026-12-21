@@ -1,7 +1,7 @@
 //! The ten colour themes, the same ids, names and values as the web client.
 //!
-//! `scripts/data/Palettes.kt` is the source of truth. The values below are copied
-//! from it, and the drift test at the bottom of this file parses that source and
+//! `scripts/data/palettes.json` is the source of truth. The values below are copied
+//! from it, and the drift tests at the bottom of this file parse that source and
 //! fails on any mismatch. The accent label rule and the contrast measure match it too.
 
 use eframe::egui::Color32;
@@ -351,78 +351,50 @@ fn relative_luminance(color: Color32) -> f32 {
 mod tests {
     use super::*;
 
-    const KOTLIN: &str = include_str!("../../../scripts/data/Palettes.kt");
+    const PALETTE_JSON: &str = include_str!("../../../scripts/data/palettes.json");
 
-    /// Text of the `val <name> = DeckPalette(` block, up to its closing parenthesis.
-    fn kotlin_block<'a>(source: &'a str, val_name: &str) -> &'a str {
-        let header = format!("val {val_name} = DeckPalette(");
-        let start = source
-            .find(&header)
-            .unwrap_or_else(|| panic!("{header} not found in Palettes.kt"));
-        let rest = &source[start..];
-        let end = rest
-            .find("\n    )")
-            .unwrap_or_else(|| panic!("{header} has no closing parenthesis"));
-        &rest[..end]
+    /// The theme objects of `palettes.json`, in picker order.
+    fn palette_themes() -> Vec<serde_json::Value> {
+        let root: serde_json::Value =
+            serde_json::from_str(PALETTE_JSON).expect("palettes.json parses");
+        root["themes"].as_array().expect("themes array").clone()
     }
 
-    /// The right-hand side of `field = ...` on its own line in a block.
-    fn kotlin_value<'a>(block: &'a str, field: &str) -> Option<&'a str> {
-        block.lines().map(str::trim).find_map(|line| {
-            line.strip_prefix(field)
-                .and_then(|rest| rest.strip_prefix(" = "))
-                .map(|value| value.trim_end_matches(','))
-        })
+    fn palette_string(theme: &serde_json::Value, field: &str) -> String {
+        theme[field]
+            .as_str()
+            .unwrap_or_else(|| panic!("{field} missing or not a string"))
+            .to_string()
     }
 
-    fn kotlin_colour(block: &str, field: &str) -> Option<Color32> {
-        let value = kotlin_value(block, field)?;
-        let hex = value.strip_prefix("Color(0x")?.strip_suffix(')')?;
-        assert_eq!(hex.len(), 8, "{field} must be an ARGB literal");
-        assert_eq!(&hex[..2], "FF", "{field} must be opaque");
+    /// The colour stored under `field` in `colours`, or None when the theme does not set it.
+    fn palette_colour(theme: &serde_json::Value, field: &str) -> Option<Color32> {
+        let hex = theme["colours"][field].as_str()?;
+        let hex = hex.strip_prefix('#').expect("colour starts with #");
+        assert_eq!(hex.len(), 6, "{field} must be a six digit hex colour");
         let channel = |range: std::ops::Range<usize>| {
             u8::from_str_radix(&hex[range], 16).expect("hex channel")
         };
         Some(Color32::from_rgb(
+            channel(0..2),
             channel(2..4),
             channel(4..6),
-            channel(6..8),
         ))
     }
 
-    fn kotlin_string(block: &str, field: &str) -> String {
-        let value = kotlin_value(block, field).unwrap_or_else(|| panic!("{field} missing"));
-        value.trim_matches('"').to_string()
-    }
-
-    /// Names in `val all: List<DeckPalette> = listOf(...)`, in picker order.
-    fn kotlin_picker_order(source: &str) -> Vec<String> {
-        let start = source
-            .find("val all: List<DeckPalette> = listOf(")
-            .expect("picker list");
-        let rest = &source[start..];
-        let body = &rest[rest.find('(').expect("opening parenthesis") + 1..];
-        let body = &body[..body.find(')').expect("closing parenthesis")];
-        body.split(',')
-            .map(str::trim)
-            .filter(|name| !name.is_empty())
-            .map(str::to_string)
-            .collect()
-    }
-
     #[test]
-    fn ids_and_names_match_the_kotlin_picker_order() {
-        let order = kotlin_picker_order(KOTLIN);
-        assert_eq!(order.len(), ALL.len());
+    fn palette_ids_and_names_match_the_source_order() {
+        let themes = palette_themes();
+        assert_eq!(themes.len(), ALL.len());
         for (index, palette) in ALL.iter().enumerate() {
-            let block = kotlin_block(KOTLIN, &order[index]);
+            let theme = &themes[index];
             assert_eq!(
-                kotlin_string(block, "id"),
+                palette_string(theme, "id"),
                 palette.id,
                 "id at index {index}"
             );
             assert_eq!(
-                kotlin_string(block, "name"),
+                palette_string(theme, "name"),
                 palette.name,
                 "name of {}",
                 palette.id
@@ -431,10 +403,10 @@ mod tests {
     }
 
     #[test]
-    fn colours_and_outline_alpha_match_the_kotlin_values() {
-        let order = kotlin_picker_order(KOTLIN);
+    fn palette_colours_and_outline_alpha_match_the_source() {
+        let themes = palette_themes();
         for (index, palette) in ALL.iter().enumerate() {
-            let block = kotlin_block(KOTLIN, &order[index]);
+            let theme = &themes[index];
             let pairs = [
                 ("background", palette.background),
                 ("surface", palette.surface),
@@ -453,21 +425,19 @@ mod tests {
                 ("info", palette.info),
             ];
             for (field, value) in pairs {
-                let expected = kotlin_colour(block, field)
-                    .unwrap_or_else(|| panic!("{}: {field} missing in Palettes.kt", palette.id));
+                let expected = palette_colour(theme, field)
+                    .unwrap_or_else(|| panic!("{}: {field} missing in palettes.json", palette.id));
                 assert_eq!(value, expected, "{}: {field}", palette.id);
             }
-            let secondary = kotlin_colour(block, "secondary").unwrap_or_else(|| {
-                // Default in Palettes.kt: lerp(text, muted, 0.5).
-                let from = kotlin_colour(block, "text").expect("text");
-                let to = kotlin_colour(block, "muted").expect("muted");
+            let secondary = palette_colour(theme, "secondary").unwrap_or_else(|| {
+                // Default in the Compose palette model: lerp(text, muted, 0.5).
+                let from = palette_colour(theme, "text").expect("text");
+                let to = palette_colour(theme, "muted").expect("muted");
                 mix(from, to, 0.5)
             });
             assert_eq!(palette.secondary, secondary, "{}: secondary", palette.id);
 
-            let alpha = kotlin_value(block, "outlineAlpha")
-                .map(|value| value.trim_end_matches('f').parse::<f32>().expect("alpha"))
-                .unwrap_or(0.40);
+            let alpha = theme["outlineAlpha"].as_f64().unwrap_or(0.40) as f32;
             assert!(
                 (palette.outline_alpha - alpha).abs() < 1e-6,
                 "{}: outline alpha",

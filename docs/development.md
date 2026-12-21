@@ -321,7 +321,7 @@ data directory name. `host.rs` covers the approver, the macro template rules and
 that occupies a port, receives a bind failure, frees the port, respawns and stops. `layout.rs` covers the
 narrow and wide thresholds and the column widths. `checks.rs` covers the Checks card states and the
 mapping of each Fix outcome to a message. `devices_card.rs` covers the remove and remove-all state machine.
-`palettes.rs` checks the contrast rules for every theme and parses `Palettes.kt` so the two lists cannot
+`palettes.rs` checks the contrast rules for every theme and parses `scripts/data/palettes.json` so the two lists cannot
 drift. `settings.rs` covers tolerant loading and atomic saving. `autostart.rs` covers the generated
 desktop file and the Windows Run command. `main.rs` covers argument parsing. GUI painting code is compiled
 and clippy-checked, not unit-tested.

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Generate the web colour themes from the checked-in palette table (scripts/data/Palettes.kt).
+"""Generate the web colour themes from the checked-in palette table (scripts/data/palettes.json).
 
-Reads scripts/data/Palettes.kt (checked-in copy of the palette table) and writes:
+Reads scripts/data/palettes.json (the checked-in palette table) and writes:
   web/public/js/ui/palettes.js  (data for the theme picker and the contrast test)
   web/public/css/themes.css     (custom properties per theme, [data-theme=<id>])
 
-Derived colours are computed here with the same rules as the palette table in scripts/data/Palettes.kt:
+Derived colours are computed here with the same rules as the desktop palette module (crates/desktop/src/palettes.rs):
 accentLabel (moves toward the text colour until it reaches 4.5:1 on every fill)
 and the alpha overlays (hairline, strong hairline, outline, scrims).
 
@@ -14,12 +14,12 @@ Usage:
   python3 -I scripts/gen-web-palettes.py --check  exit 1 when a file is out of date
 """
 
-import re
+import json
 import sys
 import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "scripts/data/Palettes.kt"
+SOURCE = ROOT / "scripts/data/palettes.json"
 JS_OUT = ROOT / "web/public/js/ui/palettes.js"
 CSS_OUT = ROOT / "web/public/css/themes.css"
 
@@ -96,32 +96,20 @@ def derive_accent_label(accent: tuple, text: tuple, fills: list) -> tuple:
 
 
 def parse_palettes(source: str) -> list:
-    order_match = re.search(r"val all: List<DeckPalette> = listOf\(\n(.*?)\n    \)", source, re.S)
-    if not order_match:
-        raise SystemExit("Palettes.kt: could not find the 'all' list")
-    order = re.findall(r"(\w+),", order_match.group(1))
-
-    palettes = {}
-    for match in re.finditer(r"val (\w+) = DeckPalette\(\n(.*?)\n    \)", source, re.S):
-        symbol, body = match.group(1), match.group(2)
-        fields = dict(re.findall(r'(\w+) = "([^"]*)"', body))
-        colours = {k: parse_colour(v) for k, v in re.findall(r"(\w+) = Color\(0xFF([0-9A-Fa-f]{6})\)", body)}
-        alpha_match = re.search(r"outlineAlpha = ([0-9.]+)f", body)
-        outline_alpha = float(alpha_match.group(1)) if alpha_match else 0.40
+    data = json.loads(source)
+    palettes = []
+    for theme in data["themes"]:
+        colours = {k: parse_colour(v.removeprefix("#")) for k, v in theme["colours"].items()}
         missing = [k for k in REQUIRED_COLOURS if k not in colours]
         if missing:
-            raise SystemExit(f"Palettes.kt: {symbol} is missing {', '.join(missing)}")
-        palettes[symbol] = {
-            "id": fields["id"],
-            "name": fields["name"],
+            raise SystemExit(f"palettes.json: {theme['id']} is missing {', '.join(missing)}")
+        palettes.append({
+            "id": theme["id"],
+            "name": theme["name"],
             "colours": colours,
-            "outlineAlpha": outline_alpha,
-        }
-
-    missing_symbols = [s for s in order if s not in palettes]
-    if missing_symbols:
-        raise SystemExit(f"Palettes.kt: listed but not defined: {', '.join(missing_symbols)}")
-    return [palettes[s] for s in order]
+            "outlineAlpha": float(theme.get("outlineAlpha", 0.40)),
+        })
+    return palettes
 
 
 def build_entry(palette: dict) -> dict:

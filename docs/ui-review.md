@@ -29,7 +29,7 @@ changed, the section above is the reference.
 ## Palette
 
 The values below are the Deck theme, the default. They are the tokens in
-`scripts/data/Palettes.kt` (the `deck` palette) and `crates/desktop/src/palettes.rs`. On the phone
+`scripts/data/palettes.json` (the `deck` theme) and `crates/desktop/src/palettes.rs`. On the phone
 every token is theme driven: `Color.kt` exposes each name as a getter that reads the active palette, so
 the names in call sites do not change when the theme changes.
 
@@ -110,7 +110,7 @@ copied to the `deck_theme_cache` shared preferences file, so the first frame aft
 saved theme.
 
 **Desktop.** `crates/desktop/src/palettes.rs` holds the same ten palettes with the same ids, names and
-values. A unit test parses `Palettes.kt` and fails when an id, a name, a colour or an outline alpha differs.
+values. A unit test parses `scripts/data/palettes.json` and fails when an id, a name, a colour or an outline alpha differs.
 The Settings section has a Theme dropdown. Each entry shows swatches. Picking a theme applies it at once
 and saves it as `theme_id` in `desktop.json`. An unknown id loads as Deck. `theme::apply_palette` swaps the
 current palette and re-applies the egui visuals. The brand mark keeps its fixed colours in every theme.

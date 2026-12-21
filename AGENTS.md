@@ -63,7 +63,7 @@ file names, crate and package names, install paths and the `deck-host` binary ke
 - `scripts/build-desktop.sh`, `scripts/build-linux-portable.sh`: desktop release builds.
 - `scripts/verify-linux-matrix.sh`, `scripts/verify-windows-wine.sh`: artifact smoke runs in containers.
 - `scripts/process-brand.py`: builds the brand assets. `scripts/gen-static-fonts.py`: static font weights for
-  the desktop window. `scripts/gen-web-palettes.py` generates the web themes from `scripts/data/Palettes.kt`, the
+  the desktop window. `scripts/gen-web-palettes.py` generates the web themes from `scripts/data/palettes.json`, the
   checked-in palette table (the source of truth for both the web and the desktop themes).
 - `dist/`: release outputs (untracked): `dist/linux/` holds `deck-host`, `DeckHost-x86_64.AppImage` (+ `.sha256`),
   `deck-host_<version>_amd64.deb`, `deck-host-<version>-linux-x86_64.tar.gz`; `dist/windows/` holds
