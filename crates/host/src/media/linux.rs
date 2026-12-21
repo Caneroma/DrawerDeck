@@ -13,12 +13,12 @@ use zbus::zvariant::{ObjectPath, OwnedValue, Value};
 use super::artwork::load_artwork_url;
 use super::mpris::{
     ActiveTracker, PlayerCall, PlayerInfo, PropMap, PropValue, SnapshotInput, artwork_source,
-    build_snapshot, is_player_bus_name, parse_player, plan_player_call,
+    build_snapshot, is_player_bus_name, merge_duplicate_sources, parse_player, plan_on_group,
 };
 use super::volume::{AudioControl, ControllerKeys, ProcessRunner};
 use super::{
     Artwork, MediaBackend, MediaCommand, MediaError, MediaSnapshotData, SESSION_REASON,
-    is_idle_source,
+    is_active_source,
 };
 use crate::input::InputController;
 
@@ -296,11 +296,10 @@ struct Memory {
     artwork: Vec<(String, String)>,
 }
 
-/// The players seen in one read. `names` lists every player bus name that
-/// answered `ListNames`. `players` lists the ones whose properties were read.
+/// The active media sources seen in one read. Duplicate browser tabs are
+/// already merged, and each merged source lists its other players as alternates.
 struct PlayerSet {
     bus: Arc<dyn PlayerBus>,
-    names: Vec<String>,
     players: Vec<PlayerInfo>,
 }
 
@@ -392,17 +391,15 @@ impl LinuxMediaBackend {
         names.retain(|name| is_player_bus_name(name));
         names.sort();
         let reads = names.iter().map(|name| read_player(bus.as_ref(), name));
-        let (players, idle): (Vec<PlayerInfo>, Vec<PlayerInfo>) = join_all(reads)
+        let active: Vec<PlayerInfo> = join_all(reads)
             .await
             .into_iter()
             .flatten()
-            .partition(|player| !is_idle_source(player.state, &player.title, &player.artist));
-        // An idle entry is not a source, so a selection on it lapses too.
-        names.retain(|name| !idle.iter().any(|player| player.bus_name == *name));
+            .filter(|player| is_active_source(player.state, &player.title, &player.artist))
+            .collect();
         Ok(PlayerSet {
             bus,
-            names,
-            players,
+            players: merge_duplicate_sources(active),
         })
     }
 
@@ -413,15 +410,25 @@ impl LinuxMediaBackend {
             .choose_active(players, memory.selected.as_deref())
     }
 
+    /// Selects the source that owns this player, merged or not. The selection
+    /// is kept as the source's own (primary) bus name.
     async fn select_player(&self, player_id: &str) -> Result<(), MediaError> {
         if !is_player_bus_name(player_id) {
             return Err(MediaError::NotFound);
         }
-        let (_, names) = self.bus_names().await?;
-        if !names.iter().any(|name| name == player_id) {
-            return Err(MediaError::NotFound);
-        }
-        lock(&self.memory).selected = Some(player_id.to_string());
+        let set = self.read_players().await?;
+        let source = set
+            .players
+            .iter()
+            .find(|player| {
+                player.bus_name == player_id
+                    || player
+                        .alternates
+                        .iter()
+                        .any(|alt| alt.bus_name == player_id)
+            })
+            .ok_or(MediaError::NotFound)?;
+        lock(&self.memory).selected = Some(source.bus_name.clone());
         Ok(())
     }
 }
@@ -443,9 +450,9 @@ impl LinuxMediaBackend {
         let index = self
             .active_index(&set.players)
             .ok_or(MediaError::NotFound)?;
-        let player = &set.players[index];
-        let bus_name = player.bus_name.as_str();
-        match plan_player_call(command, player)? {
+        let (member, call) = plan_on_group(command, &set.players[index])?;
+        let bus_name = member.bus_name.as_str();
+        match call {
             PlayerCall::Method(method) => {
                 bounded(set.bus.call(bus_name, PLAYER_IFACE, method, CallArgs::None)).await
             }
@@ -502,10 +509,11 @@ impl MediaBackend for LinuxMediaBackend {
             let mut guard = lock(&self.memory);
             let memory = &mut *guard;
             memory.tracker.observe(&set.players);
-            let selection_gone = memory
-                .selected
-                .as_ref()
-                .is_some_and(|selected| !set.names.contains(selected));
+            let selection_gone = memory.selected.as_ref().is_some_and(|selected| {
+                !set.players
+                    .iter()
+                    .any(|player| player.bus_name == *selected)
+            });
             if selection_gone {
                 memory.selected = None;
             }
@@ -643,6 +651,12 @@ mod tests {
                 panic!("metadata is a map");
             };
             metadata.insert(key.into(), value);
+        }
+
+        fn set_identity(&self, bus_name: &str, identity: &str) {
+            let mut state = lock(&self.state);
+            let root = state.roots.get_mut(bus_name).expect("player exists");
+            root.insert("Identity".into(), PropValue::String(identity.into()));
         }
 
         fn set_capability(&self, bus_name: &str, key: &str, value: bool) {
@@ -866,6 +880,90 @@ mod tests {
         assert_eq!(snapshot.players.len(), 1);
         assert_eq!(snapshot.players[0].state, PlaybackState::Paused);
         assert_eq!(snapshot.active_player_id, CHROMIUM);
+    }
+
+    const PLASMA: &str = "org.mpris.MediaPlayer2.plasma-browser-integration";
+
+    /// One YouTube tab as the owner's machine reports it: Chromium's own player
+    /// plus the plasma browser integration, which carries the kde:pid.
+    fn youtube_tab(bus: &FakeBus, chromium_state: &str, plasma_state: &str) {
+        bus.add(
+            CHROMIUM,
+            chromium_state,
+            "(3524) My First Ever GTA VI Speedrun - YouTube",
+        );
+        bus.set_identity(CHROMIUM, "Chrome");
+        bus.add(PLASMA, plasma_state, "My First Ever GTA VI Speedrun");
+        bus.set_metadata(
+            PLASMA,
+            "xesam:artist",
+            PropValue::String("DarkViperAU".into()),
+        );
+        bus.set_metadata(
+            PLASMA,
+            "xesam:url",
+            PropValue::String("https://www.youtube.com/watch?v=abc".into()),
+        );
+        bus.set_metadata(PLASMA, "kde:pid", PropValue::I64(456));
+    }
+
+    #[tokio::test]
+    async fn one_youtube_tab_is_one_source_named_by_its_site() {
+        let bus = Arc::new(FakeBus::default());
+        youtube_tab(&bus, "Playing", "Playing");
+        let snapshot = backend(bus, silent_audio()).snapshot().await;
+        assert_eq!(snapshot.players.len(), 1);
+        assert_eq!(snapshot.players[0].name, "YouTube");
+        assert_eq!(snapshot.players[0].id, PLASMA);
+        assert_eq!(snapshot.active_player_id, PLASMA);
+        assert_eq!(snapshot.title, "My First Ever GTA VI Speedrun");
+        assert_eq!(snapshot.artist, "DarkViperAU");
+    }
+
+    #[tokio::test]
+    async fn a_control_on_the_merged_tab_reaches_the_player_that_accepts_it() {
+        let bus = Arc::new(FakeBus::default());
+        youtube_tab(&bus, "Playing", "Playing");
+        bus.set_capability(PLASMA, "CanPause", false);
+        let backend = backend(Arc::clone(&bus), silent_audio());
+        backend.snapshot().await;
+        backend.control(MediaCommand::Pause).await.expect("pause");
+        let calls = bus.calls();
+        assert_eq!(calls.len(), 1);
+        assert!(calls[0].starts_with(CHROMIUM), "got {calls:?}");
+    }
+
+    #[tokio::test]
+    async fn a_stopped_tab_with_a_title_is_not_a_source() {
+        let bus = Arc::new(FakeBus::default());
+        bus.add(CHROMIUM, "Stopped", "Old video - YouTube");
+        let snapshot = backend(bus, silent_audio()).snapshot().await;
+        assert!(snapshot.available);
+        assert!(snapshot.players.is_empty());
+        assert!(snapshot.active_player_id.is_empty());
+        assert!(!snapshot.can_control);
+    }
+
+    #[tokio::test]
+    async fn a_paused_source_without_a_title_is_not_a_source() {
+        let bus = Arc::new(FakeBus::default());
+        bus.add(CHROMIUM, "Paused", "");
+        let snapshot = backend(bus, silent_audio()).snapshot().await;
+        assert!(snapshot.players.is_empty());
+        assert!(snapshot.title.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_selection_on_an_alternate_player_selects_its_source() {
+        let bus = Arc::new(FakeBus::default());
+        youtube_tab(&bus, "Playing", "Playing");
+        let backend = backend(bus, silent_audio());
+        backend
+            .control(MediaCommand::SelectPlayer(CHROMIUM.into()))
+            .await
+            .expect("the chromium member belongs to the source");
+        let snapshot = backend.snapshot().await;
+        assert_eq!(snapshot.active_player_id, PLASMA);
     }
 
     #[tokio::test]

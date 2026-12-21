@@ -4,7 +4,9 @@
 use deck_host::media::artwork::artwork_id;
 use deck_host::media::mpris::{
     ActiveTracker, NO_TRACK, PlayerCall, PlayerInfo, PropMap, PropValue, SnapshotInput,
-    build_snapshot, fallback_name, is_player_bus_name, parse_player, plan_player_call,
+    build_snapshot, fallback_name, is_bare_browser_name, is_player_bus_name,
+    merge_duplicate_sources, parse_player, plan_on_group, plan_player_call, site_name,
+    strip_notification_counter,
 };
 use deck_host::media::{MediaCommand, MediaError};
 use deck_protocol::{PlaybackState, RepeatMode};
@@ -82,6 +84,9 @@ fn named(bus_name: &str, state: PlaybackState) -> PlayerInfo {
         caps: Default::default(),
         shuffle: false,
         repeat: RepeatMode::Off,
+        url: String::new(),
+        pid: None,
+        alternates: Vec::new(),
     }
 }
 
@@ -511,4 +516,174 @@ fn the_notrack_placeholder_constant_matches_the_fixture() {
         metadata["mpris:trackid"],
         PropValue::ObjectPath(NO_TRACK.to_string())
     );
+}
+
+const PLASMA_NAME: &str = "org.mpris.MediaPlayer2.plasma-browser-integration";
+const SPOTIFY_SOURCE: &str = "org.mpris.MediaPlayer2.spotify";
+
+fn with_metadata(
+    bus_name: &str,
+    state: PlaybackState,
+    title: &str,
+    pairs: &[(&str, PropValue)],
+) -> PlayerInfo {
+    let mut info = named(bus_name, state);
+    info.title = title.to_string();
+    info.caps = deck_host::media::mpris::Capabilities {
+        can_control: true,
+        can_play: true,
+        can_pause: true,
+        can_seek: true,
+        can_next: true,
+        can_previous: true,
+    };
+    for (key, value) in pairs {
+        match *key {
+            "xesam:artist" => info.artist = value.as_str().unwrap_or("").to_string(),
+            "xesam:url" => info.url = value.as_str().unwrap_or("").to_string(),
+            "kde:pid" => info.pid = value.as_i64().map(|pid| pid as u64),
+            _ => {}
+        }
+    }
+    info
+}
+
+#[test]
+fn a_leading_notification_counter_is_removed_and_other_parentheses_stay() {
+    assert_eq!(
+        strip_notification_counter("(3524) My First Ever - YouTube"),
+        "My First Ever - YouTube"
+    );
+    assert_eq!(strip_notification_counter("(Live) Mix"), "(Live) Mix");
+    assert_eq!(strip_notification_counter("Song (2020)"), "Song (2020)");
+    assert_eq!(strip_notification_counter("(12)"), "(12)");
+}
+
+#[test]
+fn the_site_names_a_bare_browser_source() {
+    assert_eq!(
+        site_name("https://www.youtube.com/watch?v=abc").as_deref(),
+        Some("YouTube")
+    );
+    assert_eq!(
+        site_name("https://music.youtube.com/x").as_deref(),
+        Some("YouTube Music")
+    );
+    assert_eq!(
+        site_name("https://www.example.com/a").as_deref(),
+        Some("Example")
+    );
+    assert_eq!(site_name("file:///home/user/a.mp4"), None);
+    assert_eq!(site_name(""), None);
+    assert!(is_bare_browser_name("Chrome"));
+    assert!(is_bare_browser_name("Mozilla Firefox"));
+    assert!(!is_bare_browser_name("Spotify"));
+}
+
+#[test]
+fn one_youtube_tab_seen_by_chromium_and_plasma_is_one_source() {
+    let chromium = with_metadata(
+        "org.mpris.MediaPlayer2.chromium.instance3524",
+        PlaybackState::Playing,
+        "(3524) My First Ever GTA VI Speedrun - YouTube",
+        &[],
+    );
+    let plasma = with_metadata(
+        PLASMA_NAME,
+        PlaybackState::Playing,
+        "My First Ever GTA VI Speedrun",
+        &[
+            ("xesam:artist", PropValue::String("DarkViperAU".into())),
+            (
+                "xesam:url",
+                PropValue::String("https://www.youtube.com/watch?v=abc".into()),
+            ),
+            ("kde:pid", PropValue::I64(3524)),
+        ],
+    );
+    let merged = merge_duplicate_sources(vec![chromium, plasma]);
+    assert_eq!(merged.len(), 1);
+    let source = &merged[0];
+    assert_eq!(
+        source.bus_name, PLASMA_NAME,
+        "the richer member is the source"
+    );
+    assert_eq!(source.name, "YouTube");
+    assert_eq!(source.title, "My First Ever GTA VI Speedrun");
+    assert_eq!(source.artist, "DarkViperAU");
+    assert_eq!(source.alternates.len(), 1);
+    assert_eq!(
+        source.alternates[0].bus_name,
+        "org.mpris.MediaPlayer2.chromium.instance3524"
+    );
+}
+
+#[test]
+fn the_same_title_from_two_browser_players_is_one_source_without_a_pid() {
+    let chromium = with_metadata(
+        "org.mpris.MediaPlayer2.chromium.instance9",
+        PlaybackState::Paused,
+        "Lecture 4 - YouTube",
+        &[],
+    );
+    let plasma = with_metadata(PLASMA_NAME, PlaybackState::Paused, "Lecture 4", &[]);
+    assert_eq!(merge_duplicate_sources(vec![chromium, plasma]).len(), 1);
+}
+
+#[test]
+fn different_tabs_and_different_apps_stay_separate() {
+    let tab_one = with_metadata(
+        "org.mpris.MediaPlayer2.chromium.instance1",
+        PlaybackState::Playing,
+        "First video",
+        &[],
+    );
+    let tab_two = with_metadata(
+        "org.mpris.MediaPlayer2.chromium.instance2",
+        PlaybackState::Playing,
+        "Second video",
+        &[],
+    );
+    let spotify = with_metadata(SPOTIFY_SOURCE, PlaybackState::Playing, "First video", &[]);
+    let merged = merge_duplicate_sources(vec![tab_one, tab_two, spotify]);
+    assert_eq!(merged.len(), 3);
+    assert!(merged.iter().all(|source| source.alternates.is_empty()));
+}
+
+#[test]
+fn a_lone_browser_source_takes_its_site_name_when_it_has_a_url() {
+    let mut chromium = with_metadata(
+        "org.mpris.MediaPlayer2.chromium.instance5",
+        PlaybackState::Playing,
+        "Clip",
+        &[(
+            "xesam:url",
+            PropValue::String("https://www.youtube.com/watch?v=q".into()),
+        )],
+    );
+    chromium.name = "Chrome".into();
+    let merged = merge_duplicate_sources(vec![chromium]);
+    assert_eq!(merged[0].name, "YouTube");
+}
+
+#[test]
+fn control_falls_back_to_the_alternate_that_accepts_the_command() {
+    let chromium = with_metadata(
+        "org.mpris.MediaPlayer2.chromium.instance7",
+        PlaybackState::Playing,
+        "Clip",
+        &[],
+    );
+    let mut plasma = with_metadata(
+        PLASMA_NAME,
+        PlaybackState::Playing,
+        "Clip",
+        &[("xesam:artist", PropValue::String("Someone".into()))],
+    );
+    plasma.caps.can_pause = false;
+    let merged = merge_duplicate_sources(vec![chromium, plasma]);
+    let (member, call) =
+        plan_on_group(&MediaCommand::Pause, &merged[0]).expect("a member accepts pause");
+    assert_eq!(member.bus_name, "org.mpris.MediaPlayer2.chromium.instance7");
+    assert_eq!(call, PlayerCall::Method("Pause"));
 }

@@ -200,10 +200,18 @@ impl MediaSnapshotData {
     }
 }
 
-/// A player that is stopped and shows no title or artist is not a media
-/// source. A browser can keep such an entry after its tab closes.
-pub fn is_idle_source(state: PlaybackState, title: &str, artist: &str) -> bool {
-    state == PlaybackState::Stopped && title.trim().is_empty() && artist.trim().is_empty()
+/// Whether a source is an active media channel. Playing needs a title or an
+/// artist. Paused needs a title. Stopped is never active, and neither is a
+/// source with no text at all (a browser can keep such an entry after its tab
+/// closes).
+pub fn is_active_source(state: PlaybackState, title: &str, artist: &str) -> bool {
+    let has_title = !title.trim().is_empty();
+    let has_artist = !artist.trim().is_empty();
+    match state {
+        PlaybackState::Playing => has_title || has_artist,
+        PlaybackState::Paused => has_title,
+        _ => false,
+    }
 }
 
 fn enum_or_unspecified(value: i32) -> PlaybackState {
@@ -599,25 +607,30 @@ mod tests {
 }
 
 #[cfg(test)]
-mod idle_source_tests {
+mod active_source_tests {
     use super::*;
 
     #[test]
-    fn stopped_with_no_title_and_no_artist_is_not_a_source() {
-        assert!(is_idle_source(PlaybackState::Stopped, "", ""));
-        assert!(is_idle_source(PlaybackState::Stopped, "  ", "\t"));
+    fn stopped_is_never_active_even_with_a_title() {
+        assert!(!is_active_source(PlaybackState::Stopped, "", ""));
+        assert!(!is_active_source(PlaybackState::Stopped, "Song", ""));
+        assert!(!is_active_source(PlaybackState::Stopped, "", "Artist"));
+        assert!(!is_active_source(PlaybackState::Stopped, "Song", "Artist"));
     }
 
     #[test]
-    fn a_title_or_an_artist_keeps_a_stopped_player() {
-        assert!(!is_idle_source(PlaybackState::Stopped, "Song", ""));
-        assert!(!is_idle_source(PlaybackState::Stopped, "", "Artist"));
+    fn playing_needs_a_title_or_an_artist() {
+        assert!(is_active_source(PlaybackState::Playing, "Song", ""));
+        assert!(is_active_source(PlaybackState::Playing, "", "Artist"));
+        assert!(!is_active_source(PlaybackState::Playing, "", ""));
+        assert!(!is_active_source(PlaybackState::Playing, "  ", "\t"));
     }
 
     #[test]
-    fn a_paused_player_with_a_title_stays_and_so_does_a_playing_one() {
-        assert!(!is_idle_source(PlaybackState::Paused, "Song", ""));
-        assert!(!is_idle_source(PlaybackState::Playing, "", ""));
-        assert!(!is_idle_source(PlaybackState::Paused, "", ""));
+    fn paused_needs_a_title() {
+        assert!(is_active_source(PlaybackState::Paused, "Song", ""));
+        assert!(is_active_source(PlaybackState::Paused, "Song", "Artist"));
+        assert!(!is_active_source(PlaybackState::Paused, "", ""));
+        assert!(!is_active_source(PlaybackState::Paused, "", "Artist"));
     }
 }

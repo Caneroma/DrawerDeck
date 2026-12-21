@@ -135,6 +135,13 @@ pub struct PlayerInfo {
     pub caps: Capabilities,
     pub shuffle: bool,
     pub repeat: RepeatMode,
+    /// `xesam:url` of the page or track, when the player publishes one.
+    pub url: String,
+    /// `kde:pid` from the metadata, the browser process id that plasma reports.
+    pub pid: Option<u64>,
+    /// Other players of the same browser tab, merged into this source by
+    /// `merge_duplicate_sources`. Control falls back to them in order.
+    pub alternates: Vec<PlayerInfo>,
 }
 
 /// Build a player record from the root and player interface properties.
@@ -159,8 +166,7 @@ pub fn parse_player(bus_name: &str, root: &PropMap, player: &PropMap) -> PlayerI
         bus_name: bus_name.to_string(),
         name: display_name(bus_name, root),
         state: playback_state(prop_str(player, "PlaybackStatus").unwrap_or("")),
-        title: prop_str(metadata, "xesam:title")
-            .unwrap_or("")
+        title: strip_notification_counter(prop_str(metadata, "xesam:title").unwrap_or(""))
             .trim()
             .to_string(),
         artist: metadata
@@ -187,7 +193,267 @@ pub fn parse_player(bus_name: &str, root: &PropMap, player: &PropMap) -> PlayerI
         },
         shuffle: prop_bool(player, "Shuffle"),
         repeat: repeat_from_loop(prop_str(player, "LoopStatus").unwrap_or("None")),
+        url: prop_str(metadata, "xesam:url")
+            .unwrap_or("")
+            .trim()
+            .to_string(),
+        pid: metadata
+            .get("kde:pid")
+            .and_then(PropValue::as_i64)
+            .and_then(|pid| u64::try_from(pid).ok()),
+        alternates: Vec::new(),
     }
+}
+
+/// Removes a leading notification counter such as "(3524) " that browsers put
+/// in front of a tab title. Other parentheses are kept.
+pub fn strip_notification_counter(title: &str) -> &str {
+    let trimmed = title.trim_start();
+    if let Some(rest) = trimmed.strip_prefix('(')
+        && let Some(close) = rest.find(')')
+    {
+        let digits = &rest[..close];
+        let after = &rest[close + 1..];
+        if !digits.is_empty()
+            && digits.bytes().all(|byte| byte.is_ascii_digit())
+            && after.starts_with(' ')
+        {
+            return after.trim_start();
+        }
+    }
+    trimmed
+}
+
+/// The browser process id in a bus name such as `...chromium.instance4242`.
+pub fn instance_pid(bus_name: &str) -> Option<u64> {
+    let digits = bus_name.rsplit_once(".instance")?.1;
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+/// The application part of a player bus name: `chromium` for
+/// `org.mpris.MediaPlayer2.chromium.instance4242`.
+fn app_segment(bus_name: &str) -> &str {
+    bus_name
+        .strip_prefix(MPRIS_PREFIX)
+        .unwrap_or(bus_name)
+        .split('.')
+        .next()
+        .unwrap_or("")
+}
+
+const BROWSER_APPS: [&str; 8] = [
+    "chromium",
+    "chrome",
+    "firefox",
+    "brave",
+    "edge",
+    "vivaldi",
+    "opera",
+    "plasma-browser-integration",
+];
+
+fn is_browser_bus_name(bus_name: &str) -> bool {
+    let app = app_segment(bus_name);
+    BROWSER_APPS
+        .iter()
+        .any(|browser| app.eq_ignore_ascii_case(browser))
+}
+
+fn is_plasma_bus_name(bus_name: &str) -> bool {
+    app_segment(bus_name).eq_ignore_ascii_case("plasma-browser-integration")
+}
+
+/// A browser's own name, which says nothing about the page it plays.
+pub fn is_bare_browser_name(name: &str) -> bool {
+    const BARE: [&str; 14] = [
+        "chrome",
+        "chromium",
+        "google chrome",
+        "firefox",
+        "mozilla firefox",
+        "brave",
+        "brave browser",
+        "edge",
+        "microsoft edge",
+        "vivaldi",
+        "opera",
+        "plasma-browser-integration",
+        "plasma browser integration",
+        "browser",
+    ];
+    let lower = name.trim().to_ascii_lowercase();
+    BARE.contains(&lower.as_str())
+}
+
+/// A display name for the site behind a URL, such as `YouTube` for
+/// `https://www.youtube.com/watch?v=...`. `None` when the URL has no host.
+pub fn site_name(url: &str) -> Option<String> {
+    let (_, rest) = url.split_once("://")?;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = authority
+        .rsplit('@')
+        .next()
+        .unwrap_or("")
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if host.is_empty() {
+        return None;
+    }
+    if host == "music.youtube.com" {
+        return Some("YouTube Music".into());
+    }
+    if host == "youtube.com" || host.ends_with(".youtube.com") {
+        return Some("YouTube".into());
+    }
+    let labels: Vec<&str> = host
+        .split('.')
+        .filter(|label| !label.is_empty() && *label != "www")
+        .collect();
+    let label = match labels.len() {
+        0 => return None,
+        1 => labels[0],
+        count => labels[count - 2],
+    };
+    let mut chars = label.chars();
+    let first = chars.next()?;
+    Some(first.to_uppercase().collect::<String>() + chars.as_str())
+}
+
+/// Title used to recognise one tab reported by two players: no notification
+/// counter, no " - YouTube" suffix, case and surrounding space ignored.
+fn tab_title(title: &str) -> String {
+    let lower = strip_notification_counter(title)
+        .trim()
+        .to_ascii_lowercase();
+    lower
+        .strip_suffix(" - youtube")
+        .unwrap_or(&lower)
+        .trim()
+        .to_string()
+}
+
+/// Plasma's browser integration reports the browser's `kde:pid`, which is the
+/// pid in the browser's own bus name.
+fn pid_link(plasma: &PlayerInfo, other: &PlayerInfo) -> bool {
+    is_plasma_bus_name(&plasma.bus_name)
+        && plasma.pid.is_some()
+        && (plasma.pid == instance_pid(&other.bus_name) || plasma.pid == other.pid)
+}
+
+fn same_browser_tab(a: &PlayerInfo, b: &PlayerInfo) -> bool {
+    if !is_browser_bus_name(&a.bus_name) || !is_browser_bus_name(&b.bus_name) {
+        return false;
+    }
+    if pid_link(a, b) || pid_link(b, a) {
+        return true;
+    }
+    let title = tab_title(&a.title);
+    !title.is_empty() && title == tab_title(&b.title)
+}
+
+fn richness(player: &PlayerInfo) -> usize {
+    [&player.artist, &player.art_url, &player.url]
+        .iter()
+        .filter(|text| !text.is_empty())
+        .count()
+}
+
+/// Merges players that are the same browser tab into one source per tab.
+/// The richest member (artist, artwork, url) is the source; the others become
+/// its `alternates`, and missing text is filled from them. A browser source
+/// is named by its site when the browser name alone is shown.
+pub fn merge_duplicate_sources(players: Vec<PlayerInfo>) -> Vec<PlayerInfo> {
+    let count = players.len();
+    let mut parent: Vec<usize> = (0..count).collect();
+    for a in 0..count {
+        for b in a + 1..count {
+            if same_browser_tab(&players[a], &players[b]) {
+                let root_a = find_root(&parent, a);
+                let root_b = find_root(&parent, b);
+                if root_a != root_b {
+                    parent[root_b] = root_a;
+                }
+            }
+        }
+    }
+    let roots: Vec<usize> = (0..count).map(|index| find_root(&parent, index)).collect();
+    let mut order: Vec<usize> = Vec::new();
+    let mut groups: HashMap<usize, Vec<PlayerInfo>> = HashMap::new();
+    for (player, root) in players.into_iter().zip(roots) {
+        if !groups.contains_key(&root) {
+            order.push(root);
+        }
+        groups.entry(root).or_default().push(player);
+    }
+    order
+        .into_iter()
+        .filter_map(|root| groups.remove(&root))
+        .map(combine_group)
+        .collect()
+}
+
+fn find_root(parent: &[usize], mut index: usize) -> usize {
+    while parent[index] != index {
+        index = parent[index];
+    }
+    index
+}
+
+fn combine_group(mut members: Vec<PlayerInfo>) -> PlayerInfo {
+    members.sort_by(|a, b| {
+        richness(b)
+            .cmp(&richness(a))
+            .then_with(|| a.bus_name.cmp(&b.bus_name))
+    });
+    let mut primary = members.remove(0);
+    for other in &members {
+        if primary.title.is_empty() {
+            primary.title = other.title.clone();
+        }
+        if primary.artist.is_empty() {
+            primary.artist = other.artist.clone();
+        }
+        if primary.album.is_empty() {
+            primary.album = other.album.clone();
+        }
+        if primary.art_url.is_empty() {
+            primary.art_url = other.art_url.clone();
+        }
+        if primary.url.is_empty() {
+            primary.url = other.url.clone();
+        }
+    }
+    let generic = std::iter::once(&primary)
+        .chain(members.iter())
+        .any(|player| is_bare_browser_name(&player.name) || is_plasma_bus_name(&player.bus_name));
+    if generic && let Some(site) = site_name(&primary.url) {
+        primary.name = site;
+    }
+    primary.alternates = members;
+    primary
+}
+
+/// The members to try for a control, primary first. Returns the first member
+/// whose capabilities allow the command, or the primary's refusal.
+pub fn plan_on_group<'a>(
+    command: &MediaCommand,
+    player: &'a PlayerInfo,
+) -> Result<(&'a PlayerInfo, PlayerCall), MediaError> {
+    let mut first_error = None;
+    for candidate in std::iter::once(player).chain(player.alternates.iter()) {
+        match plan_player_call(command, candidate) {
+            Ok(call) => return Ok((candidate, call)),
+            Err(error) => {
+                first_error.get_or_insert(error);
+            }
+        }
+    }
+    Err(first_error.unwrap_or(MediaError::Unsupported))
 }
 
 /// `xesam:artist` is a string array in MPRIS. Some players send one string.

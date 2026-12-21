@@ -20,7 +20,7 @@ use super::artwork::{MAX_ARTWORK_BYTES, sniff_mime};
 use super::volume::{InputPress, volume_key_plan};
 use super::{
     Artwork, MediaBackend, MediaCommand, MediaError, MediaPlayerData, MediaSnapshotData,
-    is_idle_source,
+    is_active_source,
 };
 
 /// Bound for each Windows call: the session list, a thumbnail, a control, a volume read or write.
@@ -261,12 +261,12 @@ pub fn choose_active(sessions: &[RawSession], selected: Option<&str>) -> Option<
         .or((!sessions.is_empty()).then_some(0))
 }
 
-/// Drops sessions that are idle (see `is_idle_source`), keeping the order.
+/// Keeps only the sessions that are active (see `is_active_source`), in order.
 pub fn drop_idle_sessions(sessions: Vec<RawSession>) -> Vec<RawSession> {
     sessions
         .into_iter()
         .filter(|session| {
-            !is_idle_source(
+            is_active_source(
                 playback_state(session.status),
                 &session.title,
                 &session.artist,
@@ -946,10 +946,13 @@ mod tests {
         idle.artist.clear();
         let mut stopped_with_title = session("Radio.exe", RawStatus::Stopped);
         stopped_with_title.artist.clear();
+        let mut paused_without_title = session("Quiet.exe", RawStatus::Paused);
+        paused_without_title.title.clear();
         let kept = drop_idle_sessions(vec![
             idle,
             session("Spotify.exe", RawStatus::Playing),
             stopped_with_title,
+            paused_without_title,
             {
                 let mut paused = session("Video.exe", RawStatus::Paused);
                 paused.artist.clear();
@@ -957,7 +960,7 @@ mod tests {
             },
         ]);
         let ids: Vec<&str> = kept.iter().map(|s| s.app_id.as_str()).collect();
-        assert_eq!(ids, vec!["Spotify.exe", "Radio.exe", "Video.exe"]);
+        assert_eq!(ids, vec!["Spotify.exe", "Video.exe"]);
     }
 
     #[test]
@@ -1251,7 +1254,11 @@ mod tests {
         let snapshot = rig.backend.snapshot().await;
         assert!(snapshot.available);
         assert_eq!(snapshot.active_player_id, "Spotify.exe");
-        assert_eq!(snapshot.players.len(), 2);
+        assert_eq!(
+            snapshot.players.len(),
+            1,
+            "a stopped session is not a source"
+        );
         assert_eq!(snapshot.volume, Some(0.4));
         assert_eq!(snapshot.muted, Some(false));
     }
