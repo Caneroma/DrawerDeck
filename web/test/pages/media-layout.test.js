@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mediaLayoutPlan, mediaPageBox, BOTTOM_NAV_PX, RAIL_WIDTH_PX } from '../../public/js/pages/media-layout.js';
+import { mediaLayoutPlan } from '../../public/js/pages/media-layout.js';
 
 // The sizes the app is built for (the Android MediaLayoutTest list), portrait and landscape.
 const PORTRAIT = [[320, 568], [360, 640], [411, 891], [360, 792], [600, 960]];
@@ -11,15 +11,11 @@ function planFor([width, height], landscape, { secondary = false, multiple = fal
   return mediaLayoutPlan({ width, height, landscape, hasSecondaryControls: secondary, hasMultiplePlayers: multiple });
 }
 
-// The box the page really gets: the bottom bar takes the height in portrait, the rail the width in landscape.
-function boxFor([w, h], landscape) {
-  return landscape ? { width: w - RAIL_WIDTH_PX, height: h } : { width: w, height: h - BOTTOM_NAV_PX };
+// The page opened full screen now gets the whole viewport; the group header sits above the
+// viewport the plan fills, and its height is not part of the media layout plan.
+function boxFor([w, h]) {
+  return { width: w, height: h };
 }
-
-test('the page box is the viewport minus the bottom bar in portrait and minus the rail in landscape', () => {
-  assert.deepEqual(mediaPageBox({ width: 390, height: 844 }), { width: 390, height: 844 - BOTTOM_NAV_PX, landscape: false });
-  assert.deepEqual(mediaPageBox({ width: 844, height: 390 }), { width: 844 - RAIL_WIDTH_PX, height: 390, landscape: true });
-});
 
 test('every listed size fits one screen with no scrolling, with every option combination', () => {
   for (const { size, landscape } of ALL) {

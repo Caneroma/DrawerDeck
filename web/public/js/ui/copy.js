@@ -22,9 +22,15 @@ export const copy = Object.freeze({
     failed: 'Could not connect',
     idle: 'Not connected',
   }),
-  nav: Object.freeze({
+  home: Object.freeze({
+    title: 'Home',
+    back: 'Back',
+    pages: 'Pages',
+    cpu: 'CPU',
+    gpu: 'GPU',
     settings: 'Settings',
-    settingsWithStatus: 'Settings, {status}',
+    settingsCaption: 'theme, haptics, updates',
+    openSettings: 'Open settings',
   }),
   pair: Object.freeze({
     title: 'Connect this browser',

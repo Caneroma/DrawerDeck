@@ -127,15 +127,18 @@ export function mount(container, ctx) {
   });
   const unsubscribePrefs = touchpadPrefs.subscribe((prefs) => recogniser.setOptions(toOptions(prefs)));
   // The pad fills the visible height of the page, so the page itself never needs to scroll.
-  const scroller = container.closest('.content') ?? container;
+  // The page container now sits below the group header, so its own client height is the room left.
   const fit = () => {
     const style = globalThis.getComputedStyle(container);
-    const height = touchpadHeight(scroller.clientHeight, parseFloat(style.paddingTop) || 0, parseFloat(style.paddingBottom) || 0);
+    const available = container.clientHeight
+      || container.closest('.content')?.clientHeight
+      || 0;
+    const height = touchpadHeight(available, parseFloat(style.paddingTop) || 0, parseFloat(style.paddingBottom) || 0);
     root.style.setProperty('--tp-h', `${height}px`);
     root.setAttribute('data-arrangement', arrangement());
   };
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
-  observer?.observe(scroller);
+  observer?.observe(container);
   globalThis.addEventListener('resize', fit);
   fit();
   paint();

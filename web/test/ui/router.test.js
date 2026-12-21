@@ -4,17 +4,19 @@ import { parseRoute, routeHash } from '../../public/js/ui/router.js';
 
 const ENABLED = ['usage', 'system', 'macros', 'media', 'keyboard', 'touchpad'];
 
-test('an empty hash opens the first enabled page', () => {
-  assert.deepEqual(parseRoute('', ENABLED), { kind: 'page', page: 'usage' });
+test('an empty hash and the home hash open home', () => {
+  assert.deepEqual(parseRoute('', ENABLED), { kind: 'home', page: null });
+  assert.deepEqual(parseRoute('#/', ENABLED), { kind: 'home', page: null });
+  assert.deepEqual(parseRoute('#/?x=1', ENABLED), { kind: 'home', page: null });
 });
 
 test('a page hash opens that page', () => {
   assert.deepEqual(parseRoute('#/media', ENABLED), { kind: 'page', page: 'media' });
 });
 
-test('an unknown or disabled page falls back to the first enabled page', () => {
-  assert.deepEqual(parseRoute('#/nope', ENABLED), { kind: 'page', page: 'usage' });
-  assert.deepEqual(parseRoute('#/media', ['usage', 'system']), { kind: 'page', page: 'usage' });
+test('an unknown or disabled page falls back to home', () => {
+  assert.deepEqual(parseRoute('#/nope', ENABLED), { kind: 'home', page: null });
+  assert.deepEqual(parseRoute('#/media', ['usage', 'system']), { kind: 'home', page: null });
 });
 
 test('the settings hash opens settings', () => {
@@ -30,11 +32,14 @@ test('extra path segments and a query are ignored', () => {
   assert.deepEqual(parseRoute('#/system/extra', ENABLED), { kind: 'page', page: 'system' });
 });
 
-test('routeHash builds the hash for a page', () => {
+test('routeHash builds the hash for home, pages and settings', () => {
+  assert.equal(routeHash(''), '#/');
   assert.equal(routeHash('usage'), '#/usage');
   assert.equal(routeHash('settings'), '#/settings');
 });
 
-test('an empty enabled list yields no page', () => {
-  assert.deepEqual(parseRoute('', []), { kind: 'none', page: null });
+test('home still opens with no enabled pages so its empty state can show', () => {
+  assert.deepEqual(parseRoute('', []), { kind: 'home', page: null });
+  assert.deepEqual(parseRoute('#/', []), { kind: 'home', page: null });
+  assert.deepEqual(parseRoute('#/media', []), { kind: 'home', page: null });
 });

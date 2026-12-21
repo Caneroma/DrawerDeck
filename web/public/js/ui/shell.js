@@ -1,10 +1,9 @@
-// The app shell: navigation, the connection banner, the page host, toasts and the Settings sheet.
-// It routes by hash, lazily loads each page module through pages/index.js and mounts it with a ctx.
-// Pages never touch the shell: they receive `ctx` (see pages/index.js for the contract).
+// The app shell: the connection banner, the content host, toasts, the pairing landing and the
+// Settings sheet. It routes by hash: Home at #/, pages full screen at #/<page>, Settings at
+// #/settings. Pages never touch the shell: they receive `ctx` (see pages/index.js).
 import { el } from './dom.js';
 import { parseRoute, routeHash } from './router.js';
-import { navMode, renderNav } from './nav.js';
-import { statusFor, bannerFor, pagesFromLayout } from './status.js';
+import { bannerFor, pagesFromLayout } from './status.js';
 import { createToaster } from './toast.js';
 import { openSheet } from './sheet.js';
 import { buildSettings } from './settings.js';
@@ -17,19 +16,19 @@ import { press } from './press.js';
 import { iconElement } from './icons-dom.js';
 import { copy, t } from './copy.js';
 import { pageTitle, loadPage } from '../pages/index.js';
+import { homeGroups, groupHeader } from '../core/home-model.js';
+import { mountHome, buildGroupHeader } from './home.js';
 
 export function mountShell({ root, store, win = globalThis.window, doc = globalThis.document }) {
   const heading = el('h1', { className: 'visually-hidden', attrs: { id: 'page-heading', tabindex: '-1' } });
   const pageHost = el('div', { className: 'page-host', attrs: { id: 'page-host' } });
   const bannerText = el('span', { className: 'banner-text' });
-  const banner = el('button', { className: 'banner', attrs: { type: 'button', hidden: true } },
-    el('span', { className: 'status-dot status-dot--warn', attrs: { 'aria-hidden': 'true' } }), bannerText);
-  const bannerDot = banner.querySelector('.status-dot');
+  const bannerDot = el('span', { className: 'status-dot status-dot--warn', attrs: { 'aria-hidden': 'true' } });
+  const banner = el('button', { className: 'banner', attrs: { type: 'button', hidden: true } }, bannerDot, bannerText);
   banner.addEventListener('click', () => { win.location.hash = routeHash('settings'); });
   const main = el('main', { className: 'content', attrs: { id: 'content' } }, heading, pageHost, banner);
-  const nav = el('nav', { className: 'nav', attrs: { 'aria-label': copy.app.name } });
   const toastRegion = el('div', { className: 'toasts', attrs: { 'aria-live': 'polite' } });
-  const app = el('div', { className: 'app', attrs: { 'data-nav': 'bottom' } }, nav, main, toastRegion);
+  const app = el('div', { className: 'app' }, main, toastRegion);
   root.replaceChildren(app);
 
   const toaster = createToaster(toastRegion);
@@ -46,39 +45,61 @@ export function mountShell({ root, store, win = globalThis.window, doc = globalT
     openSheet,
   };
 
-  let activePage = null;
+  const navigate = (name) => { win.location.hash = routeHash(name); };
+  let home = null;
   let mounted = null;
   let pageToken = 0;
   let pairingView = null;
   let settingsSheet = null;
   let lastRouteKey = null;
-  let lastNavKey = '';
-
-  function setNavMode() {
-    app.dataset.nav = navMode({ width: win.innerWidth, height: win.innerHeight });
-  }
 
   function ctxFor(id) {
-    return { store, ui, copy, t, pageId: id, title: pageTitle(id), navigate: (page) => { win.location.hash = routeHash(page); } };
+    return { store, ui, copy, t, pageId: id, title: pageTitle(id), navigate };
   }
 
   function unmountPage() {
+    pageToken += 1;
     if (mounted) mounted.handle?.unmount?.();
     mounted = null;
     pageHost.replaceChildren();
   }
 
-  async function showPage(id) {
-    if (activePage !== id) {
-      activePage = id;
-      renderChrome(store.getState());
-    }
-    if (mounted && mounted.id === id) return;
-    const token = ++pageToken;
+  function unmountHome() {
+    if (!home) return;
+    home.unmount?.();
+    home = null;
+  }
+
+  function showHome() {
+    if (home) return;
     unmountPage();
-    heading.textContent = pageTitle(id);
+    heading.textContent = copy.home.title;
+    home = mountHome(pageHost, {
+      store,
+      ui,
+      copy,
+      t,
+      fullscreenNode: fsSupported ? fsNode : null,
+      navigate,
+    });
+  }
+
+  function groupKeyFor(layout) {
+    return homeGroups(layout).map((group) => `${group.id}:${group.pages.join(',')}`).join('|');
+  }
+
+  async function showPage(id) {
+    const state = store.getState();
+    const groups = homeGroups(state.layout);
+    const groupKey = groupKeyFor(state.layout);
+    if (mounted && mounted.id === id && mounted.groupKey === groupKey) return;
+    unmountHome();
+    unmountPage();
+    const token = pageToken;
+    heading.textContent = groupHeader(groups, id)?.title ?? pageTitle(id);
+    const header = buildGroupHeader({ groups, pageId: id });
     const container = el('div', { className: 'page', attrs: { 'data-page': id } });
-    pageHost.replaceChildren(container);
+    pageHost.replaceChildren(...(header ? [header, container] : [container]));
     let module;
     try {
       module = await loadPage(id);
@@ -88,11 +109,12 @@ export function mountShell({ root, store, win = globalThis.window, doc = globalT
     }
     if (token !== pageToken) return;
     const handle = module.mount(container, ctxFor(id));
-    mounted = { id, handle, container };
+    mounted = { id, handle, container, groupKey };
   }
 
   function enterPairing() {
     if (pairingView) return;
+    unmountHome();
     unmountPage();
     pairingView = buildPairing({ store });
     pageHost.replaceChildren(pairingView.node);
@@ -127,7 +149,7 @@ export function mountShell({ root, store, win = globalThis.window, doc = globalT
       onClose: () => {
         unsubscribe();
         settingsSheet = null;
-        if (win.location.hash === routeHash('settings')) win.location.hash = routeHash(activePage ?? pagesFromLayout(store.getState().layout)[0] ?? 'usage');
+        if (win.location.hash === routeHash('settings')) win.location.hash = routeHash('');
       },
     });
   }
@@ -149,33 +171,25 @@ export function mountShell({ root, store, win = globalThis.window, doc = globalT
     if (routed.kind === 'pair') return;
     if (routed.kind === 'settings') {
       openSettings();
-      const back = activePage ?? ids[0];
-      if (back) showPage(back);
+      showHome();
       return;
     }
     closeSettings();
-    if (routed.kind === 'none') {
-      unmountPage();
-      pageHost.replaceChildren(stateView({ title: copy.state.emptyTitle, body: copy.page.notReady }));
+    if (routed.kind === 'home') {
+      showHome();
+      if (win.location.hash !== routeHash('')) win.history.replaceState(null, '', routeHash(''));
       return;
     }
     showPage(routed.page);
     if (win.location.hash !== routeHash(routed.page)) win.history.replaceState(null, '', routeHash(routed.page));
   }
 
-  // The nav is rebuilt only when what it shows changes. Rebuilding on every store update would
-  // drop keyboard focus and re-create nodes for every usage tick.
+  // The pairing class and the connection banner follow the store. The home and page views
+  // subscribe on their own, so chrome is not rebuilt for every usage tick.
   function renderChrome(state) {
     const paired = Boolean(state.deviceId);
     app.classList.toggle('is-pairing', !paired);
     const ids = paired ? pagesFromLayout(state.layout) : [];
-    const status = paired ? statusFor(state) : null;
-    const navKey = [paired, ids.join(','), status?.level ?? '', activePage, Boolean(settingsSheet), fsSupported].join('|');
-    if (navKey !== lastNavKey) {
-      lastNavKey = navKey;
-      const pages = ids.map((id) => ({ id, title: pageTitle(id) }));
-      renderNav(nav, { pages, activePage, status, settingsOpen: Boolean(settingsSheet), fullscreenNode: fsSupported ? fsNode : null });
-    }
     const message = bannerFor(state);
     banner.hidden = !message;
     bannerText.textContent = message ?? '';
@@ -192,14 +206,14 @@ export function mountShell({ root, store, win = globalThis.window, doc = globalT
     }
   }
 
-  setNavMode();
-  win.addEventListener('resize', setNavMode);
   win.addEventListener('hashchange', route);
   store.subscribe(onStoreChange);
   onStoreChange();
   fullscreen.refresh();
   return {
     destroy() {
+      win.removeEventListener?.('hashchange', route);
+      unmountHome();
       unmountPage();
       leavePairing();
       closeSettings();

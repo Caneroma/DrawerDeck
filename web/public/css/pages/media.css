@@ -1,8 +1,7 @@
 /* Media page. One screen, no scrolling: the heights come from media-layout.js as CSS variables. */
 
 .page[data-page="media"] {
-  position: absolute;
-  inset: 0;
+  flex: 1 1 0;
   padding: 0;
   min-height: 0;
   overflow: hidden;

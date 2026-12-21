@@ -20,7 +20,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 IMAGE="open-deck-web-verify:node22"
 SHOTS="${WEB_SHOTS_DIR:-$ROOT/.superpowers/sdd/2026-12-20-web-client-fixes-release/shots}"
-ROUTES="usage system macros media keyboard touchpad settings"
+ROUTES="home usage system macros media keyboard touchpad settings"
 SIZES="390x844 844x390 820x1180 1280x800"
 
 unset DISPLAY WAYLAND_DISPLAY

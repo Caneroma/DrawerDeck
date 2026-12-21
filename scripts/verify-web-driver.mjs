@@ -172,8 +172,8 @@ await viewport('390x844');
 if (PHASE === 'pair') {
   await check('pairing completes with the browser link', async () => {
     await send('Page.navigate', { url: env.PAIR_URL });
-    expect(await waitFor('!!document.querySelector(".nav-item")', 25000), 'no navigation after pairing');
-    return 'navigation shown';
+    expect(await waitFor('!!document.querySelector(".home-page")', 25000), 'no home after pairing');
+    return 'home shown';
   });
 
   await check('usage renders data', async () => {
@@ -302,27 +302,45 @@ if (PHASE === 'pair') {
     return `finger reported ${JSON.stringify(reported)} and frames were sent`;
   });
 
-  await check('bottom bar shows the selected page and a label that is not cut', async () => {
-    const probe = `(() => {
-      const row = document.querySelector('.nav-pages');
-      const active = row && row.querySelector('[aria-current="page"]');
-      if (!active) return null;
-      const a = active.getBoundingClientRect();
-      const r = row.getBoundingClientRect();
-      const label = active.querySelector('.nav-label');
-      return { inView: a.left >= r.left - 1 && a.right <= r.right + 1, label: label ? label.textContent : '' };
-    })()`;
-    for (const route of ['keyboard', 'touchpad']) {
+  await check('home shows the grouped cards and the settings row', async () => {
+    await go('/#/');
+    expect(await waitFor('document.querySelectorAll(".home-card").length === 4', 15000), 'not four home cards');
+    const titles = await evaluate('[...document.querySelectorAll(".home-card-title")].map((node) => node.textContent).join(",")');
+    expect(titles === 'Monitor,Buttons,Media,Input', `home cards are "${titles}"`);
+    const href = await evaluate('document.querySelector(".home-settings-row")?.getAttribute("href")');
+    expect(href === '#/settings', `settings row href is "${href}"`);
+    const header = await evaluate('!!document.querySelector(".home-header .home-pc")');
+    expect(header, 'no PC name in the home header');
+    return 'Monitor, Buttons, Media, Input and the settings row';
+  });
+
+  await check('group header shows the selected segment and back link', async () => {
+    for (const [route, label] of [['keyboard', 'Keyboard'], ['touchpad', 'Touchpad']]) {
       await go(`/#/${route}`);
-      expect(await waitFor('!!document.querySelector(".nav-pages [aria-current=\\"page\\"]")', 10000), `no active nav item on ${route}`);
-      const state = await evaluate(probe);
-      expect(state.inView, `${route} nav item is scrolled out of view`);
-      expect(state.label.length > 0, `${route} nav label is empty`);
+      expect(await waitFor('!!document.querySelector(".group-header .group-segment[aria-current=\\"page\\"]")', 10000), `no selected segment on ${route}`);
+      const state = await evaluate(`(() => {
+        const header = document.querySelector('.group-header');
+        const back = header && header.querySelector('.group-back');
+        const current = header && header.querySelector('.group-segment[aria-current="page"]');
+        if (!header || !back || !current) return null;
+        const r = header.getBoundingClientRect();
+        const c = current.getBoundingClientRect();
+        return {
+          title: (header.querySelector('.group-title') || {}).textContent || '',
+          backHref: back.getAttribute('href'),
+          backLabel: back.getAttribute('aria-label'),
+          current: current.textContent,
+          inView: c.left >= r.left - 1 && c.right <= r.right + 1,
+        };
+      })()`);
+      expect(state, `no group header on ${route}`);
+      expect(state.title === 'Input', `${route} group title is "${state.title}"`);
+      expect(state.backHref === '#/', `${route} back link is "${state.backHref}"`);
+      expect(state.backLabel === 'Back', `${route} back label is "${state.backLabel}"`);
+      expect(state.current === label, `${route} selected segment is "${state.current}"`);
+      expect(state.inView, `${route} segment is out of view`);
     }
-    await go('/#/keyboard');
-    const keyboardLabel = (await evaluate(probe)).label;
-    expect(keyboardLabel === 'Keys', `keyboard label is "${keyboardLabel}", expected "Keys" at 390 px`);
-    return 'keyboard label "Keys", touchpad item in view';
+    return 'Keyboard and Touchpad segments selected with a Back link';
   });
 
   await check('theme switch applies', async () => {
@@ -344,7 +362,7 @@ if (PHASE === 'pair') {
   });
 
   await check('full screen button toggles', async () => {
-    await go('/#/usage');
+    await go('/#/');
     expect(await waitFor('!!document.querySelector("#fullscreen-toggle") && !document.querySelector("#fullscreen-toggle").hidden', 10000), 'full screen button hidden');
     await click('#fullscreen-toggle');
     expect(await waitFor('!!document.fullscreenElement', 5000), 'did not enter full screen');
@@ -355,7 +373,7 @@ if (PHASE === 'pair') {
 
   await check('reload keeps the pairing', async () => {
     await send('Page.reload');
-    expect(await waitFor('!!document.querySelector(".nav-item")', 15000), 'pairing screen after reload');
+    expect(await waitFor('!!document.querySelector(".home-page")', 15000), 'pairing screen after reload');
     expect(!(await evaluate('!!document.querySelector("#pair-link")')), 'pairing link shown after reload');
     return 'still paired';
   });
@@ -363,7 +381,7 @@ if (PHASE === 'pair') {
   for (const size of SIZES) {
     await viewport(size);
     for (const route of ROUTES) {
-      await go(`/#/${route}`);
+      await go(route === 'home' ? '/#/' : `/#/${route}`);
       await sleep(400);
       await shot(route, size);
     }
@@ -372,11 +390,11 @@ if (PHASE === 'pair') {
 
 if (PHASE === 'layout') {
   await check('the page list follows the PC layout after reconnect', async () => {
-    await go('/#/usage');
-    expect(await waitFor('!!document.querySelector(".nav-item")', 20000), 'no navigation after reconnect');
-    const hasMedia = await evaluate('!!document.querySelector(\'a[href="#/media"]\')');
-    expect(!hasMedia, 'media page still listed after the PC turned it off');
-    return 'media removed from the nav';
+    await go('/#/');
+    expect(await waitFor('!!document.querySelector(".home-page")', 20000), 'no home after reconnect');
+    const hasMedia = await evaluate('!!document.querySelector(\'.home-card[data-group="media"]\')');
+    expect(!hasMedia, 'media card still shown after the PC turned it off');
+    return 'media removed from the home';
   });
 
   await check('forget clears the pairing in this browser', async () => {

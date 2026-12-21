@@ -102,6 +102,12 @@ export const ICON_PATHS = Object.freeze({
   chevron_down: Object.freeze({ filled: false, paths: Object.freeze([
     'M7 10l5 5 5-5',
   ]) }),
+  chevron_right: Object.freeze({ filled: false, paths: Object.freeze([
+    'M10 7l5 5-5 5',
+  ]) }),
+  chevron_left: Object.freeze({ filled: false, paths: Object.freeze([
+    'M14 7l-5 5 5 5',
+  ]) }),
   check: Object.freeze({ filled: false, paths: Object.freeze([
     'M5 12.5l4.5 4.5L19 7.5',
   ]) }),

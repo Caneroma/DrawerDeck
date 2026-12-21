@@ -2,11 +2,6 @@
 // web/test/pages/media-layout.test.js. Port of the Android MediaLayout plan. The page reads every
 // height and width from this plan, so the drawn page and the plan agree.
 
-import { navMode } from '../ui/nav.js';
-
-export const BOTTOM_NAV_PX = 72;
-export const RAIL_WIDTH_PX = 88;
-
 export const MEDIA_LAYOUT = Object.freeze({
   GUTTER_PX: 20,
   VERTICAL_PAD_PX: 8,
@@ -41,14 +36,6 @@ export const MEDIA_LAYOUT = Object.freeze({
 });
 
 const L = MEDIA_LAYOUT;
-
-/** The box the Media page gets for a viewport: the bottom bar or the rail is taken away. */
-export function mediaPageBox({ width, height }) {
-  const landscape = navMode({ width, height }) === 'rail';
-  return landscape
-    ? { width: Math.max(0, width - RAIL_WIDTH_PX), height: Math.max(0, height), landscape: true }
-    : { width: Math.max(0, width), height: Math.max(0, height - BOTTOM_NAV_PX), landscape: false };
-}
 
 export function mediaLayoutPlan({ width, height, landscape, hasSecondaryControls = false, hasMultiplePlayers = false }) {
   const w = Math.max(width, 0);

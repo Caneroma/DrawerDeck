@@ -5,7 +5,6 @@
 /* Press feedback: the shared class is set on pointer down (components/press.js). */
 .btn,
 .icon-btn,
-.nav-item,
 .menu-item,
 .dropdown-trigger,
 .banner,
@@ -152,13 +151,6 @@
   flex: none;
   width: 24px;
   height: 24px;
-}
-
-.nav .fs-btn {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-  color: var(--muted);
 }
 
 .row-control {
