@@ -210,6 +210,16 @@ if (PHASE === 'pair') {
     // pointerdown lands on the drag surface.
     const point = await centreOf('.wheel');
     expect(point, 'no volume wheel');
+    // A toast from an earlier macro run sits at the foot of the screen, where the wheel is on a phone,
+    // and takes pointer events for up to 6 s. Wait until the wheel itself is under the drag start.
+    const hitsWheel = `(() => {
+      const wheel = document.querySelector('.wheel');
+      const hit = document.elementFromPoint(${point.x}, ${point.y});
+      return !!hit && wheel.contains(hit);
+    })()`;
+    const hitsWheelNow = await waitFor(hitsWheel, 12000);
+    const coveredBy = await evaluate(`(document.elementFromPoint(${point.x}, ${point.y}) || {}).className || 'nothing'`);
+    expect(hitsWheelNow, `drag start covered by ${coveredBy}`);
     // The wheel is a horizontal drag surface, so drag it across.
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', buttons: 1, clickCount: 1 });
     for (let step = 1; step <= 16; step++) {
