@@ -49,7 +49,7 @@ fn release_route(tag: &str, body: &str) -> impl Fn(&str) -> Reply + Send + Sync 
 
 #[tokio::test]
 async fn newer_release_is_reported_with_its_assets_and_plain_notes() {
-    let body = format!("{NOTES_MARKDOWN}{}", "a".repeat(1000));
+    let body = format!("{NOTES_MARKDOWN}{}", "a".repeat(5000));
     let server = serve(release_route("v0.2.0", &body)).await;
     let dir = tempfile::tempdir().unwrap();
 
@@ -61,7 +61,8 @@ async fn newer_release_is_reported_with_its_assets_and_plain_notes() {
         panic!("expected an available update, got {outcome:?}");
     };
     assert_eq!(info.version, "0.2.0");
-    assert_eq!(info.notes.chars().count(), 600);
+    // The host keeps at most 4000 characters of notes (see `release::NOTES_LIMIT`).
+    assert_eq!(info.notes.chars().count(), 4000);
     assert!(
         info.notes.starts_with("Fixes\n\nFaster docs bold\n"),
         "notes: {}",

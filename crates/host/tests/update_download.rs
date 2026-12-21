@@ -96,7 +96,7 @@ async fn verified_download_lands_at_the_target_and_reports_progress() {
         .await
         .unwrap();
 
-    assert_eq!(written, target);
+    assert_eq!(written.path, target);
     assert_eq!(fs::read(&target).unwrap(), INSTALLER);
     assert!(stray_temp_files(dir.path()).is_empty());
     let seen = seen.lock().unwrap();

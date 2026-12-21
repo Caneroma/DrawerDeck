@@ -35,6 +35,10 @@ pub enum UpdateError {
     ChecksumMismatch,
     #[error("The update could not be saved. Check that the folder is writable.")]
     Save,
+    #[error("This file is not the update for this install, so nothing was changed.")]
+    WrongAsset,
+    #[error("The new version could not be put in place, so the current version was kept.")]
+    Replace,
     #[error("Something went wrong while checking for updates. Try again later.")]
     Internal,
 }

@@ -5,8 +5,8 @@ use serde::Deserialize;
 
 use super::error::UpdateError;
 
-/// Longest release notes text the app keeps.
-pub const NOTES_LIMIT: usize = 600;
+/// Longest release notes text the app keeps. The window shows the first lines.
+pub const NOTES_LIMIT: usize = 4000;
 
 #[derive(Debug, Deserialize)]
 pub struct ReleaseJson {
@@ -134,7 +134,7 @@ mod tests {
             plain_notes("## Title\n\n**Bold** [link](https://x.example) <b>tag</b> `code`\n");
         assert_eq!(notes, "Title\n\nBold link tag code");
         assert_eq!(plain_notes("a < b and c > d"), "a < b and c > d");
-        assert_eq!(plain_notes(&"x".repeat(1000)).chars().count(), NOTES_LIMIT);
+        assert_eq!(plain_notes(&"x".repeat(5000)).chars().count(), NOTES_LIMIT);
         assert_eq!(plain_notes("line\u{7}bell"), "linebell");
         assert_eq!(plain_notes("[open only"), "[open only");
     }

@@ -1,11 +1,13 @@
 //! Update checks for the PC app. The app asks GitHub for the latest release,
 //! reports a newer version, and can download an asset only after its hash is
 //! in a `SHA256SUMS` file whose signature verifies against the public key
-//! embedded in this build. Nothing is installed or run here; callers decide.
+//! embedded in this build. Nothing is run here. `install` puts a verified file
+//! to use, and only when the caller asks for it after a click.
 
 mod download;
 mod error;
 mod http;
+mod install;
 mod release;
 mod state;
 mod verify;
@@ -13,8 +15,9 @@ mod version;
 
 use std::path::{Path, PathBuf};
 
-pub use download::DownloadProgress;
+pub use download::{DownloadProgress, Verified};
 pub use error::UpdateError;
+pub use install::{Install, check_hash, detect as detect_install, recheck, replace_appimage};
 pub use state::UpdateState;
 pub use version::Version;
 
@@ -46,7 +49,7 @@ pub enum CheckOutcome {
     Skipped,
 }
 
-/// A newer release. `notes` is plain text of at most 600 characters.
+/// A newer release. `notes` is plain text of at most `release::NOTES_LIMIT` characters.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateInfo {
     pub version: String,
@@ -56,17 +59,17 @@ pub struct UpdateInfo {
 }
 
 impl UpdateInfo {
-    /// The asset this build can install itself: the Windows setup for Windows,
-    /// the AppImage when running from one. `None` otherwise (link to the page).
-    pub fn platform_asset(&self) -> Option<&UpdateAsset> {
-        let name = if cfg!(windows) {
-            "DeckHost-Setup.exe"
-        } else if cfg!(target_os = "linux") && std::env::var_os("APPIMAGE").is_some() {
-            "DeckHost-x86_64.AppImage"
-        } else {
-            return None;
-        };
+    /// The release file `install` needs, if the release lists it.
+    pub fn install_asset(&self, install: &Install) -> Option<&UpdateAsset> {
+        let name = install.asset_name(&self.version);
         self.assets.iter().find(|asset| asset.name == name)
+    }
+
+    /// True when the release lists both the checksum list and its signature.
+    /// Downloads cannot be verified without them.
+    pub fn has_signed_checksums(&self) -> bool {
+        let listed = |name: &str| self.assets.iter().any(|asset| asset.name == name);
+        listed(download::SUMS_NAME) && listed(download::SUMS_SIG_NAME)
     }
 }
 
@@ -77,6 +80,11 @@ pub struct UpdateAsset {
     pub name: String,
     pub size: u64,
     url: String,
+}
+
+/// When the last update check ran (Unix seconds), or `None` before any check.
+pub fn last_check_unix(data_dir: &Path) -> Option<u64> {
+    state::load(data_dir).last_check_unix
 }
 
 /// Asks GitHub for the latest release and downloads verified assets.
@@ -205,16 +213,16 @@ impl UpdateChecker {
     }
 
     /// Downloads `asset_name` from `info` into `target` (replacing it atomically)
-    /// after its hash is checked against the signed `SHA256SUMS`. Returns `target`.
-    /// `progress` is called for each chunk. Fails closed while the embedded key
-    /// is the placeholder.
+    /// after its hash is checked against the signed `SHA256SUMS`. Returns the
+    /// file and its verified digest. `progress` is called for each chunk. Fails
+    /// closed while the embedded key is the placeholder.
     pub async fn download_verified<F>(
         &self,
         info: &UpdateInfo,
         asset_name: &str,
         target: &Path,
         progress: F,
-    ) -> Result<PathBuf, UpdateError>
+    ) -> Result<Verified, UpdateError>
     where
         F: FnMut(DownloadProgress) + Send,
     {
@@ -238,5 +246,53 @@ impl UpdateChecker {
         let mut saved = state::load(&self.data_dir);
         saved.dismissed_version = Some(version.to_owned());
         state::save(&self.data_dir, &saved)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn asset(name: &str) -> UpdateAsset {
+        UpdateAsset {
+            name: name.to_owned(),
+            size: 1,
+            url: "https://github.com/Caneroma/deck/releases/download/v9.0.0/x".to_owned(),
+        }
+    }
+
+    fn info(assets: &[&str]) -> UpdateInfo {
+        UpdateInfo {
+            version: "9.0.0".to_owned(),
+            notes: String::new(),
+            html_url: String::new(),
+            assets: assets.iter().map(|name| asset(name)).collect(),
+        }
+    }
+
+    #[test]
+    fn signed_checksums_need_both_files() {
+        assert!(info(&["SHA256SUMS", "SHA256SUMS.sig"]).has_signed_checksums());
+        assert!(!info(&["SHA256SUMS"]).has_signed_checksums());
+        assert!(!info(&["SHA256SUMS.sig"]).has_signed_checksums());
+    }
+
+    #[test]
+    fn install_asset_follows_the_install() {
+        let release = info(&["DeckHost-x86_64.AppImage", "DeckHost-Setup.exe"]);
+        let appimage = Install::ReplaceAppImage {
+            path: PathBuf::from("/opt/DeckHost.AppImage"),
+        };
+        assert_eq!(
+            release.install_asset(&appimage).map(|a| a.name.as_str()),
+            Some("DeckHost-x86_64.AppImage")
+        );
+        assert_eq!(
+            release
+                .install_asset(&Install::RunInstaller)
+                .map(|a| a.name.as_str()),
+            Some("DeckHost-Setup.exe")
+        );
+        assert!(release.install_asset(&Install::SaveOnly).is_none());
     }
 }

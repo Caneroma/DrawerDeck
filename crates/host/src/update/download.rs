@@ -26,6 +26,14 @@ pub struct DownloadProgress {
     pub total: u64,
 }
 
+/// A file whose hash matched the signed list. `sha256` is the verified digest
+/// in lowercase hex; the install step checks the bytes against it again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Verified {
+    pub path: PathBuf,
+    pub sha256: String,
+}
+
 pub(crate) async fn download_verified<F>(
     client: &reqwest::Client,
     trust: &TrustAnchor,
@@ -33,7 +41,7 @@ pub(crate) async fn download_verified<F>(
     asset_name: &str,
     target: &Path,
     mut progress: F,
-) -> Result<PathBuf, UpdateError>
+) -> Result<Verified, UpdateError>
 where
     F: FnMut(DownloadProgress) + Send,
 {
@@ -52,13 +60,17 @@ where
     let temp = temp_path(target)?;
     let result = stream_asset(client, asset, &expected, target, &temp, &mut progress).await;
     let moved = match result {
-        Ok(()) => tokio::fs::rename(&temp, target)
+        Ok(digest) => tokio::fs::rename(&temp, target)
             .await
+            .map(|()| digest)
             .map_err(|_| UpdateError::Save),
         Err(error) => Err(error),
     };
     match moved {
-        Ok(()) => Ok(target.to_path_buf()),
+        Ok(sha256) => Ok(Verified {
+            path: target.to_path_buf(),
+            sha256,
+        }),
         Err(error) => {
             let _ = tokio::fs::remove_file(&temp).await;
             Err(error)
@@ -135,7 +147,7 @@ fn cut_short(declared: Option<u64>, received: usize) -> UpdateError {
 }
 
 /// Streams the asset into `temp`, hashing as it goes. Checks the digest and
-/// sets the mode before returning Ok. The caller renames and cleans up.
+/// sets the mode before returning the digest. The caller renames and cleans up.
 async fn stream_asset<F>(
     client: &reqwest::Client,
     asset: &UpdateAsset,
@@ -143,7 +155,7 @@ async fn stream_asset<F>(
     target: &Path,
     temp: &Path,
     progress: &mut F,
-) -> Result<(), UpdateError>
+) -> Result<String, UpdateError>
 where
     F: FnMut(DownloadProgress),
 {
@@ -199,7 +211,8 @@ where
     file.flush().await.map_err(|_| UpdateError::Save)?;
     file.sync_all().await.map_err(|_| UpdateError::Save)?;
     drop(file);
-    apply_mode(temp, target)
+    apply_mode(temp, target)?;
+    Ok(digest)
 }
 
 /// Keeps the mode of the file being replaced; a new file is 0755 on Unix.
