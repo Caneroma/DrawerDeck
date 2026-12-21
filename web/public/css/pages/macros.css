@@ -45,7 +45,7 @@
   height: var(--key, 96px);
   padding: var(--s-2);
   border: 1px solid var(--hairline);
-  border-radius: var(--r-16);
+  border-radius: var(--r-12);
   background: var(--raised);
   box-shadow: var(--key-top), var(--key-shadow);
   color: var(--text);
@@ -170,7 +170,7 @@
   margin-top: var(--s-2);
   padding: 0 var(--s-4);
   border: 1px solid var(--hairline);
-  border-radius: var(--r-22);
+  border-radius: var(--r-16);
   background: var(--surface);
   color: var(--text);
   font: 500 15px/1.2 var(--font-sans);

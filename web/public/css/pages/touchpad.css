@@ -40,7 +40,7 @@
   gap: var(--s-2);
   background: linear-gradient(var(--raised), var(--surface));
   border: 1px solid var(--hairline);
-  border-radius: var(--r-28);
+  border-radius: var(--r-20);
   touch-action: none;
   overscroll-behavior: none;
   user-select: none;
@@ -91,7 +91,7 @@
   padding: var(--s-1);
   background: var(--well);
   border: 1px solid var(--hairline);
-  border-radius: var(--r-22);
+  border-radius: var(--r-16);
 }
 
 .touchpad[data-arrangement="side"] .touchpad-tray {
@@ -105,7 +105,7 @@
   min-width: 0;
   min-height: 56px;
   border: 0;
-  border-radius: var(--r-16);
+  border-radius: var(--r-12);
   background: transparent;
   color: var(--text);
   font: 500 16px/1 var(--font-sans);

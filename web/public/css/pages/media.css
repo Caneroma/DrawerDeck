@@ -107,7 +107,7 @@
   width: var(--art, 160px);
   height: var(--art, 160px);
   margin: 0 auto;
-  border-radius: var(--r-22);
+  border-radius: var(--r-16);
   background: var(--raised);
   border: 1px solid var(--hairline);
   overflow: hidden;
@@ -270,7 +270,7 @@
   height: var(--side-h, 48px);
   padding: 0;
   border: 0;
-  border-radius: var(--r-16);
+  border-radius: var(--r-12);
   background: transparent;
   color: var(--text);
   transition: background-color var(--fade-ms) var(--ease-out), opacity var(--fade-ms) var(--ease-out);
@@ -425,7 +425,7 @@
   position: relative;
   width: 100%;
   height: 56px;
-  border-radius: var(--r-28);
+  border-radius: var(--r-20);
   background: var(--raised);
   border: 1px solid var(--hairline);
   overflow: hidden;

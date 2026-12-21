@@ -51,7 +51,7 @@ import com.rijhan.deck.ui.theme.DeckText
 import com.rijhan.deck.ui.theme.DeckWarning
 import kotlinx.coroutines.delay
 
-private val CompactRowShape = RoundedCornerShape(16.dp)
+private val CompactRowShape = RoundedCornerShape(12.dp)
 
 /** Epoch milliseconds that tick once a second while a usage snapshot is shown. */
 @Composable

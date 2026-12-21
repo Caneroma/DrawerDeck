@@ -54,7 +54,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 
 private val WheelHeight = 56.dp
-private val WheelShape = RoundedCornerShape(28.dp)
+private val WheelShape = RoundedCornerShape(20.dp)
 private val RidgeInset = 12.dp
 private val RidgeMinWidth = 1f.dp
 private val RidgeMaxWidth = 2.5f.dp

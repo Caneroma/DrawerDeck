@@ -167,7 +167,7 @@ button {
   min-width: var(--target);
   min-height: 52px;
   padding: var(--s-1) var(--s-2);
-  border-radius: var(--r-12);
+  border-radius: var(--r-8);
   color: var(--muted);
   text-decoration: none;
 }

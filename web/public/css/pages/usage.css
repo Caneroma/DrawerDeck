@@ -76,7 +76,7 @@
 .usage-banner {
   margin: 0;
   padding: var(--s-2) var(--s-3);
-  border-radius: var(--r-12);
+  border-radius: var(--r-8);
   background: var(--raised);
   color: var(--muted);
   font: 400 14px/1.4 var(--font-sans);
@@ -174,7 +174,7 @@
   align-items: center;
   gap: var(--s-2);
   padding: var(--s-3) var(--s-2) var(--s-3) var(--s-4);
-  border-radius: var(--r-16);
+  border-radius: var(--r-12);
 }
 
 .usage-compact-text {

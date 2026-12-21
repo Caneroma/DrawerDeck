@@ -21,21 +21,22 @@ object DeckSpacing {
 }
 
 /**
- * Consistent corner-radius family. Outer containers sit around 22dp, nested
- * wells/controls around 14-16dp so radii stay visually related.
+ * Consistent corner-radius family. Outer containers sit at 16dp, sheet and
+ * trackpad at 20dp, nested wells/controls around 10-14dp so radii stay
+ * visually related.
  */
 object DeckShapes {
-    val card = RoundedCornerShape(22.dp)
-    val tile = RoundedCornerShape(22.dp)
-    val sheet = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    val trackpad = RoundedCornerShape(28.dp)
-    val tray = RoundedCornerShape(20.dp)
-    val dialog = RoundedCornerShape(24.dp)
-    val control = RoundedCornerShape(16.dp)
-    val field = RoundedCornerShape(16.dp)
-    val segment = RoundedCornerShape(16.dp)
-    val inset = RoundedCornerShape(16.dp)
-    val banner = RoundedCornerShape(14.dp)
-    val key = RoundedCornerShape(12.dp)
-    val badge = RoundedCornerShape(8.dp)
+    val card = RoundedCornerShape(16.dp)
+    val tile = RoundedCornerShape(16.dp)
+    val sheet = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+    val trackpad = RoundedCornerShape(20.dp)
+    val tray = RoundedCornerShape(14.dp)
+    val dialog = RoundedCornerShape(18.dp)
+    val control = RoundedCornerShape(12.dp)
+    val field = RoundedCornerShape(12.dp)
+    val segment = RoundedCornerShape(12.dp)
+    val inset = RoundedCornerShape(12.dp)
+    val banner = RoundedCornerShape(10.dp)
+    val key = RoundedCornerShape(8.dp)
+    val badge = RoundedCornerShape(6.dp)
 }

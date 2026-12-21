@@ -57,11 +57,11 @@
   --font-display: "Funnel Display", "Funnel Sans", system-ui, sans-serif;
   --font-mono: "Martian Mono", ui-monospace, monospace;
 
-  /* Radii: the family is 12, 16, 22 and 28. */
+  /* Radii: the family is 8, 12, 16 and 20. */
+  --r-8: 8px;
   --r-12: 12px;
   --r-16: 16px;
-  --r-22: 22px;
-  --r-28: 28px;
+  --r-20: 20px;
 
   /* Spacing on a 4 px grid. */
   --s-1: 4px;

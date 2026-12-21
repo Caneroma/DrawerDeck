@@ -31,7 +31,7 @@
   padding: var(--s-4);
   background: var(--surface);
   border: 1px solid var(--hairline);
-  border-radius: var(--r-22);
+  border-radius: var(--r-16);
 }
 
 .card-title {
@@ -71,7 +71,7 @@
   gap: var(--s-2);
   min-height: var(--target);
   padding: 0 var(--s-5);
-  border-radius: var(--r-12);
+  border-radius: var(--r-8);
   font: 600 16px/1 var(--font-sans);
   text-align: center;
   white-space: nowrap;
@@ -133,7 +133,7 @@
   width: var(--target);
   height: var(--target);
   padding: 0;
-  border-radius: var(--r-12);
+  border-radius: var(--r-8);
   background: var(--raised);
   border: 1px solid var(--outline);
   color: var(--text);
@@ -272,7 +272,7 @@
   width: 100%;
   min-height: var(--target);
   padding: 0 var(--s-4);
-  border-radius: var(--r-16);
+  border-radius: var(--r-12);
   border: 1px solid var(--outline);
   background: var(--well);
   color: var(--text);
@@ -297,7 +297,7 @@
   width: 100%;
   min-height: var(--target);
   padding: 0 var(--s-3) 0 var(--s-3);
-  border-radius: var(--r-12);
+  border-radius: var(--r-8);
   border: 1px solid var(--outline);
   background: var(--raised);
   box-shadow: var(--key-top), var(--key-shadow);
@@ -328,7 +328,7 @@
   padding: 6px;
   overflow-y: auto;
   list-style: none;
-  border-radius: var(--r-16);
+  border-radius: var(--r-12);
   border: 1px solid var(--outline);
   background: var(--raised);
   box-shadow: var(--float-shadow);
@@ -340,7 +340,7 @@
   gap: var(--s-3);
   min-height: var(--target);
   padding: 0 var(--s-3);
-  border-radius: var(--r-12);
+  border-radius: var(--r-8);
   cursor: pointer;
 }
 
@@ -399,7 +399,7 @@
   padding-bottom: var(--safe-bottom);
   background: var(--surface);
   border: 1px solid var(--hairline);
-  border-radius: var(--r-28) var(--r-28) 0 0;
+  border-radius: var(--r-20) var(--r-20) 0 0;
   transform: translateY(100%);
   transition: transform var(--settle-ms) var(--ease-out);
 }
@@ -453,7 +453,7 @@
   overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--hairline);
-  border-radius: var(--r-22);
+  border-radius: var(--r-16);
 }
 
 .status-dot {
@@ -484,7 +484,7 @@
   width: 100%;
   min-height: var(--target);
   padding: var(--s-3) var(--s-4);
-  border-radius: var(--r-16);
+  border-radius: var(--r-12);
   border: 1px solid var(--outline);
   background: var(--raised);
   color: var(--text);
@@ -616,7 +616,7 @@
   list-style: none;
   background: var(--surface);
   border: 1px solid var(--hairline);
-  border-radius: var(--r-22);
+  border-radius: var(--r-16);
 }
 
 .step {
@@ -651,7 +651,7 @@
 .pair-error {
   padding: var(--s-3) var(--s-4);
   border-left: 3px solid var(--danger);
-  border-radius: var(--r-12);
+  border-radius: var(--r-8);
   background: var(--well);
 }
 
@@ -668,7 +668,7 @@
   align-self: flex-start;
   min-height: var(--target);
   padding: 0 var(--s-5);
-  border-radius: var(--r-12);
+  border-radius: var(--r-8);
   background: var(--raised);
   border: 1px solid var(--outline);
   box-shadow: var(--key-top), var(--key-shadow);
