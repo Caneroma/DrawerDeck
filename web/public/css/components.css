@@ -582,7 +582,8 @@
   gap: var(--s-4);
   max-width: 560px;
   margin: 0 auto;
-  padding: calc(var(--safe-top) + var(--s-6)) var(--gutter) var(--s-8);
+  /* .content already pads the top by safe-top; only the foot needs the inset. */
+  padding: var(--s-6) var(--gutter) calc(var(--s-8) + var(--safe-bottom));
 }
 
 .pair-mark {

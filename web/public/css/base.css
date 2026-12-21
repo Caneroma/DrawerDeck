@@ -10,6 +10,8 @@
 html,
 body {
   height: 100%;
+  /* Prefer the dynamic viewport so iOS Safari's toolbar does not leave a gap at the foot. */
+  height: 100dvh;
   margin: 0;
 }
 
@@ -98,7 +100,7 @@ button {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  padding: var(--s-4) max(var(--gutter), var(--safe-right)) var(--s-6) max(var(--gutter), var(--safe-left));
+  padding: var(--s-4) max(var(--gutter), var(--safe-right)) calc(var(--s-6) + var(--safe-bottom)) max(var(--gutter), var(--safe-left));
 }
 
 /* Connection banner, laid over the top of the page without moving it. */

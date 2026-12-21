@@ -10,7 +10,8 @@
   width: 100%;
   max-width: 920px;
   margin: 0 auto;
-  padding: var(--s-5) max(var(--gutter), var(--safe-right)) calc(var(--s-6) + var(--safe-bottom)) max(var(--gutter), var(--safe-left));
+  /* The .page wrapper already adds the bottom gap and the home-indicator inset. */
+  padding: var(--s-5) max(var(--gutter), var(--safe-right)) 0 max(var(--gutter), var(--safe-left));
 }
 
 .home-header {

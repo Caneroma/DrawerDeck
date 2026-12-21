@@ -162,7 +162,7 @@
 /* Run notice: pinned to the foot of the page while a macro runs. */
 .macro-strip {
   position: sticky;
-  bottom: 0;
+  bottom: var(--safe-bottom);
   display: flex;
   align-items: center;
   gap: var(--s-3);
