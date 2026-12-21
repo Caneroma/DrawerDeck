@@ -50,7 +50,7 @@ stop and ask the user (status BLOCKED).
 | Area | Pinned version |
 |---|---|
 | Rust | stable 1.100.1, edition 2024, Cargo workspace resolver 3 |
-| Rust crates | resolved in `Cargo.lock`. Notable: `tokio`, `tokio-rustls`, `tokio-tungstenite`, `prost` 0.14.6, `p256`, `rcgen`, `sysinfo` 0.33, `reqwest` 0.12, `rusqlite` (bundled SQLite), `clap` 4, `toml` 0.8, `mdns-sd` 0.23 (discovery), `zbus` 5.19 (Linux media, `cfg(target_os = "linux")` only), `windows` 0.57 (Windows only, media sessions and Core Audio), `embed-resource` 3.0.12 (desktop build dependency), and the desktop GUI stack `eframe`/`egui` 0.38.1 with `glow`, `default_fonts`, `x11`, `wayland`, `clipboard`, plus `egui` 0.38.1 as a direct dependency with `monochrome_emoji_fonts` |
+| Rust crates | resolved in `Cargo.lock`. Notable: `tokio`, `tokio-rustls`, `tokio-tungstenite`, `prost` 0.14.6, `p256`, `rcgen`, `sysinfo` 0.33, `reqwest` 0.12, `rusqlite` (bundled SQLite), `clap` 4, `toml` 1.2 (1.2.3 resolved), `mdns-sd` 0.23 (discovery), `zbus` 5.19 (Linux media, `cfg(target_os = "linux")` only), `windows` 0.57 (Windows only, media sessions and Core Audio), `embed-resource` 3.0.12 (desktop build dependency), and the desktop GUI stack `eframe`/`egui` 0.38.1 with `glow`, `default_fonts`, `x11`, `wayland`, `clipboard`, plus `egui` 0.38.1 as a direct dependency with `monochrome_emoji_fonts` |
 
 Do not commit build outputs, `target/`, `.deck-dev/`, `dist/` or `.superpowers/`.
 
@@ -179,6 +179,15 @@ release profile in the root `Cargo.toml` sets `strip = true`, `lto = "thin"`, `c
 Compatibility: x86_64 only. The artifacts are intended for x86_64 systems with glibc 2.31 or newer, such as Ubuntu 20.04
 and later, Debian 11 and later, and the other distributions listed in the compatibility record. The
 compatibility record is in [compatibility.md](compatibility.md).
+
+### Dependency bumps (2026-12-21 pass)
+
+The owner approved these Dependabot bumps for this pass, one commit each (see `AGENTS.md`, Frozen toolchains and dependencies):
+
+- `toml` 0.8.23 to 1.2.3 (`crates/host`). The TOML 1.x API keeps `from_str`, `to_string`, `Table`, `Value` and
+  `de::Error` with spans, so the config, layout and macros readers compile unchanged. The lock only loses
+  the 0.8 packages (`toml` 0.8.23, `toml_edit` 0.22.27, `toml_datetime` 0.6.11, `serde_spanned` 0.6.9,
+  `toml_write` 0.1.2, `winnow` 0.7.15); the 1.2.3 entry was already resolved through `embed-resource`.
 
 ### Dependencies added in the polish pass
 

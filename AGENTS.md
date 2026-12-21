@@ -109,6 +109,12 @@ Do not install, upgrade, downgrade, or modify these without explicit user approv
 - Treat dependencies as frozen unless truly required and reviewed: do not add crates or
   edit `Cargo.lock` for incidental work. If a pinned version fails to resolve, stop and ask the user
   (status BLOCKED).
+- Approved for the 2026-12-21 dependency pass (owner approval, overrides the frozen rule for this pass
+  only): the Dependabot bumps `toml` 0.8 to 1.2 (`crates/host`), `qrcode` 0.14 to 0.15 (`crates/host`,
+  `crates/desktop`), `sha2` 0.10 to 0.11 (`crates/host`), `p256` 0.13 to 0.14 (`crates/host`), `zbus` 5.19 to
+  6.7 (`crates/host`, Linux only, still `default-features = false` with `tokio`) and `windows` 0.57 to 0.101
+  (`crates/host`, Windows only, feature flags kept). Each bump is one commit. Any bump that could not keep
+  every test green with identical behaviour was reverted and is not listed here.
 - Approved dependency exceptions, each approved for its pass: `mdns-sd` 0.23 (`crates/host`, discovery),
   `embed-resource` 3.0.12 (`crates/desktop` build dependency, Windows resources), `zbus` 5.19 (`crates/host`,
   Linux only, `default-features = false`, `tokio` feature), extra `windows` 0.57 crate feature flags
