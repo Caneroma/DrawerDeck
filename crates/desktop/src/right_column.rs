@@ -202,7 +202,7 @@ pub fn pairing_steps() -> [&'static str; 4] {
     [
         "Scan this code with your phone.",
         "Open the link it shows. The app opens if it is installed, otherwise the browser.",
-        "If your browser shows a privacy warning the first time, it is expected. This PC issues its own certificate. Tap Advanced, then Proceed.",
+        "If your browser shows a privacy warning the first time, it is expected. This PC issues its own certificate. Open the details and continue to the page.",
         "Approve the request that appears in this window.",
     ]
 }
@@ -392,7 +392,7 @@ mod tests {
             [
                 "Scan this code with your phone.",
                 "Open the link it shows. The app opens if it is installed, otherwise the browser.",
-                "If your browser shows a privacy warning the first time, it is expected. This PC issues its own certificate. Tap Advanced, then Proceed.",
+                "If your browser shows a privacy warning the first time, it is expected. This PC issues its own certificate. Open the details and continue to the page.",
                 "Approve the request that appears in this window.",
             ]
         );
