@@ -79,13 +79,22 @@ impl PairingInfo<'_> {
         )
     }
 
-    /// The link a browser opens: `https://<first advertised addr>/#pair=<token>`.
-    /// The token is in the fragment, which browsers never send to the server.
-    /// `None` when no address is advertised.
+    /// The link a browser opens, carrying the app payload in its fragment so one
+    /// scan pairs any phone:
+    /// `https://<first advertised addr>/#pair=<token>&fp=<fingerprint>&host=<id>&name=<name>&addr=<addr>…`.
+    /// Every advertised address appears as its own `addr` field; the name is
+    /// percent-encoded. The fields sit in the fragment, which browsers never send
+    /// to the server. `None` when no address is advertised.
     pub fn browser_url(&self) -> Option<String> {
-        self.addresses
-            .first()
-            .map(|address| format!("https://{address}/#pair={}", self.token_hex))
+        let first = self.addresses.first()?;
+        let mut url = format!("https://{first}/#pair={}", percent_encode(self.token_hex));
+        push_pair(&mut url, "fp", self.fingerprint_hex);
+        push_pair(&mut url, "host", self.host_id);
+        push_pair(&mut url, "name", self.host_name);
+        for address in self.addresses {
+            push_pair(&mut url, "addr", address);
+        }
+        Some(url)
     }
 }
 
@@ -103,16 +112,131 @@ mod pairing_info_tests {
         }
     }
 
+    /// A full 64-hex fingerprint, as the fragment contract carries.
+    fn fp() -> &'static str {
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    }
+
+    /// A full 64-hex pairing token.
+    fn token() -> &'static str {
+        "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+    }
+
+    /// Percent-decodes a fragment value the way the phone and the browser do.
+    fn percent_decode(value: &str) -> String {
+        let bytes = value.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'%' && i + 2 < bytes.len() {
+                let hi = (bytes[i + 1] as char).to_digit(16).expect("hex");
+                let lo = (bytes[i + 2] as char).to_digit(16).expect("hex");
+                out.push((hi * 16 + lo) as u8);
+                i += 3;
+            } else {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+        String::from_utf8(out).expect("utf-8")
+    }
+
+    /// Splits the `#` fragment into its ordered, percent-decoded key/value pairs.
+    fn fragment_pairs(url: &str) -> Vec<(String, String)> {
+        let fragment = url.split_once('#').map(|(_, rest)| rest).unwrap_or(url);
+        fragment
+            .split('&')
+            .map(|pair| {
+                let (key, value) = pair.split_once('=').expect("key=value");
+                (key.to_string(), percent_decode(value))
+            })
+            .collect()
+    }
+
     #[test]
-    fn browser_url_uses_first_address_and_keeps_token_in_fragment() {
+    fn browser_url_has_all_five_keys_in_order() {
+        let addresses = vec!["192.168.1.9:47653".to_string()];
+        let info = PairingInfo {
+            host_id: "host-1",
+            host_name: "Studio PC",
+            addresses: &addresses,
+            fingerprint_hex: fp(),
+            token_hex: token(),
+        };
+        let url = info.browser_url().expect("browser url");
+        assert!(url.starts_with("https://192.168.1.9:47653/#"));
+        let pairs = fragment_pairs(&url);
+        let keys: Vec<&str> = pairs.iter().map(|(key, _)| key.as_str()).collect();
+        assert_eq!(keys, vec!["pair", "fp", "host", "name", "addr"]);
+        assert_eq!(pairs[0].1, token());
+        assert_eq!(pairs[1].1, fp());
+        assert_eq!(pairs[2].1, "host-1");
+        assert_eq!(pairs[3].1, "Studio PC");
+        assert_eq!(pairs[4].1, "192.168.1.9:47653");
+    }
+
+    #[test]
+    fn browser_url_percent_encodes_the_name() {
+        let addresses = vec!["192.168.1.9:47653".to_string()];
+        let info = PairingInfo {
+            host_id: "host-1",
+            host_name: "Studio PC",
+            addresses: &addresses,
+            fingerprint_hex: fp(),
+            token_hex: token(),
+        };
+        let url = info.browser_url().expect("browser url");
+        assert!(url.contains("&name=Studio%20PC&"));
+    }
+
+    #[test]
+    fn browser_url_has_one_addr_per_advertised_address() {
         let addresses = vec![
             "192.168.1.9:47653".to_string(),
             "10.0.0.2:47653".to_string(),
         ];
+        let info = info(&addresses);
+        let url = info.browser_url().expect("browser url");
+        let addr_values: Vec<String> = fragment_pairs(&url)
+            .into_iter()
+            .filter(|(key, _)| key == "addr")
+            .map(|(_, value)| value)
+            .collect();
         assert_eq!(
-            info(&addresses).browser_url().as_deref(),
-            Some("https://192.168.1.9:47653/#pair=cafe")
+            addr_values,
+            vec![
+                "192.168.1.9:47653".to_string(),
+                "10.0.0.2:47653".to_string()
+            ]
         );
+    }
+
+    #[test]
+    fn browser_url_round_trips_a_name_with_spaces_ampersand_and_apostrophe() {
+        let addresses = vec!["192.168.1.9:47653".to_string()];
+        let info = PairingInfo {
+            host_id: "host-1",
+            host_name: "Rijhan's PC & Co",
+            addresses: &addresses,
+            fingerprint_hex: fp(),
+            token_hex: token(),
+        };
+        let url = info.browser_url().expect("browser url");
+        let name = fragment_pairs(&url)
+            .into_iter()
+            .find(|(key, _)| key == "name")
+            .map(|(_, value)| value)
+            .expect("name key");
+        assert_eq!(name, "Rijhan's PC & Co");
+    }
+
+    #[test]
+    fn token_only_fragment_still_parses_as_the_browser_form() {
+        let plain = format!("https://192.168.1.9:47653/#pair={}", token());
+        let pairs = fragment_pairs(&plain);
+        assert_eq!(pairs, vec![("pair".to_string(), token().to_string())]);
+        assert_eq!(pairs[0].0, "pair");
+        assert_eq!(pairs[0].1, token());
     }
 
     #[test]

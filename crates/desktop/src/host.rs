@@ -61,7 +61,8 @@ pub struct HostInfo {
     pub data_dir: String,
     pub ttl_secs: u64,
     pub initial_uri: String,
-    /// `https://<address>/#pair=<token>` for browsers, when an address is advertised.
+    /// `https://<address>/#pair=<token>&fp=…&host=…&name=…&addr=…` for browsers,
+    /// carrying the app payload; `None` when no address is advertised.
     pub initial_browser_url: Option<String>,
     pub bind: SocketAddr,
     pub bind_is_loopback: bool,

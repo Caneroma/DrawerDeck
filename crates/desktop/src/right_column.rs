@@ -20,8 +20,8 @@ use crate::widgets::{
 
 /// Height of the Pair a phone card above the QR: padding, title and the Wi-Fi line.
 const PAIRING_CHROME_HEIGHT: f32 = 80.0;
-/// Room under the QR for the Copy buttons and the browser toggle, so both stay
-/// on screen in a short window. The steps and the note may scroll.
+/// Room under the QR for the Copy buttons, so both stay on screen in a short
+/// window. The steps and the note may scroll.
 const BUTTONS_AREA_HEIGHT: f32 = 120.0;
 /// How long the inline "Copied" stays on a Copy button.
 pub const COPIED_DURATION: std::time::Duration = std::time::Duration::from_secs(2);
@@ -43,15 +43,6 @@ impl PairingLayout {
     }
 }
 
-/// Which pairing code the QR shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum QrMode {
-    /// The pairing link for the Open Deck app.
-    Phone,
-    /// The browser link, for a phone camera to open the web version.
-    Browser,
-}
-
 /// Copy of the request shown on the pairing request card.
 pub struct ApprovalDisplay {
     pub device_name: String,
@@ -68,9 +59,10 @@ pub struct PairingView<'a> {
     pub info: &'a HostInfo,
     /// The code on screen and its link. `None` until the first code exists.
     pub code: Option<(&'a str, &'a Result<QrMatrix, String>)>,
-    pub mode: QrMode,
-    /// Browsers are allowed and a browser link exists: show both Copy buttons and the toggle.
-    pub browser_ready: bool,
+    /// The `https://` pairing link to copy. `None` when browsers are off.
+    pub pairing_link: Option<&'a str>,
+    /// The `deck://` app link to copy. `None` until the first code exists.
+    pub app_link: Option<&'a str>,
     /// The Copy button pressed, while its "Copied" note is due.
     pub copied: Option<LinkCopy>,
 }
@@ -78,15 +70,38 @@ pub struct PairingView<'a> {
 /// Which link a Copy button asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkCopy {
-    Phone,
-    Browser,
+    /// The `https://` pairing link the QR encodes.
+    Pairing,
+    /// The `deck://` link the Open Deck app opens.
+    App,
 }
 
 /// What the user asked for on the pairing card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PairingAction {
     Copy(LinkCopy),
-    ToggleMode,
+}
+
+/// The link the QR encodes: the pairing link when one exists, otherwise the app
+/// link. The caller supplies the strings already filtered for what is allowed.
+pub fn qr_link<'a>(pairing_link: Option<&'a str>, app_link: Option<&'a str>) -> Option<&'a str> {
+    pairing_link.or(app_link)
+}
+
+/// The Copy buttons on the pairing card, in draw order: the pairing link first,
+/// then the app link. A link with no value has no button.
+pub fn copy_buttons<'a>(
+    pairing_link: Option<&'a str>,
+    app_link: Option<&'a str>,
+) -> Vec<(LinkCopy, &'static str)> {
+    let mut buttons = Vec::new();
+    if pairing_link.is_some() {
+        buttons.push((LinkCopy::Pairing, "Copy pairing link"));
+    }
+    if app_link.is_some() {
+        buttons.push((LinkCopy::App, "Copy app link"));
+    }
+    buttons
 }
 
 /// Whether a "Copied" note set at `copied_at` is still due at `now`.
@@ -148,68 +163,32 @@ pub fn pairing_card(
     action
 }
 
-/// The Copy buttons and the browser toggle sit right under the QR, so they stay
-/// on screen in short windows. The three steps and the refresh note follow.
+/// The Copy buttons sit right under the QR, so they stay on screen in short
+/// windows. The three steps and the refresh note follow.
 fn steps_and_buttons(ui: &mut egui::Ui, view: &PairingView<'_>) -> Option<PairingAction> {
     let mut action = None;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-        let phone_copied = view.copied == Some(LinkCopy::Phone);
-        let label = if phone_copied {
-            "Copied"
-        } else {
-            "Copy pairing link"
-        };
-        if pill_button(ui, label, Tone::Quiet, vec2(170.0, 40.0)).clicked() {
-            action = Some(PairingAction::Copy(LinkCopy::Phone));
-        }
-        if view.browser_ready {
-            let browser_copied = view.copied == Some(LinkCopy::Browser);
-            let label = if browser_copied {
+        for (link, label) in copy_buttons(view.pairing_link, view.app_link) {
+            let text = if view.copied == Some(link) {
                 "Copied"
             } else {
-                "Copy browser link"
+                label
             };
-            if pill_button(ui, label, Tone::Quiet, vec2(178.0, 40.0)).clicked() {
-                action = Some(PairingAction::Copy(LinkCopy::Browser));
+            if pill_button(ui, text, Tone::Quiet, vec2(178.0, 40.0)).clicked() {
+                action = Some(PairingAction::Copy(link));
             }
         }
     });
 
-    if view.browser_ready {
-        ui.add_space(4.0);
-        let label = match view.mode {
-            QrMode::Phone => "Pair a browser instead",
-            QrMode::Browser => "Pair the Open Deck app instead",
-        };
-        let toggle =
-            egui::Button::new(RichText::new(label).size(13.5).color(theme::text())).frame(false);
-        if ui.add(toggle).clicked() {
-            action = Some(PairingAction::ToggleMode);
-        }
-        let showing = match view.mode {
-            QrMode::Phone => "Showing the code for the Open Deck app.",
-            QrMode::Browser => "Showing the code for a browser. Opens the web version.",
-        };
-        muted_wrapped(ui, showing);
-    }
-
     ui.add_space(12.0);
-    let (first, second, third) = match view.mode {
-        QrMode::Phone => (
-            "Open Deck on your phone and tap Scan QR on PC.",
-            "Scan this code with the phone.",
-            "Approve the pairing request that appears in this window.",
-        ),
-        QrMode::Browser => (
-            "Point the camera on your phone at this code.",
-            "Open the link it shows in the browser.",
-            "Approve the browser request that appears in this window.",
-        ),
-    };
-    step_row(ui, 1, first);
-    step_row(ui, 2, second);
-    step_row(ui, 3, third);
+    step_row(ui, 1, "Scan this code with your phone.");
+    step_row(
+        ui,
+        2,
+        "Open the link it shows. The app opens if it is installed, otherwise the browser.",
+    );
+    step_row(ui, 3, "Approve the request that appears in this window.");
 
     ui.add_space(6.0);
     let ttl = view.info.ttl_secs;
@@ -365,5 +344,49 @@ fn paint_qr(
         let min = module_origin + vec2(run.col as f32 * cell, run.row as f32 * cell);
         let rect = Rect::from_min_size(min, vec2(run.len as f32 * cell, cell));
         painter.rect_filled(rect, CornerRadius::ZERO, Color32::BLACK);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const APP_LINK: &str =
+        "deck://pair?v=1&host=h&name=Studio%20PC&addr=10.0.0.2%3A47653&fp=ab&token=cafe";
+    const PAIRING_LINK: &str =
+        "https://10.0.0.2:47653/#pair=cafe&fp=ab&host=h&name=Studio%20PC&addr=10.0.0.2%3A47653";
+
+    #[test]
+    fn qr_encodes_the_pairing_link_not_the_app_link() {
+        assert_eq!(
+            qr_link(Some(PAIRING_LINK), Some(APP_LINK)),
+            Some(PAIRING_LINK)
+        );
+        // With no pairing link, the app link is the fallback.
+        assert_eq!(qr_link(None, Some(APP_LINK)), Some(APP_LINK));
+        assert_eq!(qr_link(None, None), None);
+    }
+
+    #[test]
+    fn both_copy_buttons_exist_when_both_links_do() {
+        assert_eq!(
+            copy_buttons(Some(PAIRING_LINK), Some(APP_LINK)),
+            vec![
+                (LinkCopy::Pairing, "Copy pairing link"),
+                (LinkCopy::App, "Copy app link"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_missing_link_has_no_copy_button() {
+        assert_eq!(
+            copy_buttons(None, Some(APP_LINK)),
+            vec![(LinkCopy::App, "Copy app link")]
+        );
+        assert_eq!(
+            copy_buttons(Some(PAIRING_LINK), None),
+            vec![(LinkCopy::Pairing, "Copy pairing link")]
+        );
     }
 }

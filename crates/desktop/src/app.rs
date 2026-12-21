@@ -22,7 +22,7 @@ use crate::host::{HostEvent, HostInfo, HostRuntime, LaunchConfig, UiApproval};
 use crate::macros::view::MacrosView;
 use crate::pages_view::PagesView;
 use crate::right_column::{
-    self, ApprovalDisplay, LinkCopy, PairingAction, PairingView, QrMode, copied_note_active,
+    self, ApprovalDisplay, LinkCopy, PairingAction, PairingView, copied_note_active,
 };
 use crate::screens;
 use crate::sections::{self, Section};
@@ -61,9 +61,6 @@ pub struct DeckApp {
     pub(crate) uri: Option<String>,
     pub(crate) browser_url: Option<String>,
     pub(crate) qr_cache: Option<(String, Result<QrMatrix, String>)>,
-    pub(crate) browser_qr_cache: Option<(String, Result<QrMatrix, String>)>,
-    /// Whether the QR shows the browser link. Ignored when browsers are not allowed.
-    pub(crate) show_browser_code: bool,
     /// The "Allow browsers to connect" setting, read at start-up; it applies on the next start.
     pub(crate) browsers_allowed: bool,
     pub(crate) devices: DevicesState,
@@ -107,8 +104,6 @@ impl DeckApp {
             uri: None,
             browser_url: None,
             qr_cache: None,
-            browser_qr_cache: None,
-            show_browser_code: false,
             browsers_allowed,
             devices: DevicesState::default(),
             just_paired: None,
@@ -151,7 +146,6 @@ impl DeckApp {
         self.uri = None;
         self.browser_url = None;
         self.qr_cache = None;
-        self.browser_qr_cache = None;
         self.devices = DevicesState::default();
         self.just_paired = None;
         self.link_copied = None;
@@ -288,7 +282,6 @@ impl DeckApp {
                     self.uri = None;
                     self.browser_url = None;
                     self.qr_cache = None;
-                    self.browser_qr_cache = None;
                     self.screen = Screen::Error { message };
                 }
             }
@@ -435,39 +428,31 @@ impl DeckApp {
     }
 
     pub(crate) fn ensure_qr(&mut self) {
-        self.qr_cache = refreshed_matrix(self.qr_cache.take(), self.uri.as_deref());
-        self.browser_qr_cache = refreshed_matrix(self.browser_qr_cache.take(), self.browser_link());
+        let link =
+            right_column::qr_link(self.browser_link(), self.uri.as_deref()).map(str::to_string);
+        self.qr_cache = refreshed_matrix(self.qr_cache.take(), link.as_deref());
     }
 
-    /// The browser link, when browsers are allowed and the host has one.
+    /// The pairing link the QR encodes: the `https://` browser link, when browsers
+    /// are allowed and the host advertises one.
     pub(crate) fn browser_link(&self) -> Option<&str> {
         self.browser_url
             .as_deref()
             .filter(|_| self.browsers_allowed)
     }
 
-    /// The code the QR shows. Falls back to the phone code when no browser link exists.
-    pub(crate) fn qr_mode(&self) -> QrMode {
-        if self.show_browser_code && self.browser_link().is_some() {
-            QrMode::Browser
-        } else {
-            QrMode::Phone
-        }
-    }
-
     /// The pairing card's view of the current code. `ensure_qr` runs first every
     /// frame, so the cache always matches the current link.
     pub(crate) fn pairing_view<'a>(&'a self, info: &'a HostInfo) -> PairingView<'a> {
-        let mode = self.qr_mode();
-        let code = match mode {
-            QrMode::Phone => cached_code(self.uri.as_deref(), self.qr_cache.as_ref()),
-            QrMode::Browser => cached_code(self.browser_link(), self.browser_qr_cache.as_ref()),
-        };
+        let pairing_link = self.browser_link();
+        let app_link = self.uri.as_deref();
+        let link = right_column::qr_link(pairing_link, app_link);
+        let code = cached_code(link, self.qr_cache.as_ref());
         PairingView {
             info,
             code,
-            mode,
-            browser_ready: self.browser_link().is_some(),
+            pairing_link,
+            app_link,
             copied: self.copied_link(Instant::now()),
         }
     }
@@ -479,20 +464,19 @@ impl DeckApp {
             .map(|(link, _)| link)
     }
 
-    /// Applies a Copy press (copies the link and starts its note) or the browser toggle.
+    /// Applies a Copy press: copies the link and starts its note.
     pub(crate) fn pairing_action(&mut self, ctx: &egui::Context, action: PairingAction) {
         match action {
             PairingAction::Copy(link) => {
                 let text = match link {
-                    LinkCopy::Phone => self.uri.clone(),
-                    LinkCopy::Browser => self.browser_link().map(str::to_string),
+                    LinkCopy::Pairing => self.browser_link().map(str::to_string),
+                    LinkCopy::App => self.uri.clone(),
                 };
                 if let Some(text) = text {
                     ctx.copy_text(text);
                     self.link_copied = Some((link, Instant::now()));
                 }
             }
-            PairingAction::ToggleMode => self.show_browser_code = !self.show_browser_code,
         }
     }
 
