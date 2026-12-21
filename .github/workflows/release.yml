@@ -1,11 +1,18 @@
-# Release: runs when a tag starting with v is pushed. Builds every asset, writes SHA256SUMS,
-# signs it with the update key, and creates the GitHub release. See docs/releasing.md.
+# Release pipeline. See docs/releasing.md for the maintainer steps.
+#
+# Tag push (v<VERSION>, for example v0.1.0): builds every asset, writes SHA256SUMS, signs it with
+# the UPDATE_SIGNING_KEY secret, checks the signature against the public key embedded in the app,
+# creates a draft GitHub release, then publishes it.
+#
+# Manual run (workflow_dispatch): the same build, signing and verification with a throwaway key.
+# It uploads the staged files as workflow artifacts and publishes nothing.
 name: Release
 
 on:
   push:
     tags:
-      - "v*"
+      - "v*.*.*"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,83 +21,148 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  RUST_VERSION: 1.100.1
+
 jobs:
   check-tag:
-    name: Tag matches VERSION
+    name: Tag matches VERSION and the embedded key is real
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      version: ${{ steps.tag.outputs.version }}
-      prerelease: ${{ steps.tag.outputs.prerelease }}
+      version: ${{ steps.check.outputs.version }}
+      prerelease: ${{ steps.check.outputs.prerelease }}
+      dry_run: ${{ steps.check.outputs.dry_run }}
     steps:
       - uses: actions/checkout@v4
-      - id: tag
+        with:
+          persist-credentials: false
+      - id: check
         env:
+          EVENT: ${{ github.event_name }}
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           version="$(tr -d '[:space:]' < VERSION)"
-          if [[ "$TAG" != "v$version" ]]; then
-            echo "ERROR: tag $TAG does not match VERSION ($version). Run scripts/set-version.sh first." >&2
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "ERROR: VERSION is not X.Y.Z or X.Y.Z-suffix: $version" >&2
             exit 1
           fi
+          dry_run=true
+          if [[ "$EVENT" == "push" ]]; then
+            dry_run=false
+            if [[ "$TAG" != "v$version" ]]; then
+              echo "ERROR: tag $TAG does not match VERSION ($version). Run scripts/set-version.sh first." >&2
+              exit 1
+            fi
+          else
+            echo "Manual run: dry run only, nothing will be published."
+          fi
           scripts/set-version.sh --check
+          if [[ "$dry_run" == "false" ]]; then
+            # The app fails closed on the placeholder, so a release built with it could never update.
+            if ! grep -q 'BEGIN PUBLIC KEY' crates/host/src/update_key.pem; then
+              echo "ERROR: crates/host/src/update_key.pem is still the placeholder. Embed the public key from scripts/gen-update-key.sh first." >&2
+              exit 1
+            fi
+          fi
           prerelease=false
           if [[ "$version" == *-* ]]; then prerelease=true; fi
           {
             echo "version=$version"
             echo "prerelease=$prerelease"
+            echo "dry_run=$dry_run"
           } >> "$GITHUB_OUTPUT"
+          echo "Version $version (prerelease: $prerelease, dry run: $dry_run)"
 
-  desktop:
-    name: Desktop artifacts (Linux and Windows)
+  linux:
+    name: Linux artifacts (Debian 11 container)
     needs: check-tag
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      RUST_VERSION: 1.100.1
       VERSION: ${{ needs.check-tag.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-      - name: Install mingw and pinned Rust with the Windows target
+        with:
+          persist-credentials: false
+      - name: Build AppImage, .deb and tarball
+        run: ./scripts/build-linux-portable.sh --no-smoke
+      - name: Stage Linux assets under the release names
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          cp "dist/linux/DeckHost-x86_64.AppImage" \
+            "dist/linux/deck-host_${VERSION}_amd64.deb" \
+            "dist/linux/deck-host-${VERSION}-linux-x86_64.tar.gz" \
+            release-assets/
+          ls -l release-assets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    name: Windows exe and installer (mingw, Debian 12 container)
+    needs: check-tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install mingw and the pinned Rust toolchain with the Windows target
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
           rustup toolchain install "$RUST_VERSION" --profile minimal --target x86_64-pc-windows-gnu
           rustup default "$RUST_VERSION"
-      - name: Build Linux (Docker, Debian 11), Windows exe and installer (Docker, Debian 12)
-        run: ./scripts/build-desktop.sh --no-smoke
-      - name: Stage desktop assets under release names
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-release-windows-${{ env.RUST_VERSION }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-release-windows-${{ env.RUST_VERSION }}-
+      - name: Build DeckHost.exe and DeckHost-Setup.exe
+        env:
+          DECK_INSTALLER_TIMEOUT: "600"
+        run: ./scripts/build-desktop.sh --windows-only --no-smoke
+      - name: Stage Windows assets under the release names
         run: |
           set -euo pipefail
           mkdir -p release-assets
-          cp dist/linux/DeckHost-x86_64.AppImage dist/windows/DeckHost-Setup.exe dist/windows/DeckHost.exe \
-            "dist/linux/deck-host_${VERSION}_amd64.deb" "dist/linux/deck-host-${VERSION}-linux-x86_64.tar.gz" \
-            release-assets/
+          cp dist/windows/DeckHost.exe dist/windows/DeckHost-Setup.exe release-assets/
+          ls -l release-assets
       - uses: actions/upload-artifact@v4
         with:
-          name: release-desktop
+          name: release-windows
           path: release-assets/*
           if-no-files-found: error
+          retention-days: 7
 
-  release:
-    name: Sign checksums and create the GitHub release
-    needs: [check-tag, desktop]
+  sign:
+    name: Write SHA256SUMS, sign it, verify it
+    needs: [check-tag, linux, windows]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: write
+    timeout-minutes: 15
     env:
       VERSION: ${{ needs.check-tag.outputs.version }}
-      PRERELEASE: ${{ needs.check-tag.outputs.prerelease }}
+      DRY_RUN: ${{ needs.check-tag.outputs.dry_run }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*
           path: release-assets
           merge-multiple: true
-      - name: Require the update signing key
+      - name: Require the update signing key (tag runs only)
+        if: needs.check-tag.outputs.dry_run == 'false'
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
@@ -98,35 +170,118 @@ jobs:
             echo "ERROR: the UPDATE_SIGNING_KEY secret is not set; refusing to publish an unsigned release." >&2
             exit 1
           fi
-      - name: Write SHA256SUMS and SHA256SUMS.sig
+      - name: Sign SHA256SUMS and verify it against the app key
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           set -euo pipefail
           umask 077
-          key="$RUNNER_TEMP/update-signing-key.pem"
-          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key"
+          key_dir="$RUNNER_TEMP/signing"
+          key="$key_dir/update-key.pem"
+          mkdir -p "$key_dir"
+          if [[ "$DRY_RUN" == "true" ]]; then
+            # Throwaway key for a rehearsal. It is not a release key and is never embedded.
+            scripts/gen-update-key.sh --out "$key" >/dev/null
+            pub="$key.pub.pem"
+          else
+            # Written to a 0600 file outside the repository; never echoed.
+            printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key"
+            chmod 600 "$key"
+            pub="crates/host/src/update_key.pem"
+          fi
           scripts/sign-release.sh release-assets "$VERSION" "$key"
-          rm -f "$key"
-          ls -l release-assets
-      - name: Build the release notes from CHANGELOG.md
-        env:
-          TAG: ${{ github.ref_name }}
+          # Real run: checked against the key the app embeds. Dry run: against the throwaway public key.
+          scripts/verify-release-signature.sh release-assets "$pub"
+      - name: Shred the signing key
+        if: always()
+        run: |
+          key="$RUNNER_TEMP/signing/update-key.pem"
+          if [[ -f "$key" ]]; then shred -u "$key" 2>/dev/null || rm -f "$key"; fi
+          rm -rf "$RUNNER_TEMP/signing"
+      - name: Check the asset set
         run: |
           set -euo pipefail
-          notes="$RUNNER_TEMP/notes.md"
-          awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 {p = 1; next} /^## \[/ {p = 0} p' CHANGELOG.md > "$notes"
-          if [[ ! -s "$notes" ]]; then
+          expected=(
+            "DeckHost-x86_64.AppImage"
+            "DeckHost-Setup.exe"
+            "DeckHost.exe"
+            "deck-host_${VERSION}_amd64.deb"
+            "deck-host-${VERSION}-linux-x86_64.tar.gz"
+            "SHA256SUMS"
+            "SHA256SUMS.sig"
+          )
+          actual="$(cd release-assets && ls -1 | sort)"
+          want="$(printf '%s\n' "${expected[@]}" | sort)"
+          if [[ "$actual" != "$want" ]]; then
+            echo "ERROR: unexpected release asset set:" >&2
+            diff <(echo "$want") <(echo "$actual") >&2 || true
+            exit 1
+          fi
+          echo "Asset set OK (${#expected[@]} files)"
+      - name: Job summary (checksums)
+        run: |
+          {
+            echo "### Release $VERSION checksums (dry run: $DRY_RUN)"
+            echo '```'
+            cat release-assets/SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ needs.check-tag.outputs.dry_run == 'true' && 'dry-run-signed' || 'release-signed' }}
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Create the draft release, then publish it
+    needs: [check-tag, sign]
+    if: needs.check-tag.outputs.dry_run == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.check-tag.outputs.version }}
+      PRERELEASE: ${{ needs.check-tag.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-signed
+          path: release-assets
+      - name: Build the release notes from CHANGELOG.md
+        run: |
+          set -euo pipefail
+          awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 {p = 1; next} /^## \[/ {p = 0} p' CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
+          if [[ ! -s "$RUNNER_TEMP/release-notes.md" ]]; then
             echo "ERROR: CHANGELOG.md has no section for $VERSION" >&2
             exit 1
           fi
-          cp "$notes" "$RUNNER_TEMP/release-notes.md"
-      - name: Create the GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+      - name: Refuse to overwrite an existing release
         run: |
           set -euo pipefail
-          args=(--verify-tag --title "Open Deck $VERSION" --notes-file "$RUNNER_TEMP/release-notes.md")
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "ERROR: a release for $TAG already exists. Delete it on GitHub before retrying." >&2
+            exit 1
+          fi
+      - name: Create the draft release with every asset
+        run: |
+          set -euo pipefail
+          args=(--draft --verify-tag --title "Open Deck $VERSION" --notes-file "$RUNNER_TEMP/release-notes.md")
           if [[ "$PRERELEASE" == "true" ]]; then args+=(--prerelease); fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" "${args[@]}" release-assets/*
+      - name: Confirm the draft holds the expected assets
+        run: |
+          set -euo pipefail
+          count="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length')"
+          if [[ "$count" != "7" ]]; then
+            echo "ERROR: the draft has $count assets, expected 7. It stays a draft." >&2
+            exit 1
+          fi
+      - name: Publish the release
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false

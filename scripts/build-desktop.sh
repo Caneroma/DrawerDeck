@@ -21,7 +21,10 @@
 #   dist/windows/DeckHost-Setup.exe                      per-user NSIS installer (Debian 12 container, nsis package)
 #   dist/windows/DeckHost-Setup.exe.sha256               checksum for the installer
 #
-# Usage: ./scripts/build-desktop.sh [--linux-only] [--no-appimage]
+# The installer step has a timeout (DECK_INSTALLER_TIMEOUT, default 600 seconds). Its apt
+# step is retried up to 3 times inside the container.
+#
+# Usage: ./scripts/build-desktop.sh [--linux-only | --windows-only] [--no-appimage]
 #                                   [--host-linux-build] [--rebuild-image] [--no-smoke]
 set -euo pipefail
 
@@ -32,6 +35,7 @@ cd "$ROOT_DIR"
 export PATH="$HOME/.cargo/bin:$PATH"
 
 LINUX_ONLY=0
+WINDOWS_ONLY=0
 NO_APPIMAGE=0
 HOST_LINUX_BUILD=0
 REBUILD_IMAGE=0
@@ -39,13 +43,15 @@ NO_SMOKE=0
 for arg in "$@"; do
     case "$arg" in
         --linux-only) LINUX_ONLY=1 ;;
+        --windows-only) WINDOWS_ONLY=1 ;;
         --no-appimage) NO_APPIMAGE=1 ;;
         --host-linux-build) HOST_LINUX_BUILD=1 ;;
         --rebuild-image) REBUILD_IMAGE=1 ;;
         --no-smoke) NO_SMOKE=1 ;;
         -h|--help)
-            echo "Usage: ./scripts/build-desktop.sh [--linux-only] [--no-appimage] [--host-linux-build] [--rebuild-image] [--no-smoke]"
+            echo "Usage: ./scripts/build-desktop.sh [--linux-only | --windows-only] [--no-appimage] [--host-linux-build] [--rebuild-image] [--no-smoke]"
             echo "  --linux-only        Skip the Windows GNU cross-build"
+            echo "  --windows-only      Skip the Linux build (exe and installer only)"
             echo "  --no-appimage       Skip the AppImage in the portable Linux pipeline"
             echo "  --host-linux-build  Build Linux on the host instead of Docker (not portable)"
             echo "  --rebuild-image     Rebuild the portable Docker image without cache"
@@ -83,8 +89,15 @@ build_linux_on_host() {
     fi
 }
 
+if [[ "$LINUX_ONLY" -eq 1 && "$WINDOWS_ONLY" -eq 1 ]]; then
+    echo "ERROR: --linux-only and --windows-only cannot be combined" >&2
+    exit 2
+fi
+
 APPIMAGE_BUILT=0
-if [[ "$HOST_LINUX_BUILD" -eq 1 ]]; then
+if [[ "$WINDOWS_ONLY" -eq 1 ]]; then
+    echo "==> Linux build skipped (--windows-only)"
+elif [[ "$HOST_LINUX_BUILD" -eq 1 ]]; then
     echo "==> WARNING: --host-linux-build selected; the Linux binary links this host's glibc and is NOT portable."
     build_linux_on_host
     echo "==> AppImage skipped (host build; run without --host-linux-build for the portable AppImage)"
@@ -121,8 +134,12 @@ build_windows_installer() {
     fi
     echo "==> NSIS installer: Debian 12 container with the nsis package"
     local part="$DIST_WINDOWS/.DeckHost-Setup.exe.part"
+    local timeout_s="${DECK_INSTALLER_TIMEOUT:-600}"
+    local name="deck-nsis-$$"
+    local rc=0
     rm -f "$part"
-    docker run --rm \
+    # The whole container run is bounded. apt is retried up to 3 attempts inside the container.
+    timeout --kill-after=30 "$timeout_s" docker run --rm --name "$name" \
         -e HOST_UID="$(id -u)" \
         -e HOST_GID="$(id -g)" \
         -e DECK_VERSION="$DECK_VERSION" \
@@ -131,12 +148,36 @@ build_windows_installer() {
         debian:12 \
         sh -c 'set -eu
             export DEBIAN_FRONTEND=noninteractive
-            apt-get update >/dev/null
-            apt-get install -y --no-install-recommends nsis >/dev/null
+            apt_try() {
+                attempt=1
+                while ! "$@"; do
+                    if [ "$attempt" -ge 3 ]; then
+                        echo "ERROR: apt failed after 3 attempts (package download problem)" >&2
+                        return 1
+                    fi
+                    attempt=$((attempt + 1))
+                    echo "apt attempt $((attempt - 1)) failed; retrying (attempt $attempt of 3) in 15 s" >&2
+                    sleep 15
+                done
+            }
+            apt_try sh -c "apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=60 update >/dev/null"
+            apt_try sh -c "apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=60 install -y --no-install-recommends nsis >/dev/null"
             makensis -V2 -DVERSION="$DECK_VERSION" -DSTAGE_EXE=/out/DeckHost.exe \
                 -DOUT_FILE=/out/.DeckHost-Setup.exe.part -DICON_FILE=/pkg/brand/open-deck.ico \
                 /pkg/windows/installer.nsi
-            chown "$HOST_UID:$HOST_GID" /out/.DeckHost-Setup.exe.part'
+            chown "$HOST_UID:$HOST_GID" /out/.DeckHost-Setup.exe.part' || rc=$?
+    if [[ "$rc" -eq 124 || "$rc" -eq 137 ]]; then
+        docker rm -f "$name" >/dev/null 2>&1 || true
+        echo "ERROR: the Windows installer build timed out after ${timeout_s} s." >&2
+        echo "       A package download inside the Debian 12 container most likely hung." >&2
+        echo "       Check the network and rerun, or raise DECK_INSTALLER_TIMEOUT (seconds)." >&2
+        return 1
+    fi
+    if [[ "$rc" -ne 0 ]]; then
+        docker rm -f "$name" >/dev/null 2>&1 || true
+        echo "ERROR: the Windows installer build failed (container exit $rc)." >&2
+        return 1
+    fi
     if [[ ! -s "$part" ]]; then
         echo "ERROR: the NSIS build did not produce $part" >&2
         return 1

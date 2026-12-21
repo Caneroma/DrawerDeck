@@ -1,10 +1,11 @@
-# Continuous integration: runs on every push and pull request.
-# Actions use major version tags; the owner pins full commit SHAs through Dependabot (see docs/releasing.md).
+# Continuous integration: runs on every push and pull request, and on demand.
+# Actions use major version tags; Dependabot proposes full-SHA pins (see docs/releasing.md).
 name: CI
 
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,6 +14,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  RUST_VERSION: 1.100.1
+
 jobs:
   version:
     name: Version files agree
@@ -20,6 +24,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Check every version field against VERSION
         run: scripts/set-version.sh --check
 
@@ -27,10 +33,10 @@ jobs:
     name: Rust fmt, clippy and tests (Linux)
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      RUST_VERSION: 1.100.1
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install system libraries
         run: |
           sudo apt-get update
@@ -44,8 +50,9 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-          key: cargo-linux-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-linux-
+            target
+          key: cargo-linux-${{ env.RUST_VERSION }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-linux-${{ env.RUST_VERSION }}-
       - name: Format check
         run: cargo fmt --all -- --check
       - name: Clippy
@@ -57,10 +64,10 @@ jobs:
     name: Windows GNU target check
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      RUST_VERSION: 1.100.1
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install mingw and Rust target
         run: |
           sudo apt-get update
@@ -72,21 +79,61 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-          key: cargo-windows-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-windows-
+            target
+          key: cargo-windows-${{ env.RUST_VERSION }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-windows-${{ env.RUST_VERSION }}-
       - name: Check deck-host
         run: cargo check -p deck-host --target x86_64-pc-windows-gnu
       - name: Check deck-desktop
         run: cargo check -p deck-desktop --target x86_64-pc-windows-gnu
 
   web:
-    name: Web client tests
+    name: Web client tests (Node 22)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
       - name: Node built-in tests
         run: node --test 'web/test/**/*.test.js'
+
+  browser-check:
+    # Heavy: builds deck-host and drives headless Chromium in Docker. Runs only when started by hand.
+    name: Browser check of the web client (manual)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libudev-dev
+      - name: Install pinned Rust toolchain
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-browser-${{ env.RUST_VERSION }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-browser-${{ env.RUST_VERSION }}-
+      - name: Run the browser check in Docker
+        run: ./scripts/verify-web.sh
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-screenshots
+          path: .superpowers/sdd/**/shots/*.png
+          if-no-files-found: ignore
+          retention-days: 14
