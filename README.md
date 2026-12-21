@@ -5,16 +5,16 @@
 </p>
 
 <p align="center">
-  [![CI status: build and checks on main](https://github.com/Caneroma/deck/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Caneroma/deck/actions/workflows/ci.yml)
-  [![Latest release on GitHub](https://img.shields.io/github/v/release/Caneroma/deck?include_prereleases&label=release)](https://github.com/Caneroma/deck/releases)
-  [![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](#licence)
-  [![Status: first release 0.1.1](https://img.shields.io/badge/status-first%20release%200.1.1-4d7c0f)](#status)
+  <a href="https://github.com/Caneroma/deck/actions/workflows/ci.yml"><img src="https://github.com/Caneroma/deck/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status: build and checks on main"></a>
+  <a href="https://github.com/Caneroma/deck/releases"><img src="https://img.shields.io/github/v/release/Caneroma/deck?include_prereleases&label=release" alt="Latest release on GitHub"></a>
+  <a href="#licence"><img src="https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue" alt="Licence: MIT OR Apache-2.0"></a>
+  <a href="#status"><img src="https://img.shields.io/badge/status-first%20release%200.1.1-4d7c0f" alt="Status: first release 0.1.1"></a>
 </p>
 
 <p align="center">
-  [![Platforms: Linux, Windows and any phone browser](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20any%20phone%20browser-informational)](#quick-start)
-  [![Built with Rust](https://img.shields.io/badge/built%20with-Rust-0B0C0A?logo=rust&logoColor=white)](https://www.rust-lang.org)
-  [![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-support%20the%20project-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/rijhanbhatia)
+  <a href="#quick-start"><img src="https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20any%20phone%20browser-informational" alt="Platforms: Linux, Windows and any phone browser"></a>
+  <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/built%20with-Rust-B7410E?logo=rust&logoColor=white" alt="Built with Rust"></a>
+  <a href="https://ko-fi.com/rijhanbhatia"><img src="https://img.shields.io/badge/Ko--fi-support%20the%20project-FF5E5B?logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
 
 <p align="center"><b>Your PC, on your phone. Local, free, no account.</b></p>
