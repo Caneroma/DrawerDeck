@@ -78,7 +78,7 @@ fn manager(
     if let Some(manager) = &state.manager {
         return Ok(manager.clone());
     }
-    let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()?.get()?;
+    let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()?.join()?;
     state.manager = Some(manager.clone());
     Ok(manager)
 }
@@ -102,7 +102,7 @@ fn read_sessions(state: &mut SessionState) -> Result<Vec<RawSession>, MediaError
             .GetCurrentSession()
             .ok()
             .and_then(|session| session.SourceAppUserModelId().ok())
-            .map(|id| id.to_string());
+            .map(|id| id.to_string_lossy());
         let list = manager.GetSessions()?;
         let count = list.Size()?;
         let mut sessions = Vec::with_capacity(count as usize);
@@ -124,10 +124,12 @@ fn read_session(
     session: &GlobalSystemMediaTransportControlsSession,
     current: Option<&str>,
 ) -> Option<RawSession> {
-    let app_id = session.SourceAppUserModelId().ok()?.to_string();
+    let app_id = session.SourceAppUserModelId().ok()?.to_string_lossy();
     let is_current = current == Some(app_id.as_str());
 
-    let (title, artist, album) = match session.TryGetMediaPropertiesAsync().and_then(|op| op.get())
+    let (title, artist, album) = match session
+        .TryGetMediaPropertiesAsync()
+        .and_then(|op| op.join())
     {
         Ok(properties) => (
             text(properties.Title()),
@@ -167,11 +169,11 @@ fn read_session(
 
     let (position_ticks, end_ticks, last_updated_ms) = match session.GetTimelineProperties() {
         Ok(timeline) => (
-            timeline.Position().map(|span| span.Duration).unwrap_or(0),
-            timeline.EndTime().map(|span| span.Duration).unwrap_or(0),
+            timeline.Position().map(|span| span.duration).unwrap_or(0),
+            timeline.EndTime().map(|span| span.duration).unwrap_or(0),
             timeline
                 .LastUpdatedTime()
-                .map(|time| universal_ticks_to_unix_ms(time.UniversalTime))
+                .map(|time| universal_ticks_to_unix_ms(time.universal_time))
                 .unwrap_or(0),
         ),
         Err(_) => (0, 0, 0),
@@ -194,7 +196,7 @@ fn read_session(
 }
 
 fn text(value: ::windows::core::Result<HSTRING>) -> String {
-    value.map(|text| text.to_string()).unwrap_or_default()
+    value.map(|text| text.to_string_lossy()).unwrap_or_default()
 }
 
 fn flag(value: ::windows::core::Result<bool>) -> bool {
@@ -251,7 +253,7 @@ fn find_session(
         .filter_map(|index| list.GetAt(index).ok())
         .find(|session| {
             session.SourceAppUserModelId().ok().is_some_and(|id| {
-                let id = id.to_string();
+                let id = id.to_string_lossy();
                 id == app_id
             })
         })
@@ -262,17 +264,17 @@ fn read_thumbnail(state: &mut SessionState, app_id: &str) -> Result<Option<Vec<u
         let Some(session) = find_session(manager, app_id) else {
             return Ok(None);
         };
-        let properties = session.TryGetMediaPropertiesAsync()?.get()?;
+        let properties = session.TryGetMediaPropertiesAsync()?.join()?;
         let Ok(reference) = properties.Thumbnail() else {
             return Ok(None);
         };
-        let stream = reference.OpenReadAsync()?.get()?;
+        let stream = reference.OpenReadAsync()?.join()?;
         let size = stream.Size()?;
         if size == 0 || size > MAX_THUMBNAIL_BYTES as u64 {
             return Ok(None);
         }
         let reader = DataReader::CreateDataReader(&stream)?;
-        let loaded = reader.LoadAsync(size as u32)?.get()?;
+        let loaded = reader.LoadAsync(size as u32)?.join()?;
         let mut bytes = vec![0u8; loaded as usize];
         reader.ReadBytes(&mut bytes)?;
         Ok(Some(bytes))
@@ -303,7 +305,7 @@ fn control_session(
                 session.TryChangeAutoRepeatModeAsync(windows_repeat(mode))
             }
         };
-        Ok(Some(operation?.get()?))
+        Ok(Some(operation?.join()?))
     })?;
     match accepted {
         None => Err(MediaError::NotFound),

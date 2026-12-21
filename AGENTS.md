@@ -113,12 +113,13 @@ Do not install, upgrade, downgrade, or modify these without explicit user approv
   only): the Dependabot bumps `toml` 0.8 to 1.2 (`crates/host`), `qrcode` 0.14 to 0.15 (`crates/host`,
   `crates/desktop`), `sha2` 0.10 to 0.11 (`crates/host`), `p256` 0.13 to 0.14 (`crates/host`), `zbus` 5.19 to
   6.7 (`crates/host`, Linux only, still `default-features = false` with `tokio`) and `windows` 0.57 to 0.101
-  (`crates/host`, Windows only, feature flags kept). Each bump is one commit. Any bump that could not keep
+  (`crates/host`, Windows only; the existing feature flags are kept, plus `Win32_System_Variant` and
+  `Win32_System_Com_StructuredStorage`, which windows 0.101 needs for `IMMDevice::Activate`). Each bump is one commit. Any bump that could not keep
   every test green with identical behaviour was reverted and is not listed here.
 - Approved dependency exceptions, each approved for its pass: `mdns-sd` 0.23 (`crates/host`, discovery),
-  `embed-resource` 3.0.12 (`crates/desktop` build dependency, Windows resources), `zbus` 5.19 (`crates/host`,
-  Linux only, `default-features = false`, `tokio` feature), extra `windows` 0.57 crate feature flags
-  (`crates/host`, Windows only: media sessions via `Media_Control`, Core Audio via `Win32_Media_Audio*`,
+  `embed-resource` 3.0.12 (`crates/desktop` build dependency, Windows resources), `zbus` 6.7 (`crates/host`, since the 2026-12-21 pass;
+  Linux only, `default-features = false`, `tokio` feature), extra `windows` crate feature flags
+  (0.101 since the 2026-12-21 pass; `crates/host`, Windows only: media sessions via `Media_Control`, Core Audio via `Win32_Media_Audio*`,
   power and shutdown via `Win32_System_Power` and `Win32_System_Shutdown`, enabling the shutdown privilege on the
   process token via `Win32_Security` and `Win32_System_Threading`, adapter addresses via `Win32_NetworkManagement_IpHelper`,
   `Win32_NetworkManagement_Ndis` and `Win32_Networking_WinSock` for wake targets),

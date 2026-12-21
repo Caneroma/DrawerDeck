@@ -274,8 +274,8 @@ impl PowerBackend for WindowsPowerBackend {
                 unsafe { ExitWindowsEx(EWX_REBOOT, reason) }.map_err(|_| PowerError::Denied)
             }
             PowerAction::Suspend => {
-                let ok = unsafe { SetSuspendState(false, false, false) };
-                if ok.as_bool() {
+                let ok = unsafe { SetSuspendState(0, 0, 0) };
+                if ok != 0 {
                     Ok(())
                 } else {
                     Err(PowerError::Failed)

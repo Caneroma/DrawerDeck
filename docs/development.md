@@ -50,7 +50,7 @@ stop and ask the user (status BLOCKED).
 | Area | Pinned version |
 |---|---|
 | Rust | stable 1.100.1, edition 2024, Cargo workspace resolver 3 |
-| Rust crates | resolved in `Cargo.lock`. Notable: `tokio`, `tokio-rustls`, `tokio-tungstenite`, `prost` 0.14.6, `p256`, `rcgen`, `sysinfo` 0.33, `reqwest` 0.12, `rusqlite` (bundled SQLite), `clap` 4, `toml` 1.2 (1.2.3 resolved), `mdns-sd` 0.23 (discovery), `zbus` 6.7.0 (Linux media, `cfg(target_os = "linux")` only), `windows` 0.57 (Windows only, media sessions and Core Audio), `embed-resource` 3.0.12 (desktop build dependency), and the desktop GUI stack `eframe`/`egui` 0.38.1 with `glow`, `default_fonts`, `x11`, `wayland`, `clipboard`, plus `egui` 0.38.1 as a direct dependency with `monochrome_emoji_fonts` |
+| Rust crates | resolved in `Cargo.lock`. Notable: `tokio`, `tokio-rustls`, `tokio-tungstenite`, `prost` 0.14.6, `p256`, `rcgen`, `sysinfo` 0.33, `reqwest` 0.12, `rusqlite` (bundled SQLite), `clap` 4, `toml` 1.2 (1.2.3 resolved), `mdns-sd` 0.23 (discovery), `zbus` 6.7.0 (Linux media, `cfg(target_os = "linux")` only), `windows` 0.101 (Windows only, media sessions and Core Audio; `windows` 0.57 stays only as `sysinfo` 0.33's dependency), `embed-resource` 3.0.12 (desktop build dependency), and the desktop GUI stack `eframe`/`egui` 0.38.1 with `glow`, `default_fonts`, `x11`, `wayland`, `clipboard`, plus `egui` 0.38.1 as a direct dependency with `monochrome_emoji_fonts` |
 
 Do not commit build outputs, `target/`, `.deck-dev/`, `dist/` or `.superpowers/`.
 
@@ -212,6 +212,17 @@ The owner approved these Dependabot bumps for this pass, one commit each (see `A
   (Debian 12 container, private `dbus-run-session` bus, fake MPRIS player) reads and controls the fake player
   with this build. That is still not a desktop session bus, so a real player on a real desktop is unverified.
   zbus 6.8.0 exists, but the approved version is 6.7.0, so the lock pins `zbus` and `zbus_macros` to 6.7.0.
+
+- `windows` 0.57.0 to 0.101.0 (`crates/host`, `cfg(windows)` only). The API moved in four places, all
+  mechanical and with the same behaviour: `IAsyncOperation::get` is `join` (waits, then returns the result);
+  `HSTRING` has no `Display`, so the code uses `to_string_lossy` (the same UTF-16 conversion); `TimeSpan.Duration`
+  and `DateTime.UniversalTime` are now `duration` and `universal_time`; `SetSuspendState` takes and returns `u8`,
+  so `false` is `0` and the result check is `!= 0`, the same test `as_bool` made. `IMMDevice::Activate` needs the
+  two feature flags `Win32_System_Variant` and `Win32_System_Com_StructuredStorage`, which are added. Every other
+  feature flag still exists. `windows` 0.57 stays in the lock for `sysinfo` 0.33, so the lock gains the new
+  `windows` 0.101 family (`windows-core`, `windows-future`, `windows-strings` and others) next to it. Windows
+  target checks pass for `deck-host` and `deck-desktop`. Nothing ran on Windows, so runtime behaviour of the
+  media and power code is unverified.
 
 ### Dependencies added in the polish pass
 
