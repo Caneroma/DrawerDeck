@@ -127,7 +127,7 @@ impl PairingApprover for GuiApprover {
 /// The macro catalog as the window edits it: the file-backed store and the
 /// live service that runs buttons and publishes them to phones.
 pub struct MacroHandles {
-    pub store: MacroStore,
+    pub store: Arc<MacroStore>,
     pub service: MacroService,
 }
 
@@ -367,8 +367,10 @@ async fn run_host(
         data_dir.join("macro-icons"),
     );
     macros.sweep_icons();
+    let store = Arc::new(MacroStore::new(macros_path.clone(), macros.clone()));
+    crate::macros::icon_backfill::request(Arc::clone(&store), None);
     let _ = slots.macros.set(MacroHandles {
-        store: MacroStore::new(macros_path.clone(), macros.clone()),
+        store,
         service: macros.clone(),
     });
     let media_backend: Arc<dyn MediaBackend> = if dev {

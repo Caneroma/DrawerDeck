@@ -2,12 +2,14 @@
 //! actions that change the file. The wide window draws the list and the editor
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, TextureHandle, vec2};
 
 use super::editor_state::Editor;
 use super::form::{FormAction, FormInputs, show as show_form};
+use super::icon_backfill;
 use super::icon_job::IconJob;
 use super::list::{ListAction, ListInputs, show as show_list};
 use super::model::MacroForm;
@@ -275,6 +277,7 @@ impl MacrosView {
             }
             ListAction::Reload => match ops::reload(&handles.store) {
                 Ok(()) => {
+                    icon_backfill::request(Arc::clone(&handles.store), Some(ctx.clone()));
                     self.list_note = Some(Note::ok("Reloaded from macros.toml."));
                     self.drop_missing_editor(handles);
                 }
@@ -300,6 +303,7 @@ impl MacrosView {
             }
             ListAction::Duplicate(id) => match ops::duplicate(&handles.store, &id) {
                 Ok(copy) => {
+                    icon_backfill::request(Arc::clone(&handles.store), Some(ctx.clone()));
                     if let Some(definition) =
                         handles.store.list().into_iter().find(|d| d.id == copy)
                     {
@@ -368,6 +372,7 @@ impl MacrosView {
                         if site_icon::tries_icon_on_save(&editor.form, url_changed, icon_removed) {
                             start_icon_job(&mut self.jobs, ctx, handles, &id, true, url_changed);
                         }
+                        icon_backfill::request(Arc::clone(&handles.store), Some(ctx.clone()));
                         editor.mark_saved(id);
                         self.group_typing = false;
                         self.form_note = Some(Note::ok(SAVED_NOTE));
@@ -413,6 +418,7 @@ impl MacrosView {
                 if site_icon::tries_icon_on_save(&editor.form, false, false) {
                     start_icon_job(&mut self.jobs, ctx, handles, &id, true, false);
                 }
+                icon_backfill::request(Arc::clone(&handles.store), Some(ctx.clone()));
                 let label = editor.form.label.trim().to_string();
                 if let Some(definition) = handles.store.list().into_iter().find(|d| d.id == id) {
                     self.open(Editor::editing(&definition));
@@ -704,7 +710,10 @@ mod tests {
             dir.join("macro-icons"),
         );
         let store = deck_host::macros::MacroStore::new(dir.join("macros.toml"), service.clone());
-        MacroHandles { store, service }
+        MacroHandles {
+            store: std::sync::Arc::new(store),
+            service,
+        }
     }
 
     fn saved_web_with_icon(handles: &MacroHandles, url: &str) -> String {

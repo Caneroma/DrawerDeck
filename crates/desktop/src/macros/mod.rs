@@ -5,6 +5,7 @@ pub mod editor_state;
 pub mod fields;
 pub mod form;
 pub mod hotkey;
+pub mod icon_backfill;
 pub mod icon_job;
 pub mod icon_row;
 pub mod keys_view;
