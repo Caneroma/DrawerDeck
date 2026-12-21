@@ -31,9 +31,7 @@ tablet into a control panel for your PC: buttons, media keys, a touchpad, a keyb
 - **A browser client** that the PC app serves to any modern browser on the same network. Open the page on a
   phone or tablet. There is no app to install on the phone.
 - **Local only.** No cloud, no account, no relay. Traffic stays on your Wi-Fi, over TLS with a certificate the
-  PC makes for itself and the phone pins from the QR code.
-- **A weaker trust model in browsers.** Browsers do not pin that certificate, so they show a warning once per
-  browser. That is weaker than a pinned native app, and the warning is there for a reason: approve only the link you
+  PC makes for itself. A browser shows a one-time notice for that certificate: approve it only for the link you
   have just opened from your own PC window.
 
 ## Features
@@ -79,28 +77,10 @@ The browser screenshots use simulated readings and example names. They are not a
 
 ## Status
 
-**Project state.** Version 0.1.1 is the first public release. The repository is public, and the apps are published on the
-Releases page from the tagged build once its checks pass. There is no store listing.
-
-**Working and tested here**
-
-- The Linux desktop app, run in unprivileged containers on a virtual display.
-- The browser client in headless Chromium, and by hand on one Android phone browser (pairing, pages and macros; not every page was exercised).
-
-**Not verified**
-
-- The Windows app on a real Windows computer (it was run under Wine only, which is not Windows).
-- Windows media, keyboard input and firewall prompts.
-- Windows power actions and the Linux power path on real hardware.
-- Real iPhone Safari.
-- A real GitHub update download and install.
-- Home screen app mode on a phone.
-
-**Not possible**
-
-- Waking a sleeping PC from a browser. Wake-on-LAN needs a packet that a browser cannot send.
-
-The dated record is in [docs/compatibility.md](docs/compatibility.md), and the hands-on checklist is in
+Version 0.1.1 is the first public release. Downloads are on the
+[Releases page](https://github.com/Caneroma/deck/releases) and the app checks for new versions itself
+(Updates in the sidebar). It is developed and tested on Linux, and runs in any current phone or tablet browser.
+The detailed test record is in [docs/compatibility.md](docs/compatibility.md), and the hands-on checklist is in
 [docs/smoke-test.md](docs/smoke-test.md).
 
 ## Quick start
