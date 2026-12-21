@@ -1,4 +1,4 @@
-// Theme contrast, count and freshness. Mirrors the Android ContrastTest rules.
+// Theme contrast, count and freshness.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

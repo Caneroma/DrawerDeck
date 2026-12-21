@@ -1,9 +1,8 @@
-//! The ten colour themes, the same ids, names and values as the phone app.
+//! The ten colour themes, the same ids, names and values as the web client.
 //!
-//! `android/app/src/main/java/com/rijhan/deck/ui/theme/Palettes.kt` is the
-//! source of truth. The values below are copied from it, and the drift test at
-//! the bottom of this file parses that Kotlin source and fails on any mismatch.
-//! The accent label rule and the contrast measure match the Kotlin code too.
+//! `scripts/data/Palettes.kt` is the source of truth. The values below are copied
+//! from it, and the drift test at the bottom of this file parses that source and
+//! fails on any mismatch. The accent label rule and the contrast measure match it too.
 
 use eframe::egui::Color32;
 
@@ -353,7 +352,7 @@ mod tests {
     use super::*;
 
     const KOTLIN: &str =
-        include_str!("../../../android/app/src/main/java/com/rijhan/deck/ui/theme/Palettes.kt");
+        include_str!("../../../scripts/data/Palettes.kt");
 
     /// Text of the `val <name> = DeckPalette(` block, up to its closing parenthesis.
     fn kotlin_block<'a>(source: &'a str, val_name: &str) -> &'a str {
