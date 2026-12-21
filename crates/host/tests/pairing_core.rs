@@ -407,6 +407,46 @@ fn pairing_rejects_wrong_token_nonce_signature_key_and_inputs() {
 }
 
 #[test]
+fn pairing_accepts_the_five_pairing_scopes_and_rejects_system_power() {
+    let manager = PairingManager::new(Duration::from_secs(300), now());
+    let token = manager.active_token(now());
+    let nonce = [6u8; 32];
+    let (key, spki) = device_key();
+
+    let pairing_scopes = [
+        Scope::UsageRead,
+        Scope::SystemRead,
+        Scope::MacrosRead,
+        Scope::MacrosRun,
+        Scope::InputControl,
+    ];
+    let request = pair_request(&token.token, "Phone", &spki, &pairing_scopes, &key, &nonce);
+    let verified = manager.verify_request(&request, &nonce, now()).unwrap();
+    assert_eq!(verified.scopes, pairing_scopes);
+
+    let power_only = pair_request(
+        &token.token,
+        "Phone",
+        &spki,
+        &[Scope::SystemPower],
+        &key,
+        &nonce,
+    );
+    assert_eq!(
+        manager.verify_request(&power_only, &nonce, now()),
+        Err(PairingError::InvalidScopes)
+    );
+
+    let mut with_power = pairing_scopes.to_vec();
+    with_power.push(Scope::SystemPower);
+    let mixed = pair_request(&token.token, "Phone", &spki, &with_power, &key, &nonce);
+    assert_eq!(
+        manager.verify_request(&mixed, &nonce, now()),
+        Err(PairingError::InvalidScopes)
+    );
+}
+
+#[test]
 fn token_rotation_invalidates_old_token_and_consume_only_matches() {
     let manager = PairingManager::new(Duration::from_secs(300), now());
     let old = manager.active_token(now());

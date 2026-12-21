@@ -122,7 +122,7 @@ impl PairingManager {
             return Err(PairingError::InvalidToken);
         }
 
-        let scopes = validate_scope_numbers(&req.requested_scopes)?;
+        let scopes = validate_pairing_scope_numbers(&req.requested_scopes)?;
         let device_name = normalize_name(&req.device_name)?;
         let verifying_key = verifying_key_from_spki(&req.device_public_key)?;
         let message = pairing_signing_bytes(&req.token, server_nonce, &req.device_public_key);
@@ -202,6 +202,9 @@ pub(crate) fn normalize_name(name: &str) -> Result<String, PairingError> {
     }
 }
 
+/// Validate a non-empty list of scope numbers, dropping duplicates while
+/// preserving order. Used for stored device scopes, which may include the
+/// per-device `SYSTEM_POWER` grant added later from the PC window.
 pub(crate) fn validate_scope_numbers(numbers: &[i32]) -> Result<Vec<Scope>, PairingError> {
     if numbers.is_empty() {
         return Err(PairingError::InvalidScopes);
@@ -215,6 +218,18 @@ pub(crate) fn validate_scope_numbers(numbers: &[i32]) -> Result<Vec<Scope>, Pair
         if !scopes.contains(&scope) {
             scopes.push(scope);
         }
+    }
+    Ok(scopes)
+}
+
+/// Validate the scopes in a pairing request. Pairing is restricted to the five
+/// pairing scopes (`USAGE_READ`, `SYSTEM_READ`, `MACROS_READ`, `MACROS_RUN`,
+/// `INPUT_CONTROL`); `SYSTEM_POWER` is granted later per device from the PC
+/// window, never at pairing, so it is rejected here.
+pub(crate) fn validate_pairing_scope_numbers(numbers: &[i32]) -> Result<Vec<Scope>, PairingError> {
+    let scopes = validate_scope_numbers(numbers)?;
+    if scopes.contains(&Scope::SystemPower) {
+        return Err(PairingError::InvalidScopes);
     }
     Ok(scopes)
 }

@@ -50,11 +50,12 @@ express. Wire protocol version is `1` (`Envelope.protocol_version = 1`,
    - `device_name`: trimmed, 1..=64 characters.
    - `device_public_key`: X.509 SubjectPublicKeyInfo DER bytes of the device key.
    - `signature`: ASN.1 DER ECDSA P-256 SHA-256 signature over the pairing transcript.
-   - `requested_scopes`: non-empty list of valid scopes; `SCOPE_UNSPECIFIED` is invalid,
-     duplicates are removed preserving order. The Android app requests the five pairing
-     scopes: `USAGE_READ`, `SYSTEM_READ`, `MACROS_READ`, `MACROS_RUN` and `INPUT_CONTROL`.
-     `SYSTEM_POWER` is never requested at pairing; the PC grants or revokes it per device
-     later (off by default).
+   - `requested_scopes`: non-empty list of the five pairing scopes: `USAGE_READ`,
+     `SYSTEM_READ`, `MACROS_READ`, `MACROS_RUN` and `INPUT_CONTROL`; `SCOPE_UNSPECIFIED`
+     and any unknown scope are invalid, duplicates are removed preserving order. The host
+     rejects `SYSTEM_POWER` here (`InvalidScopes`, reported as the generic pairing failure):
+     the PC grants or revokes power control per device later, never at pairing (off by
+     default).
 2. The host validates token existence/expiry (constant-time comparison), scopes, name,
    public-key SPKI, and signature. On failure it sends
    `PairDecision { accepted: false, reason: "Pairing code invalid or expired" }` and closes.
@@ -431,7 +432,8 @@ macro's text icon instead.
 
 Scope mapping: stream and artwork need `SYSTEM_READ`; site icons need `MACROS_READ`; every control needs `INPUT_CONTROL`.
 No new scope was added for media. Phones paired before this change keep their scopes.
-Power control adds the separate `SYSTEM_POWER` (6) scope, granted on the PC per device and off by default.
+Power control adds the separate `SYSTEM_POWER` (6) scope. It is never requested or accepted at
+pairing (the host rejects it there); the PC grants or revokes it per device later, off by default.
 
 Backward compatibility within version 1: `STREAM_MEDIA`, the `MediaSnapshot` event, the two
 request bodies, the artwork response, `Macro.icon_hash`, `GetMacroIcon` and `MacroIcon`, the new enums and fields are additions only.
