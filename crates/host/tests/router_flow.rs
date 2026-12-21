@@ -1486,6 +1486,47 @@ async fn get_macro_icon_serves_the_stored_icon_to_macros_read_only() {
 }
 
 #[tokio::test]
+async fn system_power_needs_the_power_scope() {
+    // The five pairing scopes do not include power control; it is granted on the PC later.
+    let (harness, creds, device_id) = harness_with_device(&all_scopes()).await;
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+
+    let response = client
+        .send_request(
+            1,
+            request::Body::SystemPower(deck_protocol::SystemPowerRequest {
+                action: deck_protocol::PowerAction::PowerOff as i32,
+            }),
+        )
+        .await;
+    let error = expect_error(response, "PERMISSION_DENIED");
+    assert_eq!(error.message, "Permission denied");
+    assert!(!error.retryable);
+}
+
+#[tokio::test]
+async fn system_power_with_the_scope_answers_plainly_until_execution_lands() {
+    let (harness, creds, device_id) =
+        harness_with_device(&[Scope::SystemPower, Scope::SystemRead]).await;
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+
+    let response = client
+        .send_request(
+            1,
+            request::Body::SystemPower(deck_protocol::SystemPowerRequest {
+                action: deck_protocol::PowerAction::PowerOff as i32,
+            }),
+        )
+        .await;
+    assert!(!response.ok);
+    assert!(response.result.is_none());
+    let error = response.error.expect("power refusal carries an error");
+    assert_eq!(error.code, "INTERNAL");
+    assert_eq!(error.message, "Power controls are not available.");
+    assert!(!error.retryable);
+}
+
+#[tokio::test]
 async fn get_macro_icon_needs_macros_read() {
     let (harness, creds, device_id) = harness_with_device(&[Scope::MacrosRun]).await;
     let mut client = connect_authenticated(&harness, &creds, &device_id).await;

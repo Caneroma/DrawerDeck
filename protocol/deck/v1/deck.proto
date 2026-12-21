@@ -67,6 +67,7 @@ enum Scope {
   SCOPE_MACROS_READ = 3;
   SCOPE_MACROS_RUN = 4;
   SCOPE_INPUT_CONTROL = 5;
+  SCOPE_SYSTEM_POWER = 6;
 }
 
 message Request {
@@ -80,6 +81,7 @@ message Request {
     MediaControlRequest media_control = 15;
     GetMediaArtworkRequest get_media_artwork = 16;
     GetMacroIconRequest get_macro_icon = 17;
+    SystemPowerRequest system_power = 18;
   }
 }
 
@@ -113,6 +115,21 @@ message PingRequest {
   uint64 client_time_ms = 1;
 }
 
+enum PowerAction {
+  POWER_ACTION_UNSPECIFIED = 0;
+  POWER_ACTION_POWER_OFF = 1;
+  POWER_ACTION_SUSPEND = 2;
+  POWER_ACTION_RESTART = 3;
+}
+
+message SystemPowerRequest {
+  PowerAction action = 1;
+}
+
+message SystemPowerResult {
+  PowerAction action = 1;
+}
+
 message Response {
   uint64 id = 1;
   bool ok = 2;
@@ -123,6 +140,7 @@ message Response {
     MacroRunAck run_ack = 12;
     MediaArtwork media_artwork = 13;
     MacroIcon macro_icon = 14;
+    SystemPowerResult system_power_result = 15;
   }
 }
 

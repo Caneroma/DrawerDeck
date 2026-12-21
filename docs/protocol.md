@@ -51,7 +51,10 @@ express. Wire protocol version is `1` (`Envelope.protocol_version = 1`,
    - `device_public_key`: X.509 SubjectPublicKeyInfo DER bytes of the device key.
    - `signature`: ASN.1 DER ECDSA P-256 SHA-256 signature over the pairing transcript.
    - `requested_scopes`: non-empty list of valid scopes; `SCOPE_UNSPECIFIED` is invalid,
-     duplicates are removed preserving order. The Android app requests all five scopes.
+     duplicates are removed preserving order. The Android app requests the five pairing
+     scopes: `USAGE_READ`, `SYSTEM_READ`, `MACROS_READ`, `MACROS_RUN` and `INPUT_CONTROL`.
+     `SYSTEM_POWER` is never requested at pairing; the PC grants or revokes it per device
+     later (off by default).
 2. The host validates token existence/expiry (constant-time comparison), scopes, name,
    public-key SPKI, and signature. On failure it sends
    `PairDecision { accepted: false, reason: "Pairing code invalid or expired" }` and closes.
@@ -184,6 +187,7 @@ are protocol violations and close the connection.
 | `MediaControl { action, ... }` | `INPUT_CONTROL` | `Ack` after the backend call | `PERMISSION_DENIED`; `INVALID_ARGUMENT` (false, "Invalid media control.") for an unspecified action, a missing repeat mode or player id, or a non-finite volume; `INVALID_ARGUMENT` (false, "This media action is not supported on this PC.") when the backend cannot do the action; `NOT_FOUND` (false, "Media player not found.") for an unknown player id; `RATE_LIMITED` (true, "Too many media controls. Slow down.") above 20 controls per second on one connection; `INTERNAL` (true, "Media is not available right now.") |
 | `GetMediaArtwork { artwork_id }` | `SYSTEM_READ` | `MediaArtwork { artwork_id, mime_type, data }` | `PERMISSION_DENIED`; `INVALID_ARGUMENT` (false, "Invalid artwork id") for an empty id; `NOT_FOUND` (false, "Artwork not found.") for an unknown id; `INTERNAL` (true, "Artwork is not available right now.") |
 | `GetMacroIcon { macro_id }` | `MACROS_READ` | `MacroIcon { mime_type, data }` | `PERMISSION_DENIED`; `INVALID_ARGUMENT` (false, "Invalid macro id") for an empty id; `NOT_FOUND` (false, "Icon not found.") for an unknown macro or one with no site icon; `INTERNAL` (true, "Icon is not available right now.") |
+| `SystemPower { action }` | `SYSTEM_POWER` | `SystemPowerResult { action }` | `PERMISSION_DENIED`; `INTERNAL` (false, "Power controls are not available.") until power execution is enabled on the host; later failures use short plain messages |
 | `Ping { client_time_ms }` | any non-unspecified granted scope | `Pong { client_time_ms, server_time_ms }` | `PERMISSION_DENIED` |
 
 Details:
@@ -211,6 +215,10 @@ Details:
   tokens and refills 20 per second. A rejected control consumes nothing and is not applied.
 - `Ping` is the only request allowed with any authenticated scope; a device with no valid
   scopes is rejected. The Android controller uses the echoed `client_time_ms` to compute RTT.
+- `SystemPower` requires `SCOPE_SYSTEM_POWER` (6), a per-device grant made on the PC and off
+  by default. `PowerAction` is `POWER_OFF`, `SUSPEND` or `RESTART` (`POWER_ACTION_UNSPECIFIED`
+  is invalid); a successful request returns `SystemPowerResult` with the performed action.
+  Failures are short plain messages and never echo system output.
 - Errors are deliberately generic for permission and internal failures.
 
 ### Events
@@ -422,12 +430,15 @@ returns `MacroIcon { mime_type, data }`, where `mime_type` is one of `image/png`
 macro's text icon instead.
 
 Scope mapping: stream and artwork need `SYSTEM_READ`; site icons need `MACROS_READ`; every control needs `INPUT_CONTROL`.
-No new scope was added. Phones paired before this change keep their scopes.
+No new scope was added for media. Phones paired before this change keep their scopes.
+Power control adds the separate `SYSTEM_POWER` (6) scope, granted on the PC per device and off by default.
 
 Backward compatibility within version 1: `STREAM_MEDIA`, the `MediaSnapshot` event, the two
-request bodies, the artwork response, `Macro.icon_hash`, `GetMacroIcon` and `MacroIcon`, and the new enums and fields are additions only.
+request bodies, the artwork response, `Macro.icon_hash`, `GetMacroIcon` and `MacroIcon`, the new enums and fields are additions only.
 `STREAM_CONFIG`, the `HostConfig` event and the `PageConfig` and `HostConfig` messages follow the same
-rule. No field number or enum value was reused or renumbered. A phone that does not know these
+rule. `SCOPE_SYSTEM_POWER`, `PowerAction`, `SystemPowerRequest`, `SystemPowerResult`,
+`Request.system_power` (field 18) and `Response.system_power_result` (field 15) follow the same
+rule as well. No field number or enum value was reused or renumbered. A phone that does not know these
 messages ignores them. An older host answers a `Watch` for `STREAM_MEDIA` with
 `INVALID_ARGUMENT` (Invalid stream) and an unknown request body with `INVALID_ARGUMENT`
 (Invalid request), so a phone can treat media as unavailable on that host.

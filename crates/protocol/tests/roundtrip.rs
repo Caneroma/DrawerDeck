@@ -161,6 +161,12 @@ fn enum_values_match_wire_contract() {
     assert_eq!(Scope::MacrosRead as i32, 3);
     assert_eq!(Scope::MacrosRun as i32, 4);
     assert_eq!(Scope::InputControl as i32, 5);
+    assert_eq!(Scope::SystemPower as i32, 6);
+
+    assert_eq!(PowerAction::Unspecified as i32, 0);
+    assert_eq!(PowerAction::PowerOff as i32, 1);
+    assert_eq!(PowerAction::Suspend as i32, 2);
+    assert_eq!(PowerAction::Restart as i32, 3);
 
     assert_eq!(Stream::Unspecified as i32, 0);
     assert_eq!(Stream::Usage as i32, 1);
@@ -399,6 +405,59 @@ fn macro_metadata_carries_icon_hash_field_eight() {
     // Field 8, wire type 2 (length delimited): tag 0x42.
     assert!(bytes.windows(2).any(|pair| pair == [0x42, 16]));
     assert_eq!(Macro::decode(bytes.as_slice()).unwrap(), item);
+}
+
+#[test]
+fn system_power_request_and_result_roundtrip() {
+    for action in [
+        PowerAction::PowerOff,
+        PowerAction::Suspend,
+        PowerAction::Restart,
+    ] {
+        let request = Request {
+            id: 11,
+            body: Some(request::Body::SystemPower(SystemPowerRequest {
+                action: action as i32,
+            })),
+        };
+        let bytes = request.encode_to_vec();
+        // Request body field 18, wire type 2 (length delimited): tag varint 146.
+        assert!(
+            bytes.windows(2).any(|pair| pair == [0x92, 0x01]),
+            "expected field 18 tag in {bytes:?}"
+        );
+        let decoded = Request::decode(bytes.as_slice()).unwrap();
+        assert_eq!(decoded, request);
+        match decoded.body {
+            Some(request::Body::SystemPower(power)) => {
+                assert_eq!(power.action, action as i32);
+            }
+            other => panic!("unexpected request body: {other:?}"),
+        }
+
+        let response = Response {
+            id: 11,
+            ok: true,
+            error: None,
+            result: Some(response::Result::SystemPowerResult(SystemPowerResult {
+                action: action as i32,
+            })),
+        };
+        let bytes = response.encode_to_vec();
+        // Response result field 15, wire type 2 (length delimited): tag 0x7a.
+        assert!(
+            bytes.windows(1).any(|pair| pair == [0x7a]),
+            "expected field 15 tag in {bytes:?}"
+        );
+        let decoded = Response::decode(bytes.as_slice()).unwrap();
+        assert_eq!(decoded, response);
+        match decoded.result {
+            Some(response::Result::SystemPowerResult(result)) => {
+                assert_eq!(result.action, action as i32);
+            }
+            other => panic!("unexpected response result: {other:?}"),
+        }
+    }
 }
 
 #[test]

@@ -249,6 +249,13 @@ impl Router {
                 });
                 Ok(())
             }
+            request::Body::SystemPower(_power) => {
+                if !self.require_scope(id, Scope::SystemPower).await? {
+                    return Ok(());
+                }
+                // Power execution lands separately; until then answer plainly.
+                self.send_error(id, ErrorSpec::power_unavailable()).await
+            }
             request::Body::GetMediaArtwork(artwork) => {
                 if !self.require_scope(id, Scope::SystemRead).await? {
                     return Ok(());
@@ -467,6 +474,14 @@ impl ErrorSpec {
             code: "RATE_LIMITED",
             message: "Too many media controls. Slow down.",
             retryable: true,
+        }
+    }
+
+    fn power_unavailable() -> Self {
+        Self {
+            code: "INTERNAL",
+            message: "Power controls are not available.",
+            retryable: false,
         }
     }
 }

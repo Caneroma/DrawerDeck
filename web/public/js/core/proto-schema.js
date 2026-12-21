@@ -11,6 +11,7 @@ export const SCHEMA = {
       ["SCOPE_MACROS_READ", 3],
       ["SCOPE_MACROS_RUN", 4],
       ["SCOPE_INPUT_CONTROL", 5],
+      ["SCOPE_SYSTEM_POWER", 6],
     ],
     "Stream": [
       ["STREAM_UNSPECIFIED", 0],
@@ -19,6 +20,12 @@ export const SCHEMA = {
       ["STREAM_MACROS", 3],
       ["STREAM_MEDIA", 4],
       ["STREAM_CONFIG", 5],
+    ],
+    "PowerAction": [
+      ["POWER_ACTION_UNSPECIFIED", 0],
+      ["POWER_ACTION_POWER_OFF", 1],
+      ["POWER_ACTION_SUSPEND", 2],
+      ["POWER_ACTION_RESTART", 3],
     ],
     "UsageState": [
       ["USAGE_STATE_UNSPECIFIED", 0],
@@ -178,8 +185,9 @@ export const SCHEMA = {
         { name: "mediaControl", protoName: "media_control", number: 15, kind: "message", type: "MediaControlRequest", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
         { name: "getMediaArtwork", protoName: "get_media_artwork", number: 16, kind: "message", type: "GetMediaArtworkRequest", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
         { name: "getMacroIcon", protoName: "get_macro_icon", number: 17, kind: "message", type: "GetMacroIconRequest", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
+        { name: "systemPower", protoName: "system_power", number: 18, kind: "message", type: "SystemPowerRequest", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
       ],
-      oneofs: {"body": ["watch", "unwatch", "refreshUsage", "runMacro", "ping", "mediaControl", "getMediaArtwork", "getMacroIcon"]},
+      oneofs: {"body": ["watch", "unwatch", "refreshUsage", "runMacro", "ping", "mediaControl", "getMediaArtwork", "getMacroIcon", "systemPower"]},
     },
     "WatchRequest": {
       fields: [
@@ -212,6 +220,18 @@ export const SCHEMA = {
       ],
       oneofs: {},
     },
+    "SystemPowerRequest": {
+      fields: [
+        { name: "action", protoName: "action", number: 1, kind: "enum", type: "PowerAction", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "SystemPowerResult": {
+      fields: [
+        { name: "action", protoName: "action", number: 1, kind: "enum", type: "PowerAction", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
     "Response": {
       fields: [
         { name: "id", protoName: "id", number: 1, kind: "scalar", type: "uint64", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
@@ -222,8 +242,9 @@ export const SCHEMA = {
         { name: "runAck", protoName: "run_ack", number: 12, kind: "message", type: "MacroRunAck", wire: 2, repeated: false, packed: false, optional: false, oneof: "result" },
         { name: "mediaArtwork", protoName: "media_artwork", number: 13, kind: "message", type: "MediaArtwork", wire: 2, repeated: false, packed: false, optional: false, oneof: "result" },
         { name: "macroIcon", protoName: "macro_icon", number: 14, kind: "message", type: "MacroIcon", wire: 2, repeated: false, packed: false, optional: false, oneof: "result" },
+        { name: "systemPowerResult", protoName: "system_power_result", number: 15, kind: "message", type: "SystemPowerResult", wire: 2, repeated: false, packed: false, optional: false, oneof: "result" },
       ],
-      oneofs: {"result": ["ack", "pong", "runAck", "mediaArtwork", "macroIcon"]},
+      oneofs: {"result": ["ack", "pong", "runAck", "mediaArtwork", "macroIcon", "systemPowerResult"]},
     },
     "Ack": {
       fields: [

@@ -824,6 +824,7 @@ fn scope_label(scope: Scope) -> &'static str {
         Scope::MacrosRead => "Macros (view)",
         Scope::MacrosRun => "Macros (run)",
         Scope::InputControl => "Mouse & keyboard",
+        Scope::SystemPower => "Power controls",
         Scope::Unspecified => "Unspecified access",
     }
 }

@@ -22,6 +22,7 @@ pub fn scope_label(scope: Scope) -> &'static str {
         Scope::MacrosRead => "Macros (view)",
         Scope::MacrosRun => "Macros (run)",
         Scope::InputControl => "Mouse & keyboard",
+        Scope::SystemPower => "Power controls",
         Scope::Unspecified => "Unspecified access",
     }
 }
@@ -341,6 +342,7 @@ mod tests {
         assert_eq!(scope_label(Scope::MacrosRead), "Macros (view)");
         assert_eq!(scope_label(Scope::MacrosRun), "Macros (run)");
         assert_eq!(scope_label(Scope::InputControl), "Mouse & keyboard");
+        assert_eq!(scope_label(Scope::SystemPower), "Power controls");
         assert_eq!(scope_label(Scope::Unspecified), "Unspecified access");
         assert_eq!(
             access_labels(&[
