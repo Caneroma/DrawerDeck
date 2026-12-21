@@ -150,6 +150,7 @@ request and input event; the phone UI is not a security boundary.
 | `SCOPE_MACROS_READ` | 3 | `Watch`/`Unwatch` `STREAM_MACROS` |
 | `SCOPE_MACROS_RUN` | 4 | `RunMacro` |
 | `SCOPE_INPUT_CONTROL` | 5 | `InputEvent` (touchpad, keyboard, text) |
+| `SCOPE_SYSTEM_POWER` | 6 | `SystemPower` (power off, suspend, restart) |
 
 `Ping` requires any authenticated non-unspecified scope. `Watch`/`Unwatch` require the scope
 matching the requested stream; `Unwatch` with a valid stream but missing scope returns
@@ -273,6 +274,27 @@ credentials, or typed text.
   disabled (`android:allowBackup="false"`).
 - On the host, `devices.json` is the device allowlist. Back it up only if you accept the
   public-key/scope data in it; it contains no private keys.
+
+## Power control and Wake-on-LAN
+
+Power controls are a separate grant, `SCOPE_SYSTEM_POWER`. Pairing never requests or accepts it.
+The PC owner turns it on per phone in **Paired devices** (the power controls switch), and it is off
+by default. A phone with the grant can power off, suspend or restart the PC through the host's
+power backend. The host does not run a shell for this: Linux asks logind over the system bus without
+interaction, and Windows calls the shutdown and suspend APIs. Backend failures return fixed plain
+messages.
+
+Treat the grant as strong. A stolen phone that still holds a valid pairing and the grant can power
+off or restart the PC, so revoke the grant or remove the phone as soon as the phone is lost.
+Revoking the grant closes that phone's live connection and the next request is refused. Removing the
+phone also deletes its record, as described under the lost-phone procedure below.
+
+Wake-on-LAN does not use the host at all. The phone sends a magic packet to the UDP broadcast
+address of each stored wake target (port 9). The host only publishes those targets (MAC address and
+broadcast address) in its system snapshot, and it cannot check or acknowledge a wake packet. Because
+the packet is plain broadcast traffic, the network cannot authenticate it, and any device on the same
+network can send one. The real switch is the BIOS or UEFI setting and the network adapter's wake
+option. Turn wake off there if you do not want the PC woken from the LAN.
 
 ## Lost or stolen phone
 

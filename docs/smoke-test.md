@@ -865,3 +865,28 @@ Unit tests and the headless Chromium check cover the logic; record what actually
 - [ ] Open a group, switch a segment, and use the browser back button. Expect the back chevron and
       the browser back button to return to the matching page or home.
 - [ ] On a wide window or tablet, expect the two-column card grid; on a phone, one column.
+
+## 22. Power controls and Wake-on-LAN (pending hardware, 2026-12-21)
+
+**Power controls (PC with the Windows app and a real phone)**
+
+- [ ] Pair a phone without the power grant. Expect the System page power actions to show the disabled
+      hint, and the PC to be unchanged.
+- [ ] Turn on power controls for that phone in Paired devices. Expect the hint to go away.
+- [ ] Power off from the phone through the confirm sheet. Expect the PC to shut down.
+- [ ] Sleep from the phone. Expect the PC to suspend and wake from the keyboard or a button.
+- [ ] Restart from the phone. Expect the PC to restart and the phone to reconnect after it is back.
+- [ ] Turn power controls off in Paired devices while connected. Expect the phone to disconnect and the
+      next power action to be refused.
+
+**Wake-on-LAN (real PC, same LAN)**
+
+- [ ] With the PC asleep or off, enable Wake-on-LAN in the BIOS or UEFI and in the network adapter.
+      Press Wake on the phone. Expect the PC to start and the phone to reconnect.
+- [ ] With Wake-on-LAN disabled in the BIOS or UEFI, press Wake. Expect the PC to stay off.
+- [ ] Press Wake on a phone that has no stored wake targets. Expect no packet to be sent and no error shown.
+
+**Linux (desktop session, logind)**
+
+- [ ] Power off, suspend and restart from the phone on a Linux desktop. Expect logind to act without a
+      password prompt. This is not yet run.

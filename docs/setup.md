@@ -333,6 +333,18 @@ fail with the same generic message as any other refused sign-in. The window conf
 host refuses it, and tapping that deletes the pairing on the phone. When two or more phones are
 paired, **Remove all** in the Paired devices card removes every phone after one confirmation.
 
+### Power controls and Wake-on-LAN
+
+Power off, sleep and restart from a phone need a grant that is off by default. In **Paired devices**,
+turn on the power controls switch for that phone. Revoking it closes the phone's live connection, and
+the phone's System page shows a disabled hint until the grant is back. Pairing never grants power.
+
+Wake-on-LAN needs two things on the PC. Turn on Wake-on-LAN in the BIOS or UEFI setting, and enable
+the wake option on the network adapter in its driver properties (Windows Device Manager or the
+adapter's advanced settings). The phone sends the magic packet to the wake targets the PC reports,
+so the PC must be on the same LAN segment, since the packet is a broadcast. Linux power actions go
+through logind, and the Windows power actions need the shutdown privilege of the signed-in user.
+
 ### Discovery and its limits
 
 The host advertises itself on the local network with mDNS. The phone looks for it when it cannot

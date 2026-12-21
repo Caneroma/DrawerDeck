@@ -689,6 +689,18 @@ These changed the verification scripts only, not the product:
 - The AppImage pre-install probe runs with its own TMPDIR. Earlier, a root probe left an
   extraction directory that the test user could not write.
 
+## Power controls and Wake-on-LAN (2026-12-21, Task 18)
+
+The power work adds the `SYSTEM_POWER` grant, the Windows power backend, the Linux logind backend,
+wake targets in the system snapshot and the phone-side Wake-on-LAN packet.
+
+- Covered by unit and integration tests for the power and wake paths, using fakes and a refusing `--dev`
+  backend. This docs pass did not run them. The Windows GNU target type-check covers the Windows power
+  and wake code.
+- Not run on hardware: the Windows power path (shutdown, suspend and restart) was type-checked only.
+  No real Wake-on-LAN packet was sent or received. The phone's power confirm sheet was not run on a real
+  phone. The Linux logind path has not been run on a real machine or in a desktop session.
+
 ## How to reproduce
 
 ```sh

@@ -185,7 +185,10 @@ More help is in [docs/setup.md](docs/setup.md#7-troubleshooting).
 - **No release yet.** Version 0.1.0 has not been published, and there is no store listing and no code signing
   certificate for Windows.
 - **Windows has not run on Windows.** The Windows app was checked under Wine, which is not Windows. Firewall prompts,
-  media, media keys and keyboard input are unverified on a real Windows computer.
+  media, media keys, keyboard input, power actions and Wake-on-LAN are unverified on a real Windows computer.
+- **Power controls and Wake-on-LAN are not run on hardware.** The Windows power path was type-checked only. No real
+  Wake-on-LAN packet was tested, and the Linux logind path has not run on a real machine. See
+  [docs/smoke-test.md](docs/smoke-test.md).
 - **Linux desktops.** The Linux packages were started in headless containers on several distributions. No desktop
   session was used, so the Fix prompt and tray behaviour are untested.
 - **Phone checks are on one phone.** The phone app was looked at on one OnePlus phone, in portrait and landscape, for

@@ -297,6 +297,8 @@ Details:
   memory_used_bytes, memory_total_bytes, optional gpu_usage_percent, optional
   gpu_memory_used_bytes, optional gpu_memory_total_bytes, net_rx_bytes_per_sec,
   net_tx_bytes_per_sec, sensors[], disks[], wake_targets[] }`.
+- Wake-on-LAN has no request in this protocol. The phone sends the magic packet itself, as a UDP
+  broadcast to port 9 at each stored target, and the host cannot acknowledge it.
 - `WakeTarget { mac, broadcast }` is one Wake-on-LAN target for the PC: a lowercase
   colon-separated unicast MAC address and its IPv4 broadcast address. The host collects
   active non-loopback, non-point-to-point interfaces with a valid MAC and broadcast on
