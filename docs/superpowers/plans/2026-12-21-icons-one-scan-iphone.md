@@ -427,8 +427,143 @@ git commit -m "web: grouped remote home replaces the bottom bar and rail"
 
 (Add every modified and deleted file with its explicit path.)
 
+## Power control tasks (owner approved the design on 2026-12-21)
+
+Spec: `docs/superpowers/specs/2026-12-21-pc-power-control-design.md`. Off by default; the PC window
+grants per device; the phone shows a disabled section with the hint while off; wake is a separate
+Wake-on-LAN path not gated by the grant; the host refuses power actions in `--dev` mode.
+
+### Task 13: Power wire: scope 6 and the system power request
+
+**Files:**
+- Modify: `protocol/deck/v1/deck.proto`: add `SCOPE_SYSTEM_POWER = 6` to `enum Scope`; add `enum PowerAction { POWER_ACTION_UNSPECIFIED = 0; POWER_ACTION_POWER_OFF = 1; POWER_ACTION_SUSPEND = 2; POWER_ACTION_RESTART = 3; }`, `message SystemPowerRequest { PowerAction action = 1; }`, `message SystemPowerResult { PowerAction action = 1; }`; add `SystemPowerRequest system_power = 18;` to the `Request` oneof and `SystemPowerResult system_power_result = 15;` to the `Response` oneof (new numbers only).
+- Regenerate `web/public/js/core/proto-schema.js` with `python3 scripts/gen-web-proto.py` (the Node suite checks it is current; the web client itself gets no power UI).
+- Modify: `docs/protocol.md` (the new scope and messages), `crates/host/src/router.rs` (dispatch arm for `Request::SystemPower`: require `SCOPE_SYSTEM_POWER`, refusing with the same generic non-enumerating error as other scopes; until Task 14 lands, reply a plain not-available error).
+- Test: `crates/protocol/tests/roundtrip.rs` (encode/decode of the new request, result and scope value), a router scope-gate test (a request without scope 6 is refused; the error is generic), `node --test 'web/test/**/*.test.js'` (schema freshness).
+
+**Interfaces:**
+- Consumes: existing `Scope`, `Request`, `Response`, router scope check.
+- Produces: proto messages above; `Request::SystemPower(SystemPowerRequest)` and `Response::SystemPowerResult(SystemPowerResult)` on the Rust side; Android protobuf-javalite classes generated from the proto at build (no manual edit); regenerated web schema.
+
+- [ ] **Step 1: Write the failing tests** (proto roundtrip, router refusal without scope 6).
+- [ ] **Step 2: Run them to verify they fail** (`cargo test -p deck-protocol`, `cargo test -p deck-host router`).
+- [ ] **Step 3: Implement** the proto additions, run `python3 scripts/gen-web-proto.py`, add the router arm and scope check, update `docs/protocol.md`.
+- [ ] **Step 4: Run the gates** (`cargo test -p deck-protocol`, `cargo test -p deck-host`, `node --test 'web/test/**/*.test.js'`).
+- [ ] **Step 5: Commit**
+
+```bash
+git add protocol/deck/v1/deck.proto web/public/js/core/proto-schema.js docs/protocol.md crates/host/src/router.rs
+git commit -m "proto: system power scope and request"
+```
+
+### Task 14: Host executes power actions through a backend
+
+**Files:**
+- Create: `crates/host/src/power.rs`.
+- Modify: `crates/host/src/lib.rs`, `crates/host/src/router.rs`, `crates/host/src/server.rs` (backend in `ServerDeps`, real backend by default; `--dev` passes a refusing backend), `crates/host/Cargo.toml` (Windows target features for shutdown and suspend on the already-approved `windows` crate; verify exact feature names against 0.57).
+- Test: unit tests in `power.rs`; a loopback integration test pairing a device whose stored scopes include scope 6, granting it, sending `SystemPowerRequest`, and asserting the fake backend received the action; and a refusal test without the scope.
+
+**Interfaces:**
+- Consumes: Task 13's `SystemPowerRequest`/`SystemPowerResult` and scope gate.
+- Produces: `pub enum PowerAction { PowerOff, Suspend, Restart }` with mapping from the proto enum; `pub trait PowerBackend: Send + Sync { fn perform(&self, action: PowerAction) -> Result<(), PowerError>; }`; `PowerError` whose display text is a short plain message (never system output); `FakePowerBackend` (records actions, tests only); `ServerDeps.power: Arc<dyn PowerBackend>`; Linux implementation calling logind over D-Bus via `zbus` (`org.freedesktop.login1` `/org/freedesktop/login1` `org.freedesktop.login1.Manager` methods `PowerOff(false)`, `Suspend(false)`, `Reboot(false)`, Linux-only); Windows implementation using the `windows` crate shutdown/suspend APIs behind `cfg(windows)`; the `--dev` backend refuses every action with a plain message.
+
+- [ ] **Step 1: Write the failing tests** (fake backend records the action; dev backend refuses; router replies ok with `SystemPowerResult` and invokes the backend; missing scope refused; backend error becomes a plain `ok=false` error).
+- [ ] **Step 2: Run them to verify they fail.**
+- [ ] **Step 3: Implement** `power.rs`, wire it through `ServerDeps`/`Server`/router, add the Windows feature flags, keep the dev refusal.
+- [ ] **Step 4: Run the gates** (`cargo test -p deck-host`, `cargo check -p deck-host --target x86_64-pc-windows-gnu`).
+- [ ] **Step 5: Commit**
+
+```bash
+git add crates/host/src/power.rs crates/host/src/lib.rs crates/host/src/router.rs crates/host/src/server.rs crates/host/Cargo.toml
+git commit -m "host: execute power actions through a backend"
+```
+
+### Task 15: PC window grants and revokes power controls per device
+
+**Files:**
+- Modify: `crates/host/src/devices.rs` (a method to set one scope on a device's stored `scope_numbers`: `pub fn set_scope(&mut self, device_id: &str, scope: Scope, enabled: bool) -> Result<bool, HostError>`, persisted, unknown id returns `Ok(false)`), `crates/host/src/server.rs` (`DeviceAdmin::set_power_control(&self, device_id: &str, enabled: bool) -> Result<bool, HostError>`: updates the store; when revoking, sends the device id on the `revoked` channel so its live connection closes at once), the desktop paired-devices card in `crates/desktop/src/right_column.rs` and its wiring in `crates/desktop/src/host.rs` (a "Power controls" toggle per device, off by default; reads whether scope 6 is in `scope_numbers`; calls `set_power_control`).
+- Test: device store unit tests (grant, revoke, persisted, unknown id); a loopback test that a live connection is closed when its power scope is revoked; desktop display/model tests for the toggle (off by default, label plain).
+
+**Interfaces:**
+- Consumes: Task 13's `SCOPE_SYSTEM_POWER`; existing `DeviceStore`, `DeviceAdmin.revoked`, paired-devices card.
+- Produces: `DeviceAdmin::set_power_control(device_id, enabled)`; the paired-devices card's per-device "Power controls" toggle.
+
+- [ ] **Step 1: Write the failing tests.**
+- [ ] **Step 2: Run them to verify they fail.**
+- [ ] **Step 3: Implement** the store method, the admin method with revocation broadcast, and the toggle in the paired-devices card.
+- [ ] **Step 4: Run the gates** (`cargo test -p deck-host`, `cargo test -p deck-desktop`).
+- [ ] **Step 5: Commit**
+
+```bash
+git add crates/host/src/devices.rs crates/host/src/server.rs crates/desktop/src/right_column.rs crates/desktop/src/host.rs
+git commit -m "desktop: per-device power controls toggle"
+```
+
+### Task 16: Wake targets in the system snapshot and the phone Wake button
+
+**Files:**
+- Modify: `protocol/deck/v1/deck.proto` (add `message WakeTarget { string mac = 1; string broadcast = 2; }` and `repeated WakeTarget wake_targets = 15;` in `SystemSnapshot`), regenerate the web schema (`python3 scripts/gen-web-proto.py`), `docs/protocol.md`; `crates/host/src/system/` (collect wake targets: Linux reads `/sys/class/net/<iface>/address` plus the broadcast address from the existing `if-addrs` dependency; Windows uses `GetAdaptersAddresses` behind `cfg(windows)` with the needed feature flag on the `windows` crate; skip loopback, down and interfaces without a valid MAC or broadcast; pure parsing helpers with tests).
+- Android: `PairedHost` gains `wakeTargets` (persisted with the paired host, default empty), `core/net/WakePacket.kt` with a pure `buildMagicPacket(mac: String): ByteArray` (6 bytes of 0xFF followed by 16 copies of the MAC) and `sendWake(targets)` (UDP broadcast, port 9, three packets half a second apart), the controller stores the wake targets from system snapshots, and the connect/pairing screen shows a "Wake this PC" button for a paired host with stored wake targets when the connection is down.
+- Test: host parsing tests and a snapshot test; Android JVM tests for the exact 102-byte magic packet, target parsing, and the button-visibility rule.
+
+**Interfaces:**
+- Consumes: Task 13's regenerated proto, existing `SystemSnapshot`, `if-addrs`, `PairedHost` persistence.
+- Produces: `WakeTarget` proto message; `buildMagicPacket(mac)` and `sendWake(targets)`; the connect screen's "Wake this PC" button.
+
+- [ ] **Step 1: Write the failing tests.**
+- [ ] **Step 2: Run them to verify they fail.**
+- [ ] **Step 3: Implement** proto + regen, host collection, Android packet, persistence and button.
+- [ ] **Step 4: Run the gates** (`cargo test -p deck-host`, `cargo check -p deck-host --target x86_64-pc-windows-gnu`, Android gate).
+- [ ] **Step 5: Commit**
+
+```bash
+git add protocol/deck/v1/deck.proto web/public/js/core/proto-schema.js docs/protocol.md
+git commit -m "system: expose wake targets and wake the pc from the phone"
+```
+
+(Add the host and Android files with their explicit paths.)
+
+### Task 17: Phone power controls on the System page
+
+**Files:**
+- Modify: `android/app/src/main/java/com/rijhan/deck/ui/pages/system/SystemPage.kt` and a new `PowerSection.kt` beside it (Power group: Power off, Sleep, Restart; a confirm sheet per action in the existing sheet pattern; the section disabled with the hint when scope 6 is not granted), `core/control/DeckController.kt` (`sendSystemPower(action)` sending `SystemPowerRequest` and surfacing a plain notice on failure), `core/net/DeckConnection.kt` (request method for `SystemPowerRequest`), `ui/components/StateCopy.kt` (the hint text and confirm-sheet copy).
+- Test: JVM tests for the disabled-section rule with the hint "Turn on power controls for this phone on the PC to use them here.", the confirm-sheet rule per action, the request mapping, and the granted path.
+
+**Interfaces:**
+- Consumes: Task 13's generated `SystemPowerRequest`/`PowerAction`, the granted scopes from the handshake (`AuthResult.granted_scopes`), `DeckController`, existing sheet components.
+- Produces: the System page Power group, `DeckController.sendSystemPower(action)`.
+
+- [ ] **Step 1: Write the failing tests.**
+- [ ] **Step 2: Run them to verify they fail** (`cd android && ./gradlew :app:testDebugUnitTest --no-daemon`).
+- [ ] **Step 3: Implement** the section, confirm sheets, controller/connection method and copy.
+- [ ] **Step 4: Run the gate** (`./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon`).
+- [ ] **Step 5: Commit**
+
+```bash
+git add android/app/src/main/java/com/rijhan/deck/ui/pages/system android/app/src/main/java/com/rijhan/deck/core/control/DeckController.kt android/app/src/main/java/com/rijhan/deck/core/net/DeckConnection.kt
+git commit -m "android: power controls on the system page"
+```
+
+(Add the copy and test files with their explicit paths.)
+
+### Task 18: Power control records and gates
+
+**Files:**
+- Modify: `docs/security.md` (the power section: a stolen phone with the grant can power off the PC; revoking the grant closes its live connection and unpairing removes it; wake is unauthenticated at the network layer by nature and the BIOS or UEFI setting is the real switch), `docs/setup.md` (turn on Power controls per device on the PC; Wake-on-LAN in the BIOS or UEFI and network driver note), `docs/compatibility.md` (dated addendum: what was run, what was not: Windows power path type-checked only, real WoL untested, real phone confirm sheet untested), `README.md`, `CHANGELOG.md`, `docs/smoke-test.md` (power off, sleep, restart on a real PC; wake with WoL enabled; the disabled hint without the grant), `AGENTS.md` (approved exceptions: the extra Windows crate feature flags for shutdown/suspend and adapter addresses; the layout note for `crates/host/src/power.rs`).
+
+- [ ] **Step 1: Update the records** in plain wording, no exclamation marks or em dashes.
+- [ ] **Step 2: Run the full gates:** `export PATH="$HOME/.cargo/bin:$PATH" && export ANDROID_HOME="$HOME/Android/Sdk" && export JAVA_HOME=/home/cane/.jdks/temurin-17 && unset DISPLAY WAYLAND_DISPLAY && ./scripts/check.sh && ./scripts/verify-web.sh`. Record the counts.
+- [ ] **Step 3: Commit**
+
+```bash
+git add docs/security.md docs/setup.md docs/compatibility.md README.md CHANGELOG.md docs/smoke-test.md AGENTS.md
+git commit -m "docs: power control in the records"
+```
+
 ## Execution order for parallel workers
 
 Wave 1 (files disjoint): Task 1 (capable model), Task 3 (capable model), Task 4, Task 5, Task 8 (capable model, debug). Wave 2: Task 2 (after Task 1's review), Task 6 (after Task 4's review, shared web files). Wave 3: Task 7 after everything. Gradle runs only in Task 5; cargo workers serialize on the target lock, which is expected.
 
 Navbar follow-up (owner approved direction A on 2026-12-21, sharper radii): Task 10 (radii, Android + web) first; then Task 11 (Android home, Gradle) and Task 12 (web home) in parallel (disjoint surfaces); then Task 7's docs and full gates extend to cover them and a final whole-branch review runs on flash.
+
+Power control (owner approved the design on 2026-12-21): Task 13 (proto) first; Task 14 (host execution) after it; then Task 15 (host store + desktop toggle) and Task 17 (Android System page) in parallel (disjoint: desktop/host vs android; Gradle only in 17); then Task 16 (wake targets host + Android wake button; Gradle); then Task 18 (records + full gates). Final whole-branch review on flash after everything; nothing pushed or tagged.
