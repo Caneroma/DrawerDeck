@@ -3,6 +3,7 @@
 import { el } from './dom.js';
 import { copy } from './copy.js';
 import { button } from './components.js';
+import { fullscreenCapability, isStandalone, showHomeScreenHint } from './fullscreen.js';
 import { HANDOFF_SETTLE_MS } from '../core/pair-handoff.js';
 
 const WAITING = new Set(['connecting', 'pairing', 'pending']);
@@ -10,6 +11,7 @@ const WAITING = new Set(['connecting', 'pairing', 'pending']);
 export function buildPairing({
   store,
   doc = globalThis.document,
+  win = globalThis,
   timers = globalThis,
   navigate = (link) => { globalThis.location.href = link; },
 }) {
@@ -136,12 +138,23 @@ export function buildPairing({
     else cancelHandoff();
   }
 
+  const homeHint = showHomeScreenHint({
+    supported: fullscreenCapability(doc).supported,
+    standalone: isStandalone(win),
+  })
+    ? el('div', { className: 'pair-home-hint settings-card' },
+        el('div', { className: 'row row--stack' },
+          el('span', { className: 'row-label', text: copy.settings.fullScreenHomeHint }),
+          el('span', { className: 'row-caption', text: copy.settings.fullScreenHomeBody })))
+    : null;
+
   const node = el('div', { className: 'pair' },
     el('img', { className: 'pair-mark', attrs: { src: 'icons/open-deck-64.png', alt: '', width: 56, height: 56 } }),
     el('h2', { className: 'pair-title', text: copy.pair.title }),
     el('p', { className: 'pair-intro', text: copy.pair.intro }),
     handoffNote,
     openApp,
+    homeHint,
     el('ol', { className: 'steps' },
       step(1, copy.pair.stepOne),
       step(2, copy.pair.stepTwo),
