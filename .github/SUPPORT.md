@@ -2,7 +2,7 @@
 
 ## Get help
 
-- Read the [setup guide](../docs/setup.md) and the [troubleshooting notes](../docs/setup.md#troubleshooting) first.
+- Read the [setup guide](../docs/setup.md) and the [troubleshooting notes](../docs/setup.md#6-troubleshooting) first.
 - Open an [issue](https://github.com/Caneroma/deck/issues) for a bug or a question. Say which PC system you use, which browser the phone or tablet runs, and what you expected to happen.
 - Report a security problem privately, as described in [SECURITY.md](../SECURITY.md). Please do not post it in a public issue.
 
