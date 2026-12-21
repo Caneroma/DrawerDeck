@@ -12,7 +12,7 @@ use update_support::{
     sums_file, test_signing_key,
 };
 
-const PLACEHOLDER_PEM: &str = include_str!("../src/update_key.pem");
+const PLACEHOLDER_PEM: &str = "# PLACEHOLDER. Not a key.\n";
 const INSTALLER: &[u8] = b"fake installer bytes for the test";
 const MIB: u64 = 1024 * 1024;
 
