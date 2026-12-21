@@ -7,7 +7,8 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
 use deck_host::macros::icons::{
-    IconError, MAX_ICON_BYTES, fetch_site_icon, fetch_site_icon_blocking, fetch_site_icon_resolving,
+    IconError, MAX_ICON_BYTES, convert_icon_to_png, fetch_site_icon, fetch_site_icon_blocking,
+    fetch_site_icon_resolving,
 };
 use image::ImageEncoder;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -46,6 +47,27 @@ fn jpeg_fixture() -> Vec<u8> {
     let mut out = Vec::new();
     image::codecs::jpeg::JpegEncoder::new(&mut out)
         .write_image(rgb.as_raw(), 16, 16, image::ExtendedColorType::Rgb8)
+        .unwrap();
+    out
+}
+
+/// A deterministic noisy JPEG that passes the 64 KiB fetch cap but whose PNG
+/// re-encode exceeds it, so the host must skip it.
+fn noisy_jpeg_fixture() -> Vec<u8> {
+    let (width, height) = (200u32, 200u32);
+    let mut rgb = vec![0u8; (width * height * 3) as usize];
+    let mut state = 0x9e37_79b9_7f4a_7c15u64;
+    for chunk in rgb.as_chunks_mut::<3>().0 {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        chunk[0] = (state >> 56) as u8;
+        chunk[1] = (state >> 48) as u8;
+        chunk[2] = (state >> 40) as u8;
+    }
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 50)
+        .write_image(&rgb, width, height, image::ExtendedColorType::Rgb8)
         .unwrap();
     out
 }
@@ -363,6 +385,40 @@ async fn an_icon_over_64_kib_is_refused_and_the_next_candidate_is_used() {
         .unwrap();
     assert_eq!(icon.mime_type, "image/png");
     assert!(icon.data.starts_with(PNG_SIGNATURE));
+}
+
+#[tokio::test]
+async fn a_reencode_over_the_budget_falls_through_to_the_next_candidate() {
+    let jpeg = noisy_jpeg_fixture();
+    assert!(
+        jpeg.len() < MAX_ICON_BYTES,
+        "the JPEG fixture must pass the fetch cap"
+    );
+    assert_eq!(
+        convert_icon_to_png(&jpeg),
+        None,
+        "the PNG re-encode must exceed the budget"
+    );
+    let png = png_fixture();
+    let site = serve(vec![
+        (
+            "/",
+            Reply::html(&page(
+                r#"<link rel="icon" href="/heavy.jpg">
+                   <link rel="icon" href="/ok.png">"#,
+            )),
+        ),
+        ("/heavy.jpg", Reply::image(&jpeg)),
+        ("/ok.png", Reply::image(&png)),
+    ])
+    .await;
+    let icon = fetch_site_icon_resolving(&site.url("/"), &site.pins())
+        .await
+        .unwrap();
+    assert_eq!(icon.mime_type, "image/png");
+    assert_eq!(icon.data, png);
+    assert!(site.hit("/heavy.jpg"));
+    assert!(site.hit("/ok.png"));
 }
 
 #[tokio::test]

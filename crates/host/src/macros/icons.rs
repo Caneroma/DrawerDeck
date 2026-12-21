@@ -631,7 +631,7 @@ mod tests {
         let converted = convert_icon_to_png(&jpeg).expect("oversized converts");
         let decoded = image::load_from_memory(&converted).expect("result decodes");
         assert_eq!(decoded.width(), MAX_ICON_DIMENSION);
-        assert!(decoded.height() <= MAX_ICON_DIMENSION);
+        assert_eq!(decoded.height(), 170);
     }
 
     #[test]
