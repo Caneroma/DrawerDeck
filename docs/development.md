@@ -189,6 +189,10 @@ The owner approved these Dependabot bumps for this pass, one commit each (see `A
   the 0.8 packages (`toml` 0.8.23, `toml_edit` 0.22.27, `toml_datetime` 0.6.11, `serde_spanned` 0.6.9,
   `toml_write` 0.1.2, `winnow` 0.7.15); the 1.2.3 entry was already resolved through `embed-resource`.
 
+- `qrcode` 0.14.1 to 0.15.0 (`crates/host` and `crates/desktop`, the pairing QR). The `QrCode`, `EcLevel`,
+  `Color` and `render::unicode` calls compile unchanged. Pairing QR output is checked by the existing host and
+  desktop tests; a real phone camera scan is still unverified.
+
 ### Dependencies added in the polish pass
 
 Dependencies are frozen. The polish pass added the following, each with a reason:
