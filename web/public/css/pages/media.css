@@ -77,17 +77,22 @@
 .media-player {
   display: flex;
   align-items: center;
-  justify-content: center;
-  height: var(--player-h, 24px);
+  justify-content: flex-end;
+  height: auto;
   min-width: 0;
+  max-width: 100%;
 }
 
 .media-player[hidden] {
   display: none;
 }
 
+/* The player row sits in the group header, so it is a 44 px trigger that shares the title's row. */
 .media-player .dropdown {
-  width: min(100%, 260px);
+  flex: 0 1 200px;
+  width: 200px;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .media-player-name {

@@ -20,6 +20,9 @@
  *     pageId,       'usage' | 'system' | 'macros' | 'media' | 'keyboard' | 'touchpad'
  *     title,        the page title, also used by the visually hidden page heading
  *     navigate(id)  moves to another page by hash
+ *     headerActions the group header's right aligned actions slot (an element, or null). A page
+ *                   that needs a tab row or dropdown mounts it here instead of in its body, and
+ *                   clears it in unmount(). The shell also clears it when the page is left.
  *   }
  *
  *   The shell only mounts pages the PC layout enables, in the PC's order.

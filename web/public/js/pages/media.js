@@ -73,6 +73,9 @@ export function mount(container, ctx) {
   const stateSlot = el('div', 'media-state-slot', []);
   const root = el('div', 'media-page', [stateSlot, refs.root]);
   container.replaceChildren(root);
+  // The player selector goes in the group header's actions slot, right aligned beside the title.
+  const headerActions = ctx.headerActions ?? null;
+  headerActions?.append(refs.playerRow);
 
   let media = null;
   let receivedAt = 0;
@@ -151,6 +154,7 @@ export function mount(container, ctx) {
       landscape: container.clientWidth > container.clientHeight,
       hasSecondaryControls: media.canSeek === true,
       hasMultiplePlayers: listed.length > 1,
+      playerRowInBody: false,
     });
     if (!samePlan(plan, lastPlan)) {
       arrangeTrack(refs, plan);
@@ -199,6 +203,7 @@ export function mount(container, ctx) {
       },
     };
     paintTrack(refs, model);
+    if (headerActions) headerActions.hidden = refs.playerRow.hidden;
     wheel.setState({ percent: volume === null ? 0 : volume * 100, muted, enabled: model.volume.enabled });
     startClock();
   }
@@ -217,6 +222,7 @@ export function mount(container, ctx) {
 
   function showState(screen) {
     refs.root.hidden = true;
+    if (headerActions) headerActions.hidden = true;
     let node;
     if (screen.kind === 'loading') node = ui.stateView({ title: MEDIA_COPY.loading.title, body: MEDIA_COPY.loading.body });
     else if (screen.kind === 'unavailable') node = ui.stateView({ title: MEDIA_COPY.unavailable, body: screen.reason });
@@ -277,6 +283,7 @@ export function mount(container, ctx) {
       if (artworkUrl) URL.revokeObjectURL?.(artworkUrl);
       artworkUrl = null;
       store.unwatch('media');
+      headerActions?.replaceChildren();
       container.replaceChildren();
     },
   };

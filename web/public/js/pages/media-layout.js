@@ -37,14 +37,16 @@ export const MEDIA_LAYOUT = Object.freeze({
 
 const L = MEDIA_LAYOUT;
 
-export function mediaLayoutPlan({ width, height, landscape, hasSecondaryControls = false, hasMultiplePlayers = false }) {
+// `playerRowInBody` is false when the player selector sits in the group header (the page's
+// header actions slot), so the body reserves no row for it.
+export function mediaLayoutPlan({ width, height, landscape, hasSecondaryControls = false, hasMultiplePlayers = false, playerRowInBody = true }) {
   const w = Math.max(width, 0);
   const h = Math.max(height, 0);
   const contentWidth = w - 2 * L.GUTTER_PX;
   const contentHeight = h - 2 * L.VERTICAL_PAD_PX;
   const tablet = Math.min(w, h) >= L.TABLET_MIN_PX;
   const play = tablet ? L.PLAY_TABLET_PX : L.PLAY_PX;
-  const playerRow = hasMultiplePlayers ? L.PLAYER_PILL_PX : L.PLAYER_TEXT_PX;
+  const playerRow = !playerRowInBody ? 0 : hasMultiplePlayers ? L.PLAYER_PILL_PX : L.PLAYER_TEXT_PX;
   return landscape
     ? landscapePlan(h, contentWidth, contentHeight, play, playerRow, hasSecondaryControls)
     : portraitPlan(w, h, contentWidth, contentHeight, play, playerRow, hasSecondaryControls, tablet);

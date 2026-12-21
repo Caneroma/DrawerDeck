@@ -138,6 +138,14 @@ test('a player row is a 40 px pill only with several players, and 24 px otherwis
   assert.equal(planFor([360, 640], false, { multiple: false }).playerRowPx, 24);
 });
 
+test('a player selector in the header reserves no row in the body', () => {
+  const inBody = planFor([360, 640], false, { multiple: true });
+  const inHeader = mediaLayoutPlan({ width: 360, height: 640, landscape: false, hasMultiplePlayers: true, playerRowInBody: false });
+  assert.equal(inHeader.playerRowPx, 0);
+  assert.ok(inHeader.artworkPx >= inBody.artworkPx);
+  assert.ok(inHeader.usedHeightPx <= 640 + 0.01);
+});
+
 test('negative or missing sizes never produce a negative plan', () => {
   const plan = mediaLayoutPlan({ width: -5, height: 0, landscape: false, hasSecondaryControls: true, hasMultiplePlayers: true });
   assert.ok(plan.artworkPx >= 120);

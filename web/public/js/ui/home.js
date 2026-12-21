@@ -52,11 +52,15 @@ export function buildGroupHeader({ groups, pageId, copy = defaultCopy }) {
         text: pageTitle(id),
       })))
     : null;
-  // One row: back and title on the left, the segment switcher right aligned in the same row.
+  // The actions slot is filled by the page (see ctx.headerActions in pages/index.js): its tabs or
+  // dropdown sit right aligned in this same row, and the page clears the slot when it unmounts.
+  const actions = el('div', { className: 'group-actions', attrs: { 'data-slot': 'header-actions' } });
+  // One row: back and title on the left, the segment switcher and the page's actions right aligned.
   const top = el('div', { className: 'group-header-top' },
     back,
     el('h2', { className: 'group-title', text: title }),
-    segments);
+    segments,
+    actions);
   return el('header', { className: 'group-header', attrs: { 'data-group': header.groupId } }, top);
 }
 

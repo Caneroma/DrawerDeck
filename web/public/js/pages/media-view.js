@@ -96,13 +96,14 @@ export function arrangeTrack(refs, plan) {
   refs.album.hidden = !plan.showAlbum;
   col1.replaceChildren();
   col2.replaceChildren();
+  // The player row lives in the group header (see media.js), so the columns start at the artwork.
   if (plan.isLandscape) {
-    col1.append(refs.playerRow, refs.art);
+    col1.append(refs.art);
     col2.append(refs.info, refs.scrub, refs.transport);
     if (plan.volumeInline) col2.append(refs.inline);
     else col2.append(refs.skips, refs.volume);
   } else {
-    col1.append(refs.playerRow, refs.art, refs.info, refs.scrub, refs.transport, refs.skips, refs.volume);
+    col1.append(refs.art, refs.info, refs.scrub, refs.transport, refs.skips, refs.volume);
   }
   // Skips and volume are always shown when the plan has them; inline only places them in one row.
   refs.inline.hidden = !plan.volumeInline;

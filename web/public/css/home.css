@@ -487,6 +487,27 @@
   transition: background-color var(--fade-ms) var(--ease-out), color var(--fade-ms) var(--ease-out);
 }
 
+/* The page's own header actions (for example the Media player selector), right aligned after the
+   segments. Flex none, so the title gives way first; at most half the row, so a long label truncates. */
+.group-actions {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  max-width: 50%;
+  min-width: 0;
+  margin-left: auto;
+}
+
+/* With a segment switcher the segments already take the free space, so the actions follow them. */
+.group-segments + .group-actions {
+  margin-left: 0;
+}
+
+.group-actions:empty,
+.group-actions[hidden] {
+  display: none;
+}
+
 .group-segment[aria-current="page"] {
   background: var(--raised);
   box-shadow: var(--key-top), var(--key-shadow);

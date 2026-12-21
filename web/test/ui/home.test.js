@@ -458,9 +458,9 @@ test('group header shows a back link and segments for two-page groups', (t) => {
   assert.equal(segments[0].getAttribute('aria-current'), null);
   assert.equal(segments[1].getAttribute('aria-current'), 'page');
 
-  // Back, title and segments share one row: no second row under the header.
+  // Back, title, segments and the page's actions slot share one row: no second row under the header.
   const row = oneByClass(header, 'group-header-top');
-  assert.deepEqual(row.children.map((node) => classListOf(node)[0]), ['group-back', 'group-title', 'group-segments']);
+  assert.deepEqual(row.children.map((node) => classListOf(node)[0]), ['group-back', 'group-title', 'group-segments', 'group-actions']);
   assert.equal(header.children.length, 1);
 
   const target = parseRoute(segments[1].getAttribute('href'), ['usage', 'system', 'macros', 'media', 'keyboard', 'touchpad']);
@@ -474,6 +474,10 @@ test('single-page groups open with the page title and no segment switcher', (t) 
   assert.equal(oneByClass(macros, 'group-title').textContent, 'Macros');
   assert.equal(oneByClass(macros, 'group-segments'), null);
   assert.equal(byClass(macros, 'group-segment').length, 0);
+  // The actions slot is present on every group header, empty until a page mounts into it.
+  const slot = oneByClass(macros, 'group-actions');
+  assert.equal(slot.getAttribute('data-slot'), 'header-actions');
+  assert.equal(slot.children.length, 0);
 
   const input = buildGroupHeader({ groups, pageId: 'touchpad' });
   assert.equal(oneByClass(input, 'group-title').textContent, 'Input');

@@ -53,13 +53,14 @@ export function mountShell({ root, store, win = globalThis.window, doc = globalT
   let settingsSheet = null;
   let lastRouteKey = null;
 
-  function ctxFor(id) {
-    return { store, ui, copy, t, pageId: id, title: pageTitle(id), navigate };
+  function ctxFor(id, headerActions) {
+    return { store, ui, copy, t, pageId: id, title: pageTitle(id), navigate, headerActions };
   }
 
   function unmountPage() {
     pageToken += 1;
     if (mounted) mounted.handle?.unmount?.();
+    mounted?.headerActions?.replaceChildren();
     mounted = null;
     pageHost.replaceChildren();
   }
@@ -98,6 +99,7 @@ export function mountShell({ root, store, win = globalThis.window, doc = globalT
     const token = pageToken;
     heading.textContent = groupHeader(groups, id)?.title ?? pageTitle(id);
     const header = buildGroupHeader({ groups, pageId: id });
+    const headerActions = header?.querySelector('.group-actions') ?? null;
     const container = el('div', { className: 'page', attrs: { 'data-page': id } });
     pageHost.replaceChildren(...(header ? [header, container] : [container]));
     let module;
@@ -108,8 +110,8 @@ export function mountShell({ root, store, win = globalThis.window, doc = globalT
       return;
     }
     if (token !== pageToken) return;
-    const handle = module.mount(container, ctxFor(id));
-    mounted = { id, handle, container, groupKey };
+    const handle = module.mount(container, ctxFor(id, headerActions));
+    mounted = { id, handle, container, groupKey, headerActions };
   }
 
   function enterPairing() {
