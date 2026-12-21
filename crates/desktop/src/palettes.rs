@@ -351,8 +351,7 @@ fn relative_luminance(color: Color32) -> f32 {
 mod tests {
     use super::*;
 
-    const KOTLIN: &str =
-        include_str!("../../../scripts/data/Palettes.kt");
+    const KOTLIN: &str = include_str!("../../../scripts/data/Palettes.kt");
 
     /// Text of the `val <name> = DeckPalette(` block, up to its closing parenthesis.
     fn kotlin_block<'a>(source: &'a str, val_name: &str) -> &'a str {

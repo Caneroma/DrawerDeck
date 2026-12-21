@@ -1,25 +1,6 @@
 use crate::error::HostError;
 use qrcode::{EcLevel, QrCode, render::unicode};
 
-/// Encode the pairing payload URI described in spec §5.3.
-pub fn encode_pairing_uri(
-    host_id: &str,
-    host_name: &str,
-    addrs: &[String],
-    fingerprint_hex: &str,
-    token_hex: &str,
-) -> String {
-    let mut uri = String::from("deck://pair?v=1");
-    push_pair(&mut uri, "host", host_id);
-    push_pair(&mut uri, "name", host_name);
-    for addr in addrs {
-        push_pair(&mut uri, "addr", addr);
-    }
-    push_pair(&mut uri, "fp", fingerprint_hex);
-    push_pair(&mut uri, "token", token_hex);
-    uri
-}
-
 fn push_pair(uri: &mut String, key: &str, value: &str) {
     uri.push('&');
     uri.push_str(key);
@@ -68,17 +49,6 @@ pub struct PairingInfo<'a> {
 }
 
 impl PairingInfo<'_> {
-    /// The `deck://` link phone apps scan or paste.
-    pub fn deck_uri(&self) -> String {
-        encode_pairing_uri(
-            self.host_id,
-            self.host_name,
-            self.addresses,
-            self.fingerprint_hex,
-            self.token_hex,
-        )
-    }
-
     /// The link a browser opens, carrying the app payload in its fragment so one
     /// scan pairs any phone:
     /// `https://<first advertised addr>/#pair=<token>&fp=<fingerprint>&host=<id>&name=<name>&addr=<addr>…`.
@@ -242,16 +212,5 @@ mod pairing_info_tests {
     #[test]
     fn browser_url_is_none_without_an_address() {
         assert_eq!(info(&[]).browser_url(), None);
-    }
-
-    #[test]
-    fn deck_uri_is_unchanged_by_the_browser_link() {
-        let addresses = vec!["192.168.1.9:47653".to_string()];
-        let info = info(&addresses);
-        assert_eq!(
-            info.deck_uri(),
-            encode_pairing_uri("host-1", "Studio PC", &addresses, "ab", "cafe")
-        );
-        assert!(info.deck_uri().starts_with("deck://pair?v=1"));
     }
 }

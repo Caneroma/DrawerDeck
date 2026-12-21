@@ -76,10 +76,9 @@ echo "==> building deck-host (first build can take a while)"
 echo "==> starting dev host on 127.0.0.1:$PORT (temp data dir)"
 start_host
 
-# The host prints a browser pairing link (https://<addr>/#pair=<token>…) and an app link
-# (deck://pair?...&token=<token>). Both carry the same single-use token; the browser link's
-# fragment is never sent to the host. Take the token from whichever appears first.
-TOKEN="$(grep -oE '(pair=|token=)[0-9a-f]+' "$TMP/host.log" | head -1 | cut -d= -f2 || true)"
+# The host prints a browser pairing link (https://<addr>/#pair=<token>…). The browser link's
+# fragment is never sent to the host. Take the token from the pairing link.
+TOKEN="$(grep -oE 'pair=[0-9a-f]+' "$TMP/host.log" | head -1 | cut -d= -f2 || true)"
 if [ -z "$TOKEN" ]; then
   echo "no pairing token found in the host output" >&2
   exit 1

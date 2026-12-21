@@ -12,8 +12,7 @@ function asToken(candidate) {
 
 /**
  * Pulls the single-use token out of what a person pastes or opens: the browser link
- * (`https://host:port/#pair=<token>`), the `deck://pair?...&token=<token>` link, or the bare
- * 64-character token. Returns the lower-case token, or null when nothing valid is found.
+ * (`https://host:port/#pair=<token>`) or the bare 64-character token. Returns the lower-case token, or null when nothing valid is found.
  */
 export function parsePairingInput(input) {
   const text = typeof input === "string" ? input.trim() : "";
@@ -28,8 +27,6 @@ export function parsePairingInput(input) {
       if (token) return token;
     }
   }
-  const query = /[?&]token=([^&#\s]+)/.exec(text);
-  if (query) return asToken(safeDecode(query[1]));
   return null;
 }
 

@@ -182,7 +182,7 @@ pub fn auth_signing_bytes(
 
 /// Verify an ECDSA P-256 SHA-256 signature over `message` using an X.509
 /// SubjectPublicKeyInfo DER public key. The signature is either the 64-byte raw
-/// `r||s` form (WebCrypto) or ASN.1 DER (Android and native clients).
+/// `r||s` form (WebCrypto) or ASN.1 DER (native clients).
 pub fn verify_device_signature(
     public_key_spki_der: &[u8],
     message: &[u8],

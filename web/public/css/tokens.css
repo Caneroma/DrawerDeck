@@ -1,6 +1,6 @@
-/* Design tokens for the web client. Colours live in themes.css (generated from Palettes.kt);
+/* Design tokens for the web client. Colours live in themes.css (generated from scripts/data/Palettes.kt);
    this file holds the fonts, the scale and the motion values. Keep names in step with the
-   Android and desktop design (docs/ui-review.md). */
+   desktop design (docs/ui-review.md). */
 
 @font-face {
   font-family: "Funnel Sans";

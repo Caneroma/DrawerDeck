@@ -4,7 +4,7 @@ use deck_host::pairing::{
     ApprovalRequest, ClientKind, PairingApprover, PairingError, PairingManager, auth_signing_bytes,
     pairing_signing_bytes, verify_device_signature,
 };
-use deck_host::qr::{encode_pairing_uri, render_terminal_qr};
+use deck_host::qr::{PairingInfo, render_terminal_qr};
 use deck_protocol::{PairRequest, Scope};
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey};
@@ -119,60 +119,42 @@ fn identity_create_reload_and_fingerprint() {
 }
 
 #[test]
-fn pairing_uri_roundtrips_through_url() {
+fn pairing_link_roundtrips_through_url() {
     let host_name = "Cane's PC & Deck 100%";
     let addr1 = "192.168.1.20:47653";
     let addr2 = "[fe80::1]:47653";
     let fp = "ab".repeat(32);
     let token = "cd".repeat(32);
-    let uri = encode_pairing_uri(
-        "host-123",
+    let addresses = [addr1.to_owned(), addr2.to_owned()];
+    let info = PairingInfo {
+        host_id: "host-123",
         host_name,
-        &[addr1.to_owned(), addr2.to_owned()],
-        &fp,
-        &token,
-    );
+        addresses: &addresses,
+        fingerprint_hex: &fp,
+        token_hex: &token,
+    };
+    let link = info.browser_url().unwrap();
 
-    let parsed = Url::parse(&uri).unwrap();
-    assert_eq!(parsed.scheme(), "deck");
-    assert_eq!(parsed.host_str(), Some("pair"));
-    let pairs: Vec<(String, String)> = parsed
-        .query_pairs()
+    let parsed = Url::parse(&link).unwrap();
+    assert_eq!(parsed.scheme(), "https");
+    assert_eq!(parsed.host_str(), Some("192.168.1.20"));
+    let fragment = parsed.fragment().unwrap();
+    let pairs: Vec<(String, String)> = url::form_urlencoded::parse(fragment.as_bytes())
         .map(|(key, value)| (key.into_owned(), value.into_owned()))
         .collect();
     assert_eq!(
         pairs,
         vec![
-            ("v".to_owned(), "1".to_owned()),
+            ("pair".to_owned(), token.clone()),
+            ("fp".to_owned(), fp.clone()),
             ("host".to_owned(), "host-123".to_owned()),
             ("name".to_owned(), host_name.to_owned()),
             ("addr".to_owned(), addr1.to_owned()),
             ("addr".to_owned(), addr2.to_owned()),
-            ("fp".to_owned(), fp.clone()),
-            ("token".to_owned(), token.clone()),
         ]
     );
-    assert_eq!(
-        parsed
-            .query_pairs()
-            .filter(|(key, _)| key == "addr")
-            .count(),
-        2
-    );
 
-    let compact = encode_pairing_uri("h", "Deck Host", &["10.0.0.2:47653".into()], "fp", "tok");
-    let parsed_compact = Url::parse(&compact).unwrap();
-    let name = parsed_compact
-        .query_pairs()
-        .find(|(key, _)| key == "name")
-        .unwrap()
-        .1
-        .into_owned();
-    assert_eq!(name, "Deck Host");
-    assert!(compact.contains("name=Deck%20Host"));
-    assert!(compact.contains("addr=10.0.0.2%3A47653"));
-
-    let qr = render_terminal_qr(&uri).unwrap();
+    let qr = render_terminal_qr(&link).unwrap();
     assert!(!qr.trim().is_empty());
     assert!(qr.lines().count() > 10);
     assert!(qr.chars().any(|c| matches!(c, '█' | '▀' | '▄')));

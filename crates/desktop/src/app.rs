@@ -58,7 +58,6 @@ pub struct DeckApp {
     pub(crate) events_rx: Option<Receiver<HostEvent>>,
     pub(crate) approvals_rx: Option<Receiver<UiApproval>>,
     pub(crate) pending: VecDeque<UiApproval>,
-    pub(crate) uri: Option<String>,
     pub(crate) browser_url: Option<String>,
     pub(crate) qr_cache: Option<(String, Result<QrMatrix, String>)>,
     /// The "Allow browsers to connect" setting, read at start-up; it applies on the next start.
@@ -101,7 +100,6 @@ impl DeckApp {
             events_rx: None,
             approvals_rx: None,
             pending: VecDeque::new(),
-            uri: None,
             browser_url: None,
             qr_cache: None,
             browsers_allowed,
@@ -143,7 +141,6 @@ impl DeckApp {
         self.shutdown_host();
         self.checks.on_host_restart();
         self.screen = Screen::Starting;
-        self.uri = None;
         self.browser_url = None;
         self.qr_cache = None;
         self.devices = DevicesState::default();
@@ -260,7 +257,6 @@ impl DeckApp {
     fn handle_event(&mut self, event: HostEvent) {
         match event {
             HostEvent::Ready(info) => {
-                self.uri = Some(info.initial_uri.clone());
                 self.browser_url = info.initial_browser_url.clone();
                 self.screen = Screen::Running(info);
                 self.just_paired = None;
@@ -268,9 +264,8 @@ impl DeckApp {
                 self.refresh_devices(false);
                 self.checks.schedule_now();
             }
-            HostEvent::PairingCode { uri, browser_url } => {
+            HostEvent::PairingCode { browser_url } => {
                 if matches!(self.screen, Screen::Running(_)) {
-                    self.uri = Some(uri);
                     self.browser_url = browser_url;
                 }
             }
@@ -279,7 +274,6 @@ impl DeckApp {
                     for approval in self.pending.drain(..) {
                         let _ = approval.reply.send(false);
                     }
-                    self.uri = None;
                     self.browser_url = None;
                     self.qr_cache = None;
                     self.screen = Screen::Error { message };
@@ -443,8 +437,7 @@ impl DeckApp {
     }
 
     pub(crate) fn ensure_qr(&mut self) {
-        let link =
-            right_column::qr_link(self.browser_link(), self.uri.as_deref()).map(str::to_string);
+        let link = self.browser_link().map(str::to_string);
         self.qr_cache = refreshed_matrix(self.qr_cache.take(), link.as_deref());
     }
 
@@ -460,14 +453,11 @@ impl DeckApp {
     /// frame, so the cache always matches the current link.
     pub(crate) fn pairing_view<'a>(&'a self, info: &'a HostInfo) -> PairingView<'a> {
         let pairing_link = self.browser_link();
-        let app_link = self.uri.as_deref();
-        let link = right_column::qr_link(pairing_link, app_link);
-        let code = cached_code(link, self.qr_cache.as_ref());
+        let code = cached_code(pairing_link, self.qr_cache.as_ref());
         PairingView {
             info,
             code,
             pairing_link,
-            app_link,
             copied: self.copied_link(Instant::now()),
         }
     }
@@ -485,7 +475,6 @@ impl DeckApp {
             PairingAction::Copy(link) => {
                 let text = match link {
                     LinkCopy::Pairing => self.browser_link().map(str::to_string),
-                    LinkCopy::App => self.uri.clone(),
                 };
                 if let Some(text) = text {
                     ctx.copy_text(text);

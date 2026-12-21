@@ -30,7 +30,6 @@ fn full_release(tag: &str, body: &str) -> Vec<u8> {
             ("SHA256SUMS", 100),
             ("SHA256SUMS.sig", 80),
             ("DeckHost-x86_64.AppImage", 2000),
-            ("OpenDeck-android.apk", 3000),
             ("unrelated.txt", 5),
         ],
     )
@@ -77,7 +76,6 @@ async fn newer_release_is_reported_with_its_assets_and_plain_notes() {
     assert!(names.contains(&"DeckHost-Setup.exe"));
     assert!(names.contains(&"SHA256SUMS"));
     assert!(names.contains(&"SHA256SUMS.sig"));
-    assert!(names.contains(&"OpenDeck-android.apk"));
     assert!(!names.contains(&"unrelated.txt"));
     assert_eq!(
         info.html_url,

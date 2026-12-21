@@ -61,9 +61,8 @@ pub struct HostInfo {
     pub addresses: Vec<String>,
     pub data_dir: String,
     pub ttl_secs: u64,
-    pub initial_uri: String,
-    /// `https://<address>/#pair=<token>&fp=…&host=…&name=…&addr=…` for browsers,
-    /// carrying the app payload; `None` when no address is advertised.
+    /// `https://<address>/#pair=<token>&fp=…&host=…&name=…&addr=…` for browsers;
+    /// `None` when no address is advertised.
     pub initial_browser_url: Option<String>,
     pub bind: SocketAddr,
     pub bind_is_loopback: bool,
@@ -75,10 +74,7 @@ pub struct HostInfo {
 #[derive(Debug)]
 pub enum HostEvent {
     Ready(HostInfo),
-    PairingCode {
-        uri: String,
-        browser_url: Option<String>,
-    },
+    PairingCode { browser_url: Option<String> },
     Fatal(String),
 }
 
@@ -440,7 +436,6 @@ async fn run_host(
         fingerprint_hex: &fingerprint,
         token_hex: &initial_token.token,
     };
-    let initial_uri = initial.deck_uri();
     let initial_browser_url = initial.browser_url();
     let interval = refresh_interval(ttl_secs);
     let info = HostInfo {
@@ -448,7 +443,6 @@ async fn run_host(
         addresses: addresses.clone(),
         data_dir: data_dir.display().to_string(),
         ttl_secs,
-        initial_uri,
         initial_browser_url,
         bind: local_addr,
         bind_is_loopback,
@@ -513,7 +507,6 @@ fn spawn_qr_refresh(config: QrRefresh) -> tokio::task::JoinHandle<()> {
                 token_hex: &token.token,
             };
             let event = HostEvent::PairingCode {
-                uri: info.deck_uri(),
                 browser_url: info.browser_url(),
             };
             if config.events_tx.send(event).is_err() {
@@ -683,8 +676,6 @@ mod tests {
         assert_eq!(info.port, addr.port());
         assert!(info.bind_is_loopback);
         assert!(info.dev);
-        assert!(info.initial_uri.starts_with("deck://pair?v=1"));
-        assert!(info.initial_uri.contains("addr=127.0.0.1%3A"));
         assert_eq!(info.ttl_secs, 300);
         assert_eq!(info.data_dir, dir.path().display().to_string());
         assert!(dir.path().join("config.toml").exists());

@@ -12,14 +12,10 @@ import {
 
 const TOKEN = "ab".repeat(32);
 
-test("pairing input accepts the browser link, the deck link, a bare token and spaces", () => {
+test("pairing input accepts the browser link, a bare token and spaces", () => {
   assert.equal(parsePairingInput(`https://192.168.1.20:47653/#pair=${TOKEN}`), TOKEN);
   assert.equal(parsePairingInput(`#pair=${TOKEN}`), TOKEN);
   assert.equal(parsePairingInput(`  ${TOKEN.toUpperCase()}  `), TOKEN);
-  assert.equal(
-    parsePairingInput(`deck://pair?v=1&host=h&name=Studio%20PC&addr=192.168.1.20%3A47653&fp=00&token=${TOKEN}`),
-    TOKEN,
-  );
 });
 
 test("pairing input rejects anything that is not a token", () => {

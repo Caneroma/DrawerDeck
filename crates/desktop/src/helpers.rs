@@ -290,7 +290,7 @@ pub fn load_paired_devices(data_dir: &Path) -> Result<Vec<PairedDevice>, String>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use deck_host::qr::encode_pairing_uri;
+    use deck_host::qr::PairingInfo;
 
     #[test]
     fn approval_wording_names_browsers_and_keeps_phone_copy() {
@@ -311,17 +311,20 @@ mod tests {
     }
 
     fn sample_long_uri() -> String {
-        encode_pairing_uri(
-            "00000000-0000-4000-8000-000000000001",
-            "Studio PC — Living Room Desk",
-            &[
-                "192.168.100.200:47653".to_string(),
-                "10.0.0.5:47653".to_string(),
-                "172.16.0.5:47653".to_string(),
-            ],
-            &"ab".repeat(32),
-            &"cd".repeat(32),
-        )
+        let addresses = [
+            "192.168.100.200:47653".to_string(),
+            "10.0.0.5:47653".to_string(),
+            "172.16.0.5:47653".to_string(),
+        ];
+        PairingInfo {
+            host_id: "00000000-0000-4000-8000-000000000001",
+            host_name: "Studio PC — Living Room Desk",
+            addresses: &addresses,
+            fingerprint_hex: &"ab".repeat(32),
+            token_hex: &"cd".repeat(32),
+        }
+        .browser_url()
+        .expect("an address is advertised")
     }
 
     fn assert_finder(matrix: &QrMatrix, origin_x: usize, origin_y: usize) {
@@ -436,7 +439,7 @@ mod tests {
         let uri = sample_long_uri();
         let length = uri.chars().count();
         assert!(
-            (300..=330).contains(&length),
+            (320..=360).contains(&length),
             "sample URI length was {length}"
         );
         let matrix = QrMatrix::from_uri(&uri).expect("sample URI encodes");
@@ -469,7 +472,8 @@ mod tests {
 
     #[test]
     fn qr_row_runs_reconstruct_the_matrix() {
-        let matrix = QrMatrix::from_uri("deck://pair?v=1&host=test").expect("encodes");
+        let matrix =
+            QrMatrix::from_uri("https://192.168.1.9:47653/#pair=test&host=test").expect("encodes");
         let size = matrix.size();
         let runs = matrix.row_runs();
         assert!(!runs.is_empty());

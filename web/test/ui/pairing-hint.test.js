@@ -81,7 +81,7 @@ function textOf(node) {
 }
 
 function fakeStore() {
-  const state = { connection: 'idle', error: null, pairHandoff: null };
+  const state = { connection: 'idle', error: null };
   return {
     getState: () => state,
     subscribe: () => () => {},

@@ -378,12 +378,7 @@ async fn asset_name_not_in_the_release_is_refused() {
     let info = available(&checker).await;
 
     let error = checker
-        .download_verified(
-            &info,
-            "OpenDeck-android.apk",
-            &dir.path().join("x.apk"),
-            |_| {},
-        )
+        .download_verified(&info, "OpenDeck-old.zip", &dir.path().join("x.zip"), |_| {})
         .await
         .unwrap_err();
     assert_eq!(error, UpdateError::NotListed);

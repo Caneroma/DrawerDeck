@@ -61,8 +61,6 @@ pub struct PairingView<'a> {
     pub code: Option<(&'a str, &'a Result<QrMatrix, String>)>,
     /// The `https://` pairing link to copy. `None` when browsers are off.
     pub pairing_link: Option<&'a str>,
-    /// The `deck://` app link to copy. `None` until the first code exists.
-    pub app_link: Option<&'a str>,
     /// The Copy button pressed, while its "Copied" note is due.
     pub copied: Option<LinkCopy>,
 }
@@ -72,8 +70,6 @@ pub struct PairingView<'a> {
 pub enum LinkCopy {
     /// The `https://` pairing link the QR encodes.
     Pairing,
-    /// The `deck://` link the Open Deck app opens.
-    App,
 }
 
 /// What the user asked for on the pairing card.
@@ -82,24 +78,12 @@ pub enum PairingAction {
     Copy(LinkCopy),
 }
 
-/// The link the QR encodes: the pairing link when one exists, otherwise the app
-/// link. The caller supplies the strings already filtered for what is allowed.
-pub fn qr_link<'a>(pairing_link: Option<&'a str>, app_link: Option<&'a str>) -> Option<&'a str> {
-    pairing_link.or(app_link)
-}
-
-/// The Copy buttons on the pairing card, in draw order: the pairing link first,
-/// then the app link. A link with no value has no button.
-pub fn copy_buttons<'a>(
-    pairing_link: Option<&'a str>,
-    app_link: Option<&'a str>,
-) -> Vec<(LinkCopy, &'static str)> {
+/// The Copy button on the pairing card. It has no value, and so no button, until
+/// the pairing link exists.
+pub fn copy_buttons(pairing_link: Option<&str>) -> Vec<(LinkCopy, &'static str)> {
     let mut buttons = Vec::new();
     if pairing_link.is_some() {
         buttons.push((LinkCopy::Pairing, "Copy pairing link"));
-    }
-    if app_link.is_some() {
-        buttons.push((LinkCopy::App, "Copy app link"));
     }
     buttons
 }
@@ -169,7 +153,7 @@ fn steps_and_buttons(ui: &mut egui::Ui, view: &PairingView<'_>) -> Option<Pairin
     let mut action = None;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-        for (link, label) in copy_buttons(view.pairing_link, view.app_link) {
+        for (link, label) in copy_buttons(view.pairing_link) {
             let text = if view.copied == Some(link) {
                 "Copied"
             } else {
@@ -201,7 +185,7 @@ fn steps_and_buttons(ui: &mut egui::Ui, view: &PairingView<'_>) -> Option<Pairin
 pub fn pairing_steps() -> [&'static str; 4] {
     [
         "Scan this code with your phone.",
-        "Open the link it shows. The app opens if it is installed, otherwise the browser.",
+        "Open the link it shows in your phone or tablet browser.",
         "If your browser shows a privacy warning the first time, it is expected. This PC issues its own certificate. Open the details and continue to the page.",
         "Approve the request that appears in this window.",
     ]
@@ -357,31 +341,16 @@ fn paint_qr(
 mod tests {
     use super::*;
 
-    const APP_LINK: &str =
-        "deck://pair?v=1&host=h&name=Studio%20PC&addr=10.0.0.2%3A47653&fp=ab&token=cafe";
     const PAIRING_LINK: &str =
         "https://10.0.0.2:47653/#pair=cafe&fp=ab&host=h&name=Studio%20PC&addr=10.0.0.2%3A47653";
 
     #[test]
-    fn qr_encodes_the_pairing_link_not_the_app_link() {
+    fn the_copy_button_exists_only_once_the_pairing_link_does() {
         assert_eq!(
-            qr_link(Some(PAIRING_LINK), Some(APP_LINK)),
-            Some(PAIRING_LINK)
+            copy_buttons(Some(PAIRING_LINK)),
+            vec![(LinkCopy::Pairing, "Copy pairing link")]
         );
-        // With no pairing link, the app link is the fallback.
-        assert_eq!(qr_link(None, Some(APP_LINK)), Some(APP_LINK));
-        assert_eq!(qr_link(None, None), None);
-    }
-
-    #[test]
-    fn both_copy_buttons_exist_when_both_links_do() {
-        assert_eq!(
-            copy_buttons(Some(PAIRING_LINK), Some(APP_LINK)),
-            vec![
-                (LinkCopy::Pairing, "Copy pairing link"),
-                (LinkCopy::App, "Copy app link"),
-            ]
-        );
+        assert_eq!(copy_buttons(None), vec![]);
     }
 
     #[test]
@@ -391,7 +360,7 @@ mod tests {
             steps,
             [
                 "Scan this code with your phone.",
-                "Open the link it shows. The app opens if it is installed, otherwise the browser.",
+                "Open the link it shows in your phone or tablet browser.",
                 "If your browser shows a privacy warning the first time, it is expected. This PC issues its own certificate. Open the details and continue to the page.",
                 "Approve the request that appears in this window.",
             ]
@@ -400,17 +369,5 @@ mod tests {
             assert!(!step.contains('!'));
             assert!(!step.contains('\u{2014}'));
         }
-    }
-
-    #[test]
-    fn a_missing_link_has_no_copy_button() {
-        assert_eq!(
-            copy_buttons(None, Some(APP_LINK)),
-            vec![(LinkCopy::App, "Copy app link")]
-        );
-        assert_eq!(
-            copy_buttons(Some(PAIRING_LINK), None),
-            vec![(LinkCopy::Pairing, "Copy pairing link")]
-        );
     }
 }

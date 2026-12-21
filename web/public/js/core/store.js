@@ -3,19 +3,17 @@
 // except sendInput, which is fire and forget and returns whether the frame was sent.
 //
 // State: { connection, error, hostName, hostId, deviceId, scopes, layout, usage, system, macros,
-//          media, mediaReceivedAtMs, rttMs, usageRefreshLocks, watchErrors, pairHandoff }
+//          media, mediaReceivedAtMs, rttMs, usageRefreshLocks, watchErrors }
 // - connection: idle | connecting | pairing | pending | ready | reconnecting | offline | failed
 // - layout: [{ id, enabled }] or null until known
 // - usageRefreshLocks: { [providerId]: epochMs } ('' means "all providers")
 // - watchErrors: { [stream]: text } for a stream the PC refused
-// - pairHandoff: { deckLink, settleMs } while the page tries the Android app once, else null
 
 import { createConnection } from "./connection.js";
 import { deviceKeys } from "./keys.js";
 import { SCHEMA } from "./proto-schema.js";
 import { browserDeviceName, parsePairingInput, parseRetryAfterSeconds, requestErrorText } from "./messages.js";
 import { DEFAULT_LAYOUT, LAYOUT_FALLBACK_MS, layoutFromPages } from "./layout.js";
-import { appHandoffFromFragment, shouldAttemptHandoff } from "./pair-handoff.js";
 import {
   browserStorage,
   clearIdentity,
@@ -61,7 +59,7 @@ function rememberArtwork(cache, id, value) {
 
 /**
  * Creates a store. `deps` exists for tests: storage, keys, clock, location, history,
- * eventTarget, socketFactory, url, random, deviceName and userAgent. The app uses `store` below.
+ * eventTarget, socketFactory, url, random, deviceName. The app uses `store` below.
  */
 export function createStore(deps = {}) {
   const clock = deps.clock ?? defaultClock;
@@ -71,7 +69,6 @@ export function createStore(deps = {}) {
   const history = deps.history ?? globalThis.history;
   const eventTarget = deps.eventTarget ?? globalThis;
   const deviceName = deps.deviceName ?? (() => browserDeviceName(globalThis.navigator?.userAgent));
-  const userAgent = deps.userAgent ?? globalThis.navigator?.userAgent ?? "";
   const connection = createConnection({
     keys,
     clock,
@@ -216,7 +213,6 @@ export function createStore(deps = {}) {
   }
 
   async function pairFromLink(input) {
-    if (state().pairHandoff) set({ pairHandoff: null });
     const token = parsePairingInput(input);
     if (!token) {
       set({ connection: "failed", error: BAD_PAIRING_LINK });
@@ -388,9 +384,7 @@ export function createStore(deps = {}) {
     if (/(?:^#|&)pair=/.test(hash)) {
       // Take the token out of the address bar before anything else can read it.
       history?.replaceState?.(history.state ?? null, "", `${location.pathname}${location.search ?? ""}`);
-      const handoff = shouldAttemptHandoff(userAgent) ? appHandoffFromFragment(hash) : null;
-      if (handoff) set({ pairHandoff: handoff });
-      else pairFromLink(hash);
+      pairFromLink(hash);
     } else {
       const identity = readIdentity(storage);
       if (identity) {

@@ -51,7 +51,7 @@ Run `deck-host --dev` to try pairing without provider credentials or PC input.";
 #[command(
     name = "deck-host",
     version,
-    about = "Connect the Open Deck Android app to this PC over your local network.",
+    about = "Pair a phone or tablet browser with this PC over your local network.",
     after_help = HELP_AFTER
 )]
 struct Cli {
@@ -367,13 +367,14 @@ fn print_pairing_panel(
         fingerprint_hex: &data.fingerprint,
         token_hex: token,
     };
-    let app_link = info.deck_uri();
-    let pairing_link = info.browser_url().unwrap_or_else(|| app_link.clone());
+    let pairing_link = info
+        .browser_url()
+        .ok_or("No LAN address to pair with. Check the network connection.")?;
     let qr = render_terminal_qr(&pairing_link)?;
     let panel = if refresh {
-        format_pairing_refresh(data, &pairing_link, &app_link, &qr)
+        format_pairing_refresh(data, &pairing_link, &qr)
     } else {
-        format_pairing_panel(data, &pairing_link, &app_link, &qr)
+        format_pairing_panel(data, &pairing_link, &qr)
     };
     print!("{panel}");
     let _ = std::io::stdout().flush();
@@ -520,7 +521,7 @@ fn push_addresses(out: &mut String, addresses: &[String]) {
 }
 
 // Panel and approval text wrap to LINE_WIDTH display columns. The raw terminal
-// QR and the single-line "Pairing link: <uri>" / "App link: <uri>" are the only
+// QR and the single-line "Pairing link: <uri>" are the only
 // intentional exceptions: QR encoding and the copy-pasteable URIs must stay intact.
 fn push_loopback_note(out: &mut String) {
     out.push_str("This host is listening on loopback only (this PC or an emulator).\n");
@@ -528,12 +529,7 @@ fn push_loopback_note(out: &mut String) {
     out.push_str("Use --advertise only to add another reachable address.\n");
 }
 
-fn format_pairing_panel(
-    data: &PairingPanelData,
-    pairing_link: &str,
-    app_link: &str,
-    qr: &str,
-) -> String {
+fn format_pairing_panel(data: &PairingPanelData, pairing_link: &str, qr: &str) -> String {
     let mut out = String::new();
     out.push_str("D E C K   H O S T\n\n");
     out.push_str("Connect your phone to this PC.\n\n");
@@ -577,7 +573,6 @@ fn format_pairing_panel(
         out.push('\n');
     }
     out.push_str(&format!("Pairing link: {pairing_link}\n"));
-    out.push_str(&format!("App link: {app_link}\n"));
 
     out.push('\n');
     if let Some(interval) = data.reprint_interval {
@@ -590,12 +585,7 @@ fn format_pairing_panel(
     out
 }
 
-fn format_pairing_refresh(
-    data: &PairingPanelData,
-    pairing_link: &str,
-    app_link: &str,
-    qr: &str,
-) -> String {
+fn format_pairing_refresh(data: &PairingPanelData, pairing_link: &str, qr: &str) -> String {
     let mut out = String::new();
     out.push_str("\nNEW PAIRING CODE\n\n");
     if let Some(interval) = data.reprint_interval {
@@ -616,7 +606,6 @@ fn format_pairing_refresh(
         out.push('\n');
     }
     out.push_str(&format!("Pairing link: {pairing_link}\n"));
-    out.push_str(&format!("App link: {app_link}\n"));
 
     out.push('\n');
     out.push_str("Each code is single-use. Only approve a phone you just tried to pair.\n");
@@ -881,13 +870,6 @@ mod tests {
         }
     }
 
-    fn sample_uri(token: &str) -> String {
-        format!(
-            "deck://pair?v=1&host=00000000-0000-4000-8000-000000000001&name=Studio%20PC&addr=127.0.0.1%3A47653&fp={}&token={token}",
-            "cd".repeat(32)
-        )
-    }
-
     fn sample_pairing_link(token: &str) -> String {
         format!(
             "https://127.0.0.1:47653/#pair={token}&fp={}&host=00000000-0000-4000-8000-000000000001&name=Studio%20PC&addr=127.0.0.1%3A47653",
@@ -908,7 +890,6 @@ mod tests {
     fn assert_metadata_lines_within_width(text: &str) {
         for line in text.lines() {
             let exception = line.starts_with("Pairing link: ")
-                || line.starts_with("App link: ")
                 || line.chars().any(|ch| matches!(ch, '█' | '▀' | '▄'));
             if !exception {
                 assert!(
@@ -925,10 +906,9 @@ mod tests {
         let mut data = sample_panel(true, &["127.0.0.1:47653"]);
         data.bind_is_loopback = true;
         let token = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-        let uri = sample_uri(token);
         let pairing_link = sample_pairing_link(token);
         let qr = render_terminal_qr(&pairing_link).expect("qr renders");
-        let panel = format_pairing_panel(&data, &pairing_link, &uri, &qr);
+        let panel = format_pairing_panel(&data, &pairing_link, &qr);
 
         assert!(panel.contains("D E C K   H O S T"));
         assert!(panel.contains("Connect your phone to this PC."));
@@ -956,14 +936,12 @@ mod tests {
         assert!(panel.contains("Only approve a phone you just tried to pair."));
         assert!(panel.contains(&qr));
         assert!(panel.contains(&format!("Pairing link: {pairing_link}\n")));
-        assert!(panel.contains(&format!("App link: {uri}\n")));
         assert_metadata_lines_within_width(&panel);
 
         for line in panel.lines() {
             if line.contains(token) {
                 assert!(
-                    line.starts_with("Pairing link: https://")
-                        || line.starts_with("App link: deck://pair?"),
+                    line.starts_with("Pairing link: https://"),
                     "token leaked into unrelated panel line: {line}"
                 );
             }
@@ -1004,9 +982,8 @@ mod tests {
         data.config_path = format!("{long_path}/config.toml");
         data.macros_path = format!("{long_path}/macros.toml");
         data.bind_is_loopback = true;
-        let uri = "deck://pair?v=1&short=1";
         let pairing_link = "https://example/#pair=1";
-        let panel = format_pairing_panel(&data, pairing_link, uri, "QR");
+        let panel = format_pairing_panel(&data, pairing_link, "QR");
         assert!(display_width(&data.host_name) > LINE_WIDTH);
         assert!(display_width(&data.data_dir) > LINE_WIDTH);
         assert!(!panel.contains(&data.host_name));
@@ -1027,7 +1004,7 @@ mod tests {
                 .all(|line| display_width(line) <= LINE_WIDTH - PANEL_LABEL_WIDTH - 2)
         );
 
-        let refresh = format_pairing_refresh(&data, pairing_link, uri, "QR");
+        let refresh = format_pairing_refresh(&data, pairing_link, "QR");
         assert_lines_within_width(&refresh);
 
         let approval = format_approval_request(&ApprovalRequest {
@@ -1051,9 +1028,8 @@ mod tests {
     #[test]
     fn live_panel_distinguishes_live_mode_and_lan_note() {
         let data = sample_panel(false, &["192.168.1.20:47653"]);
-        let uri = sample_uri("token");
         let pairing_link = sample_pairing_link("token");
-        let panel = format_pairing_panel(&data, &pairing_link, &uri, "QR");
+        let panel = format_pairing_panel(&data, &pairing_link, "QR");
 
         assert!(panel.contains("Live: real providers and PC sensors"));
         assert!(!panel.contains("Development: simulated usage"));
@@ -1061,14 +1037,13 @@ mod tests {
         assert!(panel.contains("Allow TCP 47653 on private"));
         assert!(!panel.contains("--bind 0.0.0.0:47653"));
         assert!(panel.contains("Pairing link: https://"));
-        assert!(panel.contains("App link: deck://pair?"));
         assert!(panel.contains("QR"));
     }
 
     #[test]
     fn dev_panel_with_lan_address_skips_loopback_note() {
         let data = sample_panel(true, &["192.168.1.20:47653", "127.0.0.1:47653"]);
-        let panel = format_pairing_panel(&data, "https://example/#pair=1", "deck://pair?v=1", "QR");
+        let panel = format_pairing_panel(&data, "https://example/#pair=1", "QR");
         assert!(!panel.contains("This host is listening on loopback only"));
         assert!(!panel.contains("Allow TCP 47653"));
     }
@@ -1093,7 +1068,7 @@ mod tests {
         let mut data = sample_panel(true, &[]);
         data.addresses = addresses;
         data.bind_is_loopback = true;
-        let panel = format_pairing_panel(&data, "https://example/#pair=1", "deck://pair?v=1", "QR");
+        let panel = format_pairing_panel(&data, "https://example/#pair=1", "QR");
         assert!(
             panel.contains("This host is listening on loopback only (this PC or an emulator).")
         );
@@ -1102,8 +1077,7 @@ mod tests {
         assert!(panel.contains("127.0.0.1:47653"));
         assert!(!panel.contains("192.168.0.123"));
         assert!(!panel.contains("172.18.0.1"));
-        let refresh =
-            format_pairing_refresh(&data, "https://example/#pair=1", "deck://pair?v=1", "QR");
+        let refresh = format_pairing_refresh(&data, "https://example/#pair=1", "QR");
         assert!(refresh.contains("This host is listening on loopback only"));
         assert_lines_within_width(&refresh);
     }
@@ -1140,7 +1114,7 @@ mod tests {
         let mut data = sample_panel(true, &[]);
         data.addresses = addresses;
         data.bind_is_loopback = true;
-        let panel = format_pairing_panel(&data, "https://example/#pair=1", "deck://pair?v=1", "QR");
+        let panel = format_pairing_panel(&data, "https://example/#pair=1", "QR");
         assert!(panel.contains("This host is listening on loopback only"));
         assert!(panel.contains("For a real phone, restart with --bind 0.0.0.0:47653."));
         assert!(panel.contains("10.0.0.5:47653"));
@@ -1179,12 +1153,7 @@ mod tests {
         let mut dev_data = sample_panel(true, &[]);
         dev_data.addresses = dev_addresses;
         dev_data.bind_is_loopback = false;
-        let dev_panel = format_pairing_panel(
-            &dev_data,
-            "https://example/#pair=1",
-            "deck://pair?v=1",
-            "QR",
-        );
+        let dev_panel = format_pairing_panel(&dev_data, "https://example/#pair=1", "QR");
         assert!(!dev_panel.contains("This host is listening on loopback only"));
 
         let live_addresses = select_advertised_addresses(
@@ -1209,24 +1178,22 @@ mod tests {
     fn non_loopback_dev_bind_with_only_loopback_fallback_skips_loopback_note() {
         let data = sample_panel(true, &["127.0.0.1:47653"]);
         assert!(!data.bind_is_loopback);
-        let panel = format_pairing_panel(&data, "https://example/#pair=1", "deck://pair?v=1", "QR");
+        let panel = format_pairing_panel(&data, "https://example/#pair=1", "QR");
         assert!(!panel.contains("This host is listening on loopback only"));
     }
 
     #[test]
     fn refresh_panel_is_distinct_and_concise() {
         let data = sample_panel(true, &["127.0.0.1:47653"]);
-        let uri = sample_uri("fresh-token");
         let pairing_link = sample_pairing_link("fresh-token");
         let qr = "QR-REFRESH-STUB\n";
-        let refresh = format_pairing_refresh(&data, &pairing_link, &uri, qr);
+        let refresh = format_pairing_refresh(&data, &pairing_link, qr);
 
         assert!(refresh.starts_with("\nNEW PAIRING CODE\n"));
         assert!(refresh.contains("A fresh code prints automatically every 240 seconds."));
         assert!(refresh.contains("The previous code no longer works."));
         assert!(refresh.contains(qr));
         assert!(refresh.contains(&format!("Pairing link: {pairing_link}\n")));
-        assert!(refresh.contains(&format!("App link: {uri}\n")));
         assert!(refresh.contains("single-use"));
         assert!(refresh.contains("Only approve a phone you just tried to pair."));
         assert!(!refresh.contains("Host name"));

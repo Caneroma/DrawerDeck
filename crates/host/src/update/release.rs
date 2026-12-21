@@ -40,7 +40,6 @@ pub fn wanted_asset_names(version: &str) -> Vec<String> {
         "DeckHost-Setup.exe".to_owned(),
         format!("deck-host_{version}_amd64.deb"),
         format!("deck-host-{version}-linux-x86_64.tar.gz"),
-        "OpenDeck-android.apk".to_owned(),
         "SHA256SUMS".to_owned(),
         "SHA256SUMS.sig".to_owned(),
     ]
@@ -145,6 +144,6 @@ mod tests {
         let names = wanted_asset_names("0.2.0");
         assert!(names.contains(&"deck-host_0.2.0_amd64.deb".to_owned()));
         assert!(names.contains(&"deck-host-0.2.0-linux-x86_64.tar.gz".to_owned()));
-        assert_eq!(names.len(), 7);
+        assert_eq!(names.len(), 6);
     }
 }
