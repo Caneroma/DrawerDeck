@@ -7,7 +7,7 @@ when a version tag is pushed, and pushing a tag is the owner's decision.
 
 ## Where the version lives
 
-`VERSION` holds the one version string (`0.1.1` for the first public release). `scripts/set-version.sh`
+`VERSION` holds the one version string (`0.1.2` for the current release). `scripts/set-version.sh`
 writes it to:
 
 - `crates/protocol/Cargo.toml`, `crates/host/Cargo.toml` and `crates/desktop/Cargo.toml` (package version)
@@ -48,28 +48,28 @@ it on every push, and the release workflow runs it before it builds.
 ## Cut a release, step by step
 
 1. Make sure the latest commit on `main` is green in the `CI` workflow.
-2. Set the version: `scripts/set-version.sh 0.1.1`.
+2. Set the version: `scripts/set-version.sh 0.1.2`.
 3. Refresh the lock file without a full build: `cargo metadata --format-version 1 >/dev/null`.
    Then `scripts/set-version.sh --check` must print `Version check passed`.
-4. In `CHANGELOG.md`, make sure a section `## [0.1.1] - YYYY-MM-DD` exists. The release notes are
+4. In `CHANGELOG.md`, make sure a section `## [0.1.2] - YYYY-MM-DD` exists. The release notes are
    copied from the section whose heading starts with `## [<version>]`, so the version must match
    `VERSION` exactly. The workflow stops if the section is missing.
 5. Commit the changed files with explicit paths, for example:
 
    ```sh
    git add VERSION Cargo.lock crates/protocol/Cargo.toml crates/host/Cargo.toml \
-     crates/desktop/Cargo.toml web/public/js/version.js packaging/windows/deck-host.rc \
+     crates/desktop/Cargo.toml web/public/js/version.js packaging/windows/deck-host.rc packaging/windows/deck-host.manifest \
      packaging/windows/installer.nsi CHANGELOG.md
-   git commit -m "release: 0.1.1"
+   git commit -m "release: 0.1.2"
    ```
 
 6. Create the tag. It must be `v` followed by `VERSION`:
 
    ```sh
-   git tag v0.1.1
+   git tag v0.1.2
    ```
 
-7. Push the branch and the tag when you are ready: `git push origin main v0.1.1`. The tag must point at
+7. Push the branch and the tag when you are ready: `git push origin main v0.1.2`. The tag must point at
    a commit on `main`, or the workflow stops.
 8. The `Release` workflow runs (see the next section). It pauses at the `release` environment until a
    required reviewer approves it. When it finishes, the release is public.
@@ -185,8 +185,8 @@ newest published release. Users cannot be pushed back to an older version by the
 
 1. Stop the spread first: on the release page, edit the release and tick "Set as a pre-release",
    or delete it. The update check then falls back to the previous published release.
-2. Delete the tag if it must not exist: `git push --delete origin v0.1.1` and `git tag -d v0.1.1`.
-3. Fix the problem and ship a higher version, for example `0.1.2`. Do not reuse the same version
+2. Delete the tag if it must not exist: `git push --delete origin v0.1.2` and `git tag -d v0.1.2`.
+3. Fix the problem and ship a higher version, for example `0.1.3`. Do not reuse the same version
    number, because the app compares versions and would not offer a rebuilt file with the same number.
 4. If a user already installed the bad build, the fixed release is what they receive on their next
    check. Versions never move backwards in the update check.

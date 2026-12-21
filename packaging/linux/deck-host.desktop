@@ -2,8 +2,8 @@
 Type=Application
 Version=1.0
 Name=Open Deck
-GenericName=Phone Companion Host
-Comment=Connect the Open Deck app on your phone to this PC over the local network
+GenericName=Phone and Tablet Remote
+Comment=Use your PC from a phone or tablet browser
 Exec=deck-host
 Icon=deck-host
 Terminal=false

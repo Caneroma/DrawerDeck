@@ -69,13 +69,13 @@ SHA-256 at the end.
 | Platform | File | How to use it |
 |---|---|---|
 | Linux | `dist/linux/DeckHost-x86_64.AppImage` (+ `.sha256`) | One file. Make it executable and run it. Without FUSE, use `APPIMAGE_EXTRACT_AND_RUN=1 ./DeckHost-x86_64.AppImage`. Its launcher (`AppRun`) checks the desktop libraries before it starts the host. |
-| Linux, Debian and Ubuntu family | `dist/linux/deck-host_0.1.1_amd64.deb` | `sudo apt install ./deck-host_0.1.1_amd64.deb`. Installs the binary, menu entry, icons, the udev rule and the modules-load file. The package declares its library dependencies, so apt installs them. Remove it with `sudo apt remove deck-host`. |
-| Linux, any distribution | `dist/linux/deck-host-0.1.1-linux-x86_64.tar.gz` | Unpack it, then run `./install.sh`. It installs into `~/.local` (or `--prefix DIR`) without root. `./uninstall.sh` removes the same files. The installer does not check for desktop libraries. |
+| Linux, Debian and Ubuntu family | `dist/linux/deck-host_0.1.2_amd64.deb` | `sudo apt install ./deck-host_0.1.2_amd64.deb`. Installs the binary, menu entry, icons, the udev rule and the modules-load file. The package declares its library dependencies, so apt installs them. Remove it with `sudo apt remove deck-host`. |
+| Linux, any distribution | `dist/linux/deck-host-0.1.2-linux-x86_64.tar.gz` | Unpack it, then run `./install.sh`. It installs into `~/.local` (or `--prefix DIR`) without root. `./uninstall.sh` removes the same files. The installer does not check for desktop libraries. |
 | Linux | `dist/linux/deck-host` | The plain stripped binary. It needs the desktop libraries already installed, and it does not check for them. Use it only when you know the libraries are present. |
 | Windows 10 and 11 (x64) | `dist/windows/DeckHost-Setup.exe` (+ `.sha256`) | Per-user installer. No administrator rights are needed. It installs to `%LOCALAPPDATA%\Programs\Deck Host`, adds an Open Deck Start Menu shortcut, and has an unchecked option "Start Open Deck when I sign in". Uninstall from Windows Settings, Apps, or run `Uninstall.exe` in the install folder. The uninstaller keeps your data in `%LOCALAPPDATA%\deck`. Silent install: `DeckHost-Setup.exe /S`. The installer does not check whether the app is already running. |
 | Windows 10 and 11 (x64) | `dist/windows/DeckHost.exe` (+ `.sha256`) | Portable copy with no installer. It is a GUI-subsystem executable, so no console window opens. It embeds the app icon, version information and a per-monitor DPI manifest. |
 
-The Windows resource version is `0.1.1.0`. It is written by hand in
+The Windows resource version is `0.1.2.0`. It is written by hand in
 `packaging/windows/deck-host.rc` and `packaging/windows/deck-host.manifest`. A version change must
 update those two files. The installer version comes from `crates/desktop/Cargo.toml`.
 

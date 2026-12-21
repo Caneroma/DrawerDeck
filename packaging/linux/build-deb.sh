@@ -4,7 +4,7 @@
 # which provides dpkg-deb.
 #
 # Environment:
-#   DECK_VERSION   package version, for example 0.1.1
+#   DECK_VERSION   package version, for example 0.1.2
 #   DECK_PAYLOAD   directory holding usr/ (binary, desktop entry, icons, udev files)
 #   DECK_DEB_OUT   output .deb path
 #   HOST_UID/GID   owner handed back for the output file
@@ -39,10 +39,10 @@ Architecture: amd64
 Maintainer: Deck <noreply@localhost>
 Installed-Size: $INSTALLED_KIB
 Depends: libc6 (>= 2.31), libxkbcommon0, libxkbcommon-x11-0, libgl1 | libegl1, libwayland-client0 | libx11-6, libx11-xcb1, libxcursor1, libxi6
-Description: Phone companion host for the Open Deck app
- Open Deck runs on this PC and lets the Open Deck app on your phone reach
- it over the local network. Pair a phone by scanning the QR code shown in the
- window, then approve the request there.
+Description: Control your PC from a phone or tablet browser
+ Open Deck runs on this PC and serves a browser client over the local network.
+ Pair a phone or tablet by scanning the QR code shown in the window, then
+ approve the request there.
  .
  Mouse and keyboard control on Linux writes to /dev/uinput. This package
  installs a udev rule that grants access to the user at the local seat and

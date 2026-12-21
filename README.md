@@ -8,7 +8,7 @@
   <a href="https://github.com/Caneroma/deck/actions/workflows/ci.yml"><img src="https://github.com/Caneroma/deck/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status: build and checks on main"></a>
   <a href="https://github.com/Caneroma/deck/releases"><img src="https://img.shields.io/github/v/release/Caneroma/deck?include_prereleases&label=release" alt="Latest release on GitHub"></a>
   <a href="#licence"><img src="https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue" alt="Licence: MIT OR Apache-2.0"></a>
-  <a href="#status"><img src="https://img.shields.io/badge/status-first%20release%200.1.1-4d7c0f" alt="Status: first release 0.1.1"></a>
+  <a href="#status"><img src="https://img.shields.io/badge/status-release%200.1.2-4d7c0f" alt="Status: release 0.1.2"></a>
 </p>
 
 <p align="center">
@@ -19,7 +19,7 @@
 
 <p align="center"><b>Your PC, on your phone. Local, free, no account.</b></p>
 
-Version **0.1.1**, first public release.
+Version **0.1.2**.
 
 Open Deck is a free, local-first alternative to Stream Deck and touchpad apps. It turns a phone or
 tablet into a control panel for your PC: buttons, media keys, a touchpad, a keyboard and live readings.
@@ -77,7 +77,7 @@ The browser screenshots use simulated readings and example names. They are not a
 
 ## Status
 
-Version 0.1.1 is the first public release. Downloads are on the
+Version 0.1.2 is the current release. Downloads are on the
 [Releases page](https://github.com/Caneroma/deck/releases) and the app checks for new versions itself
 (Updates in the sidebar). It is developed and tested on Linux, and runs in any current phone or tablet browser.
 The detailed test record is in [docs/compatibility.md](docs/compatibility.md), and the hands-on checklist is in
@@ -100,7 +100,7 @@ Full steps are in [docs/setup.md](docs/setup.md#use-open-deck-in-a-browser).
   `chmod +x DeckHost-x86_64.AppImage && ./DeckHost-x86_64.AppImage`.
 - **Windows.** Run `DeckHost-Setup.exe`. It installs for your user only and needs no administrator rights.
   A portable `DeckHost.exe` is also built.
-- **Debian and Ubuntu family.** `sudo apt install ./deck-host_0.1.1_amd64.deb`. It also installs the input access
+- **Debian and Ubuntu family.** `sudo apt install ./deck-host_0.1.2_amd64.deb`. It also installs the input access
   rule for the touchpad and keyboard.
 - **Any Linux distribution.** Unpack the tarball and run `./install.sh`. It installs without root into `~/.local`.
 

@@ -380,7 +380,7 @@ link, Retry, Remove, Remove all, Fix or the window close button with a mouse on 
 
 - [ ] `./scripts/build-desktop.sh --no-smoke` exits 0 and prints the sizes and SHA-256 of
       `dist/linux/deck-host`, `dist/linux/DeckHost-x86_64.AppImage`,
-      `dist/linux/deck-host_0.1.1_amd64.deb`, `dist/linux/deck-host-0.1.1-linux-x86_64.tar.gz`,
+      `dist/linux/deck-host_0.1.2_amd64.deb`, `dist/linux/deck-host-0.1.2-linux-x86_64.tar.gz`,
       `dist/windows/DeckHost.exe` and `dist/windows/DeckHost-Setup.exe`.
 - [ ] Double-click the AppImage (or `chmod +x` it and run it). The Open Deck window opens with no
       terminal. Without FUSE, `APPIMAGE_EXTRACT_AND_RUN=1 ./DeckHost-x86_64.AppImage` also starts it.
@@ -392,7 +392,7 @@ link, Retry, Remove, Remove all, Fix or the window close button with a mouse on 
       (0600 in a 0700 directory), `desktop.json` and `deck-desktop.log`. `.deck-dev` is not used.
 - [ ] No amber loopback banner appears with the default bind. With `--dev` or
       `--bind 127.0.0.1:47653` the banner appears, and it says phones cannot reach this PC.
-- [ ] `sudo apt install ./dist/linux/deck-host_0.1.1_amd64.deb` on a Debian or Ubuntu system installs
+- [ ] `sudo apt install ./dist/linux/deck-host_0.1.2_amd64.deb` on a Debian or Ubuntu system installs
       the binary, the menu entry (named Open Deck), the icons, the udev rule and the modules-load file. The
       menu entry starts the app. `sudo apt remove deck-host` removes them.
 - [ ] `./install.sh` from the unpacked tarball installs into `~/.local` without a password prompt,
