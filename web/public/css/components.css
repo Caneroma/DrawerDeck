@@ -660,3 +660,28 @@
   font-size: 14px;
   line-height: 1.5;
 }
+
+.pair-open-app {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  min-height: var(--target);
+  padding: 0 var(--s-5);
+  border-radius: var(--r-12);
+  background: var(--raised);
+  border: 1px solid var(--outline);
+  box-shadow: var(--key-top), var(--key-shadow);
+  color: var(--text);
+  font: 600 16px/1 var(--font-sans);
+  text-align: center;
+  text-decoration: none;
+  transition:
+    transform var(--press-ms) var(--ease-out),
+    background-color var(--fade-ms) var(--ease-out),
+    box-shadow var(--fade-ms) var(--ease-out);
+}
+
+.pair-open-app:hover {
+  background: var(--highest);
+}

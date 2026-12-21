@@ -15,9 +15,9 @@ import { FakeSocket, fakeClock, fakeKeys } from "./core/fakes.js";
 const TOKEN = "ab".repeat(32);
 const FP = "cd".repeat(32);
 const FRAGMENT =
-  `#pair=${TOKEN}&fp=${FP}&host=host-1&name=Studio%20PC&addr=192.168.1.20%3A47653`;
+  `#pair=${TOKEN}&fp=${FP}&host=host-1&name=Studio%20PC&addr=192.168.1.20%3A47653&addr=198.51.100.7%3A47653`;
 const DECK_LINK =
-  `deck://pair?v=1&host=host-1&name=Studio%20PC&addr=192.168.1.20%3A47653&fp=${FP}&token=${TOKEN}`;
+  `deck://pair?v=1&host=host-1&name=Studio%20PC&addr=192.168.1.20%3A47653&addr=198.51.100.7%3A47653&fp=${FP}&token=${TOKEN}`;
 
 const ANDROID_UA =
   "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
@@ -59,6 +59,12 @@ test("short or non-hex fingerprints and missing fields make no handoff", () => {
     null,
   );
   assert.equal(
+    appHandoffFromFragment(
+      FRAGMENT.replace("&addr=192.168.1.20%3A47653&addr=198.51.100.7%3A47653", ""),
+    ),
+    null,
+  );
+  assert.equal(
     appHandoffFromFragment(`${FRAGMENT.replace("addr=192.168.1.20%3A47653", "addr=")}`),
     null,
   );
@@ -73,7 +79,10 @@ test("a PC name with spaces, an ampersand and an apostrophe survives the app lin
   const url = new URL(handoff.deckLink);
   assert.equal(url.searchParams.get("name"), pcmName);
   assert.equal(url.searchParams.get("host"), "host-1");
-  assert.equal(url.searchParams.get("addr"), "192.168.1.20:47653");
+  assert.deepEqual(url.searchParams.getAll("addr"), [
+    "192.168.1.20:47653",
+    "198.51.100.7:47653",
+  ]);
   assert.equal(url.searchParams.get("fp"), FP);
   assert.equal(url.searchParams.get("token"), TOKEN);
 });
@@ -270,6 +279,35 @@ test("manual browser pairing cancels the pending handoff timer", (t) => {
 
   clock.advance(HANDOFF_SETTLE_MS * 2);
   assert.deepEqual(store.pairCalls(), [], "the handoff timer does not pair after a manual start");
+});
+
+test("manual browser pairing after stand-down hides the stand-down note", (t) => {
+  const doc = fakeDocument();
+  withFakeDocument(t, doc);
+  const clock = fakeClock();
+  const store = fakeViewStore({ pairHandoff: { deckLink: DECK_LINK, settleMs: HANDOFF_SETTLE_MS } });
+  const view = buildPairing({
+    store,
+    doc,
+    timers: clock,
+    navigate: () => {},
+  });
+
+  const note = findClass(view.node, "pair-handoff-note");
+  assert.ok(note);
+  doc.visibilityState = "hidden";
+  doc.hidden = true;
+  doc.fire("visibilitychange");
+  assert.equal(note.hidden, false);
+  assert.equal(note.textContent, copy.pair.handoffStandDown);
+
+  doc.visibilityState = "visible";
+  doc.hidden = false;
+  store.notify({ pairHandoff: null });
+  assert.equal(note.hidden, true);
+  assert.equal(note.textContent, "");
+  assert.equal(clock.pendingCount(), 0);
+  assert.equal(doc.listenerCount("visibilitychange"), 0);
 });
 
 test("a hidden page stands down inside the settle window and leaves the token for the app", (t) => {

@@ -65,7 +65,7 @@ export function buildPairing({
   }
 
   function cancelHandoff() {
-    if (handoffPhase !== 'settling') return;
+    if (handoffPhase === 'idle') return;
     handoffPhase = 'browser';
     stopHandoffWindow();
     hideHandoff();
