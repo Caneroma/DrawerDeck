@@ -56,7 +56,7 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import com.rijhan.deck.core.net.PairingPayload
-import com.rijhan.deck.core.net.parsePairingUri
+import com.rijhan.deck.core.net.parsePairingLink
 import com.rijhan.deck.ui.components.DeckButtonTone
 import com.rijhan.deck.ui.components.DeckPrimaryButton
 import com.rijhan.deck.ui.components.DeckQuietButton
@@ -440,7 +440,7 @@ private fun analyzeImage(
                 val raw = barcodes.firstNotNullOfOrNull { barcode ->
                     barcode.rawValue?.trim()?.takeIf { it.isNotEmpty() }
                 } ?: return@addOnSuccessListener
-                val payload = parsePairingUri(raw)
+                val payload = parsePairingLink(raw)
                 if (payload != null) {
                     if (delivered.compareAndSet(false, true)) {
                         onPayload(payload)

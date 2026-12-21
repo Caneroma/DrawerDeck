@@ -231,6 +231,30 @@ class DeckControllerTest {
     // ---- Pairing lifecycle ----
 
     @Test
+    fun hostLoadedTurnsTrueAfterStoredHostIsReadAndNoHostIsStored() = runTest {
+        val controller = newController()
+        assertFalse(controller.hostLoaded.value)
+
+        controller.start()
+        advanceUntilIdle()
+
+        assertTrue(controller.hostLoaded.value)
+        assertNull(controller.state.value.pairedHost)
+    }
+
+    @Test
+    fun storedHostIsInStateWhenHostLoadedTurnsTrue() = runTest {
+        val store = FakeStore(host())
+        val controller = newController(store = store)
+
+        controller.start()
+        advanceUntilIdle()
+
+        assertTrue(controller.hostLoaded.value)
+        assertEquals(host(), controller.state.value.pairedHost)
+    }
+
+    @Test
     fun pairedEventSavesHostUpdatesStateAndConnects() = runTest {
         val transport = FakeTransport()
         val store = FakeStore()

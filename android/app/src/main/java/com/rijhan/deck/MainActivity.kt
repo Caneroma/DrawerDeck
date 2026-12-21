@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -26,13 +27,18 @@ import com.rijhan.deck.core.control.DeckState
 import com.rijhan.deck.core.settings.InputSettings
 import com.rijhan.deck.core.settings.ThemeCache
 import com.rijhan.deck.ui.DeckHomeScreen
+import com.rijhan.deck.ui.pairing.PairingLinkRoute
 import com.rijhan.deck.ui.pairing.PairingScreen
 import com.rijhan.deck.ui.pairing.QrScannerScreen
+import com.rijhan.deck.ui.pairing.routePairingLink
 import com.rijhan.deck.ui.theme.DeckPaletteState
 import com.rijhan.deck.ui.theme.DeckPalettes
 import com.rijhan.deck.ui.theme.DeckTheme
+import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
+    private var incomingLink by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -41,6 +47,9 @@ class MainActivity : ComponentActivity() {
         )
         // Paint the saved theme before the first frame. The cache is written whenever the setting is saved.
         DeckPaletteState.current = DeckPalettes.byId(ThemeCache.read(this))
+        if (savedInstanceState == null) {
+            incomingLink = pairingLinkFrom(intent)
+        }
         val app = application as DeckApplication
         val controller = app.controller
         setContent {
@@ -53,9 +62,25 @@ class MainActivity : ComponentActivity() {
             }
             DeckTheme {
                 val state by controller.state.collectAsStateWithLifecycle()
-                DeckRoot(controller = controller, state = state)
+                DeckRoot(
+                    controller = controller,
+                    state = state,
+                    incomingLink = incomingLink,
+                    onIncomingLinkHandled = { incomingLink = null },
+                )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pairingLinkFrom(intent)?.let { incomingLink = it }
+    }
+
+    private fun pairingLinkFrom(intent: Intent?): String? {
+        if (intent?.action != Intent.ACTION_VIEW) return null
+        return intent.dataString?.takeIf { it.isNotBlank() }
     }
 }
 
@@ -63,10 +88,31 @@ class MainActivity : ComponentActivity() {
 fun DeckRoot(
     controller: DeckController,
     state: DeckState,
+    incomingLink: String? = null,
+    onIncomingLinkHandled: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var showScanner by rememberSaveable { mutableStateOf(false) }
     var notificationAsked by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(incomingLink) {
+        val link = incomingLink ?: return@LaunchedEffect
+        controller.hostLoaded.first { it }
+        val route = routePairingLink(link, controller.state.value.pairedHost?.hostId)
+        when (route) {
+            is PairingLinkRoute.Pair -> {
+                showScanner = false
+                controller.pair(route.payload)
+            }
+
+            is PairingLinkRoute.Note -> {
+                Toast.makeText(context.applicationContext, route.message, Toast.LENGTH_LONG).show()
+            }
+
+            PairingLinkRoute.None -> Unit
+        }
+        onIncomingLinkHandled()
+    }
 
     val notificationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),

@@ -37,6 +37,15 @@ fun PairedHost.hasScope(scope: Scope): Boolean = scope.number in grantedScopeNum
 private val HEX_64 = Regex("[0-9a-f]{64}")
 private val PORT_DIGITS = Regex("[0-9]{1,5}")
 private val KNOWN_QUERY_KEYS = setOf("v", "host", "name", "addr", "fp", "token")
+private val WEB_FRAGMENT_KEYS = setOf("pair", "fp", "host", "name", "addr")
+
+/**
+ * Parses either pairing link form: the app link (`deck://pair?...`) or the
+ * browser pairing link (`https://<addr>/#pair=...&fp=...&host=...&name=...&addr=...`).
+ * Returns null for any malformed input and never throws.
+ */
+fun parsePairingLink(raw: String): PairingPayload? =
+    parsePairingUri(raw) ?: parsePairingWebLink(raw)
 
 /**
  * Parses a `deck://pair?...` pairing URI (spec §5.3). Returns null for any
@@ -45,6 +54,19 @@ private val KNOWN_QUERY_KEYS = setOf("v", "host", "name", "addr", "fp", "token")
 fun parsePairingUri(raw: String): PairingPayload? {
     return try {
         parsePairingUriOrNull(raw)
+    } catch (_: Exception) {
+        null
+    }
+}
+
+/**
+ * Parses the browser pairing link `https://<address>/#pair=<token>&fp=<hex>&host=<id>&name=<name>&addr=<address>`.
+ * Addresses come from the repeated `addr` fragment keys, or from the link's own authority when none
+ * are present. Returns null for any malformed input and never throws.
+ */
+fun parsePairingWebLink(raw: String): PairingPayload? {
+    return try {
+        parsePairingWebLinkOrNull(raw)
     } catch (_: Exception) {
         null
     }
@@ -62,34 +84,65 @@ private fun parsePairingUriOrNull(raw: String): PairingPayload? {
     val rawQuery = uri.rawQuery ?: return null
     if (rawQuery.isEmpty()) return null
 
+    val values = parseParams(rawQuery, KNOWN_QUERY_KEYS) ?: return null
+    val version = singleValue(values, "v") ?: return null
+    if (version != "1") return null
+
+    return buildPayload(values, tokenKey = "token", fallbackAddresses = null)
+}
+
+private fun parsePairingWebLinkOrNull(raw: String): PairingPayload? {
+    if (raw.isEmpty()) return null
+    val uri = URI(raw)
+    if (uri.scheme != "https" && uri.scheme != "http") return null
+    if (uri.rawUserInfo != null) return null
+    val path = uri.rawPath
+    if (!path.isNullOrEmpty() && path != "/") return null
+    if (uri.rawQuery != null) return null
+    val authority = uri.rawAuthority
+    if (authority.isNullOrEmpty()) return null
+    val fragment = uri.rawFragment
+    if (fragment.isNullOrEmpty()) return null
+
+    val values = parseParams(fragment, WEB_FRAGMENT_KEYS) ?: return null
+    val fallbackAddresses = if (values.containsKey("addr")) null else listOf(authority)
+    return buildPayload(values, tokenKey = "pair", fallbackAddresses = fallbackAddresses)
+}
+
+private fun parseParams(raw: String, knownKeys: Set<String>): Map<String, MutableList<String>>? {
+    if (raw.isEmpty()) return null
     val values = mutableMapOf<String, MutableList<String>>()
-    for (part in rawQuery.split('&')) {
+    for (part in raw.split('&')) {
         if (part.isEmpty()) return null
         val equals = part.indexOf('=')
         if (equals <= 0) return null
         val key = percentDecode(part.substring(0, equals)) ?: return null
         val value = percentDecode(part.substring(equals + 1)) ?: return null
-        if (key !in KNOWN_QUERY_KEYS) continue
+        if (key !in knownKeys) continue
         values.getOrPut(key) { mutableListOf() }.add(value)
     }
+    return values
+}
 
-    val version = singleValue(values, "v") ?: return null
-    if (version != "1") return null
-
+private fun buildPayload(
+    values: Map<String, List<String>>,
+    tokenKey: String,
+    fallbackAddresses: List<String>?,
+): PairingPayload? {
     val hostId = singleValue(values, "host") ?: return null
     if (hostId.isBlank()) return null
 
     val hostName = singleValue(values, "name") ?: return null
     if (hostName.isBlank()) return null
 
-    val addresses = values["addr"] ?: return null
+    val addresses = values["addr"] ?: fallbackAddresses ?: return null
     if (addresses.isEmpty()) return null
     if (addresses.any { !isValidAddress(it) }) return null
 
     val fingerprint = singleValue(values, "fp")?.lowercase() ?: return null
     if (!HEX_64.matches(fingerprint)) return null
 
-    val token = singleValue(values, "token")?.lowercase() ?: return null
+    val token = singleValue(values, tokenKey)?.lowercase() ?: return null
     if (!HEX_64.matches(token)) return null
 
     return PairingPayload(

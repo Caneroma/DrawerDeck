@@ -33,7 +33,7 @@ import com.rijhan.deck.R
 import com.rijhan.deck.core.control.DeckController
 import com.rijhan.deck.core.control.DeckState
 import com.rijhan.deck.core.net.ConnectionState
-import com.rijhan.deck.core.net.parsePairingUri
+import com.rijhan.deck.core.net.parsePairingLink
 import com.rijhan.deck.ui.components.DeckButtonTone
 import com.rijhan.deck.ui.components.DeckCard
 import com.rijhan.deck.ui.components.DeckInset
@@ -176,7 +176,7 @@ fun PairingScreen(
                         if (pasteError != null) pasteError = null
                     },
                     label = { Text("Pairing link") },
-                    placeholder = { Text("deck://pair?…") },
+                    placeholder = { Text("Paste the link from Open Deck on your PC") },
                     singleLine = true,
                     enabled = !busy,
                     isError = pasteError != null,
@@ -195,7 +195,7 @@ fun PairingScreen(
                 DeckPrimaryButton(
                     text = "Pair",
                     onClick = {
-                        val payload = parsePairingUri(linkText.trim())
+                        val payload = parsePairingLink(linkText.trim())
                         if (payload == null) {
                             pasteError = StateCopy.pairingLinkNotRead
                         } else {

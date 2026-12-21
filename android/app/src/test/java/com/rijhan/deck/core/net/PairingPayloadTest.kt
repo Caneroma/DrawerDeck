@@ -276,4 +276,187 @@ class PairingPayloadTest {
             }
         }
     }
+
+    private fun webLink(
+        host: String = "192.168.1.10:9443",
+        fragment: String =
+            "pair=$tokenLower&fp=$fpLower&host=host-123&name=Cane%20Desktop%20%E2%80%94%20PC" +
+                "&addr=192.168.1.10%3A9443&addr=%5B2001%3Adb8%3A%3A1%5D%3A9443",
+        scheme: String = "https",
+        path: String = "/",
+        query: String = "",
+    ): String = "$scheme://$host$path" + (if (query.isEmpty()) "" else "?$query") + "#$fragment"
+
+    @Test
+    fun fullWebLinkParsesToTheSamePayloadAsTheDeckLink() {
+        val deckRaw = uri(
+            query = "v=1&host=host-123&name=Cane%20Desktop%20%E2%80%94%20PC" +
+                "&addr=192.168.1.10%3A9443&addr=%5B2001%3Adb8%3A%3A1%5D%3A9443" +
+                "&fp=$fpLower&token=$tokenLower",
+        )
+        val webRaw = webLink()
+
+        val fromDeck = parsePairingUri(deckRaw)
+        val fromWeb = parsePairingWebLink(webRaw)
+
+        assertNotNull(fromDeck)
+        assertNotNull(fromWeb)
+        assertEquals(fromDeck, fromWeb)
+        assertEquals(listOf("192.168.1.10:9443", "[2001:db8::1]:9443"), fromWeb!!.addresses)
+    }
+
+    @Test
+    fun webLinkKeepsPunctuationInThePcNameAndUnknownFragmentKeysIgnored() {
+        val name = "Rijhan%27s%20PC%20%26%20Co"
+        val raw = webLink(
+            fragment = "pair=$tokenLower&fp=$fpLower&host=host-123&name=$name" +
+                "&addr=10.0.0.2%3A1&extra=ignored&other=1",
+        )
+
+        val payload = parsePairingWebLink(raw)
+
+        assertNotNull(payload)
+        assertEquals("Rijhan's PC & Co", payload!!.hostName)
+        assertEquals(listOf("10.0.0.2:1"), payload.addresses)
+    }
+
+    @Test
+    fun webLinkAcceptsHttpAndFallsBackToItsOwnAuthorityWhenNoAddrIsGiven() {
+        val raw = webLink(
+            host = "10.0.0.2:9443",
+            scheme = "http",
+            fragment = "pair=$tokenLower&fp=$fpLower&host=host-123&name=Cane",
+        )
+
+        val payload = parsePairingWebLink(raw)
+
+        assertNotNull(payload)
+        assertEquals(listOf("10.0.0.2:9443"), payload!!.addresses)
+        assertEquals("Cane", payload.hostName)
+        assertEquals(1, payload.version)
+    }
+
+    @Test
+    fun webLinkFallsBackToABracketedIpv6Authority() {
+        val raw = webLink(
+            host = "[2001:db8::1]:9443",
+            fragment = "pair=$tokenLower&fp=$fpLower&host=host-123&name=Cane",
+        )
+
+        val payload = parsePairingWebLink(raw)
+
+        assertNotNull(payload)
+        assertEquals(listOf("[2001:db8::1]:9443"), payload!!.addresses)
+    }
+
+    @Test
+    fun webLinkUsesFragmentAddressesInsteadOfTheAuthority() {
+        val raw = webLink(
+            host = "192.168.1.10:9443",
+            fragment = "pair=$tokenLower&fp=$fpLower&host=host-123&name=Cane&addr=10.9.8.7%3A8443",
+        )
+
+        val payload = parsePairingWebLink(raw)
+
+        assertNotNull(payload)
+        assertEquals(listOf("10.9.8.7:8443"), payload!!.addresses)
+    }
+
+    @Test
+    fun webLinkRejectsMalformedFields() {
+        // Short, long, non-hex and missing fingerprints.
+        assertNull(
+            parsePairingWebLink(
+                webLink(fragment = "pair=$tokenLower&fp=${fpLower.dropLast(1)}&host=h&name=n&addr=10.0.0.2%3A1"),
+            ),
+        )
+        assertNull(
+            parsePairingWebLink(
+                webLink(fragment = "pair=$tokenLower&fp=${fpLower}0&host=h&name=n&addr=10.0.0.2%3A1"),
+            ),
+        )
+        assertNull(
+            parsePairingWebLink(
+                webLink(fragment = "pair=$tokenLower&fp=${"g".repeat(64)}&host=h&name=n&addr=10.0.0.2%3A1"),
+            ),
+        )
+        assertNull(parsePairingWebLink(webLink(fragment = "pair=$tokenLower&host=h&name=n&addr=10.0.0.2%3A1")))
+        // Missing or blank names.
+        assertNull(
+            parsePairingWebLink(
+                webLink(fragment = "pair=$tokenLower&fp=$fpLower&host=h&addr=10.0.0.2%3A1"),
+            ),
+        )
+        assertNull(
+            parsePairingWebLink(
+                webLink(fragment = "pair=$tokenLower&fp=$fpLower&host=h&name=%20%20&addr=10.0.0.2%3A1"),
+            ),
+        )
+        // Missing token, blank host, duplicate values, malformed encoding.
+        assertNull(parsePairingWebLink(webLink(fragment = "fp=$fpLower&host=h&name=n&addr=10.0.0.2%3A1")))
+        assertNull(
+            parsePairingWebLink(
+                webLink(fragment = "pair=$tokenLower&fp=$fpLower&host=&name=n&addr=10.0.0.2%3A1"),
+            ),
+        )
+        assertNull(
+            parsePairingWebLink(
+                webLink(fragment = "pair=$tokenLower&fp=$fpLower&host=h&name=n&name=n2&addr=10.0.0.2%3A1"),
+            ),
+        )
+        assertNull(
+            parsePairingWebLink(
+                webLink(fragment = "pair=$tokenLower&fp=$fpLower&host=h&name=%ZZ&addr=10.0.0.2%3A1"),
+            ),
+        )
+        // Duplicate token and invalid addresses.
+        assertNull(
+            parsePairingWebLink(
+                webLink(fragment = "pair=$tokenLower&pair=$tokenLower&fp=$fpLower&host=h&name=n&addr=10.0.0.2%3A1"),
+            ),
+        )
+        assertNull(
+            parsePairingWebLink(
+                webLink(fragment = "pair=$tokenLower&fp=$fpLower&host=h&name=n&addr=10.0.0.2"),
+            ),
+        )
+        // Missing port in the authority when no addr is supplied.
+        assertNull(
+            parsePairingWebLink(
+                webLink(host = "192.168.1.10", fragment = "pair=$tokenLower&fp=$fpLower&host=h&name=n"),
+            ),
+        )
+    }
+
+    @Test
+    fun webLinkNormalizesHexAndRejectsGarbageWithoutThrowing() {
+        val upper = webLink(
+            fragment = "pair=${tokenLower.uppercase()}&fp=${fpLower.uppercase()}&host=h&name=n&addr=10.0.0.2%3A1",
+        )
+        val payload = parsePairingWebLink(upper)
+        assertNotNull(payload)
+        assertEquals(fpLower, payload!!.fingerprintHex)
+        assertEquals(tokenLower, payload.tokenHex)
+
+        val garbage = listOf(
+            "",
+            "not a uri",
+            "https://192.168.1.10:9443/",
+            "https://192.168.1.10:9443/#",
+            "https://192.168.1.10:9443/#pair=$tokenLower",
+            "https://192.168.1.10:9443/#$fpLower",
+            "ftp://192.168.1.10:9443/#${"pair=$tokenLower&fp=$fpLower&host=h&name=n&addr=10.0.0.2%3A1"}",
+            "deck://pair?v=1&host=h&name=n&addr=10.0.0.2%3A1&fp=$fpLower&token=$tokenLower",
+            "https://192.168.1.10:9443/somewhere#pair=$tokenLower&fp=$fpLower&host=h&name=n&addr=10.0.0.2%3A1",
+            "https://192.168.1.10:9443/?x=1#pair=$tokenLower&fp=$fpLower&host=h&name=n&addr=10.0.0.2%3A1",
+            "https://user@192.168.1.10:9443/#pair=$tokenLower&fp=$fpLower&host=h&name=n&addr=10.0.0.2%3A1",
+            "https://192.168.1.10:9443/#pair=$tokenLower&fp=$fpLower&host=h&name=n&addr=10.0.0.2%3A1&",
+            "https://192.168.1.10:9443/#pair=$tokenLower&fp=$fpLower&host=h&name=n&addr=10.0.0.2%3A1&&x=1",
+            "https://192.168.1.10:9443/#pair=$tokenLower&fp=$fpLower&host=h&name=n&addr=10.0.0.2%3A1&noequals",
+            "https://[::1/#pair=$tokenLower&fp=$fpLower&host=h&name=n&addr=10.0.0.2%3A1",
+        )
+        for (input in garbage) {
+            assertNull("expected null for $input", parsePairingWebLink(input))
+        }
+    }
 }

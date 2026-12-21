@@ -80,6 +80,9 @@ object StateCopy {
     val pairingSigningIn = "Signing in..."
     val pairingApprovalHint = "Approve this phone in Open Deck on your PC."
     val pairingLinkNotRead = "Open Deck could not read that link. Copy the pairing link again from Open Deck on your PC."
+    val pairingAlreadyPaired = "This phone is already paired with this PC."
+    val pairingAlreadyPairedOtherPc =
+        "This phone is already paired with another PC. Remove the current PC in Settings first."
     val pairingFailureUnreachable =
         "Could not reach your PC. Check that Open Deck is open on it and that both are on the same network."
     val pairingFailureSecurity = "The PC did not match the code you scanned. Scan a new code from Open Deck on your PC."
@@ -113,6 +116,8 @@ object StateCopy {
         pairingSigningIn,
         pairingApprovalHint,
         pairingLinkNotRead,
+        pairingAlreadyPaired,
+        pairingAlreadyPairedOtherPc,
         pairingFailureUnreachable,
         pairingFailureSecurity,
         pairingFailureRefused,

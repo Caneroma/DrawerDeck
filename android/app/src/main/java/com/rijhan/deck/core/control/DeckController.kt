@@ -83,6 +83,10 @@ class DeckController(
     private val _state = MutableStateFlow(DeckState())
     val state: StateFlow<DeckState> = _state.asStateFlow()
 
+    private val _hostLoaded = MutableStateFlow(false)
+    /** True once the stored paired host has been read (or found absent) at startup. */
+    val hostLoaded: StateFlow<Boolean> = _hostLoaded.asStateFlow()
+
     private val _notices = MutableSharedFlow<Notice>(extraBufferCapacity = 16)
     val notices: SharedFlow<Notice> = _notices.asSharedFlow()
 
@@ -416,7 +420,11 @@ class DeckController(
             throw e
         } catch (_: Exception) {
             null
-        } ?: return
+        }
+        if (stored == null) {
+            _hostLoaded.value = true
+            return
+        }
         val cached = try {
             layoutCache.load(stored.hostId)
         } catch (e: CancellationException) {
@@ -434,6 +442,7 @@ class DeckController(
                 false
             }
         }
+        _hostLoaded.value = true
         if (shouldConnect) {
             transport.connect(stored)
         }
