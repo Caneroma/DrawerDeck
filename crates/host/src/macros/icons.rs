@@ -1,5 +1,6 @@
 //! Site icons for web macros. The PC asks the site once, when the owner saves
-//! the macro, and keeps the image. Phones only ever receive stored bytes.
+//! the macro, converts what it keeps to PNG, and stores those bytes. Phones
+//! only ever receive stored PNG bytes.
 //!
 //! Fetch rules: only http and https; 10 second total limit; at most 3 redirects;
 //! HTML is read up to 256 KiB and an icon up to 64 KiB; the image type comes from
@@ -20,6 +21,9 @@ use thiserror::Error;
 use super::icon_html::icon_candidates;
 
 pub const MAX_ICON_BYTES: usize = 64 * 1024;
+/// The longest edge an icon may have after conversion. Anything larger is
+/// downscaled (preserving aspect ratio) before it is re-encoded as PNG.
+pub const MAX_ICON_DIMENSION: u32 = 256;
 const MAX_PAGE_BYTES: usize = 256 * 1024;
 const MAX_REDIRECTS: usize = 3;
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(10);
@@ -78,6 +82,58 @@ pub fn sniff_icon_mime(bytes: &[u8]) -> Option<&'static str> {
     None
 }
 
+/// Converts an icon's bytes to a PNG no larger than `MAX_ICON_DIMENSION` on its
+/// long edge. A PNG that already fits is kept byte-for-byte; every other
+/// accepted type (JPEG, GIF, WebP, ICO) is decoded and re-encoded as PNG. For an
+/// ICO the best frame (highest colour depth, then largest) is used. Returns
+/// `None` for anything that is not a supported image, cannot be decoded, or
+/// whose result would exceed `MAX_ICON_BYTES`.
+pub fn convert_icon_to_png(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mime = sniff_icon_mime(bytes)?;
+    let image = image::load_from_memory(bytes).ok()?;
+    let (width, height) = (image.width(), image.height());
+    let long_edge = width.max(height);
+
+    // A PNG that already fits stays exactly as fetched, so it does not lose
+    // anything to a second encode.
+    if mime == "image/png" && long_edge <= MAX_ICON_DIMENSION && bytes.len() <= MAX_ICON_BYTES {
+        return Some(bytes.to_vec());
+    }
+
+    let rgba = image.to_rgba8();
+    let rgba = if long_edge > MAX_ICON_DIMENSION {
+        let (new_width, new_height) = scaled_to_fit(width, height, MAX_ICON_DIMENSION);
+        image::imageops::resize(
+            &rgba,
+            new_width,
+            new_height,
+            image::imageops::FilterType::Triangle,
+        )
+    } else {
+        rgba
+    };
+
+    let mut out = Vec::new();
+    image::DynamicImage::ImageRgba8(rgba)
+        .write_with_encoder(image::codecs::png::PngEncoder::new(&mut out))
+        .ok()?;
+    if out.len() > MAX_ICON_BYTES {
+        return None;
+    }
+    Some(out)
+}
+
+/// New dimensions that fit `width` x `height` inside `max` on the long edge,
+/// preserving aspect ratio and never dropping below one pixel.
+fn scaled_to_fit(width: u32, height: u32, max: u32) -> (u32, u32) {
+    let (width, height) = (u64::from(width), u64::from(height));
+    if width >= height {
+        (max, ((height * u64::from(max)) / width).max(1) as u32)
+    } else {
+        (((width * u64::from(max)) / height).max(1) as u32, max)
+    }
+}
+
 /// Fetches the site icon for `url`. Use this from async code.
 pub async fn fetch_site_icon(url: &str) -> Result<SiteIcon, IconError> {
     fetch_site_icon_resolving(url, &[]).await
@@ -134,10 +190,10 @@ async fn find_icon(
             }
             Err(_) => continue,
         };
-        if let Some(mime_type) = sniff_icon_mime(&image.body) {
+        if let Some(data) = convert_icon_to_png(&image.body) {
             return Ok(SiteIcon {
-                mime_type,
-                data: image.body,
+                mime_type: "image/png",
+                data,
             });
         }
     }
@@ -319,9 +375,138 @@ fn is_private_ipv6(ip: Ipv6Addr) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::{ImageEncoder, Rgba, RgbaImage};
 
     fn url(text: &str) -> Url {
         Url::parse(text).unwrap()
+    }
+
+    /// A small, deterministic RGBA image whose pixels vary so a PNG of it is a
+    /// real, non-trivial image.
+    fn pattern_rgba(width: u32, height: u32) -> RgbaImage {
+        RgbaImage::from_fn(width, height, |x, y| {
+            Rgba([
+                (x.wrapping_mul(7) % 256) as u8,
+                (y.wrapping_mul(11) % 256) as u8,
+                (x.wrapping_add(y).wrapping_mul(13) % 256) as u8,
+                255,
+            ])
+        })
+    }
+
+    /// High-entropy RGBA noise, deterministic, so its PNG re-encode stays over
+    /// `MAX_ICON_BYTES`.
+    fn noisy_rgba(width: u32, height: u32) -> RgbaImage {
+        let mut data = vec![0u8; (width * height * 4) as usize];
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        for chunk in data.as_chunks_mut::<4>().0 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            chunk[0] = (state >> 56) as u8;
+            chunk[1] = (state >> 48) as u8;
+            chunk[2] = (state >> 40) as u8;
+            chunk[3] = 0xff;
+        }
+        RgbaImage::from_raw(width, height, data).expect("rgba buffer")
+    }
+
+    fn encode_png(img: &RgbaImage) -> Vec<u8> {
+        let mut out = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut out)
+            .write_image(
+                img.as_raw(),
+                img.width(),
+                img.height(),
+                image::ExtendedColorType::Rgba8,
+            )
+            .expect("png encode");
+        out
+    }
+
+    fn encode_jpeg(img: &RgbaImage) -> Vec<u8> {
+        let rgb = image::DynamicImage::ImageRgba8(img.clone()).to_rgb8();
+        let mut out = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new(&mut out)
+            .write_image(
+                rgb.as_raw(),
+                rgb.width(),
+                rgb.height(),
+                image::ExtendedColorType::Rgb8,
+            )
+            .expect("jpeg encode");
+        out
+    }
+
+    fn encode_gif(img: &RgbaImage) -> Vec<u8> {
+        let mut out = Vec::new();
+        image::codecs::gif::GifEncoder::new(&mut out)
+            .write_image(
+                img.as_raw(),
+                img.width(),
+                img.height(),
+                image::ExtendedColorType::Rgba8,
+            )
+            .expect("gif encode");
+        out
+    }
+
+    fn encode_ico_png_frame(img: &RgbaImage) -> Vec<u8> {
+        let frame = image::codecs::ico::IcoFrame::as_png(
+            img.as_raw(),
+            img.width(),
+            img.height(),
+            image::ExtendedColorType::Rgba8,
+        )
+        .expect("ico png frame");
+        let mut out = Vec::new();
+        image::codecs::ico::IcoEncoder::new(&mut out)
+            .encode_images(&[frame])
+            .expect("ico encode");
+        out
+    }
+
+    /// A raw 32-bit bottom-up BGRA DIB (BITMAPINFOHEADER, no AND mask) for an
+    /// ICO frame, the form the image crate decodes as a BMP inside an ICO.
+    fn bmp_dib(img: &RgbaImage) -> Vec<u8> {
+        let (width, height) = (img.width(), img.height());
+        let mut dib = Vec::with_capacity(40 + (width * height * 4) as usize);
+        dib.extend_from_slice(&40u32.to_le_bytes()); // header size
+        dib.extend_from_slice(&(width as i32).to_le_bytes()); // width
+        dib.extend_from_slice(&((height * 2) as i32).to_le_bytes()); // doubled height
+        dib.extend_from_slice(&1u16.to_le_bytes()); // planes
+        dib.extend_from_slice(&32u16.to_le_bytes()); // 32 bits per pixel
+        dib.extend_from_slice(&0u32.to_le_bytes()); // BI_RGB
+        dib.extend_from_slice(&0u32.to_le_bytes()); // image size (ignored)
+        dib.extend_from_slice(&0u32.to_le_bytes()); // x ppm
+        dib.extend_from_slice(&0u32.to_le_bytes()); // y ppm
+        dib.extend_from_slice(&0u32.to_le_bytes()); // colors used
+        dib.extend_from_slice(&0u32.to_le_bytes()); // colors important
+        for y in (0..height).rev() {
+            for x in 0..width {
+                let p = img.get_pixel(x, y);
+                dib.push(p[2]); // blue
+                dib.push(p[1]); // green
+                dib.push(p[0]); // red
+                dib.push(p[3]); // alpha
+            }
+        }
+        dib
+    }
+
+    fn encode_ico_bmp_frame(img: &RgbaImage) -> Vec<u8> {
+        let frame = image::codecs::ico::IcoFrame::with_encoded(
+            bmp_dib(img),
+            img.width(),
+            img.height(),
+            image::ExtendedColorType::Rgba8,
+        )
+        .expect("ico bmp frame");
+        let mut out = Vec::new();
+        image::codecs::ico::IcoEncoder::new(&mut out)
+            .encode_images(&[frame])
+            .expect("ico encode");
+        out
     }
 
     #[test]
@@ -398,5 +583,70 @@ mod tests {
         ] {
             assert!(!is_private_target(&url(public)), "{public}");
         }
+    }
+
+    #[test]
+    fn png_passthrough_is_unchanged() {
+        let png = encode_png(&pattern_rgba(32, 32));
+        let converted = convert_icon_to_png(&png).expect("png converts");
+        assert_eq!(converted, png);
+    }
+
+    #[test]
+    fn jpeg_becomes_png() {
+        let jpeg = encode_jpeg(&pattern_rgba(24, 24));
+        let converted = convert_icon_to_png(&jpeg).expect("jpeg converts");
+        assert_eq!(sniff_icon_mime(&converted), Some("image/png"));
+    }
+
+    #[test]
+    fn gif_becomes_png() {
+        let gif = encode_gif(&pattern_rgba(24, 24));
+        let converted = convert_icon_to_png(&gif).expect("gif converts");
+        assert_eq!(sniff_icon_mime(&converted), Some("image/png"));
+    }
+
+    #[test]
+    fn ico_with_png_frame_becomes_png() {
+        let ico = encode_ico_png_frame(&pattern_rgba(32, 32));
+        let converted = convert_icon_to_png(&ico).expect("ico png frame converts");
+        assert_eq!(sniff_icon_mime(&converted), Some("image/png"));
+    }
+
+    #[test]
+    fn ico_with_only_bmp_frames_becomes_png() {
+        let ico = encode_ico_bmp_frame(&pattern_rgba(32, 32));
+        let converted = convert_icon_to_png(&ico).expect("ico bmp frame converts");
+        assert_eq!(sniff_icon_mime(&converted), Some("image/png"));
+    }
+
+    #[test]
+    fn oversized_input_is_downscaled_to_256() {
+        // A smooth image keeps its re-encoded PNG well under the byte budget,
+        // so the downscale is what this test observes.
+        let img = RgbaImage::from_fn(600, 400, |x, y| {
+            Rgba([(x / 3) as u8, (y / 2) as u8, 128, 255])
+        });
+        let jpeg = encode_jpeg(&img);
+        let converted = convert_icon_to_png(&jpeg).expect("oversized converts");
+        let decoded = image::load_from_memory(&converted).expect("result decodes");
+        assert_eq!(decoded.width(), MAX_ICON_DIMENSION);
+        assert!(decoded.height() <= MAX_ICON_DIMENSION);
+    }
+
+    #[test]
+    fn result_over_max_bytes_is_rejected() {
+        let png = encode_png(&noisy_rgba(256, 256));
+        assert!(
+            png.len() > MAX_ICON_BYTES,
+            "fixture should be over the budget"
+        );
+        assert_eq!(convert_icon_to_png(&png), None);
+    }
+
+    #[test]
+    fn garbage_is_rejected() {
+        assert_eq!(convert_icon_to_png(b"not an image"), None);
+        assert_eq!(convert_icon_to_png(b""), None);
     }
 }

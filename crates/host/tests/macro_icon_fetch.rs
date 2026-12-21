@@ -9,14 +9,46 @@ use std::sync::{Arc, Mutex};
 use deck_host::macros::icons::{
     IconError, MAX_ICON_BYTES, fetch_site_icon, fetch_site_icon_blocking, fetch_site_icon_resolving,
 };
+use image::ImageEncoder;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-const PNG: &[u8] = &[
-    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
-];
-const ICO: &[u8] = &[0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x10, 0x10];
+const PNG_SIGNATURE: &[u8] = &[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const SITE: &str = "site.example.test";
+
+/// A real, small PNG, so the host's icon conversion can decode what it keeps.
+fn png_fixture() -> Vec<u8> {
+    let img = image::RgbaImage::from_pixel(16, 16, image::Rgba([40, 120, 200, 255]));
+    let mut out = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut out)
+        .write_image(img.as_raw(), 16, 16, image::ExtendedColorType::Rgba8)
+        .unwrap();
+    out
+}
+
+/// A real ICO (with a PNG frame), decoded by the host and converted to PNG.
+fn ico_fixture() -> Vec<u8> {
+    let img = image::RgbaImage::from_pixel(16, 16, image::Rgba([40, 120, 200, 255]));
+    let frame =
+        image::codecs::ico::IcoFrame::as_png(img.as_raw(), 16, 16, image::ExtendedColorType::Rgba8)
+            .unwrap();
+    let mut out = Vec::new();
+    image::codecs::ico::IcoEncoder::new(&mut out)
+        .encode_images(&[frame])
+        .unwrap();
+    out
+}
+
+/// A real JPEG, decoded by the host and converted to PNG.
+fn jpeg_fixture() -> Vec<u8> {
+    let img = image::RgbaImage::from_pixel(16, 16, image::Rgba([40, 120, 200, 255]));
+    let rgb = image::DynamicImage::ImageRgba8(img).to_rgb8();
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new(&mut out)
+        .write_image(rgb.as_raw(), 16, 16, image::ExtendedColorType::Rgb8)
+        .unwrap();
+    out
+}
 
 #[derive(Clone)]
 struct Reply {
@@ -147,6 +179,7 @@ fn page(links: &str) -> String {
 
 #[tokio::test]
 async fn apple_touch_icon_is_preferred_over_rel_icon() {
+    let png = png_fixture();
     let site = serve(vec![
         (
             "/",
@@ -155,15 +188,15 @@ async fn apple_touch_icon_is_preferred_over_rel_icon() {
                    <link rel="apple-touch-icon" href="/touch.png">"#,
             )),
         ),
-        ("/touch.png", Reply::image(PNG)),
-        ("/small.png", Reply::image(ICO)),
+        ("/touch.png", Reply::image(&png)),
+        ("/small.png", Reply::image(&ico_fixture())),
     ])
     .await;
     let icon = fetch_site_icon_resolving(&site.url("/"), &site.pins())
         .await
         .unwrap();
     assert_eq!(icon.mime_type, "image/png");
-    assert_eq!(icon.data, PNG);
+    assert_eq!(icon.data, png);
     assert!(!site.hit("/small.png"));
 }
 
@@ -174,13 +207,13 @@ async fn relative_and_absolute_hrefs_are_fetched() {
             "/blog/post",
             Reply::html(&page(r#"<link rel="icon" href="../assets/icon.ico">"#)),
         ),
-        ("/assets/icon.ico", Reply::image(ICO)),
+        ("/assets/icon.ico", Reply::image(&ico_fixture())),
     ])
     .await;
     let icon = fetch_site_icon_resolving(&site.url("/blog/post"), &site.pins())
         .await
         .unwrap();
-    assert_eq!(icon.mime_type, "image/x-icon");
+    assert_eq!(icon.mime_type, "image/png");
 
     let cdn = serve(vec![
         (
@@ -189,7 +222,7 @@ async fn relative_and_absolute_hrefs_are_fetched() {
                 r#"<link rel="icon" href="http://cdn.example.test:{PORT}/cdn.png">"#,
             )),
         ),
-        ("/cdn.png", Reply::image(PNG)),
+        ("/cdn.png", Reply::image(&png_fixture())),
     ])
     .await;
     let icon = fetch_site_icon_resolving(&cdn.url("/"), &cdn.pins())
@@ -202,18 +235,43 @@ async fn relative_and_absolute_hrefs_are_fetched() {
 async fn falls_back_to_favicon_ico_when_the_page_has_no_icon_links() {
     let site = serve(vec![
         ("/", Reply::html(&page(""))),
-        ("/favicon.ico", Reply::image(ICO)),
+        ("/favicon.ico", Reply::image(&ico_fixture())),
     ])
     .await;
     let icon = fetch_site_icon_resolving(&site.url("/"), &site.pins())
         .await
         .unwrap();
-    assert_eq!(icon.mime_type, "image/x-icon");
-    assert_eq!(icon.data, ICO);
+    assert_eq!(icon.mime_type, "image/png");
+    assert!(icon.data.starts_with(PNG_SIGNATURE));
+}
+
+#[tokio::test]
+async fn a_jpeg_candidate_is_converted_and_stored_as_png() {
+    let site = serve(vec![
+        (
+            "/",
+            Reply::html(&page(
+                r#"<link rel="icon" href="/icon.jpg">
+                   <link rel="icon" href="/icon.png">"#,
+            )),
+        ),
+        ("/icon.jpg", Reply::image(&jpeg_fixture())),
+        ("/icon.png", Reply::image(&png_fixture())),
+    ])
+    .await;
+    let icon = fetch_site_icon_resolving(&site.url("/"), &site.pins())
+        .await
+        .unwrap();
+    assert_eq!(icon.mime_type, "image/png");
+    assert!(icon.data.starts_with(PNG_SIGNATURE));
+    // The JPEG candidate is converted and stored; the later PNG is never fetched.
+    assert!(site.hit("/icon.jpg"));
+    assert!(!site.hit("/icon.png"));
 }
 
 #[tokio::test]
 async fn a_missing_candidate_falls_through_to_the_next_one() {
+    let png = png_fixture();
     let site = serve(vec![
         (
             "/",
@@ -222,18 +280,19 @@ async fn a_missing_candidate_falls_through_to_the_next_one() {
                    <link rel="icon" href="/ok.png">"#,
             )),
         ),
-        ("/ok.png", Reply::image(PNG)),
+        ("/ok.png", Reply::image(&png)),
     ])
     .await;
     let icon = fetch_site_icon_resolving(&site.url("/"), &site.pins())
         .await
         .unwrap();
-    assert_eq!(icon.data, PNG);
+    assert_eq!(icon.data, png);
     assert!(site.hit("/gone.png"));
 }
 
 #[tokio::test]
 async fn redirects_are_followed_to_the_final_page() {
+    let png = png_fixture();
     let site = serve(vec![
         ("/start", Reply::redirect("/middle")),
         ("/middle", Reply::redirect("/home")),
@@ -241,13 +300,13 @@ async fn redirects_are_followed_to_the_final_page() {
             "/home",
             Reply::html(&page(r#"<link rel="icon" href="home-icon.png">"#)),
         ),
-        ("/home-icon.png", Reply::image(PNG)),
+        ("/home-icon.png", Reply::image(&png)),
     ])
     .await;
     let icon = fetch_site_icon_resolving(&site.url("/start"), &site.pins())
         .await
         .unwrap();
-    assert_eq!(icon.data, PNG);
+    assert_eq!(icon.data, png);
 }
 
 #[tokio::test]
@@ -261,7 +320,7 @@ async fn a_fourth_redirect_is_refused() {
             "/home",
             Reply::html(&page(r#"<link rel="icon" href="/i.png">"#)),
         ),
-        ("/i.png", Reply::image(PNG)),
+        ("/i.png", Reply::image(&png_fixture())),
     ])
     .await;
     let error = fetch_site_icon_resolving(&site.url("/a"), &site.pins())
@@ -277,7 +336,7 @@ async fn html_beyond_256_kib_is_cut_before_its_icon_links() {
     let body = format!("<html><head>{padding}<link rel=\"icon\" href=\"/late.png\"></head></html>");
     let site = serve(vec![
         ("/", Reply::html(&body)),
-        ("/late.png", Reply::image(PNG)),
+        ("/late.png", Reply::image(&png_fixture())),
     ])
     .await;
     let error = fetch_site_icon_resolving(&site.url("/"), &site.pins())
@@ -289,21 +348,21 @@ async fn html_beyond_256_kib_is_cut_before_its_icon_links() {
 
 #[tokio::test]
 async fn an_icon_over_64_kib_is_refused_and_the_next_candidate_is_used() {
-    let mut big = PNG.to_vec();
-    big.resize(MAX_ICON_BYTES + 1, 0);
+    let big = vec![0u8; MAX_ICON_BYTES + 1];
     let site = serve(vec![
         (
             "/",
             Reply::html(&page(r#"<link rel="icon" href="/big.png">"#)),
         ),
         ("/big.png", Reply::image(&big)),
-        ("/favicon.ico", Reply::image(ICO)),
+        ("/favicon.ico", Reply::image(&ico_fixture())),
     ])
     .await;
     let icon = fetch_site_icon_resolving(&site.url("/"), &site.pins())
         .await
         .unwrap();
-    assert_eq!(icon.data, ICO);
+    assert_eq!(icon.mime_type, "image/png");
+    assert!(icon.data.starts_with(PNG_SIGNATURE));
 }
 
 #[tokio::test]
@@ -337,7 +396,7 @@ async fn a_redirect_from_a_public_site_to_a_private_address_is_refused() {
 
 #[tokio::test]
 async fn an_icon_link_to_a_private_address_is_skipped() {
-    let lan = serve(vec![("/icon.png", Reply::image(PNG))]).await;
+    let lan = serve(vec![("/icon.png", Reply::image(&png_fixture()))]).await;
     let site = serve(vec![(
         "/",
         Reply::html(&page(&format!(
@@ -355,19 +414,20 @@ async fn an_icon_link_to_a_private_address_is_skipped() {
 
 #[tokio::test]
 async fn an_address_the_owner_entered_may_point_at_loopback() {
+    let png = png_fixture();
     let site = serve(vec![
         ("/start", Reply::redirect("/home")),
         (
             "/home",
             Reply::html(&page(r#"<link rel="icon" href="/i.png">"#)),
         ),
-        ("/i.png", Reply::image(PNG)),
+        ("/i.png", Reply::image(&png)),
     ])
     .await;
     let icon = fetch_site_icon(&format!("http://127.0.0.1:{}/start", site.addr.port()))
         .await
         .unwrap();
-    assert_eq!(icon.data, PNG);
+    assert_eq!(icon.data, png);
 }
 
 #[tokio::test]
