@@ -57,8 +57,11 @@ pub enum PowerError {
     Failed,
 }
 
-/// Applies a power action to the PC. `perform` blocks; callers run it on a
-/// blocking worker thread rather than an async worker.
+/// Applies a power action to the PC.
+///
+/// `perform` blocks. On Linux it drives `zbus::block_on`, so it must not be
+/// called from inside an async runtime; the router calls it from
+/// `tokio::task::spawn_blocking`.
 pub trait PowerBackend: Send + Sync {
     fn perform(&self, action: PowerAction) -> Result<(), PowerError>;
 }
@@ -201,6 +204,58 @@ fn map_logind_error(error: zbus::Error) -> PowerError {
 #[cfg(windows)]
 pub struct WindowsPowerBackend;
 
+/// Enables `SeShutdownPrivilege` on the calling process token. Windows requires
+/// this before `ExitWindowsEx` and `SetSuspendState`; without it they fail with
+/// `ERROR_PRIVILEGE_NOT_HELD`. Failures map to the fixed `Denied` message.
+#[cfg(windows)]
+fn enable_shutdown_privilege() -> Result<(), PowerError> {
+    use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, GetLastError, HANDLE, LUID};
+    use windows::Win32::Security::{
+        AdjustTokenPrivileges, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED,
+        TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY,
+    };
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    use windows::core::w;
+
+    let mut token = HANDLE::default();
+    unsafe {
+        OpenProcessToken(
+            GetCurrentProcess(),
+            TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
+            &mut token,
+        )
+        .map_err(|_| PowerError::Denied)?;
+    }
+
+    let result = (|| {
+        let mut luid = LUID::default();
+        unsafe { LookupPrivilegeValueW(None, w!("SeShutdownPrivilege"), &mut luid) }
+            .map_err(|_| PowerError::Denied)?;
+        let privileges = TOKEN_PRIVILEGES {
+            PrivilegeCount: 1,
+            Privileges: [LUID_AND_ATTRIBUTES {
+                Luid: luid,
+                Attributes: SE_PRIVILEGE_ENABLED,
+            }],
+        };
+        unsafe {
+            AdjustTokenPrivileges(token, false, Some(&privileges), 0, None, None)
+                .map_err(|_| PowerError::Denied)?;
+            // AdjustTokenPrivileges can succeed while the privilege was not
+            // actually assigned; the real outcome is in the last error.
+            if GetLastError() != ERROR_SUCCESS {
+                return Err(PowerError::Denied);
+            }
+        }
+        Ok(())
+    })();
+
+    unsafe {
+        let _ = CloseHandle(token);
+    }
+    result
+}
+
 #[cfg(windows)]
 impl PowerBackend for WindowsPowerBackend {
     fn perform(&self, action: PowerAction) -> Result<(), PowerError> {
@@ -209,6 +264,7 @@ impl PowerBackend for WindowsPowerBackend {
             EWX_POWEROFF, EWX_REBOOT, ExitWindowsEx, SHTDN_REASON_FLAG_PLANNED,
             SHTDN_REASON_MAJOR_APPLICATION,
         };
+        enable_shutdown_privilege()?;
         let reason = SHTDN_REASON_MAJOR_APPLICATION | SHTDN_REASON_FLAG_PLANNED;
         match action {
             PowerAction::PowerOff => {
