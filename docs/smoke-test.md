@@ -476,7 +476,7 @@ link, Retry, Remove, Remove all, Fix or the window close button with a mouse on 
       link, so either pastes into the phone app or browser. Both are shown when browsers are on.
 - [ ] With a small `pairing_ttl_secs` the QR and link rotate, and the previous link is rejected.
 - [ ] Scanning with the phone camera app opens the browser page; with the app installed on Android the app
-      opens from the page's handoff and pairs, and otherwise the browser pairs (see section 6). The four
+      opens from the page's handoff and pairs, and otherwise the browser pairs. The four
       numbered steps on the card include the browser certificate warning sentence.
 - [ ] Scanning or pasting on the phone shows a **Pairing request** card at the top of the window. It
       lists the device name, the address and the access in plain words. Approve admits the phone and

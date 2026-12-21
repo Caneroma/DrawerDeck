@@ -168,7 +168,7 @@ Details are in [docs/security.md](docs/security.md).
 - **The browser shows a certificate warning.** This is expected. See [Use it in a browser](#use-it-in-a-browser).
 - **Usage shows Not available.** The provider is not installed or not signed in on the PC. The row gives the reason.
 
-More help is in [docs/setup.md](docs/setup.md#7-troubleshooting).
+More help is in [docs/setup.md](docs/setup.md#6-troubleshooting).
 
 ## Known limitations
 
