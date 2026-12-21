@@ -110,7 +110,7 @@ mod tests {
 
     #[test]
     fn placeholder_pem_fails_closed() {
-        let placeholder = include_str!("../update_key.pem");
+        let placeholder = "# PLACEHOLDER. Not a key.\n";
         assert!(matches!(
             TrustAnchor::from_pem(placeholder),
             Err(UpdateError::NotConfigured)
@@ -119,5 +119,10 @@ mod tests {
             TrustAnchor::from_pem(""),
             Err(UpdateError::NotConfigured)
         ));
+    }
+
+    #[test]
+    fn embedded_trust_anchor_is_a_real_public_key() {
+        assert!(TrustAnchor::from_pem(include_str!("../update_key.pem")).is_ok());
     }
 }
