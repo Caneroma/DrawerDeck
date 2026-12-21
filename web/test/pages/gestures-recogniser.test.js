@@ -127,13 +127,18 @@ test('a cancelled single finger produces nothing', () => {
   assert.deepEqual(taps(run(r, [down(2, 0, 0, 100), up(2, 0, 0, 150)])), [{ kind: 'tap', fingers: 1 }]);
 });
 
-test('a palm contact (width or height at or past 32 px) is ignored entirely', () => {
+test('a finger-sized contact is a normal tap, not a palm', () => {
   const r = createGestureRecogniser();
-  const actions = run(r, [down(1, 0, 0, 0, { width: 60, height: 40 }), move(1, 30, 0, 20), up(1, 30, 0, 40)]);
-  assert.deepEqual(actions, []);
+  assert.deepEqual(taps(run(r, [down(1, 0, 0, 0, { width: 40, height: 40 }), up(1, 0, 0, 80)])), [{ kind: 'tap', fingers: 1 }]);
 });
 
-test('a palm next to a finger does not count as a second finger', () => {
+test('a large contact still moves the pointer like any other', () => {
+  const r = createGestureRecogniser();
+  const actions = run(r, [down(1, 0, 0, 0, { width: 60, height: 40 }), move(1, 30, 0, 20), up(1, 30, 0, 40)]);
+  assert.deepEqual(moves(actions), [{ kind: 'move', dx: 30, dy: 0 }]);
+});
+
+test('two fingers still tap as a right click', () => {
   const r = createGestureRecogniser();
   const actions = run(r, [
     down(1, 100, 100, 0),
@@ -141,12 +146,7 @@ test('a palm next to a finger does not count as a second finger', () => {
     up(2, 300, 300, 30),
     up(1, 100, 100, 80),
   ]);
-  assert.deepEqual(taps(actions), [{ kind: 'tap', fingers: 1 }]);
-});
-
-test('ordinary finger contact sizes are not palms', () => {
-  const r = createGestureRecogniser();
-  assert.deepEqual(taps(run(r, [down(1, 0, 0, 0, { width: 20, height: 18 }), up(1, 0, 0, 80)])), [{ kind: 'tap', fingers: 1 }]);
+  assert.deepEqual(taps(actions), [{ kind: 'tap', fingers: 2 }]);
 });
 
 test('setOptions changes sensitivity and natural scroll for the next movement', () => {

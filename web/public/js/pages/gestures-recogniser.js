@@ -5,7 +5,6 @@
 import { createAccumulator } from './gestures-accumulator.js';
 import {
   DEFAULT_SENSITIVITY,
-  PALM_CONTACT_PX,
   SCROLL_NOTCH_PX,
   TAP_TIMEOUT_MS,
   TOUCH_SLOP_PX,
@@ -18,7 +17,6 @@ const DEFAULTS = Object.freeze({
   notchPx: SCROLL_NOTCH_PX,
   touchSlopPx: TOUCH_SLOP_PX,
   tapTimeoutMs: TAP_TIMEOUT_MS,
-  palmContactPx: PALM_CONTACT_PX,
 });
 
 function centroidOf(pointers) {
@@ -32,17 +30,10 @@ function centroidOf(pointers) {
   return { x: x / n, y: y / n };
 }
 
-function isPalm(event, limit) {
-  const width = Number.isFinite(event.width) ? event.width : 0;
-  const height = Number.isFinite(event.height) ? event.height : 0;
-  return Math.max(width, height) >= limit;
-}
-
 export function createGestureRecogniser(options = {}) {
   const config = { ...DEFAULTS, ...options, sensitivity: clampSensitivity(options.sensitivity ?? DEFAULTS.sensitivity) };
   const accumulator = createAccumulator();
   const pointers = new Map();
-  const ignored = new Set();
   let gesture = null;
 
   // Called whenever a finger lands or lifts: the next movement is measured from here, so the
@@ -72,11 +63,7 @@ export function createGestureRecogniser(options = {}) {
   }
 
   function onDown(event) {
-    if (pointers.has(event.id) || ignored.has(event.id)) return;
-    if (isPalm(event, config.palmContactPx)) {
-      ignored.add(event.id);
-      return;
-    }
+    if (pointers.has(event.id)) return;
     if (!gesture) startGesture(event.t);
     pointers.set(event.id, { x: event.x, y: event.y });
     rebase();
@@ -109,7 +96,6 @@ export function createGestureRecogniser(options = {}) {
   }
 
   function onRelease(event, actions) {
-    ignored.delete(event.id);
     if (!pointers.has(event.id)) return;
     pointers.delete(event.id);
     if (pointers.size === 0) {
@@ -120,7 +106,6 @@ export function createGestureRecogniser(options = {}) {
   }
 
   function onCancel(event) {
-    ignored.delete(event.id);
     if (!pointers.has(event.id)) return;
     pointers.delete(event.id);
     if (!gesture) return;
@@ -149,7 +134,6 @@ export function createGestureRecogniser(options = {}) {
     },
     reset() {
       pointers.clear();
-      ignored.clear();
       gesture = null;
       accumulator.reset();
     },

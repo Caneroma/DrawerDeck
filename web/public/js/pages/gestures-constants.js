@@ -6,8 +6,6 @@ export const TAP_TIMEOUT_MS = 350;
 export const TOUCH_SLOP_PX = 8;
 // One wheel notch per 40 px of two-finger travel.
 export const SCROLL_NOTCH_PX = 40;
-// A contact wider or taller than this is a palm and is ignored (browsers that report contact size).
-export const PALM_CONTACT_PX = 32;
 // Pointer moves and scrolls are merged and sent at most once per animation frame (about 60 a second).
 export const SEND_FRAME_FALLBACK_MS = 16;
 

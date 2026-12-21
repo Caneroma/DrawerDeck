@@ -77,6 +77,7 @@ async function waitFor(expression, timeoutMs = 20000) {
 }
 
 const sentFrames = () => evaluate('(window.__sent || []).length');
+const inputFrames = () => evaluate('(window.__input || []).length');
 
 async function viewport(size) {
   const [width, height] = size.split('x').map(Number);
@@ -109,6 +110,21 @@ async function click(selector) {
   }
 }
 
+async function rectOf(selector) {
+  return evaluate(`(() => {
+    const node = document.querySelector(${JSON.stringify(selector)});
+    if (!node) return null;
+    node.scrollIntoView({ block: 'center', inline: 'center' });
+    const r = node.getBoundingClientRect();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+  })()`);
+}
+
+// A touch-typed pointer stream, the shape a phone's finger produces (pointerType touch).
+async function touch(type, points) {
+  await send('Input.dispatchTouchEvent', { type, touchPoints: points });
+}
+
 async function shot(route, size) {
   const data = await send('Page.captureScreenshot', { format: 'png' });
   await writeFile(`${SHOT_DIR}/web-${route}-${size}.png`, Buffer.from(data.data, 'base64'));
@@ -130,11 +146,20 @@ const expect = (condition, message) => {
 };
 
 // Records what the page sends over its WebSocket, so input checks can see frames leave.
+// An InputEvent is the Envelope oneof field 19 (wire 2), so its tag byte 0x9a (154) only appears
+// in an input frame; counting it lets input checks ignore the periodic ping/watch traffic.
 const RECORD_SENDS = `(() => {
   window.__sent = [];
+  window.__input = [];
   const send = WebSocket.prototype.send;
   WebSocket.prototype.send = function (data) {
-    window.__sent.push(data && data.byteLength !== undefined ? data.byteLength : 0);
+    let bytes = null;
+    if (data && typeof data.byteLength === 'number') bytes = new Uint8Array(data);
+    else if (typeof data === 'string') bytes = new TextEncoder().encode(data);
+    if (bytes) {
+      window.__sent.push(bytes.length);
+      if (bytes.includes(154)) window.__input.push(Array.from(bytes));
+    }
     return send.call(this, data);
   };
 })();`;
@@ -211,7 +236,7 @@ if (PHASE === 'pair') {
   await check('touchpad sends pointer events', async () => {
     await go('/#/touchpad');
     expect(await waitFor('!!document.querySelector(".touchpad-pad")', 15000), 'no touchpad');
-    const before = await sentFrames();
+    const before = await inputFrames();
     const point = await centreOf('.touchpad-pad');
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount: 1 });
     for (let step = 1; step <= 5; step++) {
@@ -219,8 +244,62 @@ if (PHASE === 'pair') {
       await sleep(30);
     }
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x + 60, y: point.y + 20, button: 'left', clickCount: 1 });
-    expect(await waitFor(`(window.__sent || []).length > ${before}`, 5000), 'no pointer frame sent');
+    expect(await waitFor(`(window.__input || []).length > ${before}`, 5000), 'no pointer frame sent');
     return 'pointer frames sent';
+  });
+
+  await check('touchpad drag that leaves the pad still sends (capture holds)', async () => {
+    await go('/#/touchpad');
+    expect(await waitFor('!!document.querySelector(".touchpad-pad")', 15000), 'no touchpad');
+    const before = await inputFrames();
+    const point = await centreOf('.touchpad-pad');
+    const rect = await rectOf('.touchpad-pad');
+    // Press inside the pad, drag well outside its bounds, then release outside: with pointer
+    // capture the moves must still reach the pad and leave as pointer frames.
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', buttons: 1, clickCount: 1 });
+    const outside = { x: rect.right + 80, y: rect.bottom + 80 };
+    for (let step = 1; step <= 6; step++) {
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: outside.x + step * 8, y: outside.y + step * 8, button: 'left', buttons: 1 });
+      await sleep(30);
+    }
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: outside.x + 48, y: outside.y + 48, button: 'left', buttons: 0, clickCount: 1 });
+    expect(await waitFor(`(window.__input || []).length > ${before}`, 5000), 'no pointer frame sent while outside the pad');
+    return 'frames sent while dragging outside the pad';
+  });
+
+  await check('touchpad touch stream sends pointer frames', async () => {
+    await go('/#/touchpad');
+    expect(await waitFor('!!document.querySelector(".touchpad-pad")', 15000), 'no touchpad');
+    const before = await inputFrames();
+    const point = await centreOf('.touchpad-pad');
+    await touch('touchStart', [{ x: point.x, y: point.y, id: 1, radiusX: 6, radiusY: 6, force: 1 }]);
+    for (let step = 1; step <= 5; step++) {
+      await touch('touchMove', [{ x: point.x + step * 10, y: point.y + step * 5, id: 1, radiusX: 6, radiusY: 6, force: 1 }]);
+      await sleep(30);
+    }
+    await touch('touchEnd', []);
+    expect(await waitFor(`(window.__input || []).length > ${before}`, 5000), 'no pointer frame sent from the touch stream');
+    return 'touch frames sent';
+  });
+
+  await check('touchpad touch with a finger-sized contact sends pointer frames', async () => {
+    await go('/#/touchpad');
+    expect(await waitFor('!!document.querySelector(".touchpad-pad")', 15000), 'no touchpad');
+    // Record the contact geometry Chrome reports for the finger so the check can show it.
+    await evaluate(`(() => { window.__down = []; document.addEventListener('pointerdown', (e) => window.__down.push({ type: e.pointerType, width: e.width, height: e.height }), { once: false, capture: true }); })()`);
+    const before = await inputFrames();
+    const point = await centreOf('.touchpad-pad');
+    // A finger reports a contact radius around 20 px (width/height ~40), the size Chrome gives a
+    // real finger on a phone, not the 6 px the synthetic stream above used.
+    await touch('touchStart', [{ x: point.x, y: point.y, id: 1, radiusX: 20, radiusY: 20, force: 1 }]);
+    for (let step = 1; step <= 5; step++) {
+      await touch('touchMove', [{ x: point.x + step * 10, y: point.y + step * 5, id: 1, radiusX: 20, radiusY: 20, force: 1 }]);
+      await sleep(30);
+    }
+    await touch('touchEnd', []);
+    const reported = await evaluate('(window.__down || [])');
+    expect(await waitFor(`(window.__input || []).length > ${before}`, 5000), `no pointer frame sent from a finger-sized contact (down reported ${JSON.stringify(reported)})`);
+    return `finger reported ${JSON.stringify(reported)} and frames were sent`;
   });
 
   await check('bottom bar shows the selected page and a label that is not cut', async () => {
