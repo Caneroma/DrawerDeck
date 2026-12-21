@@ -625,3 +625,12 @@ verified in headless Chromium only (see [smoke-test.md](smoke-test.md)).
   `/dev/uinput` input is covered by pure mapping/ASCII-encoder unit tests only; live
   virtual-device injection is not verified by the automated suite. See
   [smoke-test.md](smoke-test.md).
+
+## Release and supply chain
+
+Releases are built by the GitHub workflows in `.github/workflows/`. Every action they use is pinned to
+a full commit SHA, with the tag in a comment, so a moved tag cannot change the code that runs. Dependabot
+proposes newer pins weekly. A CI job runs `cargo audit` against `Cargo.lock` and fails on known
+vulnerabilities. The update signing key signs `SHA256SUMS`. Its private half lives only in the
+protected `release` environment secret and in the owner's password manager. The publish step waits for
+a required reviewer, and a tag must point at a commit on `main`. See [releasing.md](releasing.md).

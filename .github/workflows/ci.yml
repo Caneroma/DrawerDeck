@@ -1,5 +1,6 @@
 # Continuous integration: runs on every push and pull request, and on demand.
-# Actions use major version tags; Dependabot proposes full-SHA pins (see docs/releasing.md).
+# Every action is pinned to a full commit SHA with the tag in a comment. Dependabot
+# (.github/dependabot.yml) proposes newer pins; see docs/releasing.md.
 name: CI
 
 on:
@@ -23,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Check every version field against VERSION
@@ -34,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Install system libraries
@@ -45,7 +46,7 @@ jobs:
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt --component clippy
           rustup default "$RUST_VERSION"
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
@@ -65,7 +66,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Install mingw and Rust target
@@ -74,7 +75,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
           rustup toolchain install "$RUST_VERSION" --profile minimal --target x86_64-pc-windows-gnu
           rustup default "$RUST_VERSION"
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
@@ -87,15 +88,31 @@ jobs:
       - name: Check deck-desktop
         run: cargo check -p deck-desktop --target x86_64-pc-windows-gnu
 
+  audit:
+    # Advisory: not meant to be a required check on main. It is red when the lockfile
+    # has a known vulnerability (RustSec), so read the log before merging. Frozen
+    # dependencies only change through a reviewed update, so a red run means act on it.
+    name: Dependency audit (cargo audit, advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install cargo-audit (pinned version)
+        run: cargo install --locked cargo-audit --version 0.23.0
+      - name: Audit Cargo.lock for known vulnerabilities
+        run: cargo audit --file Cargo.lock
+
   web:
     name: Web client tests (Node 22)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
       - name: Node built-in tests
@@ -108,7 +125,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Install system libraries
@@ -119,7 +136,7 @@ jobs:
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal
           rustup default "$RUST_VERSION"
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
@@ -131,7 +148,7 @@ jobs:
         run: ./scripts/verify-web.sh
       - name: Upload screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: web-screenshots
           path: .superpowers/sdd/**/shots/*.png

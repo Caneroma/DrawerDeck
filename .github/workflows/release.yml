@@ -5,7 +5,12 @@
 # creates a draft GitHub release, then publishes it.
 #
 # Manual run (workflow_dispatch): the same build, signing and verification with a throwaway key.
-# It uploads the staged files as workflow artifacts and publishes nothing.
+# It uploads the staged files as workflow artifacts and publishes nothing, and it never touches
+# the release environment or the UPDATE_SIGNING_KEY secret.
+#
+# The sign and publish jobs run in the protected "release" environment (required reviewer, see
+# docs/releasing.md). Every action is pinned to a full commit SHA. The workflow token is read-only
+# except in the publish job.
 name: Release
 
 on:
@@ -26,7 +31,7 @@ env:
 
 jobs:
   check-tag:
-    name: Tag matches VERSION and the embedded key is real
+    name: Tag matches VERSION, is on main, and the embedded key is real
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -34,9 +39,10 @@ jobs:
       prerelease: ${{ steps.check.outputs.prerelease }}
       dry_run: ${{ steps.check.outputs.dry_run }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
       - id: check
         env:
           EVENT: ${{ github.event_name }}
@@ -53,6 +59,10 @@ jobs:
             dry_run=false
             if [[ "$TAG" != "v$version" ]]; then
               echo "ERROR: tag $TAG does not match VERSION ($version). Run scripts/set-version.sh first." >&2
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+              echo "ERROR: tag $TAG does not point at a commit on main. Release tags must be cut from main." >&2
               exit 1
             fi
           else
@@ -83,7 +93,7 @@ jobs:
     env:
       VERSION: ${{ needs.check-tag.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Build AppImage, .deb and tarball
@@ -97,7 +107,7 @@ jobs:
             "dist/linux/deck-host-${VERSION}-linux-x86_64.tar.gz" \
             release-assets/
           ls -l release-assets
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release-linux
           path: release-assets/*
@@ -110,7 +120,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Install mingw and the pinned Rust toolchain with the Windows target
@@ -119,7 +129,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
           rustup toolchain install "$RUST_VERSION" --profile minimal --target x86_64-pc-windows-gnu
           rustup default "$RUST_VERSION"
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
@@ -137,7 +147,7 @@ jobs:
           mkdir -p release-assets
           cp dist/windows/DeckHost.exe dist/windows/DeckHost-Setup.exe release-assets/
           ls -l release-assets
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release-windows
           path: release-assets/*
@@ -147,16 +157,19 @@ jobs:
   sign:
     name: Write SHA256SUMS, sign it, verify it
     needs: [check-tag, linux, windows]
+    # Tag runs use the protected release environment (approval, secret). A manual dry run uses
+    # the unprotected dry-run environment, which holds no secrets, so it never waits for approval.
+    environment: ${{ needs.check-tag.outputs.dry_run == 'true' && 'dry-run' || 'release' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       VERSION: ${{ needs.check-tag.outputs.version }}
       DRY_RUN: ${{ needs.check-tag.outputs.dry_run }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: release-*
           path: release-assets
@@ -226,7 +239,7 @@ jobs:
             cat release-assets/SHA256SUMS
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ needs.check-tag.outputs.dry_run == 'true' && 'dry-run-signed' || 'release-signed' }}
           path: release-assets/*
@@ -237,6 +250,7 @@ jobs:
     name: Create the draft release, then publish it
     needs: [check-tag, sign]
     if: needs.check-tag.outputs.dry_run == 'false'
+    environment: release
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -247,10 +261,10 @@ jobs:
       VERSION: ${{ needs.check-tag.outputs.version }}
       PRERELEASE: ${{ needs.check-tag.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: release-signed
           path: release-assets
