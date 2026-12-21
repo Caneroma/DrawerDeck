@@ -204,7 +204,7 @@ Names: the PC app and the browser client are both **Open Deck**. Executable and 
       recovery behavior and do not expect disconnect/hide-while-disconnected release.
 - [ ] Touchpad/Keyboard show a clear disabled message when not connected; inputs do nothing
       while disconnected.
-- [ ] **Phone browser touchpad:** in Chrome on Android (and any phone browser), open the browser client's
+- [ ] **Phone browser touchpad:** in any phone browser, open the browser client's
       Touchpad page. One finger drags the pointer, a tap clicks, two fingers scroll, and dragging past the edge
       of the pad keeps moving the pointer until release. Confirm no palm filter drops the finger touch. Record
       the browser and phone versions.
@@ -760,7 +760,7 @@ Unit tests and the headless Chromium check cover the logic; record what actually
 
 **Touchpad in Chrome with a finger**
 
-- [ ] On a real Android phone in Chrome, open the Touchpad page and drag with one finger. Expect the
+- [ ] On a real phone, in any browser, open the Touchpad page and drag with one finger. Expect the
       PC pointer to move smoothly, with no dropped touch from palm rejection. Tap clicks, two-finger
       drag scrolls, and dragging past the pad edge keeps moving until release.
 - [ ] On iPhone Safari, check the same touchpad moves. Record any gesture the browser claims.
