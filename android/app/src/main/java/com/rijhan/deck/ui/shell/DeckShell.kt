@@ -202,7 +202,7 @@ private fun SegmentSwitcher(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .defaultMinSize(minHeight = 44.dp)
+                    .defaultMinSize(minHeight = 48.dp)
                     .clip(DeckShapes.key)
                     .background(if (selected) DeckSurfaceRaised else Color.Transparent)
                     .selectable(

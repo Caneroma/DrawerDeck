@@ -184,7 +184,7 @@ fun DeckHomeScreen(
     }
 
     val shellTitle = if (onHome) hostName else groupHeaderTitle(activeGroup, activePage)
-    val shellSegments = if (!onHome && isTwoPageGroup(activeGroup.id)) activeGroup.pages else emptyList()
+    val shellSegments = if (!onHome && isTwoPageGroup(activeGroup)) activeGroup.pages else emptyList()
 
     Box(
         modifier = modifier

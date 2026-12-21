@@ -42,13 +42,12 @@ fun homeGroupTitle(id: HomeGroupId): String = when (id) {
     HomeGroupId.INPUT -> "Input"
 }
 
-/** Monitor and Input can hold two pages and show a segment switcher. */
-fun isTwoPageGroup(id: HomeGroupId): Boolean =
-    id == HomeGroupId.MONITOR || id == HomeGroupId.INPUT
+/** Groups with two or more enabled pages show a segment switcher. */
+fun isTwoPageGroup(group: HomeGroup): Boolean = group.pages.size >= 2
 
 /** Header title of an opened group: the group title for two-page groups, else the page title. */
 fun groupHeaderTitle(group: HomeGroup, page: PageConfig): String =
-    if (isTwoPageGroup(group.id)) group.title else page.title
+    if (isTwoPageGroup(group)) group.title else page.title
 
 /**
  * Builds the home groups from the resolved, enabled pages in layout order. Group order follows

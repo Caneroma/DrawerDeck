@@ -12,12 +12,11 @@ const val SYSTEM_SECTION_MIN_DP = 300
 /**
  * Column count for a card grid page at [layout]. Portrait fits as many cards of [minCardDp] as the
  * content width allows, between one and three. Landscape never drops below two columns, so the CPU
- * and GPU cards sit side by side. The content width is the window less the rail in landscape and
- * the gutters on both sides.
+ * and GPU cards sit side by side. The content width is the window less the gutters on both sides;
+ * opened pages fill the width with no rail.
  */
 fun cardGridColumns(layout: DeckLayout, minCardDp: Int): Int {
-    val rail = if (layout.isLandscape) RAIL_WIDTH_DP else 0
-    val contentWidthDp = layout.widthDp - rail - 2 * GRID_GUTTER_DP
+    val contentWidthDp = layout.widthDp - 2 * GRID_GUTTER_DP
     val fitted = columnsFor(contentWidthDp, minCardDp)
     return if (layout.isLandscape) maxOf(2, fitted) else fitted
 }

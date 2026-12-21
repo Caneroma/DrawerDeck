@@ -72,7 +72,7 @@ fun MacroKey(
 ) {
     val accent = MacrosFormat.parseHexColor(macro.color) ?: DeckAccentLabel
     val enabled = ready && !running
-    val shape = DeckShapes.tile
+    val shape = DeckShapes.key
     val interaction = remember(macro.id) { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val background by animateColorAsState(

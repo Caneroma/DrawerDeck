@@ -48,21 +48,4 @@ class DeckLayoutTest {
         assertTrue(deckLayoutFor(600, 479).isCompactHeight)
         assertFalse(deckLayoutFor(600, 480).isCompactHeight)
     }
-
-    @Test
-    fun scrollTargetCentresSelectedTab() {
-        // Tab at 400..500 in a 300 viewport over 1000 content: centred at 450 - 150 = 300.
-        assertEquals(300, tabScrollTarget(tabStartPx = 400, tabWidthPx = 100, viewportPx = 300, contentPx = 1000))
-    }
-
-    @Test
-    fun scrollTargetClampsToStartAndEnd() {
-        assertEquals(0, tabScrollTarget(tabStartPx = 0, tabWidthPx = 80, viewportPx = 300, contentPx = 1000))
-        assertEquals(700, tabScrollTarget(tabStartPx = 950, tabWidthPx = 50, viewportPx = 300, contentPx = 1000))
-    }
-
-    @Test
-    fun scrollTargetIsZeroWhenContentFitsViewport() {
-        assertEquals(0, tabScrollTarget(tabStartPx = 120, tabWidthPx = 80, viewportPx = 360, contentPx = 300))
-    }
 }

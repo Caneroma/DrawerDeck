@@ -137,16 +137,56 @@ class HomeModelTest {
 
     @Test
     fun twoPageGroupClassificationAndTitles() {
-        assertTrue(isTwoPageGroup(HomeGroupId.MONITOR))
-        assertTrue(isTwoPageGroup(HomeGroupId.INPUT))
-        assertFalse(isTwoPageGroup(HomeGroupId.BUTTONS))
-        assertFalse(isTwoPageGroup(HomeGroupId.MEDIA))
-
         val groups = homeGroups(defaults)
         val monitor = groups.first { it.id == HomeGroupId.MONITOR }
         val macros = groups.first { it.id == HomeGroupId.BUTTONS }
+        val media = groups.first { it.id == HomeGroupId.MEDIA }
+        val input = groups.first { it.id == HomeGroupId.INPUT }
+        assertTrue(isTwoPageGroup(monitor))
+        assertTrue(isTwoPageGroup(input))
+        assertFalse(isTwoPageGroup(macros))
+        assertFalse(isTwoPageGroup(media))
         assertEquals("Monitor", groupHeaderTitle(monitor, monitor.pages.first()))
         assertEquals("Macros", groupHeaderTitle(macros, macros.pages.first()))
+    }
+
+    @Test
+    fun aMonitorGroupWithOneEnabledPageUsesThePageTitleAndNoSegments() {
+        val usageOnly = PageLayout.resolve(
+            layout(
+                "usage" to true,
+                "system" to false,
+                "macros" to false,
+                "media" to false,
+                "touchpad" to false,
+                "keyboard" to false,
+            ),
+            null,
+            defaults,
+        )
+        val usageGroup = homeGroups(usageOnly).single()
+        assertEquals(HomeGroupId.MONITOR, usageGroup.id)
+        assertEquals(listOf("usage"), usageGroup.pages.map { it.id })
+        assertFalse(isTwoPageGroup(usageGroup))
+        assertEquals("Usage", groupHeaderTitle(usageGroup, usageGroup.pages.first()))
+
+        val systemOnly = PageLayout.resolve(
+            layout(
+                "usage" to false,
+                "system" to true,
+                "macros" to false,
+                "media" to false,
+                "touchpad" to false,
+                "keyboard" to false,
+            ),
+            null,
+            defaults,
+        )
+        val systemGroup = homeGroups(systemOnly).single()
+        assertEquals(HomeGroupId.MONITOR, systemGroup.id)
+        assertEquals(listOf("system"), systemGroup.pages.map { it.id })
+        assertFalse(isTwoPageGroup(systemGroup))
+        assertEquals("System", groupHeaderTitle(systemGroup, systemGroup.pages.first()))
     }
 
     // ---- Destination transitions ----

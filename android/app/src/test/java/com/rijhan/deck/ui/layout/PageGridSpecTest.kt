@@ -9,7 +9,7 @@ import org.junit.Test
 
 /**
  * Column counts for the Usage and System grids at the phone sizes we check. Each size is tested in
- * portrait and swapped to landscape. Sizes are window dp, so the rail in landscape is counted.
+ * portrait and swapped to landscape. Sizes are window dp and opened pages fill the width.
  */
 class PageGridSpecTest {
     private val portrait = listOf(
@@ -24,7 +24,7 @@ class PageGridSpecTest {
         Triple(568, 320, 2),
         Triple(640, 360, 2),
         Triple(891, 411, 2),
-        Triple(960, 600, 2),
+        Triple(960, 600, 3),
         Triple(1280, 840, 3),
     )
 
@@ -78,7 +78,9 @@ class PageGridSpecTest {
     }
 
     @Test
-    fun theRailWidthIsTheWidthTheRailDraws() {
-        assertEquals(88, RAIL_WIDTH_DP)
+    fun aWideLandscapeWindowUsesTheFullWidthWithNoRail() {
+        // 960 dp less the two gutters is 920 dp: three 300 dp cards fit without the old 88 dp rail.
+        assertEquals(3, usage(960, 600))
+        assertEquals(3, system(960, 600))
     }
 }
