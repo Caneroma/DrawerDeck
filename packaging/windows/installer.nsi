@@ -1,6 +1,6 @@
 ; Per-user installer for Open Deck (no administrator rights).
 ; Built by scripts/build-desktop.sh inside a Debian 12 container with the nsis package:
-;   makensis -DVERSION=0.1.0 -DSTAGE_EXE=/out/DeckHost.exe -DOUT_FILE=/out/DeckHost-Setup.exe \
+;   makensis -DVERSION=0.1.1 -DSTAGE_EXE=/out/DeckHost.exe -DOUT_FILE=/out/DeckHost-Setup.exe \
 ;            -DICON_FILE=/pkg/brand/open-deck.ico installer.nsi
 ; Silent install with defaults: DeckHost-Setup.exe /S
 ; The user's data directory (%LOCALAPPDATA%\deck) is never removed by the uninstaller.
@@ -8,7 +8,7 @@
 Unicode true
 
 !ifndef VERSION
-  !define VERSION "0.1.0"
+  !define VERSION "0.1.1"
 !endif
 !ifndef STAGE_EXE
   !error "STAGE_EXE must name the built DeckHost.exe"

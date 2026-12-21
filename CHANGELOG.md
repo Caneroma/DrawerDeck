@@ -9,7 +9,9 @@ a tag into the GitHub release notes, so each release heading must read `## [X.Y.
 
 No changes yet.
 
-## [0.1.0] - 2026-12-21
+## [0.1.1] - 2026-12-21
+
+0.1.1 is the first public release. v0.1.0 was prepared but never published.
 
 First release. Open Deck is a PC app for Windows and Linux. It serves a browser client
 that phones and tablets open over the local network, so nothing has to be installed on

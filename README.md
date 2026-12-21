@@ -8,7 +8,7 @@
   [![CI status: build and checks on main](https://github.com/Caneroma/deck/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Caneroma/deck/actions/workflows/ci.yml)
   [![Latest release on GitHub](https://img.shields.io/github/v/release/Caneroma/deck?include_prereleases&label=release)](https://github.com/Caneroma/deck/releases)
   [![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](#licence)
-  [![Status: first release 0.1.0](https://img.shields.io/badge/status-first%20release%200.1.0-4d7c0f)](#status)
+  [![Status: first release 0.1.1](https://img.shields.io/badge/status-first%20release%200.1.1-4d7c0f)](#status)
 </p>
 
 <p align="center">
@@ -19,7 +19,7 @@
 
 <p align="center"><b>Your PC, on your phone. Local, free, no account.</b></p>
 
-Version **0.1.0**, first release.
+Version **0.1.1**, first public release.
 
 Open Deck is a free, local-first alternative to Stream Deck and touchpad apps. It turns a phone or
 tablet into a control panel for your PC: buttons, media keys, a touchpad, a keyboard and live readings.
@@ -79,7 +79,7 @@ The browser screenshots use simulated readings and example names. They are not a
 
 ## Status
 
-**Project state.** Version 0.1.0 is the first release. The repository is public, and the apps are published on the
+**Project state.** Version 0.1.1 is the first public release. The repository is public, and the apps are published on the
 Releases page from the tagged build once its checks pass. There is no store listing.
 
 **Working and tested here**
@@ -120,7 +120,7 @@ Full steps are in [docs/setup.md](docs/setup.md#use-open-deck-in-a-browser).
   `chmod +x DeckHost-x86_64.AppImage && ./DeckHost-x86_64.AppImage`.
 - **Windows.** Run `DeckHost-Setup.exe`. It installs for your user only and needs no administrator rights.
   A portable `DeckHost.exe` is also built.
-- **Debian and Ubuntu family.** `sudo apt install ./deck-host_0.1.0_amd64.deb`. It also installs the input access
+- **Debian and Ubuntu family.** `sudo apt install ./deck-host_0.1.1_amd64.deb`. It also installs the input access
   rule for the touchpad and keyboard.
 - **Any Linux distribution.** Unpack the tarball and run `./install.sh`. It installs without root into `~/.local`.
 

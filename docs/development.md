@@ -172,7 +172,7 @@ The Windows build is separate: `build-desktop.sh` cross-compiles `deck-desktop.e
 `x86_64-pc-windows-gnu`, checks that the PE subsystem is `Windows GUI` and that a `.rsrc` section
 exists, renames the file to `dist/windows/DeckHost.exe`, and builds `DeckHost-Setup.exe` with NSIS in
 a Debian 12 container from `packaging/windows/installer.nsi`. The resource file embeds
-`packaging/brand/open-deck.ico` and sets `FileDescription` and `ProductName` to `Open Deck`. The version resource is `0.1.0.0`, written by hand in `deck-host.rc` and the manifest. The
+`packaging/brand/open-deck.ico` and sets `FileDescription` and `ProductName` to `Open Deck`. The version resource is `0.1.1.0`, written by hand in `deck-host.rc` and the manifest. The
 release profile in the root `Cargo.toml` sets `strip = true`, `lto = "thin"`, `codegen-units = 4` and
 `panic = "unwind"`.
 

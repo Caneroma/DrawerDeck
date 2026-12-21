@@ -1,6 +1,6 @@
 # Release pipeline. See docs/releasing.md for the maintainer steps.
 #
-# Tag push (v<VERSION>, for example v0.1.0): builds every asset, writes SHA256SUMS, signs it with
+# Tag push (v<VERSION>, for example v0.1.1): builds every asset, writes SHA256SUMS, signs it with
 # the UPDATE_SIGNING_KEY secret, checks the signature against the public key embedded in the app,
 # creates a draft GitHub release, then publishes it.
 #

@@ -7,7 +7,7 @@ when a version tag is pushed, and pushing a tag is the owner's decision.
 
 ## Where the version lives
 
-`VERSION` holds the one version string (`0.1.0` for the first release). `scripts/set-version.sh`
+`VERSION` holds the one version string (`0.1.1` for the first public release). `scripts/set-version.sh`
 writes it to:
 
 - `crates/protocol/Cargo.toml`, `crates/host/Cargo.toml` and `crates/desktop/Cargo.toml` (package version)

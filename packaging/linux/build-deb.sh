@@ -4,7 +4,7 @@
 # which provides dpkg-deb.
 #
 # Environment:
-#   DECK_VERSION   package version, for example 0.1.0
+#   DECK_VERSION   package version, for example 0.1.1
 #   DECK_PAYLOAD   directory holding usr/ (binary, desktop entry, icons, udev files)
 #   DECK_DEB_OUT   output .deb path
 #   HOST_UID/GID   owner handed back for the output file
