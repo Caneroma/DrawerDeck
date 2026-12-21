@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use futures_util::future::join_all;
-use zbus::zvariant::{ObjectPath, OwnedValue, Value};
+use zbus::{ObjectPath, OwnedVariant, Variant};
 
 use super::artwork::load_artwork_url;
 use super::mpris::{
@@ -122,7 +122,7 @@ impl PlayerBus for ZbusPlayerBus {
             .map_err(bus_error)?;
         let raw = reply
             .body()
-            .deserialize::<HashMap<String, OwnedValue>>()
+            .deserialize::<HashMap<String, OwnedVariant>>()
             .map_err(bus_error)?;
         Ok(raw
             .into_iter()
@@ -149,7 +149,7 @@ impl PlayerBus for ZbusPlayerBus {
             .map_err(bus_error)?;
         let (value,) = reply
             .body()
-            .deserialize::<(OwnedValue,)>()
+            .deserialize::<(OwnedVariant,)>()
             .map_err(bus_error)?;
         to_prop(&value).ok_or_else(|| MediaError::Unavailable("unsupported property type".into()))
     }
@@ -162,8 +162,8 @@ impl PlayerBus for ZbusPlayerBus {
         value: PropValue,
     ) -> Result<(), MediaError> {
         let wire = match value {
-            PropValue::Bool(flag) => Value::from(flag),
-            PropValue::String(text) => Value::from(text),
+            PropValue::Bool(flag) => Variant::from(flag),
+            PropValue::String(text) => Variant::from(text),
             _ => return Err(MediaError::InvalidArgument),
         };
         self.connection
@@ -225,31 +225,31 @@ impl PlayerBus for ZbusPlayerBus {
 }
 
 /// Convert a D-Bus value to the backend's own type. Unsupported shapes return `None`.
-fn to_prop(value: &Value<'_>) -> Option<PropValue> {
+fn to_prop(value: &Variant<'_>) -> Option<PropValue> {
     Some(match value {
-        Value::Str(text) => PropValue::String(text.as_str().to_string()),
-        Value::ObjectPath(path) => PropValue::ObjectPath(path.as_str().to_string()),
-        Value::Bool(flag) => PropValue::Bool(*flag),
-        Value::I64(number) => PropValue::I64(*number),
-        Value::I32(number) => PropValue::I64(i64::from(*number)),
-        Value::U64(number) => PropValue::U64(*number),
-        Value::U32(number) => PropValue::U64(u64::from(*number)),
-        Value::F64(number) => PropValue::F64(*number),
-        Value::Value(inner) => return to_prop(inner),
-        Value::Array(items) => {
+        Variant::Str(text) => PropValue::String(text.as_str().to_string()),
+        Variant::ObjectPath(path) => PropValue::ObjectPath(path.as_str().to_string()),
+        Variant::Bool(flag) => PropValue::Bool(*flag),
+        Variant::I64(number) => PropValue::I64(*number),
+        Variant::I32(number) => PropValue::I64(i64::from(*number)),
+        Variant::U64(number) => PropValue::U64(*number),
+        Variant::U32(number) => PropValue::U64(u64::from(*number)),
+        Variant::F64(number) => PropValue::F64(*number),
+        Variant::Variant(inner) => return to_prop(inner),
+        Variant::Array(items) => {
             let mut strings = Vec::with_capacity(items.len());
             for item in items.iter() {
                 match item {
-                    Value::Str(text) => strings.push(text.as_str().to_string()),
+                    Variant::Str(text) => strings.push(text.as_str().to_string()),
                     _ => return None,
                 }
             }
             PropValue::Strings(strings)
         }
-        Value::Dict(dict) => {
+        Variant::Dict(dict) => {
             let mut map = PropMap::new();
             for (key, entry) in dict.iter() {
-                let (Value::Str(key), Some(entry)) = (key, to_prop(entry)) else {
+                let (Variant::Str(key), Some(entry)) = (key, to_prop(entry)) else {
                     continue;
                 };
                 map.insert(key.as_str().to_string(), entry);
@@ -1309,13 +1309,13 @@ mod tests {
     #[test]
     fn dbus_values_convert_to_backend_values() {
         assert_eq!(
-            to_prop(&Value::from("text")),
+            to_prop(&Variant::from("text")),
             Some(PropValue::String("text".into()))
         );
-        assert_eq!(to_prop(&Value::from(true)), Some(PropValue::Bool(true)));
-        assert_eq!(to_prop(&Value::from(7_i64)), Some(PropValue::I64(7)));
+        assert_eq!(to_prop(&Variant::from(true)), Some(PropValue::Bool(true)));
+        assert_eq!(to_prop(&Variant::from(7_i64)), Some(PropValue::I64(7)));
         assert_eq!(
-            to_prop(&Value::from(vec!["a", "b"])),
+            to_prop(&Variant::from(vec!["a", "b"])),
             Some(PropValue::Strings(vec!["a".into(), "b".into()]))
         );
     }

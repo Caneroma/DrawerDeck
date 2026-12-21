@@ -50,7 +50,7 @@ stop and ask the user (status BLOCKED).
 | Area | Pinned version |
 |---|---|
 | Rust | stable 1.100.1, edition 2024, Cargo workspace resolver 3 |
-| Rust crates | resolved in `Cargo.lock`. Notable: `tokio`, `tokio-rustls`, `tokio-tungstenite`, `prost` 0.14.6, `p256`, `rcgen`, `sysinfo` 0.33, `reqwest` 0.12, `rusqlite` (bundled SQLite), `clap` 4, `toml` 1.2 (1.2.3 resolved), `mdns-sd` 0.23 (discovery), `zbus` 5.19 (Linux media, `cfg(target_os = "linux")` only), `windows` 0.57 (Windows only, media sessions and Core Audio), `embed-resource` 3.0.12 (desktop build dependency), and the desktop GUI stack `eframe`/`egui` 0.38.1 with `glow`, `default_fonts`, `x11`, `wayland`, `clipboard`, plus `egui` 0.38.1 as a direct dependency with `monochrome_emoji_fonts` |
+| Rust crates | resolved in `Cargo.lock`. Notable: `tokio`, `tokio-rustls`, `tokio-tungstenite`, `prost` 0.14.6, `p256`, `rcgen`, `sysinfo` 0.33, `reqwest` 0.12, `rusqlite` (bundled SQLite), `clap` 4, `toml` 1.2 (1.2.3 resolved), `mdns-sd` 0.23 (discovery), `zbus` 6.7.0 (Linux media, `cfg(target_os = "linux")` only), `windows` 0.57 (Windows only, media sessions and Core Audio), `embed-resource` 3.0.12 (desktop build dependency), and the desktop GUI stack `eframe`/`egui` 0.38.1 with `glow`, `default_fonts`, `x11`, `wayland`, `clipboard`, plus `egui` 0.38.1 as a direct dependency with `monochrome_emoji_fonts` |
 
 Do not commit build outputs, `target/`, `.deck-dev/`, `dist/` or `.superpowers/`.
 
@@ -204,6 +204,14 @@ The owner approved these Dependabot bumps for this pass, one commit each (see `A
   every negative test still passes. p256 0.14 deprecates `SigningKey::random` and takes a rand_core 0.10 RNG,
   so the three test helpers draw 32 OS random bytes and keep the first valid scalar. Only test code changed.
   The lock drops `sha2` 0.10.9 and `digest` 0.10 (both were only used by p256 0.13).
+
+- `zbus` 5.19.0 to 6.7.0 (`crates/host`, Linux only, still `default-features = false` with `tokio`). zbus 6
+  renamed `zvariant::Value` to `zbus::Variant` (its `Value(..)` arm is now `Variant(..)`) and `OwnedValue` to
+  `OwnedVariant`. `media/linux.rs` uses the new names, and its match arms and conversions are otherwise
+  unchanged. `zvariant` leaves the lock. The media unit tests pass, and `packaging/verify/run-mpris-check.sh`
+  (Debian 12 container, private `dbus-run-session` bus, fake MPRIS player) reads and controls the fake player
+  with this build. That is still not a desktop session bus, so a real player on a real desktop is unverified.
+  zbus 6.8.0 exists, but the approved version is 6.7.0, so the lock pins `zbus` and `zbus_macros` to 6.7.0.
 
 ### Dependencies added in the polish pass
 
