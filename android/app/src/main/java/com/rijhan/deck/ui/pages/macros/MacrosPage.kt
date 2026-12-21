@@ -266,7 +266,7 @@ private fun LazyGridScope.keysFor(
 }
 
 @Composable
-private fun ConfirmRunDialog(
+internal fun ConfirmRunDialog(
     macro: Macro,
     ready: Boolean,
     onConfirm: () -> Unit,

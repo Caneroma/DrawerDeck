@@ -1,5 +1,6 @@
 package com.rijhan.deck.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,12 +55,9 @@ import com.rijhan.deck.proto.Stream
 import com.rijhan.deck.ui.components.DeckButtonTone
 import com.rijhan.deck.ui.components.DeckPullToRefresh
 import com.rijhan.deck.ui.components.DeckInfoBanner
-import com.rijhan.deck.ui.components.DeckPrimaryButton
 import com.rijhan.deck.ui.components.DeckQuietButton
 import com.rijhan.deck.ui.components.DeckSecondaryButton
-import com.rijhan.deck.ui.components.EmptyState
 import com.rijhan.deck.ui.components.NoticeVisuals
-import com.rijhan.deck.ui.components.StateCopy
 import com.rijhan.deck.ui.pages.input.KeyboardPage
 import com.rijhan.deck.ui.pages.input.TouchpadPage
 import com.rijhan.deck.ui.pages.macros.MacrosPage
@@ -68,9 +66,21 @@ import com.rijhan.deck.ui.pages.system.SystemPage
 import com.rijhan.deck.ui.pages.usage.UsageFormat
 import com.rijhan.deck.ui.pages.usage.UsagePage
 import com.rijhan.deck.ui.settings.SettingsSheet
+import com.rijhan.deck.ui.home.HomeDestination
+import com.rijhan.deck.ui.home.HomeHeader
+import com.rijhan.deck.ui.home.HomeScreen
+import com.rijhan.deck.ui.home.back
+import com.rijhan.deck.ui.home.decodeDestination
+import com.rijhan.deck.ui.home.encodeDestination
+import com.rijhan.deck.ui.home.groupHeaderTitle
+import com.rijhan.deck.ui.home.homeGroups
+import com.rijhan.deck.ui.home.homeStreams
+import com.rijhan.deck.ui.home.isTwoPageGroup
+import com.rijhan.deck.ui.home.openGroup
+import com.rijhan.deck.ui.home.resolveDestination
+import com.rijhan.deck.ui.home.switchSegment
 import com.rijhan.deck.ui.settings.openReleasePage
 import com.rijhan.deck.ui.shell.DeckShell
-import com.rijhan.deck.ui.shell.headerTitle
 import com.rijhan.deck.ui.theme.DeckBackground
 import com.rijhan.deck.ui.theme.DeckDanger
 import com.rijhan.deck.ui.theme.DeckMuted
@@ -121,11 +131,18 @@ fun DeckHomeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     // Lives with this screen, not with the Macros page, so a run notice does not restart when the page is reopened.
     val runNoticeClock = remember { NoticeClock() }
-    var selectedPageId by rememberSaveable { mutableStateOf<String?>(null) }
+    var destinationKey by rememberSaveable { mutableStateOf(encodeDestination(HomeDestination.Home)) }
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
     var showForgetDialog by rememberSaveable { mutableStateOf(false) }
 
-    val activePage = PageConfigOps.selectedOrDefault(pages, selectedPageId)
+    val groups = remember(pages) { homeGroups(pages) }
+    val destination = resolveDestination(decodeDestination(destinationKey), groups)
+    val groupDestination = destination as? HomeDestination.Group
+    val activeGroup = groupDestination?.let { open -> groups.firstOrNull { it.id == open.groupId } }
+    val activePage = groupDestination?.let { open ->
+        activeGroup?.pages?.firstOrNull { it.id == open.pageId }
+    }
+    val onHome = groupDestination == null || activeGroup == null || activePage == null
     val ready = state.connection is ConnectionState.Ready
     val hostName = state.pairedHost?.hostName?.takeIf { it.isNotBlank() } ?: "PC"
     val usageTargets = UsageFormat.refreshTargets(state.usage?.providersList.orEmpty())
@@ -148,9 +165,26 @@ fun DeckHomeScreen(
         }
     }
 
-    LaunchedEffect(activePage?.id) {
-        controller.watch(activePage?.let { streamsFor(it.type) } ?: emptySet())
+    LaunchedEffect(destination, activePage?.type) {
+        val streams = if (onHome) {
+            homeStreams()
+        } else {
+            activePage?.let { streamsFor(it.type) } ?: emptySet()
+        }
+        controller.watch(streams)
     }
+
+    LaunchedEffect(destination, destinationKey) {
+        val normalized = encodeDestination(destination)
+        if (normalized != destinationKey) destinationKey = normalized
+    }
+
+    BackHandler(enabled = !onHome) {
+        destinationKey = encodeDestination(back(destination))
+    }
+
+    val shellTitle = if (onHome) hostName else groupHeaderTitle(activeGroup, activePage)
+    val shellSegments = if (!onHome && isTwoPageGroup(activeGroup.id)) activeGroup.pages else emptyList()
 
     Box(
         modifier = modifier
@@ -159,38 +193,51 @@ fun DeckHomeScreen(
             .safeDrawingPadding(),
     ) {
         DeckShell(
-            title = headerTitle(activePage),
+            title = shellTitle,
             hostName = hostName,
             connection = state.connection,
-            tabs = pages,
-            selectedId = if (showSettingsSheet) null else activePage?.id,
-            settingsOpen = showSettingsSheet,
-            onSelect = { page -> selectedPageId = page.id },
             onOpenSettings = { showSettingsSheet = true },
-            updateAvailable = updateState.available != null,
-        ) {
-            when (val page = activePage) {
-                null -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(DeckSpacing.xxl),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        EmptyState(
-                            state = StateCopy.noPagesVisible,
-                            action = {
-                                DeckPrimaryButton(
-                                    text = StateCopy.openSettings,
-                                    onClick = { showSettingsSheet = true },
-                                )
-                            },
-                        )
-                    }
+            modifier = Modifier.fillMaxSize(),
+            header = if (onHome) {
+                {
+                    HomeHeader(
+                        hostName = hostName,
+                        connection = state.connection,
+                    )
                 }
-
-                else -> when (page.type) {
+            } else {
+                null
+            },
+            onBack = if (onHome) {
+                null
+            } else {
+                { destinationKey = encodeDestination(back(destination)) }
+            },
+            segments = shellSegments,
+            selectedPageId = activePage?.id,
+            onSelectSegment = { page ->
+                destinationKey = encodeDestination(switchSegment(destination, page.id))
+            },
+        ) {
+            if (onHome) {
+                HomeScreen(
+                    groups = groups,
+                    connection = state.connection,
+                    system = state.system,
+                    macros = state.macros,
+                    media = state.media,
+                    haptics = settings.haptics,
+                    onOpenGroup = { groupId, pageId ->
+                        destinationKey = encodeDestination(openGroup(groups, groupId, pageId))
+                    },
+                    onOpenSettings = { showSettingsSheet = true },
+                    onRunMacro = { macro, confirmed -> controller.runMacro(macro.id, confirmed) },
+                    onMediaControl = controller::mediaControl,
+                    loadMacroIcon = { macroId -> controller.macroIcon(macroId) },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else activePage?.let { page ->
+                when (page.type) {
                     PageType.USAGE -> DeckPullToRefresh(
                         page = RefreshPage.USAGE,
                         ready = ready,

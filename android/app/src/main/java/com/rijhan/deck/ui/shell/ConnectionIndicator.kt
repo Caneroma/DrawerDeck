@@ -1,12 +1,23 @@
 package com.rijhan.deck.ui.shell
 
+import androidx.compose.ui.graphics.Color
 import com.rijhan.deck.core.net.ConnectionState
+import com.rijhan.deck.ui.theme.DeckDanger
+import com.rijhan.deck.ui.theme.DeckSuccess
+import com.rijhan.deck.ui.theme.DeckWarning
 
 /** The three colours of the connection dot. The words always come with them. */
 internal enum class LinkLevel { CONNECTED, RECONNECTING, OFFLINE }
 
 /** Level for the dot, and the word shown next to it in About and the dot's description. */
 internal data class ConnectionIndicator(val level: LinkLevel, val label: String)
+
+/** Dot and banner colour for each level. Green, amber and red, always paired with words. */
+internal fun linkLevelColor(level: LinkLevel): Color = when (level) {
+    LinkLevel.CONNECTED -> DeckSuccess
+    LinkLevel.RECONNECTING -> DeckWarning
+    LinkLevel.OFFLINE -> DeckDanger
+}
 
 /**
  * Green when connected, amber while the phone is still reaching the PC (connecting, signing in,
