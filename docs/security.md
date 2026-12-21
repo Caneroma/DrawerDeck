@@ -277,7 +277,8 @@ messages.
 
 Treat the grant as strong. A stolen phone that still holds a valid pairing and the grant can power
 off or restart the PC, so revoke the grant or remove the phone as soon as the phone is lost.
-Revoking the grant closes that phone's live connection and the next request is refused. Removing the
+Turning the grant on or off closes that phone's live connection; the browser client reconnects and
+authenticates again, so the new scope applies without a reload. Revoking means the next request is refused. Removing the
 phone also deletes its record, as described under the lost-phone procedure below.
 
 Wake-on-LAN is not sent from the browser client, because a browser cannot send UDP broadcast packets.

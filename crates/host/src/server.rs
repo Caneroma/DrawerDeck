@@ -98,10 +98,11 @@ impl DeviceAdmin {
         Ok(count)
     }
 
-    /// Turn power controls on or off for one paired device. A grant applies on
-    /// the device's next connect; a revoke is announced on the revocation
-    /// channel so its live connection closes at once. Returns `Ok(false)` when
-    /// no device has that id.
+    /// Turn power controls on or off for one paired device. A grant or a
+    /// revoke that changes the scope is announced on the revocation channel, so
+    /// the live connection closes at once. The browser client reconnects and
+    /// authenticates again with the new scope. Returns `Ok(false)` when no
+    /// device has that id.
     pub fn set_power_control(&self, device_id: &str, enabled: bool) -> Result<bool, HostError> {
         let mut devices = lock_devices(&self.devices);
         let had_power = devices
@@ -109,7 +110,9 @@ impl DeviceAdmin {
             .is_some_and(|record| record.scope_numbers.contains(&(Scope::SystemPower as i32)));
         let found = devices.set_scope(device_id, Scope::SystemPower, enabled)?;
         drop(devices);
-        if found && !enabled && had_power {
+        let granted = enabled && !had_power;
+        let revoked = !enabled && had_power;
+        if found && (granted || revoked) {
             // With no connection open there is no receiver, which is fine.
             let _ = self.revoked.send(device_id.to_string());
         }
@@ -761,6 +764,54 @@ mod tests {
         let mut left: Vec<String> = reloaded.list().into_iter().map(|d| d.device_id).collect();
         left.sort();
         assert_eq!(left, vec!["newer".to_string(), "solo".to_string()]);
+    }
+
+    #[test]
+    fn set_power_control_announces_grants_and_revokes_that_change_the_scope() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let key = STANDARD.encode([9u8]);
+        let json = format!(
+            r#"[{{"device_id":"phone","name":"Pixel 9","public_key_der":"{key}","scope_numbers":[1],"paired_at_ms":1000}}]"#
+        );
+        std::fs::write(dir.path().join("devices.json"), json).expect("write devices file");
+        let store = DeviceStore::load(dir.path()).expect("load");
+        let (revoked, mut revocations) = broadcast::channel(8);
+        let admin = DeviceAdmin {
+            devices: Arc::new(std::sync::Mutex::new(store)),
+            revoked,
+        };
+
+        assert!(!admin.set_power_control("missing", true).expect("grant"));
+        assert!(
+            revocations.try_recv().is_err(),
+            "absent device announces nothing"
+        );
+
+        assert!(admin.set_power_control("phone", true).expect("grant"));
+        assert_eq!(revocations.try_recv().expect("grant announced"), "phone");
+
+        assert!(
+            admin
+                .set_power_control("phone", true)
+                .expect("repeat grant")
+        );
+        assert!(
+            revocations.try_recv().is_err(),
+            "unchanged grant announces nothing"
+        );
+
+        assert!(admin.set_power_control("phone", false).expect("revoke"));
+        assert_eq!(revocations.try_recv().expect("revoke announced"), "phone");
+
+        assert!(
+            admin
+                .set_power_control("phone", false)
+                .expect("repeat revoke")
+        );
+        assert!(
+            revocations.try_recv().is_err(),
+            "unchanged revoke announces nothing"
+        );
     }
 
     #[tokio::test]
