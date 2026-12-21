@@ -40,6 +40,9 @@ export const copy = Object.freeze({
     failed: 'Pairing did not finish. Copy a new browser link from Open Deck on your PC and try again.',
     linkEmpty: 'Paste the browser link first.',
     linkNotRead: 'This browser could not read that link. Copy the browser link again from Open Deck on your PC.',
+    handoffOpening: 'Trying to open the app. If it does not open, this page will connect in the browser.',
+    handoffStandDown: 'Open Deck is handling the pairing in the app. You can close this page.',
+    openApp: 'Open the app',
   }),
   state: Object.freeze({
     loadingTitle: 'Loading',

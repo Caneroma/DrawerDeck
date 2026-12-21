@@ -26,5 +26,6 @@ export function initialState() {
     rttMs: null,
     usageRefreshLocks: {},
     watchErrors: {},
+    pairHandoff: null,
   };
 }
