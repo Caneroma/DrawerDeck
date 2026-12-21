@@ -58,6 +58,13 @@ impl Note {
     }
 }
 
+/// One site-icon fetch running in the window, and whether a failure must clear
+/// the saved icon because the fetch followed a changed web address.
+struct IconJobEntry {
+    job: IconJob,
+    clear_on_failure: bool,
+}
+
 pub struct MacrosView {
     /// The host's Tokio runtime, entered around the call that starts a test run.
     runtime: Option<tokio::runtime::Handle>,
@@ -69,9 +76,13 @@ pub struct MacrosView {
     form_note: Option<Note>,
     available: Vec<(Interpreter, bool)>,
     /// Site icon fetches running now, one per button at most.
-    jobs: Vec<IconJob>,
+    jobs: Vec<IconJobEntry>,
     /// A failed icon fetch, shown on the Icon row of the open button.
     icon_note: Option<Note>,
+    /// True after a deliberate Remove icon in this editor session. It stops a
+    /// missing icon from fetching again until the address changes or the
+    /// editor is opened again.
+    icon_removed: bool,
     /// Decoded site icons by hash, so each is uploaded to the GPU once.
     textures: HashMap<String, TextureHandle>,
 }
@@ -95,6 +106,7 @@ impl MacrosView {
             available: available_interpreters(),
             jobs: Vec::new(),
             icon_note: None,
+            icon_removed: false,
             textures: HashMap::new(),
         }
     }
@@ -198,7 +210,7 @@ impl MacrosView {
         let fetching = editor
             .original_id
             .as_ref()
-            .is_some_and(|id| self.jobs.iter().any(|job| &job.macro_id == id));
+            .is_some_and(|id| self.jobs.iter().any(|entry| &entry.job.macro_id == id));
         let texture = stored.and_then(|(hash, id)| self.icon_texture(&ctx, handles, &hash, &id));
         let icon_note = self
             .icon_note
@@ -339,14 +351,19 @@ impl MacrosView {
                 self.form_note = None;
             }
             FormAction::Save => {
+                let icon_removed = self.icon_removed;
                 let Some(editor) = self.editor.as_mut() else {
                     return;
                 };
-                let was_new = editor.is_new();
+                let url_changed = editor
+                    .original_id
+                    .as_deref()
+                    .and_then(|id| existing.iter().find(|definition| definition.id == id))
+                    .is_some_and(|stored| site_icon::url_changed(&editor.form, stored));
                 match ops::save(&handles.store, &editor.form, existing) {
                     Ok(id) => {
-                        if site_icon::tries_icon_on_first_save(&editor.form, was_new) {
-                            start_icon_job(&mut self.jobs, ctx, handles, &id, true);
+                        if site_icon::tries_icon_on_save(&editor.form, url_changed, icon_removed) {
+                            start_icon_job(&mut self.jobs, ctx, handles, &id, true, url_changed);
                         }
                         editor.mark_saved(id);
                         self.group_typing = false;
@@ -390,8 +407,8 @@ impl MacrosView {
         }
         match ops::save(&handles.store, &editor.form, &existing) {
             Ok(id) => {
-                if site_icon::tries_icon_on_first_save(&editor.form, true) {
-                    start_icon_job(&mut self.jobs, ctx, handles, &id, true);
+                if site_icon::tries_icon_on_save(&editor.form, false, false) {
+                    start_icon_job(&mut self.jobs, ctx, handles, &id, true, false);
                 }
                 let label = editor.form.label.trim().to_string();
                 if let Some(definition) = handles.store.list().into_iter().find(|d| d.id == id) {
@@ -417,7 +434,7 @@ impl MacrosView {
             return;
         };
         self.icon_note = None;
-        start_icon_job(&mut self.jobs, ctx, handles, &id, false);
+        start_icon_job(&mut self.jobs, ctx, handles, &id, false, false);
     }
 
     fn remove_icon(&mut self, handles: &MacroHandles) {
@@ -428,29 +445,51 @@ impl MacrosView {
         else {
             return;
         };
-        match ops::clear_icon(&handles.store, &id) {
+        match self.clear_saved_icon(handles, &id) {
             Ok(()) => {
-                if let Some(editor) = self.editor.as_mut() {
-                    editor.set_site_icon(None);
-                }
+                self.icon_removed = true;
                 self.icon_note = None;
             }
             Err(message) => self.icon_note = Some(Note::error(message)),
         }
     }
 
+    /// Removes the stored site icon of `id` and clears it from the open editor
+    /// when that button is the one open.
+    fn clear_saved_icon(&mut self, handles: &MacroHandles, id: &str) -> Result<(), String> {
+        match ops::clear_icon(&handles.store, id) {
+            Ok(()) => {
+                if let Some(editor) = self
+                    .editor
+                    .as_mut()
+                    .filter(|editor| editor.original_id.as_deref() == Some(id))
+                {
+                    editor.set_site_icon(None);
+                }
+                Ok(())
+            }
+            Err(message) => Err(message),
+        }
+    }
+
     /// Stores the fetches that have finished. A failure is shown unless the
-    /// fetch was the silent try on the first save.
+    /// fetch was silent. A failed fetch that followed a changed web address
+    /// clears the saved icon so the old site's icon does not linger.
     fn poll_icon_jobs(&mut self, handles: &MacroHandles) {
         let mut finished = Vec::new();
-        self.jobs.retain(|job| match job.poll() {
+        self.jobs.retain(|entry| match entry.job.poll() {
             Some(result) => {
-                finished.push((job.macro_id.clone(), job.silent, result));
+                finished.push((
+                    entry.job.macro_id.clone(),
+                    entry.job.silent,
+                    entry.clear_on_failure,
+                    result,
+                ));
                 false
             }
             None => true,
         });
-        for (id, silent, result) in finished {
+        for (id, silent, clear_on_failure, result) in finished {
             let stored = match result {
                 Ok(icon) if site_icon::decode(&icon.data).is_some() => {
                     ops::set_icon(&handles.store, &id, &icon)
@@ -468,8 +507,14 @@ impl MacrosView {
                     }
                     self.icon_note = None;
                 }
-                Err(message) if !silent => self.icon_note = Some(Note::error(message)),
-                Err(_) => {}
+                Err(message) => {
+                    if clear_on_failure {
+                        let _ = self.clear_saved_icon(handles, &id);
+                    }
+                    if !silent {
+                        self.icon_note = Some(Note::error(message));
+                    }
+                }
             }
         }
     }
@@ -503,6 +548,7 @@ impl MacrosView {
     fn open(&mut self, editor: Editor) {
         self.editor = Some(editor);
         self.icon_note = None;
+        self.icon_removed = false;
         self.confirm_delete = None;
         self.recording = false;
         self.group_typing = false;
@@ -512,6 +558,7 @@ impl MacrosView {
     fn close_editor(&mut self) {
         self.editor = None;
         self.icon_note = None;
+        self.icon_removed = false;
         self.recording = false;
         self.group_typing = false;
         self.form_note = None;
@@ -550,11 +597,12 @@ impl MacrosView {
 /// Starts a fetch of the saved web link `id`'s site icon. The window is asked
 /// to redraw when it finishes, so the result shows without a mouse move.
 fn start_icon_job(
-    jobs: &mut Vec<IconJob>,
+    jobs: &mut Vec<IconJobEntry>,
     ctx: &egui::Context,
     handles: &MacroHandles,
     id: &str,
     silent: bool,
+    clear_on_failure: bool,
 ) {
     let Some(url) = handles
         .store
@@ -566,12 +614,15 @@ fn start_icon_job(
         return;
     };
     let repaint = ctx.clone();
-    jobs.push(IconJob::start(
-        id.to_string(),
-        silent,
-        move || fetch_site_icon_blocking(&url),
-        move || repaint.request_repaint(),
-    ));
+    jobs.push(IconJobEntry {
+        job: IconJob::start(
+            id.to_string(),
+            silent,
+            move || fetch_site_icon_blocking(&url),
+            move || repaint.request_repaint(),
+        ),
+        clear_on_failure,
+    });
 }
 
 fn ids(definitions: &[MacroDefinition]) -> Vec<String> {
@@ -625,6 +676,66 @@ mod tests {
         assert_eq!(group_names(&definitions), ["Media", "Apps"]);
     }
 
+    fn png_icon() -> deck_host::macros::icons::SiteIcon {
+        let mut data = Vec::new();
+        image::RgbaImage::new(2, 2)
+            .write_to(
+                &mut std::io::Cursor::new(&mut data),
+                image::ImageFormat::Png,
+            )
+            .expect("encode png");
+        deck_host::macros::icons::SiteIcon {
+            mime_type: "image/png",
+            data,
+        }
+    }
+
+    fn handles_in(dir: &std::path::Path) -> MacroHandles {
+        let registry =
+            deck_host::macros::MacroRegistry::from_definitions(Vec::new()).expect("empty registry");
+        let service = deck_host::macros::MacroService::with_icon_dir(
+            registry,
+            deck_host::macros::MacroSettings::default(),
+            std::sync::Arc::new(deck_host::macros::SystemMacroActions::without_input()),
+            dir.join("macro-icons"),
+        );
+        let store = deck_host::macros::MacroStore::new(dir.join("macros.toml"), service.clone());
+        MacroHandles { store, service }
+    }
+
+    fn saved_web_with_icon(handles: &MacroHandles, url: &str) -> String {
+        let form = MacroForm {
+            label: "Docs".into(),
+            kind: deck_host::macros::MacroKind::Url,
+            url: url.into(),
+            ..MacroForm::default()
+        };
+        let id = ops::save(&handles.store, &form, &[]).expect("saved");
+        ops::set_icon(&handles.store, &id, &png_icon()).expect("icon stored");
+        id
+    }
+
+    fn open_saved(view: &mut MacrosView, handles: &MacroHandles, id: &str) {
+        let definition = handles
+            .store
+            .list()
+            .into_iter()
+            .find(|definition| definition.id == id)
+            .expect("saved macro");
+        view.open(Editor::editing(&definition));
+    }
+
+    fn finish_jobs(view: &mut MacrosView, handles: &MacroHandles) {
+        for _ in 0..500 {
+            view.poll_icon_jobs(handles);
+            if view.jobs.is_empty() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("icon job did not finish");
+    }
+
     #[test]
     fn successes_fade_after_three_seconds_and_errors_stay() {
         let start = Instant::now();
@@ -641,5 +752,108 @@ mod tests {
         assert!(ok.visible(start + Duration::from_secs(2)));
         assert!(!ok.visible(start + Duration::from_secs(3)));
         assert!(error.visible(start + Duration::from_secs(60)));
+    }
+
+    #[test]
+    fn opening_the_editor_clears_the_removed_icon_flag() {
+        let mut view = MacrosView::new();
+        view.icon_removed = true;
+        view.open(Editor::blank());
+        assert!(!view.icon_removed);
+    }
+
+    #[test]
+    fn removing_the_icon_blocks_a_save_until_the_url_changes() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let handles = handles_in(dir.path());
+        let id = saved_web_with_icon(&handles, "http://127.0.0.1:1/docs");
+        let mut view = MacrosView::new();
+        open_saved(&mut view, &handles, &id);
+        let ctx = egui::Context::default();
+
+        view.remove_icon(&handles);
+        assert!(view.icon_removed);
+        let existing = handles.store.list();
+        view.apply_form(FormAction::Save, &handles, &existing, &ctx);
+        assert!(
+            view.jobs.is_empty(),
+            "a deliberate removal stops the automatic fetch"
+        );
+
+        view.editor.as_mut().expect("editor").form.url = "http://127.0.0.1:1/other".into();
+        let existing = handles.store.list();
+        view.apply_form(FormAction::Save, &handles, &existing, &ctx);
+        assert_eq!(view.jobs.len(), 1, "a new address fetches again");
+        assert!(view.jobs[0].job.silent);
+    }
+
+    #[test]
+    fn a_failed_fetch_after_a_url_change_clears_the_stored_icon() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let handles = handles_in(dir.path());
+        let id = saved_web_with_icon(&handles, "http://127.0.0.1:1/docs");
+        let old_hash = handles.store.list()[0].site_icon.clone().expect("old icon");
+        let mut view = MacrosView::new();
+        open_saved(&mut view, &handles, &id);
+        view.editor.as_mut().expect("editor").form.url = "http://127.0.0.1:1/other".into();
+        let ctx = egui::Context::default();
+        let existing = handles.store.list();
+        view.apply_form(FormAction::Save, &handles, &existing, &ctx);
+        assert_eq!(view.jobs.len(), 1);
+        assert!(view.jobs[0].clear_on_failure);
+        assert_eq!(
+            handles.store.list()[0].site_icon.as_deref(),
+            Some(old_hash.as_str())
+        );
+
+        view.jobs.clear();
+        view.jobs.push(IconJobEntry {
+            job: IconJob::start(
+                id.clone(),
+                true,
+                || Err(deck_host::macros::icons::IconError::Unavailable),
+                || {},
+            ),
+            clear_on_failure: true,
+        });
+        finish_jobs(&mut view, &handles);
+        assert_eq!(handles.store.list()[0].site_icon, None);
+        assert_eq!(view.editor.as_ref().expect("editor").form.site_icon, None);
+        assert!(view.icon_note.is_none());
+    }
+
+    #[test]
+    fn a_failed_automatic_fetch_stays_silent_while_a_manual_fetch_reports() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let handles = handles_in(dir.path());
+        let id = saved_web_with_icon(&handles, "http://127.0.0.1:1/docs");
+        let mut view = MacrosView::new();
+        open_saved(&mut view, &handles, &id);
+
+        view.jobs.push(IconJobEntry {
+            job: IconJob::start(
+                id.clone(),
+                true,
+                || Err(deck_host::macros::icons::IconError::Unavailable),
+                || {},
+            ),
+            clear_on_failure: false,
+        });
+        finish_jobs(&mut view, &handles);
+        assert!(view.icon_note.is_none());
+        assert!(handles.store.list()[0].site_icon.is_some());
+
+        view.jobs.push(IconJobEntry {
+            job: IconJob::start(
+                id.clone(),
+                false,
+                || Err(deck_host::macros::icons::IconError::Unavailable),
+                || {},
+            ),
+            clear_on_failure: false,
+        });
+        finish_jobs(&mut view, &handles);
+        assert!(view.icon_note.as_ref().is_some_and(|note| note.is_error));
+        assert!(handles.store.list()[0].site_icon.is_some());
     }
 }

@@ -2,7 +2,7 @@
 //! The host fetches and stores the icon; the window only decodes it to show it,
 //! so an icon the window cannot decode is not kept.
 
-use deck_host::macros::MacroKind;
+use deck_host::macros::{MacroDefinition, MacroKind};
 
 use super::model::MacroForm;
 
@@ -32,10 +32,16 @@ pub fn decode(bytes: &[u8]) -> Option<Decoded> {
     })
 }
 
-/// Whether a save should try the site's icon once: the first save of a new
-/// web-link button that has no icon yet.
-pub fn tries_icon_on_first_save(form: &MacroForm, was_new: bool) -> bool {
-    was_new && form.kind == MacroKind::Url && form.site_icon.is_none()
+/// Whether a save should try the site's icon: a web-link button whose address
+/// changed, or one with no icon unless its owner removed the icon this session.
+pub fn tries_icon_on_save(form: &MacroForm, url_changed: bool, icon_removed: bool) -> bool {
+    form.kind == MacroKind::Url && (url_changed || (form.site_icon.is_none() && !icon_removed))
+}
+
+/// Whether the form's web address differs from the saved one, ignoring
+/// surrounding whitespace on either side.
+pub fn url_changed(form: &MacroForm, stored: &MacroDefinition) -> bool {
+    form.url.trim() != stored.url.trim()
 }
 
 #[cfg(test)]
@@ -66,26 +72,53 @@ mod tests {
         assert_eq!(decode(&[]), None);
     }
 
-    #[test]
-    fn only_a_new_web_link_without_an_icon_tries_on_first_save() {
-        let web = MacroForm {
+    fn web_form(url: &str) -> MacroForm {
+        MacroForm {
+            label: "Docs".into(),
             kind: MacroKind::Url,
-            url: "https://example.com".into(),
+            url: url.into(),
             ..MacroForm::default()
-        };
-        assert!(tries_icon_on_first_save(&web, true));
-        assert!(!tries_icon_on_first_save(&web, false));
+        }
+    }
 
+    #[test]
+    fn a_web_form_without_an_icon_tries_on_save_unless_the_icon_was_removed() {
+        let web = web_form("https://example.com");
+        assert!(tries_icon_on_save(&web, false, false));
+        assert!(tries_icon_on_save(&web, true, false));
+        assert!(!tries_icon_on_save(&web, false, true));
+        assert!(tries_icon_on_save(&web, true, true));
+    }
+
+    #[test]
+    fn a_changed_address_tries_even_when_an_icon_is_kept() {
         let with_icon = MacroForm {
             site_icon: Some("0123456789abcdef".into()),
-            ..web.clone()
+            ..web_form("https://example.com")
         };
-        assert!(!tries_icon_on_first_save(&with_icon, true));
+        assert!(!tries_icon_on_save(&with_icon, false, false));
+        assert!(tries_icon_on_save(&with_icon, true, false));
+        assert!(!tries_icon_on_save(&with_icon, false, true));
+    }
 
+    #[test]
+    fn command_macros_never_try_the_site_icon() {
         let command = MacroForm {
             kind: MacroKind::Command,
             ..MacroForm::default()
         };
-        assert!(!tries_icon_on_first_save(&command, true));
+        assert!(!tries_icon_on_save(&command, false, false));
+        assert!(!tries_icon_on_save(&command, true, false));
+    }
+
+    #[test]
+    fn url_changed_compares_the_trimmed_addresses() {
+        let stored = web_form("https://example.com/docs").to_definition(&[]);
+        assert!(!url_changed(&web_form("https://example.com/docs"), &stored));
+        assert!(!url_changed(
+            &web_form("  https://example.com/docs \t"),
+            &stored
+        ));
+        assert!(url_changed(&web_form("https://example.com/other"), &stored));
     }
 }
