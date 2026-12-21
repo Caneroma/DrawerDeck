@@ -18,6 +18,7 @@ pub fn section_icon(painter: &egui::Painter, rect: Rect, section: Section, color
         Section::Macros => keys(painter, rect, stroke),
         Section::Pages => pages(painter, rect, stroke),
         Section::Settings => sliders(painter, rect, stroke),
+        Section::Updates => download_tray(painter, rect, stroke),
     }
 }
 
@@ -76,6 +77,39 @@ fn pages(painter: &egui::Painter, rect: Rect, stroke: Stroke) {
     let front = Rect::from_min_size(rect.center() - size * 0.5 + vec2(-4.0, 3.0), size);
     painter.rect_stroke(back, CornerRadius::same(3), stroke, StrokeKind::Middle);
     painter.rect_stroke(front, CornerRadius::same(3), stroke, StrokeKind::Middle);
+}
+
+/// An arrow going down into a tray: the Updates section.
+fn download_tray(painter: &egui::Painter, rect: Rect, stroke: Stroke) {
+    let centre_x = rect.center().x;
+    let arrow_bottom = rect.top() + rect.height() * 0.6;
+    painter.line_segment(
+        [
+            pos2(centre_x, rect.top() + 1.0),
+            pos2(centre_x, arrow_bottom),
+        ],
+        stroke,
+    );
+    painter.line_segment(
+        [
+            pos2(centre_x - 4.5, arrow_bottom - 4.5),
+            pos2(centre_x, arrow_bottom),
+        ],
+        stroke,
+    );
+    painter.line_segment(
+        [
+            pos2(centre_x + 4.5, arrow_bottom - 4.5),
+            pos2(centre_x, arrow_bottom),
+        ],
+        stroke,
+    );
+    let tray_y = rect.bottom() - 1.0;
+    let left = rect.left() + 2.0;
+    let right = rect.right() - 2.0;
+    painter.line_segment([pos2(left, tray_y - 6.0), pos2(left, tray_y)], stroke);
+    painter.line_segment([pos2(left, tray_y), pos2(right, tray_y)], stroke);
+    painter.line_segment([pos2(right, tray_y), pos2(right, tray_y - 6.0)], stroke);
 }
 
 fn sliders(painter: &egui::Painter, rect: Rect, stroke: Stroke) {

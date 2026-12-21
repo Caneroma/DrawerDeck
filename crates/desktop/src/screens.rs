@@ -115,8 +115,8 @@ impl DeckApp {
                     dev: info.dev,
                 };
                 self.settings.show(ui, &view);
-                self.show_updates_group(ui, ctx);
             }
+            Section::Updates => self.updates_section(ui, ctx),
         }
     }
 

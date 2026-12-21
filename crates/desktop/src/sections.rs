@@ -12,13 +12,15 @@ pub enum Section {
     Macros,
     Pages,
     Settings,
+    Updates,
 }
 
-pub const SECTIONS: [Section; 4] = [
+pub const SECTIONS: [Section; 5] = [
     Section::Connect,
     Section::Macros,
     Section::Pages,
     Section::Settings,
+    Section::Updates,
 ];
 
 impl Section {
@@ -28,6 +30,7 @@ impl Section {
             Section::Macros => "Macros",
             Section::Pages => "Pages",
             Section::Settings => "Settings",
+            Section::Updates => "Updates",
         }
     }
 
@@ -38,6 +41,7 @@ impl Section {
             Section::Macros => "Macros",
             Section::Pages => "Pages",
             Section::Settings => "Settings",
+            Section::Updates => "Updates",
         }
     }
 
@@ -52,6 +56,9 @@ impl Section {
             }
             Section::Pages => INTRO,
             Section::Settings => "How Open Deck starts, looks and connects on this PC.",
+            Section::Updates => {
+                "See the version you have, check for a new one, and install it from here."
+            }
         }
     }
 
@@ -71,6 +78,7 @@ impl Section {
             Section::Macros => "macros",
             Section::Pages => "pages",
             Section::Settings => "settings",
+            Section::Updates => "updates",
         }
     }
 
@@ -86,6 +94,7 @@ impl Section {
             Section::Macros => Some(Key::Num2),
             Section::Pages => Some(Key::Num3),
             Section::Settings => Some(Key::Num4),
+            Section::Updates => Some(Key::Num5),
         }
     }
 }
@@ -114,7 +123,7 @@ mod tests {
     }
 
     #[test]
-    fn shortcuts_follow_sidebar_order_connect_macros_pages_settings() {
+    fn shortcuts_follow_sidebar_order_connect_macros_pages_settings_updates() {
         let keys: Vec<Option<Key>> = SECTIONS
             .iter()
             .map(|section| section.shortcut_key())
@@ -125,7 +134,8 @@ mod tests {
                 Some(Key::Num1),
                 Some(Key::Num2),
                 Some(Key::Num3),
-                Some(Key::Num4)
+                Some(Key::Num4),
+                Some(Key::Num5),
             ]
         );
     }
@@ -146,6 +156,7 @@ mod tests {
     fn tooltips_name_the_section_and_its_shortcut() {
         assert_eq!(Section::Connect.tooltip(), "Connect (Ctrl+1)");
         assert_eq!(Section::Settings.tooltip(), "Settings (Ctrl+4)");
+        assert_eq!(Section::Updates.tooltip(), "Updates (Ctrl+5)");
     }
 
     #[test]
@@ -160,6 +171,9 @@ mod tests {
     #[test]
     fn labels_are_plain_and_in_sidebar_order() {
         let labels: Vec<&str> = SECTIONS.iter().map(|section| section.label()).collect();
-        assert_eq!(labels, ["Connect", "Macros", "Pages", "Settings"]);
+        assert_eq!(
+            labels,
+            ["Connect", "Macros", "Pages", "Settings", "Updates"]
+        );
     }
 }

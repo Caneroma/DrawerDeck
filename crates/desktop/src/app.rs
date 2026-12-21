@@ -554,6 +554,7 @@ impl DeckApp {
                 brand: &self.brand,
                 status: self.sidebar_status(),
                 window_width: ui.available_width(),
+                update_available: self.updates.model.update_dot(),
             };
             sidebar::show(ui, &view)
         };

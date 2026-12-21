@@ -33,6 +33,7 @@ mod theme;
 mod update_model;
 mod update_ui;
 mod update_worker;
+mod updates_section;
 mod widgets;
 
 use std::path::{Path, PathBuf};

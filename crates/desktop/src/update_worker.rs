@@ -9,7 +9,8 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
 use deck_host::update::{
-    CheckMode, CheckOutcome, DownloadProgress, UpdateChecker, UpdateError, UpdateInfo,
+    CheckMode, CheckOutcome, DownloadProgress, UpdateChecker, UpdateError, UpdateInfo, Verified,
+    replace_appimage,
 };
 
 /// How often the worker wakes to consider an automatic check. The host library
@@ -19,11 +20,16 @@ pub const AUTO_TICK: Duration = Duration::from_secs(60 * 60);
 pub enum Command {
     /// A check the person asked for.
     CheckNow,
-    /// Download and verify `asset` from `info` into `target`. Never installs.
+    /// Download and verify `asset` from `info` into `target`. Installs nothing.
     Download {
         info: UpdateInfo,
         asset: String,
         target: PathBuf,
+    },
+    /// Put a verified AppImage in place of `appimage`, keeping the old file.
+    InstallAppImage {
+        verified: Verified,
+        appimage: PathBuf,
     },
 }
 
@@ -33,7 +39,9 @@ pub enum Event {
         result: Result<CheckOutcome, UpdateError>,
     },
     Progress(DownloadProgress),
-    Downloaded(Result<PathBuf, UpdateError>),
+    Downloaded(Result<Verified, UpdateError>),
+    /// The AppImage replacement finished; the path is the kept previous file.
+    Installed(Result<PathBuf, UpdateError>),
 }
 
 pub struct UpdateWorker {
@@ -111,6 +119,9 @@ fn run(
                     Err(error) => Err(error.clone()),
                 };
                 let _ = events.send(Event::Downloaded(result));
+            }
+            Ok(Command::InstallAppImage { verified, appimage }) => {
+                let _ = events.send(Event::Installed(replace_appimage(&verified, &appimage)));
             }
             Err(RecvTimeoutError::Timeout) => {
                 if let Ok(checker) = &checker

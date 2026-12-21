@@ -21,6 +21,7 @@ pub const ICON_WIDTH: f32 = 72.0;
 pub const ICON_ONLY_BELOW: f32 = 860.0;
 const ITEM_HEIGHT: f32 = 44.0;
 const ITEM_RADIUS: u8 = 12;
+const BADGE_RADIUS: f32 = 3.5;
 const FOOTER_HEIGHT: f32 = 40.0;
 const WIDTH_ANIMATION_SECS: f32 = 0.18;
 const WORD_STATUS_READY: &str = "Ready";
@@ -41,6 +42,8 @@ pub struct SidebarView<'a> {
     pub status: SidebarStatus,
     /// The window width, which picks icons only or icons and labels.
     pub window_width: f32,
+    /// A newer release is known; the Updates button shows a dot.
+    pub update_available: bool,
 }
 
 /// What the person asked for in the sidebar this frame.
@@ -91,7 +94,8 @@ pub fn show(ui: &mut egui::Ui, view: &SidebarView<'_>) -> SidebarOutcome {
             ui.add_space(24.0);
             for section in SECTIONS {
                 let selected = section == view.section;
-                let response = nav_item(ui, section, selected, icon_only);
+                let badge = view.update_available && section == Section::Updates;
+                let response = nav_item(ui, section, selected, icon_only, badge);
                 if response.clicked() {
                     outcome.picked = Some(section);
                 }
@@ -122,8 +126,15 @@ fn brand_row(ui: &mut egui::Ui, brand: &TextureHandle, icon_only: bool) {
 }
 
 /// One section button. The selected one is a raised keycap with a lime bar on
-/// its left edge; hovered ones get the raised keycap; the rest are flat.
-fn nav_item(ui: &mut egui::Ui, section: Section, selected: bool, icon_only: bool) -> Response {
+/// its left edge; hovered ones get the raised keycap; the rest are flat. A
+/// `badge` adds a small dot after the label (or on the icon when icons only).
+fn nav_item(
+    ui: &mut egui::Ui,
+    section: Section,
+    selected: bool,
+    icon_only: bool,
+    badge: bool,
+) -> Response {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(vec2(width, ITEM_HEIGHT), Sense::click());
     let hovered = response.hovered();
@@ -160,14 +171,29 @@ fn nav_item(ui: &mut egui::Ui, section: Section, selected: bool, icon_only: bool
         vec2(nav_icons::ICON_SIZE, nav_icons::ICON_SIZE),
     );
     nav_icons::section_icon(painter, icon_rect, section, colour);
-    if !icon_only {
-        painter.text(
+    if icon_only {
+        if badge {
+            painter.circle_filled(
+                pos2(icon_rect.right() + 1.0, icon_rect.top() - 1.0),
+                BADGE_RADIUS,
+                accent(),
+            );
+        }
+    } else {
+        let label = painter.text(
             pos2(icon_rect.right() + 12.0, rect.center().y),
             egui::Align2::LEFT_CENTER,
             section.label(),
             sans_medium(15.0),
             colour,
         );
+        if badge {
+            painter.circle_filled(
+                pos2(label.right() + 8.0, rect.center().y),
+                BADGE_RADIUS,
+                accent(),
+            );
+        }
     }
     if response.has_focus() {
         painter.rect_stroke(
@@ -179,7 +205,12 @@ fn nav_item(ui: &mut egui::Ui, section: Section, selected: bool, icon_only: bool
     }
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     if icon_only {
-        response.on_hover_text(section.tooltip())
+        let hint = if badge {
+            format!("{} (update available)", section.tooltip())
+        } else {
+            section.tooltip()
+        };
+        response.on_hover_text(hint)
     } else {
         response
     }
