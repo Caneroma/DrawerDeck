@@ -6,6 +6,9 @@ import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.core.net.HostLocator
 import com.rijhan.deck.core.net.PairedHost
 import com.rijhan.deck.core.net.PairingPayload
+import com.rijhan.deck.core.net.WakeTarget
+import com.rijhan.deck.core.net.parseWakeTargets
+import com.rijhan.deck.core.net.sendWake
 import com.rijhan.deck.core.net.systemPowerRequest
 import com.rijhan.deck.core.pages.HostLayoutCache
 import com.rijhan.deck.core.storage.PairedHostNames
@@ -67,6 +70,7 @@ class DeckController(
     private val deviceName: String = "Android phone",
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val layoutCache: HostLayoutCache = HostLayoutCache.None,
+    private val wakeSender: (List<WakeTarget>) -> Unit = { targets -> sendWake(targets) },
 ) {
     private enum class PendingKind { REFRESH_USAGE, RUN_MACRO, PING, MEDIA_CONTROL, MEDIA_ARTWORK, MACRO_ICON, SYSTEM_POWER }
 
@@ -404,6 +408,16 @@ class DeckController(
         }
     }
 
+    /**
+     * Sends Wake-on-LAN packets to the stored wake targets of the paired host. Does nothing when
+     * no targets are stored. Failures are swallowed; the PC cannot acknowledge a wake packet.
+     */
+    fun wakePairedHost() {
+        val targets = synchronized(lock) { _state.value.pairedHost?.wakeTargets.orEmpty() }
+        if (targets.isEmpty()) return
+        wakeSender(targets)
+    }
+
     fun sendInput(event: InputEvent) {
         synchronized(lock) {
             if (!isTransportReady()) return
@@ -609,12 +623,18 @@ class DeckController(
     }
 
     private suspend fun onAuthenticated(host: PairedHost, announcedHostName: String) {
-        val refreshed = PairedHostNames.refreshed(host, announcedHostName)
-        if (refreshed === host) {
-            synchronized(lock) {
-                _state.update { it.copy(pairedHost = host) }
-            }
+        val currentHost = synchronized(lock) { _state.value.pairedHost }
+        val preservedTargets = host.wakeTargets.ifEmpty {
+            currentHost?.takeIf { it.hostId == host.hostId }?.wakeTargets.orEmpty()
+        }
+        val incoming = if (preservedTargets == host.wakeTargets) {
+            host
         } else {
+            host.copy(wakeTargets = preservedTargets)
+        }
+        val refreshed = PairedHostNames.refreshed(incoming, announcedHostName)
+        val alreadyCurrent = currentHost != null && currentHost == refreshed
+        if (refreshed !== host && !alreadyCurrent) {
             try {
                 store.save(refreshed)
             } catch (e: CancellationException) {
@@ -622,14 +642,14 @@ class DeckController(
             } catch (_: Exception) {
                 // The live session keeps the new name even if persistence failed.
             }
-            synchronized(lock) {
-                _state.update { it.copy(pairedHost = refreshed) }
-            }
+        }
+        synchronized(lock) {
+            _state.update { it.copy(pairedHost = refreshed) }
         }
         ping()
     }
 
-    private fun onEnvelope(envelope: Envelope) {
+    private suspend fun onEnvelope(envelope: Envelope) {
         when {
             envelope.hasEvent() -> onServerEvent(envelope.event)
             envelope.hasResponse() -> onResponse(envelope.response)
@@ -639,11 +659,23 @@ class DeckController(
         }
     }
 
-    private fun onServerEvent(event: com.rijhan.deck.proto.Event) {
+    private suspend fun onServerEvent(event: com.rijhan.deck.proto.Event) {
+        var updatedHost: PairedHost? = null
         synchronized(lock) {
             when {
                 event.hasUsage() -> _state.update { it.copy(usage = event.usage) }
-                event.hasSystem() -> _state.update { it.copy(system = event.system) }
+                event.hasSystem() -> {
+                    val system = event.system
+                    val parsed = parseWakeTargets(system.wakeTargetsList)
+                    val host = _state.value.pairedHost
+                    if (host != null && parsed.isNotEmpty() && parsed != host.wakeTargets) {
+                        val updated = host.copy(wakeTargets = parsed)
+                        _state.update { it.copy(system = system, pairedHost = updated) }
+                        updatedHost = updated
+                    } else {
+                        _state.update { it.copy(system = system) }
+                    }
+                }
                 event.hasMacroList() -> _state.update { it.copy(macros = event.macroList) }
                 event.hasHostConfig() -> acceptHostConfigLocked(event.hostConfig)
                 // Latest value wins. The receive time anchors the local position estimate.
@@ -654,6 +686,14 @@ class DeckController(
                     // Unknown event body; ignore rather than replacing state.
                 }
             }
+        }
+        val host = updatedHost ?: return
+        try {
+            store.save(host)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The targets still work for this session if persistence failed.
         }
     }
 

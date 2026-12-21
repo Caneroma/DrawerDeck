@@ -63,6 +63,8 @@ fun DeckShell(
     segments: List<PageConfig> = emptyList(),
     selectedPageId: String? = null,
     onSelectSegment: (PageConfig) -> Unit = {},
+    wakeVisible: Boolean = false,
+    onWake: () -> Unit = {},
     content: @Composable BoxScope.() -> Unit,
 ) {
     val indicator = connectionIndicator(connection)
@@ -86,6 +88,8 @@ fun DeckShell(
                 level = indicator.level,
                 reduceMotion = reduceMotion,
                 onOpenSettings = onOpenSettings,
+                wakeVisible = wakeVisible,
+                onWake = onWake,
             )
             Box(
                 modifier = Modifier

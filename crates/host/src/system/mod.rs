@@ -4,6 +4,7 @@ pub mod lhm;
 #[cfg(target_os = "linux")]
 pub mod linux;
 pub mod mock;
+pub mod wake;
 
 #[cfg(target_os = "linux")]
 use std::path::PathBuf;
@@ -118,6 +119,9 @@ pub struct NativeSystemSource {
     hwmon_root: PathBuf,
     #[cfg(target_os = "linux")]
     enable_nvidia_smi: bool,
+    #[cfg(target_os = "linux")]
+    net_root: PathBuf,
+    wake_targets_override: Option<Vec<deck_protocol::WakeTarget>>,
 }
 
 impl NativeSystemSource {
@@ -145,6 +149,9 @@ impl NativeSystemSource {
             hwmon_root: PathBuf::from("/sys/class/hwmon"),
             #[cfg(target_os = "linux")]
             enable_nvidia_smi: true,
+            #[cfg(target_os = "linux")]
+            net_root: PathBuf::from("/sys/class/net"),
+            wake_targets_override: None,
         }
     }
 
@@ -159,6 +166,19 @@ impl NativeSystemSource {
     ) -> Self {
         self.hwmon_root = hwmon_root.into();
         self.enable_nvidia_smi = enable_nvidia_smi;
+        self
+    }
+
+    /// Override the Linux sysfs network root used to read interface MAC addresses.
+    #[cfg(target_os = "linux")]
+    pub fn with_linux_net_root(mut self, net_root: impl Into<PathBuf>) -> Self {
+        self.net_root = net_root.into();
+        self
+    }
+
+    /// Override the collected wake targets. Tests use this to keep snapshots deterministic.
+    pub fn with_wake_targets(mut self, targets: Vec<deck_protocol::WakeTarget>) -> Self {
+        self.wake_targets_override = Some(targets);
         self
     }
 }
@@ -273,6 +293,20 @@ impl SystemSource for NativeSystemSource {
             .filter(|name| !name.trim().is_empty())
             .unwrap_or_else(|| "Unknown OS".to_string());
 
+        let wake_targets = match &self.wake_targets_override {
+            Some(targets) => targets.clone(),
+            None => {
+                #[cfg(target_os = "linux")]
+                {
+                    wake::collect_linux_wake_targets(&self.net_root)
+                }
+                #[cfg(not(target_os = "linux"))]
+                {
+                    wake::collect_wake_targets()
+                }
+            }
+        };
+
         Ok(SystemSnapshot {
             timestamp_ms: now_ms(),
             hostname,
@@ -288,6 +322,7 @@ impl SystemSource for NativeSystemSource {
             net_tx_bytes_per_sec,
             sensors,
             disks,
+            wake_targets,
         })
     }
 }

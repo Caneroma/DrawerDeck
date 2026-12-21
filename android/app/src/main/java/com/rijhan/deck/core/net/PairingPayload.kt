@@ -30,6 +30,7 @@ data class PairedHost(
     val deviceId: String,
     val deviceName: String,
     val grantedScopeNumbers: List<Int>,
+    val wakeTargets: List<WakeTarget> = emptyList(),
 )
 
 fun PairedHost.hasScope(scope: Scope): Boolean = scope.number in grantedScopeNumbers

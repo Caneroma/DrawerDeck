@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -35,6 +36,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.rijhan.deck.ui.components.DeckSecondaryButton
+import com.rijhan.deck.ui.components.StateCopy
 import com.rijhan.deck.ui.theme.DeckOutline
 import com.rijhan.deck.ui.theme.DeckShapes
 import com.rijhan.deck.ui.theme.DeckSpacing
@@ -49,8 +52,8 @@ private const val BANNER_MS = 180
 
 /**
  * Slim status banner laid over the top of the page. It does not move the page content. It slides
- * in while [text] is set and slides out after it clears, which keeps the last text for the exit.
- * Tapping it opens Settings.
+ * in while [text] is set or the Wake this PC button is visible, and slides out after they clear,
+ * which keeps the last text for the exit. Tapping the status opens Settings.
  */
 @Composable
 internal fun BoxScope.ConnectionBanner(
@@ -58,11 +61,13 @@ internal fun BoxScope.ConnectionBanner(
     level: LinkLevel,
     reduceMotion: Boolean,
     onOpenSettings: () -> Unit,
+    wakeVisible: Boolean = false,
+    onWake: () -> Unit = {},
 ) {
     var shown by remember { mutableStateOf(text) }
     if (text != null && text != shown) shown = text
     AnimatedVisibility(
-        visible = text != null,
+        visible = text != null || wakeVisible,
         modifier = Modifier
             .align(Alignment.TopCenter)
             .padding(horizontal = DeckSpacing.screenGutter, vertical = DeckSpacing.sm),
@@ -80,40 +85,57 @@ internal fun BoxScope.ConnectionBanner(
         },
         label = "connectionBanner",
     ) {
-        val interaction = remember { MutableInteractionSource() }
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(DeckShapes.banner)
                 .background(DeckSurfaceRaised.copy(alpha = 0.94f), DeckShapes.banner)
                 .border(1.dp, DeckOutline, DeckShapes.banner)
-                .pressScale(interaction)
-                .defaultMinSize(minHeight = 48.dp)
-                .clickable(
-                    interactionSource = interaction,
-                    indication = LocalIndication.current,
-                    role = Role.Button,
-                    onClick = onOpenSettings,
-                )
-                .padding(horizontal = DeckSpacing.md, vertical = DeckSpacing.sm)
-                .semantics { liveRegion = LiveRegionMode.Polite },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .padding(horizontal = DeckSpacing.md, vertical = DeckSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(linkLevelColor(level), CircleShape),
-            )
-            Text(
-                text = shown.orEmpty(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = DeckText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+            val displayText = text ?: shown
+            if (displayText != null && (text != null || !wakeVisible)) {
+                val interaction = remember { MutableInteractionSource() }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pressScale(interaction)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = LocalIndication.current,
+                            role = Role.Button,
+                            onClick = onOpenSettings,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(DeckSpacing.sm),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(linkLevelColor(level), CircleShape),
+                    )
+                    Text(
+                        text = displayText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = DeckText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            if (wakeVisible) {
+                DeckSecondaryButton(
+                    text = StateCopy.wakeButton,
+                    onClick = onWake,
+                    modifier = Modifier.fillMaxWidth(),
+                    minHeight = 48.dp,
+                )
+            }
         }
     }
 }

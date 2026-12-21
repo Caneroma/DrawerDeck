@@ -337,6 +337,14 @@ export const SCHEMA = {
         { name: "netTxBytesPerSec", protoName: "net_tx_bytes_per_sec", number: 12, kind: "scalar", type: "double", wire: 1, repeated: false, packed: false, optional: false, oneof: null },
         { name: "sensors", protoName: "sensors", number: 13, kind: "message", type: "HardwareSensor", wire: 2, repeated: true, packed: false, optional: false, oneof: null },
         { name: "disks", protoName: "disks", number: 14, kind: "message", type: "DiskUsage", wire: 2, repeated: true, packed: false, optional: false, oneof: null },
+        { name: "wakeTargets", protoName: "wake_targets", number: 15, kind: "message", type: "WakeTarget", wire: 2, repeated: true, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "WakeTarget": {
+      fields: [
+        { name: "mac", protoName: "mac", number: 1, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "broadcast", protoName: "broadcast", number: 2, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
       ],
       oneofs: {},
     },

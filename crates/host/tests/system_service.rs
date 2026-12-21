@@ -219,6 +219,9 @@ async fn mock_service_publishes_snapshots_on_watch_channel() {
     assert_eq!(snapshot.disks.len(), 1);
     assert!(snapshot.disks[0].total_bytes > 0);
     assert!(snapshot.disks[0].used_bytes <= snapshot.disks[0].total_bytes);
+    assert_eq!(snapshot.wake_targets.len(), 1);
+    assert_eq!(snapshot.wake_targets[0].mac, "02:00:00:00:00:01");
+    assert_eq!(snapshot.wake_targets[0].broadcast, "192.168.1.255");
     assert!(!snapshot.hostname.is_empty());
     assert!(!snapshot.os_name.is_empty());
 
@@ -313,7 +316,9 @@ async fn spawn_json_server(body: String) -> String {
 fn test_native_source(lhm_url: Option<String>) -> NativeSystemSource {
     let source = NativeSystemSource::new(lhm_url);
     #[cfg(target_os = "linux")]
-    let source = source.with_linux_sources("/nonexistent/deck-test-hwmon", false);
+    let source = source
+        .with_linux_sources("/nonexistent/deck-test-hwmon", false)
+        .with_linux_net_root("/nonexistent/deck-test-net");
     source
 }
 
@@ -332,6 +337,7 @@ async fn native_source_samples_base_metrics_without_lhm() {
     assert!((0.0..=100.0).contains(&snapshot.cpu_usage_percent));
     assert!(snapshot.gpu_usage_percent.is_none());
     assert!(snapshot.sensors.is_empty());
+    assert!(snapshot.wake_targets.is_empty());
     assert!(snapshot.net_rx_bytes_per_sec >= 0.0);
     assert!(snapshot.net_tx_bytes_per_sec >= 0.0);
     for disk in &snapshot.disks {
@@ -339,6 +345,21 @@ async fn native_source_samples_base_metrics_without_lhm() {
         assert!(disk.used_bytes <= disk.total_bytes);
         assert!(!disk.mount.is_empty());
     }
+}
+
+#[tokio::test]
+async fn native_source_includes_wake_targets_in_snapshot() {
+    let targets = vec![deck_protocol::WakeTarget {
+        mac: "aa:bb:cc:dd:ee:01".to_string(),
+        broadcast: "192.168.1.255".to_string(),
+    }];
+    let mut source = test_native_source(None).with_wake_targets(targets.clone());
+    let snapshot = tokio::time::timeout(Duration::from_secs(3), source.sample())
+        .await
+        .expect("native sample within timeout")
+        .expect("native sample succeeds");
+
+    assert_eq!(snapshot.wake_targets, targets);
 }
 
 #[tokio::test]

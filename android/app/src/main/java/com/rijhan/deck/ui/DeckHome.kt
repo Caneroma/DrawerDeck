@@ -58,6 +58,7 @@ import com.rijhan.deck.ui.components.DeckInfoBanner
 import com.rijhan.deck.ui.components.DeckQuietButton
 import com.rijhan.deck.ui.components.DeckSecondaryButton
 import com.rijhan.deck.ui.components.NoticeVisuals
+import com.rijhan.deck.ui.components.StateCopy
 import com.rijhan.deck.ui.pages.input.KeyboardPage
 import com.rijhan.deck.ui.pages.input.TouchpadPage
 import com.rijhan.deck.ui.pages.macros.MacrosPage
@@ -81,6 +82,7 @@ import com.rijhan.deck.ui.home.resolveDestination
 import com.rijhan.deck.ui.home.switchSegment
 import com.rijhan.deck.ui.settings.openReleasePage
 import com.rijhan.deck.ui.shell.DeckShell
+import com.rijhan.deck.ui.shell.wakeButtonVisible
 import com.rijhan.deck.ui.theme.DeckBackground
 import com.rijhan.deck.ui.theme.DeckDanger
 import com.rijhan.deck.ui.theme.DeckMuted
@@ -145,6 +147,8 @@ fun DeckHomeScreen(
     val onHome = groupDestination == null || activeGroup == null || activePage == null
     val ready = state.connection is ConnectionState.Ready
     val hostName = state.pairedHost?.hostName?.takeIf { it.isNotBlank() } ?: "PC"
+    val wakeVisible = wakeButtonVisible(state.pairedHost, state.connection)
+    val pairedFailure = pairedFailureMessage(state.connection, state.pairedHost)
     val usageTargets = UsageFormat.refreshTargets(state.usage?.providersList.orEmpty())
     val usageCooldownUntil = pullCooldownUntil(usageTargets, state.usageRefreshLocks, System.currentTimeMillis())
     val onPullSkipped: (RefreshDecision.Skip) -> Unit = { skip ->
@@ -218,6 +222,8 @@ fun DeckHomeScreen(
             onSelectSegment = { page ->
                 destinationKey = encodeDestination(switchSegment(destination, page.id))
             },
+            wakeVisible = wakeVisible && pairedFailure == null,
+            onWake = controller::wakePairedHost,
         ) {
             if (onHome) {
                 HomeScreen(
@@ -349,7 +355,6 @@ fun DeckHomeScreen(
                     )
                 }
             }
-            val pairedFailure = pairedFailureMessage(state.connection, state.pairedHost)
             if (pairedFailure != null) {
                 Column(
                     modifier = Modifier
@@ -368,6 +373,13 @@ fun DeckHomeScreen(
                         onClick = { showForgetDialog = true },
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    if (wakeVisible) {
+                        DeckSecondaryButton(
+                            text = StateCopy.wakeButton,
+                            onClick = controller::wakePairedHost,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
             SnackbarHost(

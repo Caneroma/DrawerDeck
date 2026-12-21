@@ -241,6 +241,12 @@ message SystemSnapshot {
   double net_tx_bytes_per_sec = 12;
   repeated HardwareSensor sensors = 13;
   repeated DiskUsage disks = 14;
+  repeated WakeTarget wake_targets = 15;
+}
+
+message WakeTarget {
+  string mac = 1;
+  string broadcast = 2;
 }
 
 message HardwareSensor {

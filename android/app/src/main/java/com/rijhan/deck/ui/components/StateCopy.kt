@@ -57,6 +57,7 @@ object StateCopy {
 
     /** Power group on the System page. Shown disabled with [powerHint] until the PC grants scope 6. */
     const val powerHint = "Turn on power controls for this phone on the PC to use them here."
+    const val wakeButton = "Wake this PC"
     val powerOffConfirm = ConfirmCopy(
         title = "Power off this PC?",
         body = "The PC shuts down and anything open on it that is not saved may be lost.",
@@ -128,6 +129,7 @@ object StateCopy {
         systemWaitingForPc,
         systemNoDisks,
         powerHint,
+        wakeButton,
         openSettings,
         pairingStepOne,
         pairingStepTwo,

@@ -296,7 +296,13 @@ Details:
 - `SystemSnapshot { timestamp_ms, hostname, os_name, uptime_secs, cpu_usage_percent,
   memory_used_bytes, memory_total_bytes, optional gpu_usage_percent, optional
   gpu_memory_used_bytes, optional gpu_memory_total_bytes, net_rx_bytes_per_sec,
-  net_tx_bytes_per_sec, sensors[], disks[] }`.
+  net_tx_bytes_per_sec, sensors[], disks[], wake_targets[] }`.
+- `WakeTarget { mac, broadcast }` is one Wake-on-LAN target for the PC: a lowercase
+  colon-separated unicast MAC address and its IPv4 broadcast address. The host collects
+  active non-loopback, non-point-to-point interfaces with a valid MAC and broadcast on
+  Linux (`/sys/class/net/<iface>/address` plus `if-addrs` broadcast) and Windows
+  (`GetAdaptersAddresses`), skipping down interfaces and invalid addresses, and removes
+  duplicates. The dev mock reports one deterministic target.
 - `HardwareSensor { id, label, group, kind, value }` with kinds `TEMPERATURE_C`, `FAN_RPM`,
   `POWER_W`, `PERCENT`, `VOLTAGE_V`, `CLOCK_MHZ`. `DiskUsage { mount, total_bytes,
   used_bytes }`.
@@ -440,7 +446,8 @@ request bodies, the artwork response, `Macro.icon_hash`, `GetMacroIcon` and `Mac
 `STREAM_CONFIG`, the `HostConfig` event and the `PageConfig` and `HostConfig` messages follow the same
 rule. `SCOPE_SYSTEM_POWER`, `PowerAction`, `SystemPowerRequest`, `SystemPowerResult`,
 `Request.system_power` (field 18) and `Response.system_power_result` (field 15) follow the same
-rule as well. No field number or enum value was reused or renumbered. A phone that does not know these
+rule as well. `WakeTarget` and `SystemSnapshot.wake_targets` (field 15) are additive too.
+No field number or enum value was reused or renumbered. A phone that does not know these
 messages ignores them. An older host answers a `Watch` for `STREAM_MEDIA` with
 `INVALID_ARGUMENT` (Invalid stream) and an unknown request body with `INVALID_ARGUMENT`
 (Invalid request), so a phone can treat media as unavailable on that host.

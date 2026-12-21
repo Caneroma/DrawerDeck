@@ -1,7 +1,7 @@
 //! Deterministic system telemetry source for `--dev` and tests.
 
 use async_trait::async_trait;
-use deck_protocol::{DiskUsage, HardwareSensor, SensorKind, SystemSnapshot};
+use deck_protocol::{DiskUsage, HardwareSensor, SensorKind, SystemSnapshot, WakeTarget};
 
 use super::{SystemError, SystemSource, now_ms};
 
@@ -76,6 +76,10 @@ impl SystemSource for MockSystemSource {
                 mount: "/".into(),
                 total_bytes: DISK_TOTAL_BYTES,
                 used_bytes: DISK_USED_BYTES,
+            }],
+            wake_targets: vec![WakeTarget {
+                mac: "02:00:00:00:00:01".into(),
+                broadcast: "192.168.1.255".into(),
             }],
         })
     }

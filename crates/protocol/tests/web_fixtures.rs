@@ -445,6 +445,10 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
                     total_bytes: 500_000_000_000,
                     used_bytes: 120_000_000_000,
                 }],
+                wake_targets: vec![WakeTarget {
+                    mac: "02:11:22:33:44:55".into(),
+                    broadcast: "192.168.1.255".into(),
+                }],
             })),
         ),
         (

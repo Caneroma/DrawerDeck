@@ -4,6 +4,7 @@ import com.rijhan.deck.core.net.ConnectionEvent
 import com.rijhan.deck.core.net.ConnectionState
 import com.rijhan.deck.core.net.PairedHost
 import com.rijhan.deck.core.net.PairingPayload
+import com.rijhan.deck.core.net.WakeTarget
 import com.rijhan.deck.core.pages.HostLayoutCache
 import com.rijhan.deck.core.storage.PairedHostStore
 import com.google.protobuf.ByteString
@@ -169,6 +170,7 @@ class DeckControllerTest {
         deviceName: String = "Test Phone",
         locator: FakeHostLocator = FakeHostLocator(),
         layoutCache: HostLayoutCache = HostLayoutCache.None,
+        wakeSender: (List<WakeTarget>) -> Unit = {},
     ): DeckController = DeckController(
         transport = transport,
         store = store,
@@ -177,6 +179,7 @@ class DeckControllerTest {
         deviceName = deviceName,
         nowMs = now,
         layoutCache = layoutCache,
+        wakeSender = wakeSender,
     )
 
     private fun subscribeNotices(controller: DeckController): MutableList<String> {
@@ -1989,5 +1992,87 @@ class DeckControllerTest {
 
         assertEquals(listOf("Not connected to the PC."), notices)
         assertTrue(systemPowerRequests(transport).isEmpty())
+    }
+
+    // ---- Wake targets and Wake this PC ----
+
+    private fun protoWakeTargets(): List<com.rijhan.deck.proto.WakeTarget> = listOf(
+        com.rijhan.deck.proto.WakeTarget.newBuilder()
+            .setMac("AA:BB:CC:DD:EE:01")
+            .setBroadcast("192.168.1.255")
+            .build(),
+    )
+
+    private fun storedWakeTargets(): List<WakeTarget> = listOf(
+        WakeTarget(mac = "aa:bb:cc:dd:ee:01", broadcast = "192.168.1.255"),
+    )
+
+    @Test
+    fun systemSnapshotStoresWakeTargetsOnThePairedHostAndPersistsThemOnce() = runTest {
+        val transport = FakeTransport()
+        val store = FakeStore(initial = host())
+        val controller = newController(transport, store)
+        controller.start()
+        advanceUntilIdle()
+        store.saves.clear()
+
+        val system = SystemSnapshot.newBuilder()
+            .setHostname("Desk")
+            .addAllWakeTargets(protoWakeTargets())
+            .build()
+        emitEvent(transport, Event.newBuilder().setSystem(system).build())
+        advanceUntilIdle()
+
+        assertEquals(storedWakeTargets(), controller.state.value.pairedHost?.wakeTargets)
+        assertEquals(listOf(host().copy(wakeTargets = storedWakeTargets())), store.saves)
+
+        // The same targets in the next snapshot do not write the store again.
+        emitEvent(transport, Event.newBuilder().setSystem(system).build())
+        advanceUntilIdle()
+        assertEquals(1, store.saves.size)
+    }
+
+    @Test
+    fun authenticatedEventKeepsStoredWakeTargetsWhenTheTransportOmitsThem() = runTest {
+        val transport = FakeTransport()
+        val store = FakeStore(initial = host())
+        val controller = newController(transport, store)
+        controller.start()
+        advanceUntilIdle()
+        transport.setState(ConnectionState.Ready())
+        advanceUntilIdle()
+
+        val system = SystemSnapshot.newBuilder().addAllWakeTargets(protoWakeTargets()).build()
+        emitEvent(transport, Event.newBuilder().setSystem(system).build())
+        advanceUntilIdle()
+        store.saves.clear()
+
+        transport.emit(ConnectionEvent.Authenticated(host(), announcedHostName = "Desk"))
+        advanceUntilIdle()
+
+        assertEquals(storedWakeTargets(), controller.state.value.pairedHost?.wakeTargets)
+        assertTrue(store.saves.isEmpty())
+    }
+
+    @Test
+    fun wakePairedHostSendsTheStoredTargetsAndNoOpsWithoutThem() = runTest {
+        val transport = FakeTransport()
+        val store = FakeStore(initial = host())
+        val sent = mutableListOf<List<WakeTarget>>()
+        val controller = newController(transport, store, wakeSender = { sent += it })
+        controller.start()
+        advanceUntilIdle()
+
+        controller.wakePairedHost()
+        advanceUntilIdle()
+        assertTrue(sent.isEmpty())
+
+        val system = SystemSnapshot.newBuilder().addAllWakeTargets(protoWakeTargets()).build()
+        emitEvent(transport, Event.newBuilder().setSystem(system).build())
+        advanceUntilIdle()
+        controller.wakePairedHost()
+        advanceUntilIdle()
+
+        assertEquals(listOf(storedWakeTargets()), sent)
     }
 }
