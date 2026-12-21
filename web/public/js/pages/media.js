@@ -7,7 +7,7 @@ import {
   formatMediaTime, remainingLabel, mediaPositionMs, seekFraction, seekPositionFor, nextRepeatMode,
   MEDIA_SKIP_MS, DragThrottle,
 } from './media-format.js';
-import { mediaScreenFor, playerRowFor, listedPlayers, titleText, isPlaying } from './media-state.js';
+import { mediaScreenFor, playerRowFor, listedPlayers, titleText, isPlaying, isNewMediaSnapshot } from './media-state.js';
 import { buildTrackView, arrangeTrack, paintTrack } from './media-view.js';
 import { createVolumeWheel } from './wheel-view.js';
 import { MEDIA_COPY } from './media-copy.js';
@@ -76,6 +76,7 @@ export function mount(container, ctx) {
 
   let media = null;
   let receivedAt = 0;
+  let arrivedAt = null;
   let connection = null;
   let pendingPlaying = null;
   let mutedOverride = null;
@@ -115,12 +116,13 @@ export function mount(container, ctx) {
 
   function render(force = false) {
     const state = store.getState();
-    const mediaChanged = state.media !== media || state.mediaReceivedAtMs !== receivedAt;
+    const mediaChanged = isNewMediaSnapshot(state.media, state.mediaReceivedAtMs, media, arrivedAt);
     const connectionChanged = state.connection !== connection;
     connection = state.connection;
     if (mediaChanged) {
       media = state.media;
-      receivedAt = state.mediaReceivedAtMs ?? 0;
+      arrivedAt = state.mediaReceivedAtMs ?? null;
+      receivedAt = arrivedAt ?? 0;
       pendingPlaying = null;
       mutedOverride = null;
       volumeHeld = null;

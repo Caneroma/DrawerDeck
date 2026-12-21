@@ -65,3 +65,12 @@ export function titleText(title) {
 export function isPlaying(media) {
   return media?.state === 'PLAYBACK_STATE_PLAYING';
 }
+
+/**
+ * True when the store holds a different snapshot from the one the page last took: another media
+ * object or another arrival time. Both sides use null for "none yet", so an empty store is not a new
+ * snapshot on every render (that loop overflowed the stack before the first snapshot arrived).
+ */
+export function isNewMediaSnapshot(media, arrivedAtMs, lastMedia, lastArrivedAtMs) {
+  return media !== lastMedia || (arrivedAtMs ?? null) !== (lastArrivedAtMs ?? null);
+}

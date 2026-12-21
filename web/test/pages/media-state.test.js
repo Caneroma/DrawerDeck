@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   mediaScreenFor, listedPlayers, playerRowFor, resolvedActivePlayerId, playerStateLabel, isPlaying, titleText,
+  isNewMediaSnapshot,
   MEDIA_UNAVAILABLE_DEFAULT,
 } from '../../public/js/pages/media-state.js';
 
@@ -56,4 +57,18 @@ test('a blank title reads as Unknown title, and playing is read from the snapsho
   assert.equal(isPlaying(null), false);
   assert.equal(playerStateLabel('PLAYBACK_STATE_PAUSED'), 'Paused');
   assert.equal(playerStateLabel('PLAYBACK_STATE_UNSPECIFIED'), 'Stopped');
+});
+
+test('an empty store is not a new snapshot, so the page does not loop before media arrives', () => {
+  assert.equal(isNewMediaSnapshot(null, null, null, null), false);
+  assert.equal(isNewMediaSnapshot(undefined, undefined, null, null), true);
+});
+
+test('a snapshot is new when its media object or its arrival time differs from the last one', () => {
+  const media = { title: 'Track' };
+  assert.equal(isNewMediaSnapshot(media, 100, null, null), true);
+  assert.equal(isNewMediaSnapshot(media, 100, media, 100), false);
+  assert.equal(isNewMediaSnapshot(media, 200, media, 100), true);
+  assert.equal(isNewMediaSnapshot({ title: 'Track' }, 100, media, 100), true);
+  assert.equal(isNewMediaSnapshot(null, null, media, 100), true);
 });
