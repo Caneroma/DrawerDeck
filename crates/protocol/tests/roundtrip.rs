@@ -67,6 +67,7 @@ fn event_with_macro_list_roundtrip() {
         icon: "lock".into(),
         color: "#ff8800".into(),
         confirm: true,
+        ..Macro::default()
     };
     let run = MacroRun {
         run_id: "run-1".into(),
@@ -78,11 +79,13 @@ fn event_with_macro_list_roundtrip() {
         finished_at_ms: 2000,
         output_tail: "done".into(),
         error: String::new(),
+        stopped: false,
     };
     let original = Event {
         body: Some(event::Body::MacroList(MacroList {
             macros: vec![macro_item],
             runs: vec![run],
+            states: Vec::new(),
         })),
     };
     let bytes = original.encode_to_vec();
@@ -167,6 +170,7 @@ fn enum_values_match_wire_contract() {
     assert_eq!(PowerAction::PowerOff as i32, 1);
     assert_eq!(PowerAction::Suspend as i32, 2);
     assert_eq!(PowerAction::Restart as i32, 3);
+    assert_eq!(PowerAction::Lock as i32, 4);
 
     assert_eq!(Stream::Unspecified as i32, 0);
     assert_eq!(Stream::Usage as i32, 1);
@@ -407,12 +411,78 @@ fn macro_metadata_carries_icon_hash_field_eight() {
     assert_eq!(Macro::decode(bytes.as_slice()).unwrap(), item);
 }
 
+/// A button and a button list as an app from before the states has them.
+#[derive(Clone, PartialEq, ::prost::Message)]
+struct EarlierMacro {
+    #[prost(string, tag = "1")]
+    id: String,
+    #[prost(string, tag = "2")]
+    label: String,
+    #[prost(string, tag = "8")]
+    icon_hash: String,
+}
+
+#[derive(Clone, PartialEq, ::prost::Message)]
+struct EarlierMacroList {
+    #[prost(message, repeated, tag = "1")]
+    macros: Vec<EarlierMacro>,
+    #[prost(message, repeated, tag = "2")]
+    runs: Vec<MacroRun>,
+}
+
+#[test]
+fn an_earlier_app_reads_a_list_with_states_and_skips_what_it_does_not_know() {
+    let list = MacroList {
+        macros: vec![Macro {
+            id: "mic".into(),
+            label: "Mic".into(),
+            is_switch: true,
+            on_word: "On".into(),
+            off_word: "Muted".into(),
+            warn_when_off: true,
+            ..Macro::default()
+        }],
+        runs: Vec::new(),
+        states: vec![MacroState {
+            macro_id: "mic".into(),
+            state: SwitchState::On as i32,
+            since_ms: 5,
+            closed_at_ms: 0,
+            opening: false,
+            value: None,
+            chosen: None,
+            gone: Vec::new(),
+        }],
+    };
+    let earlier = EarlierMacroList::decode(list.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(earlier.macros.len(), 1);
+    assert_eq!(earlier.macros[0].label, "Mic");
+    assert!(earlier.runs.is_empty());
+}
+
+#[test]
+fn a_list_from_an_earlier_app_has_no_switch_and_no_state() {
+    let earlier = EarlierMacroList {
+        macros: vec![EarlierMacro {
+            id: "mic".into(),
+            label: "Mic".into(),
+            icon_hash: String::new(),
+        }],
+        runs: Vec::new(),
+    };
+    let list = MacroList::decode(earlier.encode_to_vec().as_slice()).unwrap();
+    assert!(!list.macros[0].is_switch);
+    assert_eq!(list.macros[0].on_word, "");
+    assert!(list.states.is_empty());
+}
+
 #[test]
 fn system_power_request_and_result_roundtrip() {
     for action in [
         PowerAction::PowerOff,
         PowerAction::Suspend,
         PowerAction::Restart,
+        PowerAction::Lock,
     ] {
         let request = Request {
             id: 11,
@@ -475,4 +545,65 @@ fn event_with_media_snapshot_roundtrip() {
         Some(event::Body::Media(snapshot)) => assert_eq!(snapshot.title, "Episode"),
         other => panic!("unexpected event body: {other:?}"),
     }
+}
+
+/// A program that is opening says so in its state; a device that is told of it
+/// gets the flag back, and one that is not told gets none.
+#[test]
+fn an_opening_program_state_keeps_its_flag_on_the_wire() {
+    let state = MacroState {
+        macro_id: "app".into(),
+        state: SwitchState::On as i32,
+        since_ms: 7,
+        closed_at_ms: 0,
+        opening: true,
+        value: None,
+        chosen: None,
+        gone: Vec::new(),
+    };
+    let decoded = MacroState::decode(state.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(decoded, state);
+    assert!(decoded.opening);
+    let older = MacroState::decode(
+        MacroState {
+            opening: false,
+            value: None,
+            chosen: None,
+            gone: Vec::new(),
+            ..state
+        }
+        .encode_to_vec()
+        .as_slice(),
+    )
+    .unwrap();
+    assert!(!older.opening);
+}
+
+/// The outputs of a one-of-a-few button that are not there now travel as their
+/// choice ids. A device that does not know the field reads the state without it.
+#[test]
+fn a_one_of_a_few_state_keeps_its_chosen_output_and_the_outputs_not_there() {
+    let state = MacroState {
+        macro_id: "outputs".into(),
+        state: SwitchState::On as i32,
+        since_ms: 0,
+        closed_at_ms: 0,
+        opening: false,
+        value: None,
+        chosen: Some(2),
+        gone: vec![3, 4],
+    };
+    let decoded = MacroState::decode(state.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(decoded, state);
+    assert_eq!(decoded.gone, [3, 4]);
+    let older = MacroState::decode(
+        MacroState {
+            gone: Vec::new(),
+            ..state
+        }
+        .encode_to_vec()
+        .as_slice(),
+    )
+    .unwrap();
+    assert!(older.gone.is_empty());
 }

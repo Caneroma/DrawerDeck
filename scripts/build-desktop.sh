@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build one-click Open Deck desktop artifacts for Linux (and Windows via mingw).
+# Build one-click DrawerDeck desktop artifacts for Linux (and Windows via mingw).
 #
 # Linux defaults to the portable pipeline (./scripts/build-linux-portable.sh):
 # the binary is compiled inside Debian 11 (glibc 2.31) with Docker, verified to
@@ -10,16 +10,16 @@
 # distros, and does not produce the AppImage, .deb or tarball).
 #
 # Outputs (untracked, see .gitignore):
-#   dist/linux/deck-host                                 Linux GUI binary (portable)
-#   dist/linux/DeckHost-x86_64.AppImage                  one-file AppImage (portable pipeline)
-#   dist/linux/DeckHost-x86_64.AppImage.sha256           checksum for the AppImage
-#   dist/linux/deck-host_<version>_amd64.deb             Debian/Ubuntu/Mint package
-#   dist/linux/deck-host-<version>-linux-x86_64.tar.gz   tarball with install.sh and uninstall.sh
-#   dist/windows/DeckHost.exe                            Windows GUI-subsystem binary (GNU cross-build, stripped,
+#   dist/linux/drawerdeck                                 Linux GUI binary (portable)
+#   dist/linux/DrawerDeck-x86_64.AppImage                  one-file AppImage (portable pipeline)
+#   dist/linux/DrawerDeck-x86_64.AppImage.sha256           checksum for the AppImage
+#   dist/linux/drawerdeck_<version>_amd64.deb             Debian/Ubuntu/Mint package
+#   dist/linux/drawerdeck-<version>-linux-x86_64.tar.gz   tarball with install.sh and uninstall.sh
+#   dist/windows/DrawerDeck.exe                            Windows GUI-subsystem binary (GNU cross-build, stripped,
 #                                                        icon, version info and manifest embedded)
-#   dist/windows/DeckHost.exe.sha256                     checksum for the exe
-#   dist/windows/DeckHost-Setup.exe                      per-user NSIS installer (Debian 12 container, nsis package)
-#   dist/windows/DeckHost-Setup.exe.sha256               checksum for the installer
+#   dist/windows/DrawerDeck.exe.sha256                     checksum for the exe
+#   dist/windows/DrawerDeck-Setup.exe                      per-user NSIS installer (Debian 12 container, nsis package)
+#   dist/windows/DrawerDeck-Setup.exe.sha256               checksum for the installer
 #
 # The installer step has a timeout (DECK_INSTALLER_TIMEOUT, default 600 seconds). Its apt
 # step is retried up to 3 times inside the container.
@@ -67,10 +67,10 @@ done
 
 DIST_LINUX="$ROOT_DIR/dist/linux"
 DIST_WINDOWS="$ROOT_DIR/dist/windows"
-APPIMAGE_NAME="DeckHost-x86_64.AppImage"
+APPIMAGE_NAME="DrawerDeck-x86_64.AppImage"
 APPIMAGE_PATH="$DIST_LINUX/$APPIMAGE_NAME"
 WINDOWS_TARGET="x86_64-pc-windows-gnu"
-WINDOWS_EXE="DeckHost.exe"
+WINDOWS_EXE="DrawerDeck.exe"
 
 echo "==> Deck desktop build: $ROOT_DIR"
 mkdir -p "$DIST_LINUX"
@@ -78,10 +78,10 @@ mkdir -p "$DIST_LINUX"
 build_linux_on_host() {
     echo "==> cargo build --release -p deck-desktop (host toolchain)"
     cargo build --release -p deck-desktop
-    install -m 0755 "$ROOT_DIR/target/release/deck-desktop" "$DIST_LINUX/deck-host"
+    install -m 0755 "$ROOT_DIR/target/release/deck-desktop" "$DIST_LINUX/drawerdeck"
     if command -v objdump >/dev/null 2>&1; then
         local max_glibc
-        max_glibc="$(objdump -T "$DIST_LINUX/deck-host" 2>/dev/null \
+        max_glibc="$(objdump -T "$DIST_LINUX/drawerdeck" 2>/dev/null \
             | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' | sed 's/^GLIBC_//' | sort -uV | tail -n 1 || true)"
         if [[ -n "$max_glibc" ]]; then
             echo "==> host Linux binary GLIBC ceiling: GLIBC_$max_glibc (host-only, not portable to older distros)"
@@ -125,15 +125,15 @@ if [[ -z "$DECK_VERSION" ]]; then
 fi
 
 build_windows_installer() {
-    rm -f "$DIST_WINDOWS/DeckHost-Setup.exe" "$DIST_WINDOWS/DeckHost-Setup.exe.sha256"
+    rm -f "$DIST_WINDOWS/DrawerDeck-Setup.exe" "$DIST_WINDOWS/DrawerDeck-Setup.exe.sha256"
     if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
-        INSTALLER_STATUS="skipped (Docker is unavailable; DeckHost-Setup.exe not built)"
-        echo "==> WARNING: Docker is unavailable; skipping the Windows installer (DeckHost-Setup.exe)."
+        INSTALLER_STATUS="skipped (Docker is unavailable; DrawerDeck-Setup.exe not built)"
+        echo "==> WARNING: Docker is unavailable; skipping the Windows installer (DrawerDeck-Setup.exe)."
         echo "            Start Docker and rerun to build it. The exe is still produced."
         return 0
     fi
     echo "==> NSIS installer: Debian 12 container with the nsis package"
-    local part="$DIST_WINDOWS/.DeckHost-Setup.exe.part"
+    local part="$DIST_WINDOWS/.DrawerDeck-Setup.exe.part"
     local timeout_s="${DECK_INSTALLER_TIMEOUT:-600}"
     local name="deck-nsis-$$"
     local rc=0
@@ -165,10 +165,10 @@ build_windows_installer() {
             }
             apt_try sh -c "apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=60 update >/dev/null"
             apt_try sh -c "apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=60 install -y --no-install-recommends nsis >/dev/null"
-            makensis -V2 -DVERSION="$DECK_VERSION" -DSTAGE_EXE=/out/DeckHost.exe \
-                -DOUT_FILE=/out/.DeckHost-Setup.exe.part -DICON_FILE=/pkg/brand/open-deck.ico \
+            makensis -V2 -DVERSION="$DECK_VERSION" -DSTAGE_EXE=/out/DrawerDeck.exe \
+                -DOUT_FILE=/out/.DrawerDeck-Setup.exe.part -DICON_FILE=/pkg/brand/open-deck.ico \
                 /pkg/windows/installer.nsi
-            chown "$HOST_UID:$HOST_GID" /out/.DeckHost-Setup.exe.part' || rc=$?
+            chown "$HOST_UID:$HOST_GID" /out/.DrawerDeck-Setup.exe.part' || rc=$?
     if [[ "$rc" -eq 124 || "$rc" -eq 137 ]]; then
         docker rm -f "$name" >/dev/null 2>&1 || true
         echo "ERROR: the Windows installer build timed out after ${timeout_s} s." >&2
@@ -185,7 +185,7 @@ build_windows_installer() {
         echo "ERROR: the NSIS build did not produce $part" >&2
         return 1
     fi
-    mv -f "$part" "$DIST_WINDOWS/DeckHost-Setup.exe"
+    mv -f "$part" "$DIST_WINDOWS/DrawerDeck-Setup.exe"
     INSTALLER_STATUS="built"
 }
 
@@ -199,8 +199,6 @@ elif command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
 
     WINDOWS_EXE_SRC="$ROOT_DIR/target/$WINDOWS_TARGET/release/deck-desktop.exe"
     mkdir -p "$DIST_WINDOWS"
-    # Names from earlier builds of this script; replaced by the single DeckHost.exe name.
-    rm -f "$DIST_WINDOWS/Deck Host.exe" "$DIST_WINDOWS/deck-host.exe"
     install -m 0755 "$WINDOWS_EXE_SRC" "$DIST_WINDOWS/$WINDOWS_EXE"
 
     if command -v x86_64-w64-mingw32-objdump >/dev/null 2>&1; then
@@ -222,7 +220,7 @@ elif command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
     (cd "$DIST_WINDOWS" && sha256sum -c "$WINDOWS_EXE.sha256")
     build_windows_installer
     if [[ "$INSTALLER_STATUS" == built ]]; then
-        (cd "$DIST_WINDOWS" && sha256sum DeckHost-Setup.exe > DeckHost-Setup.exe.sha256 && sha256sum -c DeckHost-Setup.exe.sha256)
+        (cd "$DIST_WINDOWS" && sha256sum DrawerDeck-Setup.exe > DrawerDeck-Setup.exe.sha256 && sha256sum -c DrawerDeck-Setup.exe.sha256)
     fi
 else
     WINDOWS_STATUS="skipped (x86_64-w64-mingw32-gcc not installed; no toolchains changed)"
@@ -232,20 +230,20 @@ fi
 
 echo
 echo "==> Deck desktop build summary"
-if [[ -f "$DIST_LINUX/deck-host" ]]; then
-    artifact="$DIST_LINUX/deck-host"
+if [[ -f "$DIST_LINUX/drawerdeck" ]]; then
+    artifact="$DIST_LINUX/drawerdeck"
     printf '%-52s %10s bytes  sha256 %s\n' "${artifact#"$ROOT_DIR/"}" "$(stat -c '%s' "$artifact")" "$(sha256sum "$artifact" | awk '{print $1}')"
 fi
 if [[ "$APPIMAGE_BUILT" -eq 1 ]]; then
     for artifact in "$APPIMAGE_PATH" "$APPIMAGE_PATH.sha256" \
-        "$DIST_LINUX"/deck-host_*_amd64.deb "$DIST_LINUX"/deck-host-*-linux-x86_64.tar.gz; do
+        "$DIST_LINUX"/drawerdeck_*_amd64.deb "$DIST_LINUX"/drawerdeck-*-linux-x86_64.tar.gz; do
         if [[ -f "$artifact" ]]; then
             printf '%-52s %10s bytes  sha256 %s\n' "${artifact#"$ROOT_DIR/"}" "$(stat -c '%s' "$artifact")" "$(sha256sum "$artifact" | awk '{print $1}')"
         fi
     done
 fi
 if [[ -f "$DIST_WINDOWS/$WINDOWS_EXE" ]]; then
-    for artifact in "$DIST_WINDOWS/$WINDOWS_EXE" "$DIST_WINDOWS/DeckHost-Setup.exe"; do
+    for artifact in "$DIST_WINDOWS/$WINDOWS_EXE" "$DIST_WINDOWS/DrawerDeck-Setup.exe"; do
         if [[ -f "$artifact" ]]; then
             printf '%-52s %10s bytes  sha256 %s\n' "${artifact#"$ROOT_DIR/"}" "$(stat -c '%s' "$artifact")" "$(sha256sum "$artifact" | awk '{print $1}')"
         fi

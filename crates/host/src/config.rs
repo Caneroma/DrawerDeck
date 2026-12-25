@@ -16,7 +16,7 @@ pub const DEFAULT_BIND: &str = "0.0.0.0:47653";
 pub const DEFAULT_PAIRING_TTL_SECS: u64 = 300;
 
 /// Default contents written when the host config file does not exist yet.
-pub const DEFAULT_CONFIG_TOML: &str = r#"# Open Deck configuration.
+pub const DEFAULT_CONFIG_TOML: &str = r#"# DrawerDeck configuration.
 # Values below are defaults; omitted fields keep these defaults.
 # Flags: --config/--macros select file paths, --bind overrides host.bind,
 # --dev forces dev mode, and --advertise adds another advertised address.
@@ -80,7 +80,7 @@ sample_interval_ms = 1000
 enabled = true
 
 [update]
-# Check GitHub for a newer Open Deck about once a day. Turn off to never check;
+# Check GitHub for a newer DrawerDeck about once a day. Turn off to never check;
 # nothing is installed without a click either way.
 check = true
 "#;

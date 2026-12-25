@@ -22,7 +22,7 @@ test('no copy has an exclamation mark or an em or en dash', () => {
   }
 });
 
-test('no copy uses the jargon the owner asked us to avoid', () => {
+test('no copy uses jargon that means nothing on a phone', () => {
   const banned = /\b(TLS|scope|scopes|fingerprint|stream|seamless|supercharge)\b/i;
   for (const text of all) assert.ok(!banned.test(text), `jargon in: ${text}`);
 });
@@ -33,7 +33,7 @@ test('the browser certificate note is the exact sentence from the brief', () => 
 });
 
 test('the pages note is the exact sentence from the brief', () => {
-  assert.equal(copy.settings.pagesNote, 'Pages are set in Open Deck on your PC.');
+  assert.equal(copy.settings.pagesNote, 'Pages are set in DrawerDeck on your PC.');
 });
 
 test('t reads a dotted path and fills named values', () => {

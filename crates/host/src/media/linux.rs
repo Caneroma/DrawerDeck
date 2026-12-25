@@ -7,13 +7,17 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use futures_util::StreamExt;
 use futures_util::future::join_all;
 use zbus::{ObjectPath, OwnedVariant, Variant};
 
 use super::artwork::load_artwork_url;
+use super::kwin::{self, ChordPress, KWinBus, KWinWindow, WindowMatch};
+use super::kwin_script::{self, ANSWER_PATH, Answers, Question, Reply};
 use super::mpris::{
     ActiveTracker, PlayerCall, PlayerInfo, PropMap, PropValue, SnapshotInput, artwork_source,
     build_snapshot, is_player_bus_name, merge_duplicate_sources, parse_player, plan_on_group,
+    tab_title,
 };
 use super::volume::{AudioControl, ControllerKeys, ProcessRunner};
 use super::{
@@ -21,6 +25,7 @@ use super::{
     is_active_source,
 };
 use crate::input::InputController;
+use crate::macros::script::ScriptFile;
 
 /// Bound for each D-Bus call and each external command.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(2);
@@ -48,7 +53,7 @@ pub enum CallArgs {
 
 /// The D-Bus operations the backend needs. Tests provide a fake.
 #[async_trait]
-pub trait PlayerBus: Send + Sync {
+pub trait PlayerBus: KWinBus {
     async fn list_names(&self) -> Result<Vec<String>, MediaError>;
     async fn get_all(&self, bus_name: &str, interface: &str) -> Result<PropMap, MediaError>;
     async fn get(
@@ -76,6 +81,10 @@ pub trait PlayerBus: Send + Sync {
 /// Session bus through zbus. Only this type talks to zbus.
 pub struct ZbusPlayerBus {
     connection: zbus::Connection,
+    /// The answers that KWin's scripts give over this connection.
+    answers: Arc<Answers>,
+    /// Whether the object that takes the answers is on this connection.
+    served: tokio::sync::OnceCell<()>,
 }
 
 impl ZbusPlayerBus {
@@ -83,12 +92,209 @@ impl ZbusPlayerBus {
         let connection = zbus::Connection::session()
             .await
             .map_err(|error| MediaError::Unavailable(format!("session bus: {error}")))?;
-        Ok(Self { connection })
+        Ok(Self::on(connection))
+    }
+
+    /// The same calls on a session bus that is already open.
+    pub fn on(connection: zbus::Connection) -> Self {
+        Self {
+            connection,
+            answers: Arc::default(),
+            served: tokio::sync::OnceCell::new(),
+        }
+    }
+
+    /// Starts taking KWin's answers on this connection, once.
+    async fn serve_answers(&self) -> Result<(), MediaError> {
+        self.served
+            .get_or_try_init(|| async {
+                let rule = format!(
+                    "type='method_call',path='{ANSWER_PATH}',interface='{}'",
+                    kwin_script::ANSWER_INTERFACE
+                );
+                let calls =
+                    zbus::MessageStream::for_match_rule(rule.as_str(), &self.connection, None)
+                        .await
+                        .map_err(bus_error)?;
+                tokio::spawn(take_answers(
+                    self.connection.clone(),
+                    Arc::clone(&self.answers),
+                    calls,
+                ));
+                Ok::<(), MediaError>(())
+            })
+            .await
+            .map(|_| ())
+    }
+
+    /// The unique name of the connection KWin is on, which alone may answer.
+    async fn kwin_owner(&self) -> Result<String, MediaError> {
+        let reply = self
+            .connection
+            .call_method(
+                Some(DBUS_SERVICE),
+                DBUS_PATH,
+                Some(DBUS_SERVICE),
+                "GetNameOwner",
+                &(kwin::KWIN_SERVICE,),
+            )
+            .await
+            .map_err(bus_error)?;
+        reply.body().deserialize::<String>().map_err(bus_error)
+    }
+
+    /// Loads a KWin script under `word`, runs it, and waits for its answer when
+    /// `answer` is given. The script is unloaded and its file removed in every
+    /// case. The text is the one `kwin_script` made: nothing else is in it.
+    async fn run_kwin_script(
+        &self,
+        word: &str,
+        text: &str,
+        answer: Option<tokio::sync::oneshot::Receiver<Reply>>,
+    ) -> Result<Option<Reply>, MediaError> {
+        let file = ScriptFile::create(
+            std::env::temp_dir().join(format!("drawerdeck-kwin-{word}.js")),
+            text,
+        )
+        .map_err(|error| MediaError::Unavailable(format!("script file: {error}")))?;
+        let name = format!("drawerdeck-{word}");
+        let path = file.path().to_string_lossy().into_owned();
+        let outcome = async {
+            let number: i32 = self
+                .connection
+                .call_method(
+                    Some(kwin::KWIN_SERVICE),
+                    "/Scripting",
+                    Some("org.kde.kwin.Scripting"),
+                    "loadScript",
+                    &(path.as_str(), name.as_str()),
+                )
+                .await
+                .map_err(bus_error)?
+                .body()
+                .deserialize()
+                .map_err(bus_error)?;
+            let script = format!("/Scripting/Script{number}");
+            self.connection
+                .call_method(
+                    Some(kwin::KWIN_SERVICE),
+                    script.as_str(),
+                    Some("org.kde.kwin.Script"),
+                    "run",
+                    &(),
+                )
+                .await
+                .map_err(bus_error)?;
+            match answer {
+                None => Ok(None),
+                Some(answer) => tokio::time::timeout(kwin_script::ANSWER_WITHIN, answer)
+                    .await
+                    .map_err(|_| MediaError::Unavailable("KWin did not answer".to_string()))
+                    .map(Result::ok),
+            }
+        }
+        .await;
+        let _ = self
+            .connection
+            .call_method(
+                Some(kwin::KWIN_SERVICE),
+                "/Scripting",
+                Some("org.kde.kwin.Scripting"),
+                "unloadScript",
+                &(name.as_str(),),
+            )
+            .await;
+        drop(file);
+        outcome
+    }
+
+    /// Asks KWin one question and waits for its answer. Nothing but the answer
+    /// that carries this word, from KWin's connection, is taken.
+    async fn ask_kwin(&self, question: Question) -> Result<Reply, MediaError> {
+        self.serve_answers().await?;
+        let owner = self.kwin_owner().await?;
+        let dest = self
+            .connection
+            .unique_name()
+            .map(ToString::to_string)
+            .ok_or_else(|| MediaError::Unavailable("no bus name for the answer".to_string()))?;
+        let word = kwin_script::new_word();
+        let text = match question {
+            Question::Front => kwin_script::front_script(&word, &dest),
+            Question::Stack => kwin_script::stack_script(&word, &dest),
+        }
+        .ok_or(MediaError::InvalidArgument)?;
+        let answer = self.answers.expect(&word, question, &owner);
+        let result = self.run_kwin_script(&word, &text, Some(answer)).await;
+        self.answers.forget(&word);
+        result?.ok_or_else(|| MediaError::Unavailable("KWin did not answer".to_string()))
+    }
+
+    /// What KWin keeps of the window with this uuid.
+    async fn window_info(&self, uuid: &str) -> Result<HashMap<String, OwnedVariant>, MediaError> {
+        let reply = self
+            .connection
+            .call_method(
+                Some(kwin::KWIN_SERVICE),
+                "/KWin",
+                Some("org.kde.KWin"),
+                "getWindowInfo",
+                &(uuid,),
+            )
+            .await
+            .map_err(bus_error)?;
+        reply
+            .body()
+            .deserialize::<HashMap<String, OwnedVariant>>()
+            .map_err(bus_error)
     }
 }
 
 fn bus_error(error: zbus::Error) -> MediaError {
     MediaError::Unavailable(format!("media bus call failed: {error}"))
+}
+
+/// Reads the calls that KWin's scripts make to this connection and hands each
+/// answer to `answers`. Every call gets an empty reply, so that KWin never waits
+/// on it; a call that is not an answer or is malformed changes nothing.
+async fn take_answers(
+    connection: zbus::Connection,
+    answers: Arc<Answers>,
+    mut calls: zbus::MessageStream,
+) {
+    while let Some(call) = calls.next().await {
+        let Ok(message) = call else {
+            continue;
+        };
+        let header = message.header();
+        let sender = header
+            .sender()
+            .map_or_else(String::new, ToString::to_string);
+        let member = header
+            .member()
+            .map_or_else(String::new, ToString::to_string);
+        match member.as_str() {
+            "Front" => {
+                if let Ok((word, id, pid, minimized)) =
+                    message
+                        .body()
+                        .deserialize::<(String, String, String, String)>()
+                    && let Some(window) = kwin_script::parse_front(&id, &pid, &minimized)
+                {
+                    answers.deliver(&sender, &word, Reply::Front(window));
+                }
+            }
+            "Stack" => {
+                if let Ok((word, list)) = message.body().deserialize::<(String, String)>()
+                    && let Some(windows) = kwin_script::parse_stack(&list)
+                {
+                    answers.deliver(&sender, &word, Reply::Stack(windows));
+                }
+            }
+            _ => {}
+        }
+        let _ = connection.reply(&header, &()).await;
+    }
 }
 
 #[async_trait]
@@ -224,6 +430,128 @@ impl PlayerBus for ZbusPlayerBus {
     }
 }
 
+/// One `krunner1` match: id, text (the window title), icon, category, relevance, properties.
+/// `N` is the category's number type.
+type RawWindow<N> = (
+    String,
+    String,
+    String,
+    N,
+    f64,
+    HashMap<String, OwnedVariant>,
+);
+
+/// The windows in a `Match` reply. KWin 6.8 announces `u` for the fourth field
+/// but sends `i`; another version may send what it announces.
+pub(crate) fn read_matches(body: &zbus::message::Body) -> Result<Vec<WindowMatch>, MediaError> {
+    body.deserialize::<Vec<RawWindow<i32>>>()
+        .map(window_matches)
+        .or_else(|_| {
+            body.deserialize::<Vec<RawWindow<u32>>>()
+                .map(window_matches)
+        })
+        .map_err(bus_error)
+}
+
+fn window_matches<N>(raw: Vec<RawWindow<N>>) -> Vec<WindowMatch> {
+    raw.into_iter()
+        .map(|(id, title, ..)| WindowMatch { id, title })
+        .collect()
+}
+
+#[async_trait]
+impl KWinBus for ZbusPlayerBus {
+    async fn match_windows(&self, query: &str) -> Result<Vec<WindowMatch>, MediaError> {
+        let reply = self
+            .connection
+            .call_method(
+                Some(kwin::KWIN_SERVICE),
+                "/WindowsRunner",
+                Some("org.kde.krunner1"),
+                "Match",
+                &(query,),
+            )
+            .await
+            .map_err(bus_error)?;
+        read_matches(&reply.body())
+    }
+
+    async fn run_window(&self, id: &str) -> Result<(), MediaError> {
+        self.connection
+            .call_method(
+                Some(kwin::KWIN_SERVICE),
+                "/WindowsRunner",
+                Some("org.kde.krunner1"),
+                "Run",
+                &(id, ""),
+            )
+            .await
+            .map(|_| ())
+            .map_err(bus_error)
+    }
+
+    async fn window_class(&self, uuid: &str) -> Result<String, MediaError> {
+        let info = self.window_info(uuid).await?;
+        info.get("resourceClass")
+            .and_then(|value| to_prop(value))
+            .and_then(|value| value.as_str().map(str::to_string))
+            .ok_or(MediaError::NotFound)
+    }
+
+    async fn window_pid(&self, uuid: &str) -> Result<u32, MediaError> {
+        let info = self.window_info(uuid).await?;
+        info.get("pid")
+            .and_then(|value| to_prop(value))
+            .and_then(|value| match value {
+                PropValue::I64(pid) => u32::try_from(pid).ok(),
+                PropValue::U64(pid) => u32::try_from(pid).ok(),
+                _ => None,
+            })
+            .ok_or(MediaError::NotFound)
+    }
+
+    async fn stacking(&self) -> Result<Vec<KWinWindow>, MediaError> {
+        match self.ask_kwin(Question::Stack).await? {
+            Reply::Stack(windows) => Ok(windows),
+            Reply::Front(_) => Err(MediaError::Unavailable("KWin answered oddly".to_string())),
+        }
+    }
+
+    async fn front(&self) -> Result<Option<KWinWindow>, MediaError> {
+        match self.ask_kwin(Question::Front).await? {
+            Reply::Front(window) => Ok(window),
+            Reply::Stack(_) => Err(MediaError::Unavailable("KWin answered oddly".to_string())),
+        }
+    }
+
+    async fn put_back(
+        &self,
+        before: &str,
+        program: &str,
+        minimise: bool,
+    ) -> Result<(), MediaError> {
+        let word = kwin_script::new_word();
+        let text = kwin_script::back_script(before, program, minimise)
+            .ok_or(MediaError::InvalidArgument)?;
+        self.run_kwin_script(&word, &text, None).await.map(|_| ())
+    }
+
+    async fn service_pid(&self) -> Result<u32, MediaError> {
+        let reply = self
+            .connection
+            .call_method(
+                Some(DBUS_SERVICE),
+                DBUS_PATH,
+                Some(DBUS_SERVICE),
+                "GetConnectionUnixProcessID",
+                &(kwin::KWIN_SERVICE,),
+            )
+            .await
+            .map_err(bus_error)?;
+        reply.body().deserialize::<u32>().map_err(bus_error)
+    }
+}
+
 /// Convert a D-Bus value to the backend's own type. Unsupported shapes return `None`.
 fn to_prop(value: &Variant<'_>) -> Option<PropValue> {
     Some(match value {
@@ -300,6 +628,8 @@ struct Memory {
 /// already merged, and each merged source lists its other players as alternates.
 struct PlayerSet {
     bus: Arc<dyn PlayerBus>,
+    /// KWin is on the bus, so a YouTube video can be brought forward.
+    kwin: bool,
     players: Vec<PlayerInfo>,
 }
 
@@ -318,6 +648,9 @@ pub struct LinuxMediaBackend {
     audio: AudioControl,
     memory: Mutex<Memory>,
     link: Mutex<Link>,
+    /// Held for a whole window press, so two presses never mix their keys.
+    window_turn: tokio::sync::Mutex<()>,
+    keys: Arc<dyn ChordPress>,
 }
 
 fn session_unavailable() -> MediaError {
@@ -328,16 +661,25 @@ impl LinuxMediaBackend {
     /// A backend on the user's session bus. Nothing connects until the first
     /// snapshot or control needs the bus.
     pub fn session(input: InputController) -> Self {
-        let audio = AudioControl::new(Arc::new(ProcessRunner), Arc::new(ControllerKeys(input)));
-        Self::new(Arc::new(SessionBusConnector), audio)
+        let audio = AudioControl::new(
+            Arc::new(ProcessRunner),
+            Arc::new(ControllerKeys(input.clone())),
+        );
+        Self::new(Arc::new(SessionBusConnector), audio, Arc::new(input))
     }
 
-    pub fn new(connector: Arc<dyn BusConnector>, audio: AudioControl) -> Self {
+    pub fn new(
+        connector: Arc<dyn BusConnector>,
+        audio: AudioControl,
+        keys: Arc<dyn ChordPress>,
+    ) -> Self {
         Self {
             connector,
             audio,
             memory: Mutex::new(Memory::default()),
             link: Mutex::new(Link::default()),
+            window_turn: tokio::sync::Mutex::new(()),
+            keys,
         }
     }
 
@@ -388,6 +730,7 @@ impl LinuxMediaBackend {
 
     async fn read_players(&self) -> Result<PlayerSet, MediaError> {
         let (bus, mut names) = self.bus_names().await?;
+        let kwin = names.iter().any(|name| name == kwin::KWIN_SERVICE);
         names.retain(|name| is_player_bus_name(name));
         names.sort();
         let reads = names.iter().map(|name| read_player(bus.as_ref(), name));
@@ -399,6 +742,7 @@ impl LinuxMediaBackend {
             .collect();
         Ok(PlayerSet {
             bus,
+            kwin,
             players: merge_duplicate_sources(active),
         })
     }
@@ -450,7 +794,20 @@ impl LinuxMediaBackend {
         let index = self
             .active_index(&set.players)
             .ok_or(MediaError::NotFound)?;
-        let (member, call) = plan_on_group(command, &set.players[index])?;
+        let source = &set.players[index];
+        let (member, call) = match plan_on_group(command, source) {
+            Ok(plan) => plan,
+            Err(error) => {
+                return if set.kwin
+                    && kwin::offers_window_keys(source)
+                    && kwin::video_key(command).is_some()
+                {
+                    self.press_video_key(&set, source, command).await
+                } else {
+                    Err(error)
+                };
+            }
+        };
         let bus_name = member.bus_name.as_str();
         match call {
             PlayerCall::Method(method) => {
@@ -496,6 +853,99 @@ impl LinuxMediaBackend {
             }
         }
     }
+
+    /// Previous or next for a YouTube video: bring its window to the front, then
+    /// send the key. The key goes to whatever window has focus, so the order matters.
+    async fn press_video_key(
+        &self,
+        set: &PlayerSet,
+        source: &PlayerInfo,
+        command: &MediaCommand,
+    ) -> Result<(), MediaError> {
+        let Some((modifiers, key)) = kwin::video_key(command) else {
+            return Err(MediaError::Unsupported);
+        };
+        let _turn = self.window_turn.lock().await;
+        let window = video_window(set, source).await?;
+        bounded(set.bus.run_window(&window)).await?;
+        tokio::time::sleep(kwin::SETTLE).await;
+        let keys = Arc::clone(&self.keys);
+        let pressed = tokio::task::spawn_blocking(move || keys.press_chord(modifiers, key));
+        match tokio::time::timeout(CALL_TIMEOUT, pressed).await {
+            Ok(Ok(Ok(()))) => Ok(()),
+            _ => Err(MediaError::Unavailable("the key could not be sent".into())),
+        }
+    }
+}
+
+fn no_video_window() -> MediaError {
+    MediaError::Unavailable("the video's browser window is not open".into())
+}
+
+/// The id of the source's YouTube window. When none is open and a member can
+/// raise, the browser is asked to raise, and the window is looked for again.
+/// Last, the only YouTube window is taken: just after a press the window and
+/// the player can name different videos.
+async fn video_window(set: &PlayerSet, source: &PlayerInfo) -> Result<String, MediaError> {
+    let title = tab_title(&source.title);
+    if let Some(id) = find_video_window(set, &title).await? {
+        return Ok(id);
+    }
+    let raiser = std::iter::once(source)
+        .chain(source.alternates.iter())
+        .find(|member| member.caps.can_raise)
+        .ok_or_else(no_video_window)?;
+    bounded(
+        set.bus
+            .call(&raiser.bus_name, ROOT_IFACE, "Raise", CallArgs::None),
+    )
+    .await?;
+    for _ in 0..kwin::RAISE_POLLS {
+        tokio::time::sleep(kwin::RAISE_POLL).await;
+        if let Some(id) = find_video_window(set, &title).await? {
+            return Ok(id);
+        }
+    }
+    // only after the raise is the video's tab sure to be the open one
+    only_youtube_window(set).await?.ok_or_else(no_video_window)
+}
+
+/// The first window that is this video's and belongs to a browser.
+async fn find_video_window(set: &PlayerSet, title: &str) -> Result<Option<String>, MediaError> {
+    let matches = bounded(set.bus.match_windows(title)).await?;
+    for window in matches {
+        if kwin::is_video_window(&window.title, title) && is_browser_window(set, &window).await {
+            return Ok(Some(window.id));
+        }
+    }
+    Ok(None)
+}
+
+/// The browser window with a YouTube title, if there is exactly one.
+async fn only_youtube_window(set: &PlayerSet) -> Result<Option<String>, MediaError> {
+    let matches = bounded(set.bus.match_windows("YouTube")).await?;
+    let mut only: Option<String> = None;
+    for window in matches {
+        if kwin::is_youtube_window(&window.title) && is_browser_window(set, &window).await {
+            // a second window means no guess; the same one listed again does not count
+            if only.as_ref().is_some_and(|id| *id != window.id) {
+                return Ok(None);
+            }
+            only = Some(window.id);
+        }
+    }
+    Ok(only)
+}
+
+/// Whether a matched window is a browser's. A window that cannot be asked
+/// about is not taken.
+async fn is_browser_window(set: &PlayerSet, window: &WindowMatch) -> bool {
+    let Some(uuid) = kwin::window_uuid(&window.id) else {
+        return false;
+    };
+    bounded(set.bus.window_class(uuid))
+        .await
+        .is_ok_and(|class| kwin::is_browser_class(&class))
 }
 
 #[async_trait]
@@ -538,14 +988,21 @@ impl MediaBackend for LinuxMediaBackend {
             None => None,
         };
         let audio = self.audio.read().await;
-        build_snapshot(SnapshotInput {
+        let mut data = build_snapshot(SnapshotInput {
             players: &set.players,
             active,
             position_us,
             volume: audio.volume,
             muted: audio.muted,
             now_ms: now_ms(),
-        })
+        });
+        // Previous and next are offered for a YouTube video when KWin is there
+        // (the native ones stay as they are).
+        let window_keys =
+            set.kwin && active.is_some_and(|index| kwin::offers_window_keys(&set.players[index]));
+        data.can_previous |= window_keys;
+        data.can_next |= window_keys;
+        data
     }
 
     async fn control(&self, command: MediaCommand) -> Result<(), MediaError> {
@@ -592,10 +1049,12 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
+    use crate::input::InputError;
     use crate::media::SESSION_REASON;
+    use crate::media::kwin::{ChordPress, KWIN_SERVICE, KWinBus, KWinWindow, WindowMatch};
     use crate::media::mock::solid_png;
     use crate::media::volume::test_support::{FakeRunner, RecordingKeys};
-    use deck_protocol::{PlaybackState, RepeatMode};
+    use deck_protocol::{Modifier, PlaybackState, RepeatMode};
 
     const SPOTIFY: &str = "org.mpris.MediaPlayer2.spotify";
     const FIREFOX: &str = "org.mpris.MediaPlayer2.firefox.instance123";
@@ -614,6 +1073,12 @@ mod tests {
         hang_calls: bool,
         calls: Vec<String>,
         sets: Vec<String>,
+        /// KWin's windows and each window's `resourceClass`.
+        windows: Vec<(WindowMatch, String)>,
+        /// Match finds nothing until a `Raise` was called.
+        hidden_until_raise: bool,
+        raised: bool,
+        fail_run: bool,
     }
 
     /// In-memory bus. Calls for a player in `hanging` never answer.
@@ -685,6 +1150,9 @@ mod tests {
         let mut props = PropMap::new();
         props.insert("PlaybackStatus".into(), PropValue::String(status.into()));
         props.insert("Metadata".into(), PropValue::Map(metadata));
+        // a player that publishes these can shuffle and repeat
+        props.insert("Shuffle".into(), PropValue::Bool(false));
+        props.insert("LoopStatus".into(), PropValue::String("None".into()));
         for can in [
             "CanControl",
             "CanPlay",
@@ -766,9 +1234,11 @@ mod tests {
             if lock(&self.state).hang_calls {
                 tokio::time::sleep(Duration::from_secs(3600)).await;
             }
-            lock(&self.state)
-                .calls
-                .push(format!("{bus_name} {method} {args:?}"));
+            let mut state = lock(&self.state);
+            if method == "Raise" {
+                state.raised = true;
+            }
+            state.calls.push(format!("{bus_name} {method} {args:?}"));
             Ok(())
         }
     }
@@ -829,7 +1299,10 @@ mod tests {
 
     fn backend(bus: Arc<FakeBus>, runner: Arc<FakeRunner>) -> LinuxMediaBackend {
         let audio = AudioControl::new(runner, Arc::new(RecordingKeys::default()));
-        LinuxMediaBackend::new(FakeConnector::new(bus, true), audio)
+        let keys = Arc::new(FakeChords {
+            bus: Arc::clone(&bus),
+        });
+        LinuxMediaBackend::new(FakeConnector::new(bus, true), audio, keys)
     }
 
     fn silent_audio() -> Arc<FakeRunner> {
@@ -884,7 +1357,7 @@ mod tests {
 
     const PLASMA: &str = "org.mpris.MediaPlayer2.plasma-browser-integration";
 
-    /// One YouTube tab as the owner's machine reports it: Chromium's own player
+    /// One YouTube tab as KDE reports it: Chromium's own player
     /// plus the plasma browser integration, which carries the kde:pid.
     fn youtube_tab(bus: &FakeBus, chromium_state: &str, plasma_state: &str) {
         bus.add(
@@ -1236,7 +1709,8 @@ mod tests {
         bus.add(SPOTIFY, "Playing", "Song");
         let keys = Arc::new(RecordingKeys::default());
         let audio = AudioControl::new(silent_audio(), keys.clone());
-        let backend = LinuxMediaBackend::new(FakeConnector::new(bus, true), audio);
+        let backend =
+            LinuxMediaBackend::new(FakeConnector::new(bus, true), audio, Arc::new(NoKeys));
         let snapshot = backend.snapshot().await;
         assert_eq!(snapshot.volume, None, "unknown volume is absent");
         assert_eq!(snapshot.muted, None);
@@ -1326,7 +1800,7 @@ mod tests {
         bus.add(SPOTIFY, "Playing", "Song");
         let connector = FakeConnector::new(bus, false);
         let audio = AudioControl::new(silent_audio(), Arc::new(RecordingKeys::default()));
-        let backend = LinuxMediaBackend::new(connector.clone(), audio);
+        let backend = LinuxMediaBackend::new(connector.clone(), audio, Arc::new(NoKeys));
 
         let first = backend.snapshot().await;
         assert!(!first.available);
@@ -1347,7 +1821,7 @@ mod tests {
         bus.add(SPOTIFY, "Playing", "Song");
         let connector = FakeConnector::new(bus.clone(), true);
         let audio = AudioControl::new(silent_audio(), Arc::new(RecordingKeys::default()));
-        let backend = LinuxMediaBackend::new(connector.clone(), audio);
+        let backend = LinuxMediaBackend::new(connector.clone(), audio, Arc::new(NoKeys));
         assert!(backend.snapshot().await.available);
 
         // The bus goes away: listing names fails and the held bus is dropped.
@@ -1375,7 +1849,7 @@ mod tests {
         let bus = Arc::new(FakeBus::default());
         let connector = FakeConnector::new(bus, false);
         let audio = AudioControl::new(silent_audio(), Arc::new(RecordingKeys::default()));
-        let backend = LinuxMediaBackend::new(connector.clone(), audio);
+        let backend = LinuxMediaBackend::new(connector.clone(), audio, Arc::new(NoKeys));
 
         // Snapshots at t = 0, 1, ..., 10 seconds. Attempts happen at 0, 5 and 10.
         for _ in 0..=10 {
@@ -1386,4 +1860,441 @@ mod tests {
     }
 
     const NO_TRACK_PATH: &str = "/org/mpris/MediaPlayer2/TrackList/NoTrack";
+
+    /// KWin's window service and its windows, as the press reads them.
+    impl FakeBus {
+        fn add_kwin(&self) {
+            lock(&self.state).names.push(KWIN_SERVICE.to_string());
+        }
+
+        fn add_window(&self, id: &str, title: &str, class: &str) {
+            lock(&self.state).windows.push((
+                WindowMatch {
+                    id: id.to_string(),
+                    title: title.to_string(),
+                },
+                class.to_string(),
+            ));
+        }
+
+        fn set_root(&self, bus_name: &str, key: &str, value: bool) {
+            let mut state = lock(&self.state);
+            let root = state.roots.get_mut(bus_name).expect("player exists");
+            root.insert(key.into(), PropValue::Bool(value));
+        }
+
+        fn log(&self) -> Vec<String> {
+            lock(&self.state).calls.clone()
+        }
+    }
+
+    #[async_trait]
+    impl KWinBus for FakeBus {
+        async fn stacking(&self) -> Result<Vec<KWinWindow>, MediaError> {
+            Err(MediaError::NotFound)
+        }
+        async fn front(&self) -> Result<Option<KWinWindow>, MediaError> {
+            Err(MediaError::NotFound)
+        }
+        async fn put_back(&self, _: &str, _: &str, _: bool) -> Result<(), MediaError> {
+            Err(MediaError::NotFound)
+        }
+        async fn match_windows(&self, query: &str) -> Result<Vec<WindowMatch>, MediaError> {
+            let mut state = lock(&self.state);
+            state.calls.push(format!("match {query}"));
+            if state.hidden_until_raise && !state.raised {
+                return Ok(Vec::new());
+            }
+            let wanted = query.to_ascii_lowercase();
+            Ok(state
+                .windows
+                .iter()
+                .filter(|(window, _)| window.title.to_ascii_lowercase().contains(&wanted))
+                .map(|(window, _)| window.clone())
+                .collect())
+        }
+
+        async fn run_window(&self, id: &str) -> Result<(), MediaError> {
+            let mut state = lock(&self.state);
+            state.calls.push(format!("run {id}"));
+            if state.fail_run {
+                return Err(MediaError::Unavailable("window run failed".into()));
+            }
+            Ok(())
+        }
+
+        async fn window_class(&self, uuid: &str) -> Result<String, MediaError> {
+            let mut state = lock(&self.state);
+            state.calls.push(format!("class {uuid}"));
+            state
+                .windows
+                .iter()
+                .find(|(window, _)| window.id == format!("0_{uuid}"))
+                .map(|(_, class)| class.clone())
+                .ok_or(MediaError::NotFound)
+        }
+
+        async fn window_pid(&self, _uuid: &str) -> Result<u32, MediaError> {
+            Err(MediaError::NotFound)
+        }
+    }
+
+    /// Records each chord in the bus log, so the order of calls is one list.
+    struct FakeChords {
+        bus: Arc<FakeBus>,
+    }
+
+    impl ChordPress for FakeChords {
+        fn press_chord(&self, modifiers: &[Modifier], key: &str) -> Result<(), InputError> {
+            lock(&self.bus.state)
+                .calls
+                .push(format!("key {modifiers:?} {key}"));
+            Ok(())
+        }
+    }
+
+    struct NoKeys;
+
+    impl ChordPress for NoKeys {
+        fn press_chord(&self, _modifiers: &[Modifier], _key: &str) -> Result<(), InputError> {
+            Ok(())
+        }
+    }
+
+    const QUERY: &str = "my first ever gta vi speedrun";
+    const BROWSER_WINDOW: &str = "My First Ever GTA VI Speedrun - YouTube - Google Chrome";
+    const TERMINAL_WINDOW: &str = "My First Ever GTA VI Speedrun - YouTube - Konsole";
+
+    /// A YouTube tab with KWin on the bus, and no native previous or next.
+    fn kde_youtube(bus: &FakeBus) {
+        youtube_tab(bus, "Playing", "Playing");
+        bus.add_kwin();
+        for name in [PLASMA, CHROMIUM] {
+            bus.set_capability(name, "CanGoNext", false);
+            bus.set_capability(name, "CanGoPrevious", false);
+        }
+    }
+
+    fn youtube_url(bus: &FakeBus, url: &str) {
+        bus.set_metadata(PLASMA, "xesam:url", PropValue::String(url.into()));
+    }
+
+    #[tokio::test]
+    async fn a_youtube_video_with_kde_offers_previous_and_next() {
+        let bus = Arc::new(FakeBus::default());
+        kde_youtube(&bus);
+        let snapshot = backend(bus, silent_audio()).snapshot().await;
+        assert!(snapshot.can_previous && snapshot.can_next);
+    }
+
+    #[tokio::test]
+    async fn without_kde_a_youtube_video_offers_no_previous_or_next() {
+        let bus = Arc::new(FakeBus::default());
+        youtube_tab(&bus, "Playing", "Playing");
+        for name in [PLASMA, CHROMIUM] {
+            bus.set_capability(name, "CanGoNext", false);
+            bus.set_capability(name, "CanGoPrevious", false);
+        }
+        let snapshot = backend(bus, silent_audio()).snapshot().await;
+        assert!(!snapshot.can_previous && !snapshot.can_next);
+    }
+
+    #[tokio::test]
+    async fn shorts_and_music_offer_no_previous_or_next_even_with_kde() {
+        for url in [
+            "https://www.youtube.com/shorts/sample",
+            "https://music.youtube.com/watch?v=sample",
+        ] {
+            let bus = Arc::new(FakeBus::default());
+            kde_youtube(&bus);
+            youtube_url(&bus, url);
+            let snapshot = backend(bus, silent_audio()).snapshot().await;
+            assert!(!snapshot.can_previous && !snapshot.can_next, "{url}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_native_next_stays_native_and_sends_no_key() {
+        let bus = Arc::new(FakeBus::default());
+        kde_youtube(&bus);
+        bus.set_capability(PLASMA, "CanGoNext", true);
+        let backend = backend(Arc::clone(&bus), silent_audio());
+        backend.control(MediaCommand::Next).await.expect("next");
+        let log = bus.log();
+        assert_eq!(log, vec![format!("{PLASMA} Next None")]);
+    }
+
+    #[tokio::test]
+    async fn previous_brings_the_window_forward_then_presses_alt_left() {
+        let bus = Arc::new(FakeBus::default());
+        kde_youtube(&bus);
+        bus.add_window("0_w1", BROWSER_WINDOW, "google-chrome");
+        let backend = backend(Arc::clone(&bus), silent_audio());
+        backend
+            .control(MediaCommand::Previous)
+            .await
+            .expect("previous");
+        assert_eq!(
+            bus.log(),
+            vec![
+                format!("match {QUERY}"),
+                "class w1".to_string(),
+                "run 0_w1".to_string(),
+                "key [Alt] left".to_string(),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn next_brings_the_window_forward_then_presses_shift_n() {
+        let bus = Arc::new(FakeBus::default());
+        kde_youtube(&bus);
+        bus.add_window("0_w1", BROWSER_WINDOW, "google-chrome");
+        let backend = backend(Arc::clone(&bus), silent_audio());
+        backend.control(MediaCommand::Next).await.expect("next");
+        assert_eq!(
+            bus.log(),
+            vec![
+                format!("match {QUERY}"),
+                "class w1".to_string(),
+                "run 0_w1".to_string(),
+                "key [Shift] n".to_string(),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_terminal_with_the_video_title_is_not_taken() {
+        let bus = Arc::new(FakeBus::default());
+        kde_youtube(&bus);
+        bus.add_window("0_t", TERMINAL_WINDOW, "konsole");
+        let backend = backend(Arc::clone(&bus), silent_audio());
+        assert!(backend.control(MediaCommand::Previous).await.is_err());
+        let log = bus.log();
+        assert!(log.iter().all(|call| !call.starts_with("run ")), "{log:?}");
+        assert!(log.iter().all(|call| !call.starts_with("key ")), "{log:?}");
+    }
+
+    #[tokio::test]
+    async fn the_browser_window_is_taken_when_a_terminal_has_the_same_title() {
+        let bus = Arc::new(FakeBus::default());
+        kde_youtube(&bus);
+        bus.add_window("0_t", TERMINAL_WINDOW, "konsole");
+        bus.add_window("0_b", BROWSER_WINDOW, "chromium");
+        let backend = backend(Arc::clone(&bus), silent_audio());
+        backend
+            .control(MediaCommand::Previous)
+            .await
+            .expect("previous");
+        let log = bus.log();
+        assert!(log.contains(&"run 0_b".to_string()), "{log:?}");
+        assert!(!log.contains(&"run 0_t".to_string()), "{log:?}");
+    }
+
+    #[tokio::test]
+    async fn a_window_that_is_not_there_is_raised_then_found_on_a_later_look() {
+        let bus = Arc::new(FakeBus::default());
+        kde_youtube(&bus);
+        bus.set_root(PLASMA, "CanRaise", true);
+        lock(&bus.state).hidden_until_raise = true;
+        bus.add_window("0_w1", BROWSER_WINDOW, "google-chrome");
+        let backend = backend(Arc::clone(&bus), silent_audio());
+        backend
+            .control(MediaCommand::Previous)
+            .await
+            .expect("previous after the raise");
+        assert_eq!(
+            bus.log(),
+            vec![
+                format!("match {QUERY}"),
+                format!("{PLASMA} Raise None"),
+                format!("match {QUERY}"),
+                "class w1".to_string(),
+                "run 0_w1".to_string(),
+                "key [Alt] left".to_string(),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_window_that_never_appears_is_an_error_after_five_looks_and_no_key() {
+        let bus = Arc::new(FakeBus::default());
+        kde_youtube(&bus);
+        bus.set_root(PLASMA, "CanRaise", true);
+        let backend = backend(Arc::clone(&bus), silent_audio());
+        let result = backend.control(MediaCommand::Previous).await;
+        assert!(
+            matches!(result, Err(MediaError::Unavailable(_))),
+            "{result:?}"
+        );
+        let log = bus.log();
+        let looks: Vec<_> = log.iter().filter(|c| c.starts_with("match ")).collect();
+        let mut wanted = vec![format!("match {QUERY}"); 6];
+        wanted.push("match YouTube".to_string());
+        assert_eq!(looks, wanted.iter().collect::<Vec<_>>());
+        assert_eq!(
+            log.iter().filter(|call| call.contains(" Raise ")).count(),
+            1
+        );
+        assert!(log.iter().all(|call| !call.starts_with("key ")), "{log:?}");
+    }
+
+    #[tokio::test]
+    async fn without_a_raise_and_no_window_it_is_an_error_and_no_key() {
+        let bus = Arc::new(FakeBus::default());
+        kde_youtube(&bus);
+        let backend = backend(Arc::clone(&bus), silent_audio());
+        assert!(backend.control(MediaCommand::Next).await.is_err());
+        assert_eq!(bus.log(), vec![format!("match {QUERY}")]);
+    }
+
+    /// What Chrome shows just after Next, while the player still has the old title.
+    const NEXT_WINDOW: &str = "Another Video - YouTube - Google Chrome";
+
+    fn kde_youtube_that_can_raise() -> Arc<FakeBus> {
+        let bus = Arc::new(FakeBus::default());
+        kde_youtube(&bus);
+        bus.set_root(PLASMA, "CanRaise", true);
+        bus
+    }
+
+    #[tokio::test]
+    async fn a_second_press_with_the_old_title_takes_the_only_youtube_window() {
+        let bus = kde_youtube_that_can_raise();
+        bus.add_window("0_w1", NEXT_WINDOW, "google-chrome");
+        let backend = backend(Arc::clone(&bus), silent_audio());
+        backend.control(MediaCommand::Next).await.expect("next");
+        let mut wanted = vec![format!("match {QUERY}"), format!("{PLASMA} Raise None")];
+        wanted.extend(vec![format!("match {QUERY}"); 5]);
+        wanted
+            .extend(["match YouTube", "class w1", "run 0_w1", "key [Shift] n"].map(str::to_string));
+        assert_eq!(bus.log(), wanted);
+    }
+
+    #[tokio::test]
+    async fn two_youtube_windows_and_neither_with_the_title_send_no_key() {
+        let bus = kde_youtube_that_can_raise();
+        bus.add_window("0_w1", NEXT_WINDOW, "google-chrome");
+        bus.add_window(
+            "0_w2",
+            "Third Video - YouTube - Google Chrome",
+            "google-chrome",
+        );
+        let backend = backend(Arc::clone(&bus), silent_audio());
+        assert!(backend.control(MediaCommand::Next).await.is_err());
+        let log = bus.log();
+        assert!(log.contains(&"match YouTube".to_string()), "{log:?}");
+        assert!(log.iter().all(|call| !call.starts_with("run ")), "{log:?}");
+        assert!(log.iter().all(|call| !call.starts_with("key ")), "{log:?}");
+    }
+
+    #[tokio::test]
+    async fn without_a_raise_the_only_youtube_window_is_not_guessed() {
+        let bus = Arc::new(FakeBus::default());
+        kde_youtube(&bus);
+        bus.add_window("0_w1", NEXT_WINDOW, "google-chrome");
+        let backend = backend(Arc::clone(&bus), silent_audio());
+        assert!(backend.control(MediaCommand::Next).await.is_err());
+        assert_eq!(bus.log(), vec![format!("match {QUERY}")]);
+    }
+
+    #[tokio::test]
+    async fn the_guess_passes_over_a_terminal_titled_like_youtube() {
+        let bus = kde_youtube_that_can_raise();
+        bus.add_window("0_t", "Another Video - YouTube - Konsole", "konsole");
+        bus.add_window("0_b", NEXT_WINDOW, "google-chrome");
+        let backend = backend(Arc::clone(&bus), silent_audio());
+        backend.control(MediaCommand::Next).await.expect("next");
+        let log = bus.log();
+        assert!(log.contains(&"run 0_b".to_string()), "{log:?}");
+        assert!(!log.contains(&"run 0_t".to_string()), "{log:?}");
+    }
+
+    /// A `Match` reply as it arrives from the bus, with `number` as the fourth field.
+    macro_rules! match_reply {
+        ($number:expr) => {{
+            let properties = HashMap::from([("subtext".to_string(), Variant::from("Window"))]);
+            let rows = vec![(
+                "0_{w1}",
+                BROWSER_WINDOW,
+                "icon",
+                $number,
+                0.8_f64,
+                properties,
+            )];
+            zbus::Message::method_call("/WindowsRunner", "Match")
+                .build(&rows)
+                .expect("a message")
+        }};
+    }
+
+    fn assert_reads_the_window(reply: &zbus::Message, signature: &str) {
+        let body = reply.body();
+        assert_eq!(body.signature().to_string(), signature);
+        assert_eq!(
+            read_matches(&body).expect("windows"),
+            vec![WindowMatch {
+                id: "0_{w1}".into(),
+                title: BROWSER_WINDOW.into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_match_reply_with_a_signed_number_is_read() {
+        // what KWin 6.8 sends, though it announces u
+        assert_reads_the_window(&match_reply!(100_i32), "a(sssida{sv})");
+    }
+
+    #[test]
+    fn a_match_reply_with_an_unsigned_number_is_read() {
+        assert_reads_the_window(&match_reply!(100_u32), "a(sssuda{sv})");
+    }
+
+    #[tokio::test]
+    async fn a_video_opened_from_the_home_page_keeps_that_address_and_gets_the_key() {
+        let bus = Arc::new(FakeBus::default());
+        kde_youtube(&bus);
+        youtube_url(&bus, "https://www.youtube.com/");
+        bus.add_window("0_w1", BROWSER_WINDOW, "google-chrome");
+        let backend = backend(Arc::clone(&bus), silent_audio());
+        let snapshot = backend.snapshot().await;
+        assert!(snapshot.can_previous && snapshot.can_next);
+        backend.control(MediaCommand::Next).await.expect("next");
+        assert_eq!(bus.log().last().expect("a call"), "key [Shift] n");
+    }
+
+    #[tokio::test]
+    async fn a_failed_run_sends_no_key() {
+        let bus = Arc::new(FakeBus::default());
+        kde_youtube(&bus);
+        bus.add_window("0_w1", BROWSER_WINDOW, "google-chrome");
+        lock(&bus.state).fail_run = true;
+        let backend = backend(Arc::clone(&bus), silent_audio());
+        assert!(backend.control(MediaCommand::Previous).await.is_err());
+        assert!(bus.log().iter().all(|call| !call.starts_with("key ")));
+    }
+
+    #[tokio::test]
+    async fn two_presses_at_once_do_not_mix_their_keys() {
+        let bus = Arc::new(FakeBus::default());
+        kde_youtube(&bus);
+        bus.add_window("0_w1", BROWSER_WINDOW, "google-chrome");
+        let backend = backend(Arc::clone(&bus), silent_audio());
+        let (first, second) = tokio::join!(
+            backend.control(MediaCommand::Previous),
+            backend.control(MediaCommand::Next),
+        );
+        first.expect("previous");
+        second.expect("next");
+        let log = bus.log();
+        assert_eq!(log.len(), 8, "{log:?}");
+        // each press is one block of four calls that ends with its key
+        assert!(log[3].starts_with("key "), "{log:?}");
+        assert!(log[7].starts_with("key "), "{log:?}");
+        assert_eq!(
+            log.iter().filter(|call| call.starts_with("key ")).count(),
+            2
+        );
+    }
 }

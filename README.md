@@ -1,198 +1,186 @@
-# Open Deck
-
 <p align="center">
-  <img src="docs/brand/open-deck-lockup-on-ink.png" alt="Open Deck" width="600">
+  <img src="docs/screenshots/hero.png" alt="DrawerDeck on a PC, a phone and a tablet: the same deck of colored buttons, a volume wheel and a brightness slider" width="100%">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Caneroma/deck/actions/workflows/ci.yml"><img src="https://github.com/Caneroma/deck/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status: build and checks on main"></a>
-  <a href="https://github.com/Caneroma/deck/releases"><img src="https://img.shields.io/github/v/release/Caneroma/deck?include_prereleases&label=release" alt="Latest release on GitHub"></a>
-  <a href="#licence"><img src="https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue" alt="Licence: MIT OR Apache-2.0"></a>
-  <a href="#status"><img src="https://img.shields.io/badge/status-release%200.1.2-4d7c0f" alt="Status: release 0.1.2"></a>
+  <a href="https://github.com/Caneroma/DrawerDeck/releases/latest"><img src="https://img.shields.io/github/v/release/Caneroma/DrawerDeck?label=download&color=74A8FF" alt="Download the latest release"></a>
+  <img src="https://img.shields.io/badge/PC-Windows%2010%20%7C%2011%20%7C%20Linux-4FD69A" alt="For Windows 10, Windows 11 and Linux">
+  <img src="https://img.shields.io/badge/phone%20%26%20tablet-any%20modern%20browser-52CDEB" alt="For any phone or tablet with a modern browser">
+  <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-AC93FF" alt="License: MIT or Apache-2.0"></a>
+  <a href="https://ko-fi.com/rijhanbhatia"><img src="https://img.shields.io/badge/Ko--fi-support-FF7A66?logo=kofi&logoColor=white" alt="Support the project on Ko-fi"></a>
 </p>
+
+<h3 align="center">That old phone in your drawer is a control deck for your PC.</h3>
 
 <p align="center">
-  <a href="#quick-start"><img src="https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20any%20phone%20browser-informational" alt="Platforms: Linux, Windows and any phone browser"></a>
-  <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/built%20with-Rust-B7410E?logo=rust&logoColor=white" alt="Built with Rust"></a>
-  <a href="https://ko-fi.com/rijhanbhatia"><img src="https://img.shields.io/badge/Ko--fi-support%20the%20project-FF5E5B?logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
+  Free and open source. No account, no cloud, nothing to install on the phone.<br>
+  DrawerDeck is an <b>alpha</b>: it works, and it still changes a lot from one version to the next.<br>
+  <a href="#get-started"><b>Get started</b></a> ·
+  <a href="#what-you-can-do"><b>What you can do</b></a> ·
+  <a href="#questions"><b>Questions</b></a> ·
+  <a href="docs/setup.md"><b>Setup guide</b></a>
 </p>
 
-<p align="center"><b>Your PC, on your phone. Local, free, no account.</b></p>
+---
 
-Version **0.1.2**.
+## See it work
 
-Open Deck is a free, local-first alternative to Stream Deck and touchpad apps. It turns a phone or
-tablet into a control panel for your PC: buttons, media keys, a touchpad, a keyboard and live readings.
+<p align="center">
+  <img src="docs/screenshots/make-a-button.gif" alt="A button is made on the PC by typing calc, appears on the phone at once, and shows Running after a tap" width="100%">
+</p>
 
-## What it is
+Type what a button should do, press Enter, and it is on your phone. Tap it there, and your PC does it.
 
-- **A PC app** for Linux (AppImage, Debian package, tarball) and Windows (installer or portable exe). You make
-  buttons, choose pages and watch the readings there.
-- **A browser client** that the PC app serves to any modern browser on the same network. Open the page on a
-  phone or tablet. There is no app to install on the phone.
-- **Local only.** No cloud, no account, no relay. Traffic stays on your Wi-Fi, over TLS with a certificate the
-  PC makes for itself. A browser shows a one-time notice for that certificate: approve it only for the link you
-  have just opened from your own PC window.
+## Get started
 
-## Features
+**1. Install DrawerDeck on your PC**
 
-<table>
-<tr>
-<td align="center"><img src="docs/screenshots/web-usage.png" alt="Usage page in the browser client with simulated data" width="200"><br><sub><b>Usage meters.</b> Claude and OpenCode Go limits, with reset times.</sub></td>
-<td align="center"><img src="docs/screenshots/web-system.png" alt="System page in the browser client with simulated readings" width="200"><br><sub><b>System monitor.</b> CPU, GPU, memory and disk.</sub></td>
-<td align="center"><img src="docs/screenshots/web-macros.png" alt="Macros page in the browser client" width="200"><br><sub><b>Macros.</b> Buttons made on the PC.</sub></td>
-</tr>
-<tr>
-<td align="center"><img src="docs/screenshots/web-media.png" alt="Media page with the volume wheel" width="200"><br><sub><b>Media control.</b> Title, artwork, transport and a volume wheel.</sub></td>
-<td align="center"><img src="docs/screenshots/web-keyboard.png" alt="Keyboard page in the browser client" width="200"><br><sub><b>Keyboard.</b> Text, special keys and shortcuts.</sub></td>
-<td align="center"><img src="docs/screenshots/web-settings.png" alt="Settings sheet in the browser client" width="200"><br><sub><b>Settings.</b> Colour theme, connection and touchpad speed.</sub></td>
-</tr>
-</table>
+Get it from the [latest release](https://github.com/Caneroma/DrawerDeck/releases/latest):
 
-- **Usage meters.** Claude, OpenCode Go and Antigravity show how much of each limit is used and when it resets.
-  The PC asks the providers only while a phone is on the Usage page.
-- **System monitor.** CPU load and temperature, GPU where the PC reports one, memory, disk space and network speed.
-- **Macros.** Four kinds: a program, a web link, a key combination and a script. A web link macro shows the site's
-  icon, which the PC converts to PNG when you save it. A phone sees only a macro's name, icon and colour.
-  Commands and script text stay on the PC.
-- **Media control.** Title, artist, artwork and position of what the PC is playing, with play, pause, next,
-  previous, seek, shuffle, repeat, volume and mute.
-- **Touchpad, keyboard and volume wheel.** Pointer movement, clicks, two-finger scrolling, drag lock, text entry,
-  special keys, shortcuts, media keys and a volume wheel on the media page.
-- **PC-owned page layout.** The Pages section on the PC turns pages on or off and sets their order. The phone
-  follows that layout.
-- **PC power controls.** Power off, suspend and restart exist as a separate grant. The grant is off by default,
-  and you switch it on per paired phone in the PC window. Pairing never grants it.
-- **In-app updates.** A sidebar section checks for a new version and installs it with one click. See
-  [Updates](#updates).
+| Your PC | Download | Then |
+|---|---|---|
+| **Windows 10, 11** | `DrawerDeck-Setup.exe` | Run it. It needs no administrator rights. |
+| **Linux** | `DrawerDeck-x86_64.AppImage` | Make it executable and open it. |
+| **Debian, Ubuntu, Mint** | `drawerdeck_…_amd64.deb` | `sudo apt install ./drawerdeck_*_amd64.deb` |
 
-<table>
-<tr>
-<td align="center"><img src="docs/screenshots/desktop-connect.png" alt="The Connect section of the Open Deck PC window with the pairing QR code" width="440"><br><sub><b>PC window: Connect.</b> Scan the code with the phone camera, then approve the pairing here.</sub></td>
-<td align="center"><img src="docs/screenshots/desktop-macros.png" alt="The Macros section of the PC window with three example macros" width="440"><br><sub><b>PC window: Macros.</b> Edit the buttons that every paired phone shows.</sub></td>
-</tr>
-</table>
+There is also a portable `DrawerDeck.exe` and a [Linux archive](docs/setup.md) that installs without root.
 
-The browser screenshots use simulated readings and example names. They are not a real PC.
+**2. Scan the code**
 
-## Status
+DrawerDeck shows a code. Point your phone's or tablet's camera at it and open the link. Both have to be on the same
+network.
 
-Version 0.1.2 is the current release. Downloads are on the
-[Releases page](https://github.com/Caneroma/deck/releases) and the app checks for new versions itself
-(Updates in the sidebar). It is developed and tested on Linux, and runs in any current phone or tablet browser.
-The detailed test record is in [docs/compatibility.md](docs/compatibility.md), and the hands-on checklist is in
-[docs/smoke-test.md](docs/smoke-test.md).
+**3. Press Allow on the PC**
 
-## Quick start
+That's it. Your browser warns you once about the certificate: [here is why](#why-does-my-browser-warn-me).
 
-1. **Download** the files for your system from the Releases page of this repository, once a release is published.
-2. **Open the PC app** and keep its window open. It shows a QR code.
-3. **Scan the code** with the phone or tablet camera. The browser opens the pairing page. Then click **Approve**
-   on the request in the PC window. Nothing is paired until you approve it.
+> [!TIP]
+> In the phone's Settings, **Home screen** shows you how to put DrawerDeck beside your apps, so it opens with one tap.
 
-**The certificate warning.** The first visit shows a browser warning about the PC's certificate. It appears because
-the PC made the certificate itself. Continue only from the link you have just opened from the Open Deck window.
-Full steps are in [docs/setup.md](docs/setup.md#use-open-deck-in-a-browser).
+## What you can do
 
-### Install notes
+### Make a button for almost anything
 
-- **Linux AppImage.** Make the file executable and run it:
-  `chmod +x DeckHost-x86_64.AppImage && ./DeckHost-x86_64.AppImage`.
-- **Windows.** Run `DeckHost-Setup.exe`. It installs for your user only and needs no administrator rights.
-  A portable `DeckHost.exe` is also built.
-- **Debian and Ubuntu family.** `sudo apt install ./deck-host_0.1.2_amd64.deb`. It also installs the input access
-  rule for the touchpad and keyboard.
-- **Any Linux distribution.** Unpack the tarball and run `./install.sh`. It installs without root into `~/.local`.
+<img src="docs/screenshots/pc-new-button.png" alt="The page What should your button do, with a search field and the choices Open something, Sound and mic, Press keys for me, Control this PC and Run a script" width="100%">
 
-Details and the checksum files are in [docs/setup.md](docs/setup.md#0-desktop-app).
+| | |
+|---|---|
+| **Open** | A program, a website or a folder |
+| **Press keys** | Any shortcut, once or for as long as you hold the button |
+| **Sound and mic** | Mute, volume, or switch between speakers and headset |
+| **On and off** | Dictation, a recording, a VPN: the button shows whether it is on |
+| **Control the PC** | Lock, sleep, brightness |
+| **Run a script** | sh, bash, Python, PowerShell, cmd or AutoHotkey |
 
-### Where data lives
+Not everything is a button. **Wheels** and **sliders** set the volume, your mic's level or the brightness, and a wheel
+of your own presses any two shortcuts: zoom in and out, next and previous tab, a bigger or smaller brush.
 
-- **Windows:** `%LOCALAPPDATA%\deck\`
-- **Linux:** `~/.local/share/deck/`
+Buttons tell you what is going on: *Opening*, *Running*, *Done*, *On*, *Muted*. Choose from 1,500 pictures and seven
+colors, sort your buttons into decks, and drag them where you want them.
 
-The data folder holds the config, the buttons file, the PC's certificate and the paired devices list. Provider
-logins stay on the PC, and they are never sent to a phone.
+### Everything else on your phone
 
-## Updates
+<img src="docs/screenshots/phone-pages.png" alt="Four phone pages: Music with cover and volume wheel, Touchpad, PC readings with AI chats and AI limits, and the deck with the music drawer open" width="100%">
 
-Updates are in the sidebar. Open **Updates** (or press Ctrl+5) to see the version you have, check for a new
-one and install it.
+- **Music.** Play, skip, seek and set the volume of whatever plays on your PC. On the deck, the player waits in a drawer
+  at the bottom until you pull it up.
+- **Touchpad and keyboard.** Move, click, scroll and drag, or type on your phone and send the text to your PC.
+- **PC.** Processor, graphics, memory and disk at a glance, and buttons to lock, sleep, restart or turn off.
+- **AI.** How much of your Claude, OpenCode Go and Antigravity limits is used, and which chat is working, done, or
+  waiting for your answer.
 
-- The app checks at most once a day while it is open, and shows a banner when a newer version exists.
-- Every release has a signed list of file checksums. The app installs an update only after the signature and the
-  file's checksum both check out.
-- Nothing installs without a click. On a Linux AppImage the new file replaces the old one and the old file is kept
-  as a backup. On Windows the installer opens only after a second click.
-- A build without the signing key set up says so and downloads nothing.
+### Made for tablets too
 
-The rules are in [docs/setup.md](docs/setup.md#updates) and [docs/security.md](docs/security.md#update-checks-and-trust).
+<img src="docs/screenshots/tablet-deck.png" alt="The deck on a tablet: buttons, wheel and slider on the left, readings and AI chats on the right, the player at the bottom" width="100%">
 
-## Security
+<p align="center">
+  <img src="docs/screenshots/tablet-touchpad.png" alt="Touchpad and keyboard side by side on a tablet" width="49%">
+  <img src="docs/screenshots/tablet-pc.png" alt="The PC page on a tablet: readings, AI chats and AI limits" width="49%">
+</p>
 
-Open Deck is built for your own network. Provider tokens, keys and anything you type stay on the PC. Each pairing
-needs a single-use code and your approval, and each phone or browser has its own key with its own permissions.
-Macros run with a fixed list of arguments and never through a shell.
+## Private by design
 
-The plain-words summary is in [docs/security.md](docs/security.md). The full threat model, the pairing gates,
-the scopes and the limits are there too.
+- **It stays at home.** Phone and PC talk directly over your own network, encrypted. There is no server in between.
+- **You decide who gets in.** Every code works once, and nothing connects until you press Allow on the PC. You can remove
+  a device at any time.
+- **Your secrets stay on the PC.** A phone sees a button's name, picture and color, never its command, script or keys.
+  Your logins and the text of your AI chats are never sent to it.
+- **What goes online:** a daily look for updates on GitHub, and a question to the AI services you use, while a device
+  shows their limits.
+- **Safe updates.** An update is installed only after your click, and only when its signature is right.
 
-## Documentation
+More in the [security guide](docs/security.md).
 
-- [Setup guide](docs/setup.md): install, pairing, the browser client, providers and troubleshooting.
-- [Security](docs/security.md): threat model, pairing, scopes, credentials and limits.
-- [Protocol](docs/protocol.md): the wire format and the messages.
-- [Compatibility](docs/compatibility.md): which systems were run, and what happened.
-- [Smoke test](docs/smoke-test.md): the checklist for real hardware.
-- [Releasing](docs/releasing.md): versions, signing and the release workflow.
-- [Development](docs/development.md): toolchains, tests and architecture.
-- [Brand](docs/brand.md): the mark, the lockup and the palette (ink `#0b0c0a`, cream, lime `#dafa9c`).
-- [Changelog](CHANGELOG.md).
+## Questions
 
-## Build from source
+#### Why does my browser warn me?
 
-Requirements: Rust stable (1.100.1 is pinned) and Node 22 for the web client tests. Docker is used for the Linux
-packages and the browser checks.
+The connection is encrypted with a certificate your PC made for itself, so no company vouches for it. Continue only when
+you have just scanned the code from your own PC. You see the warning once for each device.
+
+#### Windows warns me before the installer runs
+
+The installer is not signed with a paid certificate, so Windows does not know its publisher. Get it only from the
+[releases page](https://github.com/Caneroma/DrawerDeck/releases). Every release lists the checksums of its files.
+
+#### Do I need an app on my phone?
+
+No. It is a web page that comes from your PC. Any phone or tablet will do, also an old one, as long as its
+browser is up to date.
+
+#### My phone cannot reach the PC
+
+Check that both are on the same network, and not on a guest Wi-Fi. If your PC has a firewall, allow DrawerDeck (port
+47653). The [troubleshooting notes](docs/setup.md#6-troubleshooting) go through the rest.
+
+#### The touchpad does nothing on Linux
+
+Linux asks for your permission once. Press **Allow** in DrawerDeck's window and type your password.
+
+#### Does every button work on every PC?
+
+Nearly. A few depend on what the system offers. The setup guide has [the list](docs/setup.md#what-works-where). Buttons
+that work in one program only are marked **Experimental**: they may not work in all programs.
+
+#### What happens when I close the window?
+
+With **Keep running** on, DrawerDeck goes on in the background and your phone stays connected. **Quit** really ends it.
+
+## Learn more
+
+| | |
+|---|---|
+| [Setup guide](docs/setup.md) | Installing, connecting, AI limits, troubleshooting |
+| [Security](docs/security.md) | What is protected, how, and where the limits are |
+| [Compatibility](docs/compatibility.md) | Systems and browsers |
+| [Changelog](CHANGELOG.md) | What is new |
+| [Development](docs/development.md) | Architecture, tests, decisions |
+| [Protocol](docs/protocol.md) | How phone and PC talk |
+
+## Build it yourself
+
+You need Rust 1.100.1, Node 22 for the web tests, and Docker for the Linux packages.
 
 ```bash
-export PATH="$HOME/.cargo/bin:$PATH"
+git clone https://github.com/Caneroma/DrawerDeck.git
+cd DrawerDeck
+./scripts/check.sh                        # format, lint and all tests
+./scripts/build-desktop.sh --no-smoke     # the files for Linux and Windows, in dist/
 
-# Rust format, lint and tests
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-
-# Web client tests
-node --test 'web/test/**/*.test.js'
-
-# Everything in one go
-./scripts/check.sh
-
-# Desktop artifacts: Linux AppImage, .deb, tarball, Windows exe and installer (outputs go to dist/)
-./scripts/build-desktop.sh --no-smoke
-
-# A development host with simulated readings
+# or try it with made-up data, in the browser of this PC
 cargo run -p deck-host -- --dev --data-dir .deck-dev --bind 127.0.0.1:47653
 ```
 
-The full command list is in [AGENTS.md](AGENTS.md#commands).
+Found a bug, or missing something? [Open an issue](https://github.com/Caneroma/DrawerDeck/issues). Before you change
+code, read the [development guide](docs/development.md). Please report security problems [privately](SECURITY.md).
 
-## Contributing
+## Support
 
-This project is run by its owner. Read [AGENTS.md](AGENTS.md) before you change anything. It sets out
-the layout, the toolchains, the security rules and the test gates. [docs/development.md](docs/development.md)
-explains the workflow.
+DrawerDeck is free and made in spare time. If you like it, a star helps others find it, and a
+[coffee](https://ko-fi.com/rijhanbhatia) helps it grow.
 
-## Support the project
+## License
 
-Open Deck is free and made in spare time. If it is useful to you, you can support the work on
-[Ko-fi](https://ko-fi.com/rijhanbhatia). No pressure, and the project works the same either way.
-
-## Licence
-
-The code is dual licensed under the MIT License ([LICENSE-MIT](LICENSE-MIT)) or the Apache License,
-Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE)), at your option. Fonts, brand artwork and third-party crates
-keep their own terms, listed in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). The Open Deck name and
-logo are not covered by these licences.
-
-Built with Rust. Rust and the Rust logo are trademarks of the Rust Foundation.
+The code is available under the [MIT License](LICENSE-MIT) or the [Apache License 2.0](LICENSE-APACHE), as you prefer.
+Fonts, artwork and libraries keep their own terms: see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). The name
+DrawerDeck and its logo are not covered by these licenses.

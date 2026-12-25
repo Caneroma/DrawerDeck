@@ -1,10 +1,10 @@
 #!/bin/sh
-# AppRun for the Open Deck AppImage. Checks that the desktop libraries the
-# binary needs are installed, then starts deck-host with the arguments given.
+# AppRun for the DrawerDeck AppImage. Checks that the desktop libraries the
+# binary needs are installed, then starts drawerdeck with the arguments given.
 set -eu
 
 HERE="$(dirname -- "$(readlink -f -- "$0")")"
-BIN="$HERE/usr/bin/deck-host"
+BIN="$HERE/usr/bin/drawerdeck"
 
 LDCONFIG=""
 if command -v ldconfig >/dev/null 2>&1; then
@@ -68,16 +68,16 @@ if [ -n "$MISSING" ]; then
   Arch: libxkbcommon libxkbcommon-x11 mesa libglvnd wayland libx11 libxcursor libxi
   openSUSE: libxkbcommon0 libxkbcommon-x11-0 Mesa-libGL1 Mesa-libEGL1 libwayland-client0 libX11-6 libX11-xcb1 libXcursor1 libXi6" ;;
     esac
-    MESSAGE="Open Deck cannot start because a required system library is missing:$MISSING
+    MESSAGE="DrawerDeck cannot start because a required system library is missing:$MISSING
 
-Install the packages for your distribution, then start Open Deck again.
+Install the packages for your distribution, then start DrawerDeck again.
 $PACKAGES"
     printf '%s\n' "$MESSAGE" >&2
     if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
         if command -v zenity >/dev/null 2>&1; then
-            zenity --error --no-wrap --title="Open Deck" --text="$MESSAGE" >/dev/null 2>&1 || true
+            zenity --error --no-wrap --title="DrawerDeck" --text="$MESSAGE" >/dev/null 2>&1 || true
         elif command -v kdialog >/dev/null 2>&1; then
-            kdialog --title "Open Deck" --error "$MESSAGE" >/dev/null 2>&1 || true
+            kdialog --title "DrawerDeck" --error "$MESSAGE" >/dev/null 2>&1 || true
         fi
     fi
     exit 1

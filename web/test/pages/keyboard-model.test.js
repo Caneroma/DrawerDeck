@@ -17,7 +17,7 @@ const ALLOWED = new Set([
   'enter', 'escape', 'tab', 'backspace', 'delete', 'insert', 'home', 'end', 'page_up', 'page_down',
   'up', 'down', 'left', 'right', 'space',
   ...Array.from({ length: 12 }, (_, i) => `f${i + 1}`),
-  'volume_up', 'volume_down', 'mute', 'play_pause', 'next_track', 'prev_track', 'stop_media',
+  'volume_up', 'volume_down', 'mute', 'play_pause', 'next_track', 'prev_track', 'stop_media', 'print_screen',
 ]);
 
 test('media keys keep the labels and wire names of the app, in order', () => {

@@ -39,11 +39,12 @@ stage() { # source name
     [[ -f "$1" ]] || { echo "ERROR: missing build output: $1" >&2; exit 1; }
     cp "$1" "$ASSETS/$2"
 }
-stage "$ROOT_DIR/dist/linux/DeckHost-x86_64.AppImage" "DeckHost-x86_64.AppImage"
-stage "$ROOT_DIR/dist/windows/DeckHost-Setup.exe" "DeckHost-Setup.exe"
-stage "$ROOT_DIR/dist/windows/DeckHost.exe" "DeckHost.exe"
-stage "$ROOT_DIR/dist/linux/deck-host_${VERSION}_amd64.deb" "deck-host_${VERSION}_amd64.deb"
-stage "$ROOT_DIR/dist/linux/deck-host-${VERSION}-linux-x86_64.tar.gz" "deck-host-${VERSION}-linux-x86_64.tar.gz"
+# The files the build makes. sign-release.sh adds the copies under the 0.1.x names (release-files.sh).
+stage "$ROOT_DIR/dist/linux/DrawerDeck-x86_64.AppImage" "DrawerDeck-x86_64.AppImage"
+stage "$ROOT_DIR/dist/windows/DrawerDeck-Setup.exe" "DrawerDeck-Setup.exe"
+stage "$ROOT_DIR/dist/windows/DrawerDeck.exe" "DrawerDeck.exe"
+stage "$ROOT_DIR/dist/linux/drawerdeck_${VERSION}_amd64.deb" "drawerdeck_${VERSION}_amd64.deb"
+stage "$ROOT_DIR/dist/linux/drawerdeck-${VERSION}-linux-x86_64.tar.gz" "drawerdeck-${VERSION}-linux-x86_64.tar.gz"
 
 KEY_DIR="$(mktemp -d)"
 KEY="$KEY_DIR/throwaway-key.pem"

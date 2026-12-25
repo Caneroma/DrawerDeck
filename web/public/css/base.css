@@ -1,5 +1,4 @@
-/* Reset, the app shell layout and the content host. Navigation is the grouped home (home.css);
-   there is no bottom bar or rail in either orientation. */
+/* Reset and the page's base styles. The screens' own styles are in look.css and client.css. */
 
 *,
 *::before,
@@ -48,99 +47,6 @@ button {
 :focus-visible {
   outline: 2px solid var(--text);
   outline-offset: 2px;
-}
-
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-.boot-note {
-  padding: calc(var(--safe-top) + 24px) var(--gutter) 0;
-  color: var(--muted);
-}
-
-.app {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  overflow: hidden;
-}
-
-.content {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding-top: var(--safe-top);
-}
-
-.page-host {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
-}
-
-.page {
-  position: relative;
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  padding: var(--s-4) max(var(--gutter), var(--safe-right)) calc(var(--s-6) + var(--safe-bottom)) max(var(--gutter), var(--safe-left));
-}
-
-/* Connection banner, laid over the top of the page without moving it. */
-.banner {
-  position: absolute;
-  top: calc(var(--safe-top) + var(--s-2));
-  left: 0;
-  right: 0;
-  margin: 0 auto;
-  width: min(560px, calc(100% - 2 * var(--gutter)));
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  min-height: var(--target);
-  padding: var(--s-2) var(--s-3);
-  border: 1px solid var(--outline);
-  border-radius: 14px;
-  background: var(--raised);
-  color: var(--text);
-  font: 500 15px/1.3 var(--font-sans);
-  text-align: left;
-  box-shadow: var(--float-shadow);
-}
-
-.banner-text {
-  min-width: 0;
-}
-
-/* Toasts sit above the foot of the content. */
-.toasts {
-  position: fixed;
-  z-index: 60;
-  left: 50%;
-  bottom: calc(var(--safe-bottom) + var(--s-3));
-  transform: translateX(-50%);
-  width: min(calc(100vw - 32px), 420px);
-  display: grid;
-  gap: var(--s-2);
-  pointer-events: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

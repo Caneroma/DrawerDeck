@@ -1,4 +1,4 @@
-# Portable Linux desktop build image for Open Deck (deck-desktop).
+# Portable Linux desktop build image for DrawerDeck (deck-desktop).
 #
 # Debian 11 "bullseye" provides glibc 2.31, so the release binary links only
 # GLIBC_2.2.5..GLIBC_2.31 symbols and runs on mainstream x86_64 distros that are
@@ -51,18 +51,18 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
 WORKDIR /work
 
 # Default command: release build of the desktop crate against the mounted repo
-# at /work, strip, and atomically publish /out/linux/deck-host. HOST_UID /
+# at /work, strip, and atomically publish /out/linux/drawerdeck. HOST_UID /
 # HOST_GID let the host build script hand ownership back to the invoking user.
 CMD ["bash", "-euo", "pipefail", "-c", "\
     set -euo pipefail; \
     mkdir -p /target /out/linux; \
     cargo build --release --locked -p deck-desktop; \
-    tmp=/out/linux/.deck-host.tmp.$$; \
+    tmp=/out/linux/.drawerdeck.tmp.$$; \
     trap 'rm -f \"$tmp\"' EXIT; \
     install -m 0755 /target/release/deck-desktop \"$tmp\"; \
     strip --strip-unneeded \"$tmp\"; \
     chmod 0755 \"$tmp\"; \
     chown \"${HOST_UID:-0}:${HOST_GID:-0}\" \"$tmp\"; \
-    mv -f \"$tmp\" /out/linux/deck-host; \
+    mv -f \"$tmp\" /out/linux/drawerdeck; \
     trap - EXIT; \
-    echo \"==> built /out/linux/deck-host ($(stat -c '%s' /out/linux/deck-host) bytes)\""]
+    echo \"==> built /out/linux/drawerdeck ($(stat -c '%s' /out/linux/drawerdeck) bytes)\""]

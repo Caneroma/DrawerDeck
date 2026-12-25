@@ -1,15 +1,16 @@
 mod common;
 
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use common::{
     AlwaysApprove, DenyAll, DeviceCreds, HostOptions, PrePairedDevice, ScriptedApprover,
-    all_scopes, authenticate_client, envelope, pair_client, random_nonce, scope_numbers,
-    start_harness,
+    TestClient, all_scopes, authenticate_client, envelope, pair_client, random_nonce,
+    scope_numbers, start_harness,
 };
-use deck_host::pairing::PairingApprover;
+use deck_host::pairing::{APPROVAL_TIMEOUT, ApprovalRequest, PairingApprover};
 use deck_protocol::{AuthResult, ClientAuth, PairDecision, Request, envelope, request};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use uuid::Uuid;
 
 fn expect_pair_decision(envelope: deck_protocol::Envelope) -> PairDecision {
@@ -154,6 +155,66 @@ async fn wrong_reused_and_expired_pairing_tokens_are_rejected_and_closed() {
 }
 
 #[tokio::test]
+async fn a_used_code_gives_a_new_code_without_the_timer_and_the_old_one_stays_refused() {
+    let harness = start_harness(HostOptions {
+        approver: Arc::new(AlwaysApprove),
+        ..HostOptions::default()
+    })
+    .await;
+    // The long interval means only a used code can bring the next one here.
+    let mut ticker = tokio::time::interval(Duration::from_secs(3600));
+    ticker.tick().await;
+    let old_token = harness.pairing_token();
+
+    let creds_a = DeviceCreds::generate();
+    let mut client_a = harness.connect().await;
+    let decision_a = pair_client(
+        &mut client_a,
+        &creds_a,
+        &old_token,
+        "Phone A",
+        &all_scopes(),
+    )
+    .await;
+    assert!(decision_a.accepted, "reason: {}", decision_a.reason);
+    client_a.expect_closed().await;
+
+    let new_token = tokio::time::timeout(
+        Duration::from_secs(5),
+        harness.pairing.next_token(&mut ticker),
+    )
+    .await
+    .expect("a used code gives a new code without waiting for the timer");
+    assert_ne!(new_token.token, old_token);
+
+    let creds_b = DeviceCreds::generate();
+    let mut client_b = harness.connect().await;
+    let decision_b = pair_client(
+        &mut client_b,
+        &creds_b,
+        &new_token.token,
+        "Phone B",
+        &all_scopes(),
+    )
+    .await;
+    assert!(decision_b.accepted, "reason: {}", decision_b.reason);
+    client_b.expect_closed().await;
+
+    let creds_old = DeviceCreds::generate();
+    let mut client_old = harness.connect().await;
+    let server_nonce = client_old.server_nonce();
+    let old_request = creds_old.pair_request(&old_token, "Old", &server_nonce, &all_scopes());
+    client_old
+        .send_envelope(&envelope(envelope::Body::PairRequest(old_request)))
+        .await;
+    let decision_old = expect_pair_decision(client_old.recv_envelope().await);
+    assert!(!decision_old.accepted);
+    assert_eq!(decision_old.reason, "Pairing code invalid or expired");
+    client_old.expect_closed().await;
+    assert_eq!(harness.devices().len(), 2);
+}
+
+#[tokio::test]
 async fn denied_approval_rejects_and_does_not_persist_device() {
     let harness = start_harness(HostOptions {
         approver: Arc::new(DenyAll),
@@ -210,6 +271,9 @@ async fn pair_pending_is_sent_before_approval_completes() {
     let seen = approver.seen();
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].device_name, "Blocked Phone");
+    let left = seen[0].deadline.saturating_duration_since(Instant::now());
+    assert!(left <= APPROVAL_TIMEOUT && left > APPROVAL_TIMEOUT - Duration::from_secs(10));
+    assert_eq!(APPROVAL_TIMEOUT, Duration::from_secs(120));
     assert_eq!(seen[0].scopes, all_scopes());
     let expected_addr = client.local_addr.to_string();
     assert_eq!(seen[0].remote_addr.as_deref(), Some(expected_addr.as_str()));
@@ -247,8 +311,9 @@ async fn concurrent_pairing_with_same_token_allows_only_one_device() {
     client_two
         .send_envelope(&envelope(envelope::Body::PairRequest(request_two)))
         .await;
-    // The second request blocks behind the server-wide pairing gate and must
-    // not receive PairPending or a decision while the first is pending.
+    // The second request is checked at once and gets PairPending, then waits in
+    // line behind the first. It must not get a decision while the first is pending.
+    expect_pending_soon(&mut client_two).await;
     client_two.expect_no_event(Duration::from_millis(150)).await;
 
     decision_tx.send(true).expect("send approval decision");
@@ -404,4 +469,359 @@ async fn handshake_times_out_after_ten_seconds() {
         elapsed < Duration::from_secs(12),
         "handshake should close around 10s, took {elapsed:?}"
     );
+}
+
+const NO_ANSWER: &str = "No answer on the PC. Try again.";
+
+type Shown = (ApprovalRequest, mpsc::Sender<bool>);
+
+/// Hands each request to the test and waits for the test's answer. It gives up
+/// as soon as the device has left, as the window and the terminal do, and
+/// otherwise waits however long it takes: the server must not depend on the
+/// approver to give up.
+struct HandApprover(UnboundedSender<Shown>);
+
+impl PairingApprover for HandApprover {
+    fn approve(&self, request: &ApprovalRequest) -> bool {
+        let (reply, answer) = mpsc::channel();
+        let _ = self.0.send((request.clone(), reply));
+        loop {
+            match answer.recv_timeout(Duration::from_millis(10)) {
+                Ok(allowed) => return allowed,
+                Err(mpsc::RecvTimeoutError::Timeout) if request.departed.has_left() => {
+                    return false;
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => return false,
+            }
+        }
+    }
+}
+
+/// Answers yes exactly when the time is up.
+struct AnswersAtTheLimit;
+
+impl PairingApprover for AnswersAtTheLimit {
+    fn approve(&self, request: &ApprovalRequest) -> bool {
+        std::thread::sleep(request.deadline.saturating_duration_since(Instant::now()));
+        true
+    }
+}
+
+async fn hand_harness(limit: Duration) -> (common::Harness, UnboundedReceiver<Shown>) {
+    let (tx, shown) = unbounded_channel();
+    let harness = start_harness(HostOptions {
+        approver: Arc::new(HandApprover(tx)),
+        approval_timeout: limit,
+        ..HostOptions::default()
+    })
+    .await;
+    (harness, shown)
+}
+
+async fn ask_to_pair(client: &mut TestClient, token: &str, name: &str) {
+    let request =
+        DeviceCreds::generate().pair_request(token, name, &client.server_nonce(), &all_scopes());
+    client
+        .send_envelope(&envelope(envelope::Body::PairRequest(request)))
+        .await;
+}
+
+async fn expect_pending(client: &mut TestClient) {
+    let pending = client.recv_envelope().await;
+    assert!(matches!(
+        pending.body,
+        Some(envelope::Body::PairPending(deck_protocol::PairPending {}))
+    ));
+}
+
+#[tokio::test]
+async fn unanswered_pairing_is_refused_and_a_late_approve_pairs_nothing() {
+    let (harness, mut shown) = hand_harness(Duration::from_secs(1)).await;
+    let token = harness.pairing_token();
+
+    let mut first = harness.connect().await;
+    ask_to_pair(&mut first, &token, "Forgotten").await;
+    expect_pending(&mut first).await;
+    let (_, forgotten) = shown.recv().await.expect("shown");
+    let decision = expect_pair_decision(first.recv_envelope().await);
+    assert!(!decision.accepted);
+    assert_eq!(decision.reason, NO_ANSWER);
+    assert!(decision.device_id.is_empty());
+    assert!(decision.granted_scopes.is_empty());
+    first.expect_closed().await;
+    assert!(harness.devices().is_empty());
+
+    // The same code still works, and the forgotten call does not hold anyone up.
+    let mut second = harness.connect().await;
+    ask_to_pair(&mut second, &token, "Second").await;
+    expect_pending(&mut second).await;
+    let (_, reply) = shown.recv().await.expect("shown");
+    forgotten
+        .send(true)
+        .expect("the first approver is still waiting");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(harness.devices().is_empty(), "a late approve pairs nothing");
+    reply.send(true).expect("answer");
+    assert!(expect_pair_decision(second.recv_envelope().await).accepted);
+    let devices = harness.devices();
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0].name, "Second");
+}
+
+#[tokio::test]
+async fn limit_starts_when_shown_and_an_answer_just_before_it_counts() {
+    let limit = Duration::from_secs(3);
+    let (harness, mut shown) = hand_harness(limit).await;
+    let token = harness.pairing_token();
+    let mut first = harness.connect().await;
+    let mut second = harness.connect().await;
+    ask_to_pair(&mut first, &token, "First").await;
+    expect_pending(&mut first).await;
+    let (first_shown, _unanswered) = shown.recv().await.expect("shown");
+    ask_to_pair(&mut second, &token, "Second").await;
+
+    // Wait most of the limit out, so the client's own read timeout covers the rest.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(
+        expect_pair_decision(first.recv_envelope().await).reason,
+        NO_ANSWER
+    );
+    expect_pending(&mut second).await;
+    let (second_shown, reply) = shown.recv().await.expect("shown");
+    assert!(second_shown.deadline >= first_shown.deadline + limit);
+
+    // Longer than what was left of the limit when the second request arrived.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    reply.send(true).expect("answer");
+    assert!(expect_pair_decision(second.recv_envelope().await).accepted);
+    assert_eq!(harness.devices().len(), 1);
+}
+
+#[tokio::test]
+async fn an_approve_that_arrives_at_the_limit_is_too_late() {
+    let harness = start_harness(HostOptions {
+        approver: Arc::new(AnswersAtTheLimit),
+        approval_timeout: Duration::from_millis(200),
+        ..HostOptions::default()
+    })
+    .await;
+    let mut client = harness.connect().await;
+    ask_to_pair(&mut client, &harness.pairing_token(), "Too late").await;
+    expect_pending(&mut client).await;
+    let decision = expect_pair_decision(client.recv_envelope().await);
+    assert!(!decision.accepted);
+    assert_eq!(decision.reason, NO_ANSWER);
+    assert!(harness.devices().is_empty());
+}
+
+/// Connect and ask to pair while another request holds the PC.
+async fn join_queue(harness: &common::Harness, token: &str, name: &str) -> TestClient {
+    let mut client = harness.connect().await;
+    ask_to_pair(&mut client, token, name).await;
+    // Every queued phone gets PairPending at once, and the queue order is known from here on.
+    expect_pending_soon(&mut client).await;
+    client
+}
+
+#[tokio::test]
+async fn a_queued_phone_that_left_gets_no_card() {
+    let (harness, mut shown) = hand_harness(APPROVAL_TIMEOUT).await;
+    let token = harness.pairing_token();
+    let mut first = harness.connect().await;
+    ask_to_pair(&mut first, &token, "First").await;
+    expect_pending(&mut first).await;
+    let (_, first_reply) = shown.recv().await.expect("shown");
+
+    // Gone without a word.
+    drop(join_queue(&harness, &token, "Dropped").await);
+    // Gone with a Close frame, the socket not yet torn down.
+    let mut closed = join_queue(&harness, &token, "Closed").await;
+    closed.send_close().await;
+    // The same, with a ping waiting in front of the Close frame.
+    let mut pinged_closed = join_queue(&harness, &token, "Pinged and closed").await;
+    pinged_closed.send_ping().await;
+    pinged_closed.send_close().await;
+    // A phone says nothing after its request, so anything else ends the connection.
+    let mut chatty = join_queue(&harness, &token, "Chatty").await;
+    chatty.send_raw_binary(vec![0]).await;
+    let mut texting = join_queue(&harness, &token, "Texting").await;
+    texting.send_raw_text("hello").await;
+    // Still there; a ping is harmless.
+    let mut stayer = join_queue(&harness, &token, "Stayer").await;
+    stayer.send_ping().await;
+
+    first_reply.send(false).expect("answer");
+    let (next, reply) = shown.recv().await.expect("shown");
+    assert_eq!(next.device_name, "Stayer");
+    chatty.expect_closed().await;
+    texting.expect_closed().await;
+    reply.send(true).expect("answer");
+    // The code was not used up by the phones that left.
+    assert!(expect_pair_decision(stayer.recv_envelope().await).accepted);
+    let devices = harness.devices();
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0].name, "Stayer");
+}
+
+/// Polls until `check` holds, for at most `within`.
+async fn wait_until(within: Duration, mut check: impl FnMut() -> bool) {
+    let until = tokio::time::Instant::now() + within;
+    while !check() {
+        assert!(
+            tokio::time::Instant::now() < until,
+            "condition not met in time"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// The next message, which must be PairPending and arrive well under a second.
+async fn expect_pending_soon(client: &mut TestClient) {
+    let pending = tokio::time::timeout(Duration::from_secs(1), client.recv_envelope())
+        .await
+        .expect("PairPending within a second");
+    assert!(matches!(
+        pending.body,
+        Some(envelope::Body::PairPending(deck_protocol::PairPending {}))
+    ));
+}
+
+/// The next message, which must be a refusal that arrives well under a second.
+async fn expect_refusal_soon(client: &mut TestClient, reason: &str) {
+    let envelope = tokio::time::timeout(Duration::from_secs(1), client.recv_envelope())
+        .await
+        .expect("PairDecision within a second");
+    let decision = expect_pair_decision(envelope);
+    assert!(!decision.accepted);
+    assert_eq!(decision.reason, reason);
+    assert!(decision.device_id.is_empty());
+}
+
+const INVALID_CODE: &str = "Pairing code invalid or expired";
+
+#[tokio::test]
+async fn a_device_that_leaves_while_its_card_shows_loses_the_card() {
+    let (harness, mut shown) = hand_harness(APPROVAL_TIMEOUT).await;
+    let token = harness.pairing_token();
+    let mut first = harness.connect().await;
+    ask_to_pair(&mut first, &token, "Leaves").await;
+    expect_pending(&mut first).await;
+    let (leaving, _unanswered) = shown.recv().await.expect("shown");
+
+    drop(first);
+    wait_until(Duration::from_millis(500), || leaving.departed.has_left()).await;
+
+    // The next device is asked about at once, and the code still works for it.
+    let mut next = harness.connect().await;
+    ask_to_pair(&mut next, &token, "Next").await;
+    expect_pending_soon(&mut next).await;
+    let (asked, reply) = shown.recv().await.expect("shown");
+    assert_eq!(asked.device_name, "Next");
+    reply.send(true).expect("answer");
+    assert!(expect_pair_decision(next.recv_envelope().await).accepted);
+    let devices = harness.devices();
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0].name, "Next");
+}
+
+#[tokio::test]
+async fn a_device_that_leaves_as_its_card_is_allowed_is_not_stored() {
+    let (harness, mut shown) = hand_harness(APPROVAL_TIMEOUT).await;
+    let token = harness.pairing_token();
+    let mut leaving = harness.connect().await;
+    ask_to_pair(&mut leaving, &token, "Gone").await;
+    expect_pending(&mut leaving).await;
+    let (request, reply) = shown.recv().await.expect("shown");
+
+    drop(leaving);
+    wait_until(Duration::from_millis(500), || request.departed.has_left()).await;
+    // The approver has given up already, so this answer goes nowhere.
+    let _ = reply.send(true);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(
+        harness.devices().is_empty(),
+        "a device that left pairs nothing"
+    );
+}
+
+#[tokio::test]
+async fn a_ping_during_the_card_keeps_it_and_a_data_frame_takes_it_back() {
+    let (harness, mut shown) = hand_harness(APPROVAL_TIMEOUT).await;
+    let token = harness.pairing_token();
+    let mut pinged = harness.connect().await;
+    ask_to_pair(&mut pinged, &token, "Pinged").await;
+    expect_pending(&mut pinged).await;
+    let (request, reply) = shown.recv().await.expect("shown");
+    pinged.send_ping().await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        !request.departed.has_left(),
+        "a ping does not end the request"
+    );
+    reply.send(true).expect("answer");
+    assert!(expect_pair_decision(pinged.recv_envelope().await).accepted);
+
+    // A phone says nothing after its request, so data from it takes the card back.
+    // The first code is used up now, so this one asks with the next code.
+    let token = harness.pairing_token();
+    let mut chatty = harness.connect().await;
+    ask_to_pair(&mut chatty, &token, "Chatty").await;
+    expect_pending(&mut chatty).await;
+    let (request, _unanswered) = shown.recv().await.expect("shown");
+    chatty.send_raw_binary(vec![0]).await;
+    wait_until(Duration::from_millis(500), || request.departed.has_left()).await;
+}
+
+#[tokio::test]
+async fn a_second_device_gets_pending_while_the_first_card_is_open() {
+    let (harness, mut shown) = hand_harness(APPROVAL_TIMEOUT).await;
+    let token = harness.pairing_token();
+    let mut first = harness.connect().await;
+    ask_to_pair(&mut first, &token, "First").await;
+    expect_pending(&mut first).await;
+    let _first_shown = shown.recv().await.expect("shown");
+
+    let mut second = harness.connect().await;
+    ask_to_pair(&mut second, &token, "Second").await;
+    expect_pending_soon(&mut second).await;
+    assert!(shown.try_recv().is_err(), "the second device waits in line");
+}
+
+#[tokio::test]
+async fn a_wrong_code_is_refused_at_once_while_the_pc_asks_about_another_device() {
+    let (harness, mut shown) = hand_harness(APPROVAL_TIMEOUT).await;
+    let token = harness.pairing_token();
+    let mut first = harness.connect().await;
+    ask_to_pair(&mut first, &token, "First").await;
+    expect_pending(&mut first).await;
+    let _first_shown = shown.recv().await.expect("shown");
+
+    let mut wrong = harness.connect().await;
+    ask_to_pair(&mut wrong, "not-the-code", "Wrong").await;
+    expect_refusal_soon(&mut wrong, INVALID_CODE).await;
+    wrong.expect_closed().await;
+    assert!(shown.try_recv().is_err(), "a wrong code gets no card");
+}
+
+#[tokio::test]
+async fn two_devices_with_one_code_the_second_is_refused_at_its_turn_and_never_asked() {
+    let (harness, mut shown) = hand_harness(APPROVAL_TIMEOUT).await;
+    let token = harness.pairing_token();
+    let mut first = harness.connect().await;
+    ask_to_pair(&mut first, &token, "First").await;
+    expect_pending(&mut first).await;
+    let (_, reply) = shown.recv().await.expect("shown");
+
+    let mut second = harness.connect().await;
+    ask_to_pair(&mut second, &token, "Second").await;
+    expect_pending_soon(&mut second).await;
+
+    reply.send(true).expect("answer");
+    assert!(expect_pair_decision(first.recv_envelope().await).accepted);
+    expect_refusal_soon(&mut second, INVALID_CODE).await;
+    assert!(shown.try_recv().is_err(), "the used code gets no card");
+    let devices = harness.devices();
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0].name, "First");
 }

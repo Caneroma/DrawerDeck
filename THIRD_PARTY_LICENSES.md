@@ -1,6 +1,6 @@
 # Third-party licences
 
-Open Deck is written and owned by Rijhan Bhatia. The code is dual licensed under the MIT License
+DrawerDeck (called Open Deck in earlier releases) is written and owned by Rijhan Bhatia. The code is dual licensed under the MIT License
 (see [LICENSE-MIT](LICENSE-MIT)) or the Apache License, Version 2.0 (see [LICENSE-APACHE](LICENSE-APACHE)),
 at your option. This file lists everything else that ships with the project: fonts, the brand and icon
 artwork, and the Rust crates compiled into the apps.
@@ -12,39 +12,41 @@ font's name table (name ID 0). The year in the OFL header of each font set may d
 
 | Font | Copyright | Licence | Files | Full licence text |
 |---|---|---|---|---|
-| Funnel Sans | Copyright 2023 The Funnel Project Authors (https://github.com/Dicotype/Funnel) | SIL OFL 1.1 | `packaging/fonts/funnel-sans-v3-latin.ttf`, `packaging/fonts/static/funnel-sans-{400,500,600}.ttf`, `web/public/fonts/funnel-sans-{400,500,600}.woff` | [packaging/fonts/OFL-funnelsans.txt](packaging/fonts/OFL-funnelsans.txt), [web/public/fonts/OFL-funnelsans.txt](web/public/fonts/OFL-funnelsans.txt) |
-| Funnel Display | Copyright 2023 The Funnel Project Authors (https://github.com/Dicotype/Funnel) | SIL OFL 1.1 | `packaging/fonts/funnel-display-v3-latin.ttf`, `packaging/fonts/static/funnel-display-{500,600}.ttf`, `web/public/fonts/funnel-display-{500,600}.woff` | [packaging/fonts/OFL-funneldisplay.txt](packaging/fonts/OFL-funneldisplay.txt), [web/public/fonts/OFL-funneldisplay.txt](web/public/fonts/OFL-funneldisplay.txt) |
-| Martian Mono | Copyright 2020 The Martian Mono Project Authors (https://github.com/evilmartians/mono) | SIL OFL 1.1 | `packaging/fonts/martian-mono-v6-latin.ttf`, `packaging/fonts/static/martian-mono-{400,500}.ttf`, `web/public/fonts/martian-mono-{400,500}.woff` | [packaging/fonts/OFL-martianmono.txt](packaging/fonts/OFL-martianmono.txt), [web/public/fonts/OFL-martianmono.txt](web/public/fonts/OFL-martianmono.txt) |
+| Funnel Sans | Copyright 2023 The Funnel Project Authors (https://github.com/Dicotype/Funnel) | SIL OFL 1.1 | `packaging/fonts/funnel-sans-v3-latin.ttf`, `packaging/fonts/static/funnel-sans-{400,500,600}.ttf` | [packaging/fonts/OFL-funnelsans.txt](packaging/fonts/OFL-funnelsans.txt) |
+| Funnel Display | Copyright 2023 The Funnel Project Authors (https://github.com/Dicotype/Funnel) | SIL OFL 1.1 | `packaging/fonts/funnel-display-v3-latin.ttf`, `packaging/fonts/static/funnel-display-{500,600}.ttf` | [packaging/fonts/OFL-funneldisplay.txt](packaging/fonts/OFL-funneldisplay.txt) |
+| Rubik | Copyright 2015 The Rubik Project Authors (https://github.com/googlefonts/rubik) | SIL OFL 1.1 | `packaging/fonts/static/rubik-{400,500}.ttf`, `web/public/fonts/rubik.woff2` | [packaging/fonts/static/OFL-rubik.txt](packaging/fonts/static/OFL-rubik.txt), [web/public/fonts/OFL-rubik.txt](web/public/fonts/OFL-rubik.txt) |
+| Martian Mono | Copyright 2020 The Martian Mono Project Authors (https://github.com/evilmartians/mono) | SIL OFL 1.1 | `packaging/fonts/martian-mono-v6-latin.ttf`, `packaging/fonts/static/martian-mono-{400,500}.ttf` | [packaging/fonts/OFL-martianmono.txt](packaging/fonts/OFL-martianmono.txt) |
 
-The web client and the desktop window embed these fonts. The packaged apps ship the OFL texts
-(see the packaging notes at the end of this file).
+The desktop window embeds Funnel Sans, Funnel Display, Martian Mono and Rubik. The web client embeds Rubik
+only. The packaged apps ship the OFL texts (see the packaging notes at the end of this file).
 
-The desktop window does not load an icon font of its own. The `egui` crate bundles fonts, listed under
-"Fonts bundled inside dependencies" below.
+The `egui` crate bundles its own fonts too, listed under "Fonts bundled inside dependencies" below.
 
 ## Brand assets
 
-- The Open Deck mark, lockup, wordmark, and everything generated from them under `packaging/brand/`,
+- The DrawerDeck mark, lockup, wordmark (and the earlier Open Deck ones), and everything generated from them under `packaging/brand/`,
   `docs/brand/` and `web/public/icons/` (the app icons and the size ladder) are the owner's own artwork,
   supplied by Rijhan Bhatia.
 - All rights reserved. These assets are not covered by the MIT or Apache-2.0 licences above. You may use
   them to refer to the project (for example to link to it or to show which app you mean), but not to
-  imply endorsement or to make a derived product under the Open Deck name.
+  imply endorsement or to make a derived product under the DrawerDeck name.
 
 ## Icons
 
-- The sidebar and page icons in the desktop window (`crates/desktop/src/nav_icons.rs`,
-  `crates/desktop/src/page_icons.rs`) and the web client icon set (`web/public/js/ui/icons.js`) are drawn
-  by the project author as plain vector shapes. They are not taken from an icon library. Covered by the
+- The pictures of the buttons and of the web client's look are Phosphor Icons 2.1.1, under the MIT licence
+  (Copyright (c) 2023 Phosphor Icons, text in [packaging/fonts/LICENSE-phosphor.txt](packaging/fonts/LICENSE-phosphor.txt)).
+  They are built into `packaging/fonts/drawerdeck-icons.ttf` by `scripts/gen-icon-font.py`, and the names the
+  web client and the desktop window use are in `web/public/js/look/icons.js`.
+- The small marks in `web/public/js/ui/icons.js` (the full screen buttons and the media transport glyphs) are
+  drawn by the project author as plain vector shapes. They are not taken from an icon library. Covered by the
   project's MIT OR Apache-2.0 licence.
-- The media transport glyphs in `web/public/js/ui/icons.js` are part of the same hand-drawn set.
 - The Windows executable icon and the app icons are the brand artwork above.
 
 ## Screenshots
 
-- `docs/screenshots/*.png` are screenshots of the project's own interface, taken by the author. They
-  show the Open Deck UI and the bundled fonts. Treat them as project artwork, under the same terms as the
-  brand assets.
+- `docs/screenshots/*.png` are screenshots of the project's own interface, taken by the author from a test copy
+  of the app with example buttons and simulated readings. They show the DrawerDeck UI. Treat them as project
+  artwork, under the same terms as the brand assets.
 
 ## Fonts bundled inside dependencies
 

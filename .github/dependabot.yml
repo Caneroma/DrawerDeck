@@ -4,7 +4,7 @@
 # which keeps the SHA pins in the workflows current.
 #
 # cargo: version updates are off (open-pull-requests-limit: 0). The project freezes its Rust
-# dependencies on purpose (see AGENTS.md): every crate and Cargo.lock change is a reviewed decision.
+# dependencies on purpose: every crate and Cargo.lock change is a reviewed decision.
 # Security updates still open pull requests. They are not counted against this limit, so they
 # come through. Turn on Dependabot security updates in the repository settings for them to work.
 version: 2

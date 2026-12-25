@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPointerSender, pointerButtonEvent, pointerMoveEvent, pointerScrollEvent } from '../../public/js/pages/gestures-send.js';
+import { decode, encode } from '../../public/js/core/proto.js';
 
 function harness() {
   const sent = [];
@@ -99,4 +100,53 @@ test('the event builders use the wire names of deck.proto', () => {
   assert.deepEqual(pointerMoveEvent(1, -2), { pointerMove: { dx: 1, dy: -2 } });
   assert.deepEqual(pointerScrollEvent(0, 3), { pointerScroll: { dx: 0, dy: 3 } });
   assert.deepEqual(pointerButtonEvent('MOUSE_BUTTON_RIGHT', true), { pointerButton: { button: 'MOUSE_BUTTON_RIGHT', pressed: true } });
+});
+
+// While a button is held the sender repeats a move of 0,0 once a second, so the PC can tell a
+// finger holding still from a lost connection.
+const still = pointerMoveEvent(0, 0);
+const stills = (sent) => sent.filter((event) => event.pointerMove).length;
+
+function holding(t) {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  return harness();
+}
+
+test('a held button repeats a 0,0 move every second', (t) => {
+  const { sent, sender } = holding(t);
+  sender.button('MOUSE_BUTTON_LEFT', true);
+  t.mock.timers.tick(999);
+  assert.equal(stills(sent), 0);
+  t.mock.timers.tick(1);
+  assert.deepEqual(sent.at(-1), still);
+  t.mock.timers.tick(2000);
+  assert.equal(stills(sent), 3);
+});
+
+test('the repeat stops when the last held button is released', (t) => {
+  const { sent, sender } = holding(t);
+  sender.button('MOUSE_BUTTON_LEFT', true);
+  sender.button('MOUSE_BUTTON_RIGHT', true);
+  sender.button('MOUSE_BUTTON_RIGHT', false);
+  t.mock.timers.tick(1000);
+  assert.equal(stills(sent), 1);
+  sender.button('MOUSE_BUTTON_LEFT', false);
+  t.mock.timers.tick(5000);
+  assert.equal(stills(sent), 1);
+});
+
+test('discard, for a lost connection, stops the repeat and a new press starts one', (t) => {
+  const { sent, sender } = holding(t);
+  sender.button('MOUSE_BUTTON_LEFT', true);
+  sender.discard();
+  t.mock.timers.tick(5000);
+  assert.equal(stills(sent), 0);
+  sender.button('MOUSE_BUTTON_LEFT', true);
+  t.mock.timers.tick(1000);
+  assert.equal(stills(sent), 1);
+});
+
+test('the 0,0 move reaches the wire as a pointer move', () => {
+  const bytes = encode('Envelope', { protocolVersion: 1, input: still });
+  assert.deepEqual(decode('Envelope', bytes).input, still);
 });

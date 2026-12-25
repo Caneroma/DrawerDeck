@@ -9,10 +9,10 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 /// Display name used when no name is configured and no computer name is set.
-pub const DEFAULT_HOST_NAME: &str = "Open Deck";
+pub const DEFAULT_HOST_NAME: &str = "DrawerDeck";
 /// Default names written by earlier builds. A stored name equal to one of these
 /// is replaced by the computer's name when the identity loads.
-const LEGACY_HOST_NAMES: [&str; 3] = ["Deck Host", "Open Deck Host", DEFAULT_HOST_NAME];
+const LEGACY_HOST_NAMES: [&str; 3] = ["Deck Host", "Open Deck Host", "Open Deck"];
 const MAX_HOST_NAME_CHARS: usize = 40;
 
 /// Persisted host identity: a generated id, display name, and self-signed
@@ -379,8 +379,8 @@ mod tests {
             windows_name(&[("COMPUTERNAME", " STUDIO-PC ")]),
             "STUDIO-PC"
         );
-        assert_eq!(windows_name(&[("HOSTNAME", "desk")]), "Open Deck");
-        assert_eq!(windows_name(&[]), "Open Deck");
+        assert_eq!(windows_name(&[("HOSTNAME", "desk")]), "DrawerDeck");
+        assert_eq!(windows_name(&[]), "DrawerDeck");
     }
 
     #[test]
@@ -394,11 +394,11 @@ mod tests {
 
     #[test]
     fn empty_localhost_or_missing_computer_name_falls_back_to_open_deck() {
-        assert_eq!(unix_name(&[], &[]), "Open Deck");
-        assert_eq!(unix_name(&[("/etc/hostname", "   \t")], &[]), "Open Deck");
-        assert_eq!(unix_name(&[], &[("HOSTNAME", "\u{1}\u{2}")]), "Open Deck");
-        assert_eq!(unix_name(&[], &[("HOSTNAME", "localhost")]), "Open Deck");
-        assert_eq!(unix_name(&[], &[("HOSTNAME", "LocalHost")]), "Open Deck");
+        assert_eq!(unix_name(&[], &[]), "DrawerDeck");
+        assert_eq!(unix_name(&[("/etc/hostname", "   \t")], &[]), "DrawerDeck");
+        assert_eq!(unix_name(&[], &[("HOSTNAME", "\u{1}\u{2}")]), "DrawerDeck");
+        assert_eq!(unix_name(&[], &[("HOSTNAME", "localhost")]), "DrawerDeck");
+        assert_eq!(unix_name(&[], &[("HOSTNAME", "LocalHost")]), "DrawerDeck");
     }
 
     #[test]
@@ -439,8 +439,8 @@ mod tests {
         let loaded =
             HostIdentity::load_or_create_with(dir.path(), None, || DEFAULT_HOST_NAME.to_string())
                 .expect("loads");
-        assert_eq!(loaded.host_name, "Open Deck");
-        assert_eq!(read_file(dir.path()).host_name, "Open Deck");
+        assert_eq!(loaded.host_name, "DrawerDeck");
+        assert_eq!(read_file(dir.path()).host_name, "DrawerDeck");
     }
 
     #[test]
@@ -467,7 +467,7 @@ mod tests {
     }
 
     #[test]
-    fn a_renamed_legacy_looking_name_is_kept_when_the_owner_chose_it() {
+    fn a_renamed_legacy_looking_name_is_kept_when_it_was_set_by_hand() {
         let dir = tempfile::tempdir().expect("temp dir");
         create(dir.path());
         HostIdentity::set_host_name(dir.path(), "Open Deck Pro").expect("renamed");

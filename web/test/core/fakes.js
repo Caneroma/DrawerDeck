@@ -109,6 +109,21 @@ export function fakeClock(start = 0) {
       }
       now = target;
     },
+    /** A pause (the phone asleep, the page hidden): time jumps, and every timer that was due fires late, at the new time. */
+    jumpTo(target) {
+      now = target;
+      for (;;) {
+        let next = null;
+        for (const [id, timer] of timers) {
+          if (timer.at <= now && (!next || timer.at < next.timer.at || (timer.at === next.timer.at && id < next.id))) {
+            next = { id, timer };
+          }
+        }
+        if (!next) break;
+        timers.delete(next.id);
+        next.timer.callback();
+      }
+    },
     pendingCount: () => timers.size,
   };
 }

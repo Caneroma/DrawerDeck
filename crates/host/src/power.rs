@@ -1,7 +1,7 @@
-//! Power actions (power off, suspend, restart) executed through a backend.
+//! Power actions (power off, suspend, restart, lock) executed through a backend.
 //!
 //! The host only asks the operating system politely: Linux calls logind over the
-//! system D-Bus, Windows calls the shutdown and suspend APIs. `--dev` uses a
+//! system D-Bus, Windows calls the shutdown, suspend and lock APIs. `--dev` uses a
 //! refusing backend so the dev host and tests never power anything off, and tests
 //! use a fake backend. Backend failures are fixed plain messages and never echo
 //! system output.
@@ -16,6 +16,7 @@ pub enum PowerAction {
     PowerOff,
     Suspend,
     Restart,
+    Lock,
 }
 
 impl PowerAction {
@@ -25,6 +26,7 @@ impl PowerAction {
             deck_protocol::PowerAction::PowerOff => Some(Self::PowerOff),
             deck_protocol::PowerAction::Suspend => Some(Self::Suspend),
             deck_protocol::PowerAction::Restart => Some(Self::Restart),
+            deck_protocol::PowerAction::Lock => Some(Self::Lock),
             deck_protocol::PowerAction::Unspecified => None,
         }
     }
@@ -35,6 +37,7 @@ impl PowerAction {
             Self::PowerOff => deck_protocol::PowerAction::PowerOff,
             Self::Suspend => deck_protocol::PowerAction::Suspend,
             Self::Restart => deck_protocol::PowerAction::Restart,
+            Self::Lock => deck_protocol::PowerAction::Lock,
         };
         action as i32
     }
@@ -157,28 +160,46 @@ pub struct LinuxPowerBackend;
 #[cfg(target_os = "linux")]
 impl PowerBackend for LinuxPowerBackend {
     fn perform(&self, action: PowerAction) -> Result<(), PowerError> {
-        let method = match action {
-            PowerAction::PowerOff => "PowerOff",
-            PowerAction::Suspend => "Suspend",
-            PowerAction::Restart => "Reboot",
-        };
         zbus::block_on(async {
             let connection = zbus::Connection::system()
                 .await
                 .map_err(|_| PowerError::Unavailable)?;
-            connection
-                .call_method(
-                    Some("org.freedesktop.login1"),
-                    "/org/freedesktop/login1",
-                    Some("org.freedesktop.login1.Manager"),
-                    method,
-                    &(false,),
-                )
-                .await
-                .map_err(map_logind_error)?;
+            // `auto` is the session of the user who runs the app. Session.Lock, not
+            // Manager.LockSessions, so that other users' sessions stay as they are.
+            let reply = match action {
+                PowerAction::Lock => {
+                    connection
+                        .call_method(
+                            Some("org.freedesktop.login1"),
+                            "/org/freedesktop/login1/session/auto",
+                            Some("org.freedesktop.login1.Session"),
+                            "Lock",
+                            &(),
+                        )
+                        .await
+                }
+                PowerAction::PowerOff => manager_call(&connection, "PowerOff").await,
+                PowerAction::Suspend => manager_call(&connection, "Suspend").await,
+                PowerAction::Restart => manager_call(&connection, "Reboot").await,
+            };
+            reply.map_err(map_logind_error)?;
             Ok(())
         })
     }
+}
+
+/// A logind Manager method that takes one argument: `false`, so that it does not wait for the user.
+#[cfg(target_os = "linux")]
+async fn manager_call(connection: &zbus::Connection, method: &str) -> zbus::Result<zbus::Message> {
+    connection
+        .call_method(
+            Some("org.freedesktop.login1"),
+            "/org/freedesktop/login1",
+            Some("org.freedesktop.login1.Manager"),
+            method,
+            &(false,),
+        )
+        .await
 }
 
 #[cfg(target_os = "linux")]
@@ -261,12 +282,16 @@ impl PowerBackend for WindowsPowerBackend {
     fn perform(&self, action: PowerAction) -> Result<(), PowerError> {
         use windows::Win32::System::Power::SetSuspendState;
         use windows::Win32::System::Shutdown::{
-            EWX_POWEROFF, EWX_REBOOT, ExitWindowsEx, SHTDN_REASON_FLAG_PLANNED,
+            EWX_POWEROFF, EWX_REBOOT, ExitWindowsEx, LockWorkStation, SHTDN_REASON_FLAG_PLANNED,
             SHTDN_REASON_MAJOR_APPLICATION,
         };
-        enable_shutdown_privilege()?;
+        // Locking needs no shutdown privilege, so none is asked for.
+        if action != PowerAction::Lock {
+            enable_shutdown_privilege()?;
+        }
         let reason = SHTDN_REASON_MAJOR_APPLICATION | SHTDN_REASON_FLAG_PLANNED;
         match action {
+            PowerAction::Lock => unsafe { LockWorkStation() }.map_err(|_| PowerError::Failed),
             PowerAction::PowerOff => {
                 unsafe { ExitWindowsEx(EWX_POWEROFF, reason) }.map_err(|_| PowerError::Denied)
             }
@@ -296,12 +321,14 @@ mod tests {
         assert_eq!(backend.perform(PowerAction::PowerOff), Ok(()));
         assert_eq!(backend.perform(PowerAction::Suspend), Ok(()));
         assert_eq!(backend.perform(PowerAction::Restart), Ok(()));
+        assert_eq!(backend.perform(PowerAction::Lock), Ok(()));
         assert_eq!(
             backend.actions(),
             vec![
                 PowerAction::PowerOff,
                 PowerAction::Suspend,
-                PowerAction::Restart
+                PowerAction::Restart,
+                PowerAction::Lock
             ]
         );
     }
@@ -313,6 +340,7 @@ mod tests {
             PowerAction::PowerOff,
             PowerAction::Suspend,
             PowerAction::Restart,
+            PowerAction::Lock,
         ] {
             let error = backend
                 .perform(action)
@@ -340,13 +368,17 @@ mod tests {
         assert_eq!(PowerAction::from_proto(1), Some(PowerAction::PowerOff));
         assert_eq!(PowerAction::from_proto(2), Some(PowerAction::Suspend));
         assert_eq!(PowerAction::from_proto(3), Some(PowerAction::Restart));
+        assert_eq!(PowerAction::from_proto(4), Some(PowerAction::Lock));
         assert_eq!(PowerAction::from_proto(0), None);
+        assert_eq!(PowerAction::from_proto(5), None);
         assert_eq!(PowerAction::from_proto(99), None);
         assert_eq!(PowerAction::from_proto(-1), None);
+        assert_eq!(PowerAction::Lock.to_proto(), 4);
         for action in [
             PowerAction::PowerOff,
             PowerAction::Suspend,
             PowerAction::Restart,
+            PowerAction::Lock,
         ] {
             assert_eq!(PowerAction::from_proto(action.to_proto()), Some(action));
         }

@@ -54,8 +54,3 @@ export function bindFullscreenButton(button, doc = globalThis.document) {
 }
 
 // True when the page runs as an installed app (Home Screen or standalone window).
-export function isStandalone(win = globalThis) {
-  const nav = win.navigator || {};
-  const query = win.matchMedia ? win.matchMedia('(display-mode: standalone)') : null;
-  return Boolean((query && query.matches) || nav.standalone === true);
-}

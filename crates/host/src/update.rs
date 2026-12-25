@@ -21,13 +21,14 @@ pub use install::{Install, check_hash, detect as detect_install, recheck, replac
 pub use state::UpdateState;
 pub use version::Version;
 
-use release::{plain_notes, wanted_asset_names};
+use release::plain_notes;
+pub use release::wanted_asset_names;
 use verify::TrustAnchor;
 
 /// Repository the release check reads. Overridable at build time.
-pub const UPDATE_REPO: &str = match option_env!("OPEN_DECK_UPDATE_REPO") {
+pub const UPDATE_REPO: &str = match option_env!("DRAWERDECK_UPDATE_REPO") {
     Some(repo) => repo,
-    None => "Caneroma/deck",
+    None => "Caneroma/DrawerDeck",
 };
 const API_BASE: &str = "https://api.github.com";
 const EMBEDDED_KEY_PEM: &str = include_str!("update_key.pem");
@@ -253,11 +254,16 @@ impl UpdateChecker {
 mod tests {
     use super::*;
 
+    #[test]
+    fn releases_are_read_from_the_drawerdeck_repository() {
+        assert_eq!(UPDATE_REPO, "Caneroma/DrawerDeck");
+    }
+
     fn asset(name: &str) -> UpdateAsset {
         UpdateAsset {
             name: name.to_owned(),
             size: 1,
-            url: "https://github.com/Caneroma/deck/releases/download/v9.0.0/x".to_owned(),
+            url: "https://github.com/Caneroma/DrawerDeck/releases/download/v9.0.0/x".to_owned(),
         }
     }
 
@@ -279,19 +285,19 @@ mod tests {
 
     #[test]
     fn install_asset_follows_the_install() {
-        let release = info(&["DeckHost-x86_64.AppImage", "DeckHost-Setup.exe"]);
+        let release = info(&["DrawerDeck-x86_64.AppImage", "DrawerDeck-Setup.exe"]);
         let appimage = Install::ReplaceAppImage {
-            path: PathBuf::from("/opt/DeckHost.AppImage"),
+            path: PathBuf::from("/opt/DrawerDeck.AppImage"),
         };
         assert_eq!(
             release.install_asset(&appimage).map(|a| a.name.as_str()),
-            Some("DeckHost-x86_64.AppImage")
+            Some("DrawerDeck-x86_64.AppImage")
         );
         assert_eq!(
             release
                 .install_asset(&Install::RunInstaller)
                 .map(|a| a.name.as_str()),
-            Some("DeckHost-Setup.exe")
+            Some("DrawerDeck-Setup.exe")
         );
         assert!(release.install_asset(&Install::SaveOnly).is_none());
     }

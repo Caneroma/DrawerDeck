@@ -1,41 +1,56 @@
-//! Pure text and row decisions for the paired devices list and the pairing
-//! request card: when a phone counts as online, how long ago it was last seen,
-//! and which phones are duplicate copies of one another.
+//! Pure text and row decisions for the Devices section: when a phone counts as
+//! connected, what the words say about its last visit, and which picture shows
+//! it. The drawing lives in `devices/`.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use deck_protocol::Scope;
 
 use crate::helpers::PairedDevice;
+use crate::local_clock::{LocalTime, day_number, local_time};
 
-/// A phone seen within this many milliseconds is shown as online.
+/// A phone seen within this many milliseconds is shown as connected now.
 pub const ONLINE_WINDOW_MS: u64 = 2 * 60 * 1000;
-/// Plain label for the per-device power grant switch.
-pub const POWER_CONTROLS_LABEL: &str = "Power controls";
+/// What a connected phone's row says.
+pub const CONNECTED_NOW: &str = "Connected now";
 
 const MINUTE_MS: u64 = 60 * 1000;
 const HOUR_MS: u64 = 60 * MINUTE_MS;
 const DAY_MS: u64 = 24 * HOUR_MS;
 
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
 /// What the list says about a phone's connection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SeenStatus {
-    /// Seen within `ONLINE_WINDOW_MS`.
+    /// Seen within `ONLINE_WINDOW_MS`, and not in the future.
     Online,
-    /// Last seen this long ago, for example "3 days ago".
-    Ago(String),
+    /// The words for the last visit, such as "Last here yesterday".
+    Last(String),
     /// Saved before sightings were recorded. Nothing is said.
     Unknown,
 }
 
-/// One row of the paired devices list.
+/// One row of the Devices list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceRow {
-    pub initial: char,
     pub name: String,
+    /// The picture name: a phone, a tablet or a PC.
+    pub picture: &'static str,
     pub status: SeenStatus,
-    /// Whether the stored grant includes `SYSTEM_POWER`; off by default.
-    pub power_controls: bool,
 }
 
 /// Milliseconds since the Unix epoch, now.
@@ -72,38 +87,78 @@ fn count_text(count: u64, unit: &str) -> String {
     }
 }
 
+/// The words for a phone's last visit, in the PC's own calendar: "Last here
+/// today at 14:20", "Last here yesterday", "Last here on 3 December", and with
+/// the year for an earlier year. `clock` gives the local time of a moment, and
+/// `None` when the platform cannot say, which falls back to "Last here 3 days ago".
+pub fn last_here_text(
+    now_ms: u64,
+    seen_ms: u64,
+    clock: &dyn Fn(u64) -> Option<LocalTime>,
+) -> String {
+    let (Some(now), Some(seen)) = (clock(now_ms), clock(seen_ms)) else {
+        return format!("Last here {}", ago_text(now_ms.saturating_sub(seen_ms)));
+    };
+    let days =
+        day_number(now.year, now.month, now.day) - day_number(seen.year, seen.month, seen.day);
+    match days {
+        0 => format!("Last here today at {:02}:{:02}", seen.hour, seen.minute),
+        1 => "Last here yesterday".to_string(),
+        _ => format!("Last here on {}", date_words(&seen, now.year)),
+    }
+}
+
+/// "3 December", or "3 December 2025" when the day is not in `this_year`.
+fn date_words(day: &LocalTime, this_year: i64) -> String {
+    let month = MONTHS[(day.month as usize).saturating_sub(1).min(11)];
+    if day.year == this_year {
+        format!("{} {month}", day.day)
+    } else {
+        format!("{} {month} {}", day.day, day.year)
+    }
+}
+
 /// The connection status of a phone. A sighting in the future (a clock that
-/// moved) counts as online.
-pub fn seen_status(now_ms: u64, last_seen_ms: Option<u64>) -> SeenStatus {
+/// moved back) is not "connected now": its own time is shown instead.
+pub fn seen_status(
+    now_ms: u64,
+    last_seen_ms: Option<u64>,
+    clock: &dyn Fn(u64) -> Option<LocalTime>,
+) -> SeenStatus {
     match last_seen_ms {
         None => SeenStatus::Unknown,
-        Some(seen) => {
-            let age = now_ms.saturating_sub(seen);
-            if age < ONLINE_WINDOW_MS {
-                SeenStatus::Online
-            } else {
-                SeenStatus::Ago(ago_text(age))
-            }
-        }
+        Some(seen) if seen <= now_ms && now_ms - seen < ONLINE_WINDOW_MS => SeenStatus::Online,
+        Some(seen) => SeenStatus::Last(last_here_text(now_ms, seen, clock)),
     }
 }
 
 /// The second line of a device row. `None` for an unknown sighting.
 pub fn status_line(status: &SeenStatus) -> Option<String> {
     match status {
-        SeenStatus::Online => Some("seen just now".to_string()),
-        SeenStatus::Ago(text) => Some(format!("last seen {text}")),
+        SeenStatus::Online => Some(CONNECTED_NOW.to_string()),
+        SeenStatus::Last(text) => Some(text.clone()),
         SeenStatus::Unknown => None,
     }
 }
 
-/// The capital letter shown in the circle. Falls back to "?" for an empty name.
-pub fn initial_of(name: &str) -> char {
-    name.trim()
-        .chars()
-        .next()
-        .map(|first| first.to_uppercase().next().unwrap_or(first))
-        .unwrap_or('?')
+/// The picture for a phone by its name: a tablet for an iPad, a Tab or a
+/// tablet, a PC for a computer, and a phone otherwise. Whole words only.
+pub fn picture_for(name: &str) -> &'static str {
+    let words: Vec<String> = name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    let has = |list: &[&str]| words.iter().any(|word| list.contains(&word.as_str()));
+    if has(&["ipad", "tab", "tablet"]) {
+        "device-tablet"
+    } else if has(&[
+        "pc", "mac", "macbook", "windows", "linux", "laptop", "desktop", "computer",
+    ]) {
+        "desktop-tower"
+    } else {
+        "device-mobile"
+    }
 }
 
 /// Whether the device's stored grants include the power scope. Off by default
@@ -112,60 +167,23 @@ pub fn power_controls_on(device: &PairedDevice) -> bool {
     device.scope_numbers.contains(&(Scope::SystemPower as i32))
 }
 
-/// The row model for one paired phone.
+/// Whether the device's stored grants include the AI chats scope. Off by default
+/// because pairing never requests it.
+pub fn chats_read_on(device: &PairedDevice) -> bool {
+    device.scope_numbers.contains(&(Scope::ChatsRead as i32))
+}
+
+/// The row model for one paired phone, read against the PC's clock.
 pub fn device_row(device: &PairedDevice, now_ms: u64) -> DeviceRow {
     DeviceRow {
-        initial: initial_of(&device.name),
-        name: device.name.clone(),
-        status: seen_status(now_ms, device.last_seen_ms),
-        power_controls: power_controls_on(device),
+        name: device.shown.clone(),
+        picture: picture_for(&device.shown),
+        status: seen_status(now_ms, device.last_seen_ms, &local_time),
     }
 }
 
-/// Grouping key for duplicates. Matches the host rule: trimmed and lower case.
-fn name_key(name: &str) -> String {
-    name.trim().to_lowercase()
-}
-
-/// The calm banner for duplicate copies, or `None` when no phone is listed twice.
-/// The sentence counts the older copies, not the phones.
-pub fn duplicate_sentence(devices: &[PairedDevice]) -> Option<String> {
-    let mut groups: Vec<(String, usize)> = Vec::new();
-    for device in devices {
-        let key = name_key(&device.name);
-        match groups.iter_mut().find(|(existing, _)| *existing == key) {
-            Some((_, count)) => *count += 1,
-            None => groups.push((key, 1)),
-        }
-    }
-    let duplicated: Vec<&(String, usize)> = groups.iter().filter(|(_, n)| *n > 1).collect();
-    let older: usize = duplicated.iter().map(|(_, n)| n - 1).sum();
-    if older == 0 {
-        return None;
-    }
-    let copies = if older == 1 {
-        "1 older copy".to_string()
-    } else {
-        format!("{older} older copies")
-    };
-    if duplicated.len() == 1 {
-        let name = devices
-            .iter()
-            .find(|device| name_key(&device.name) == duplicated[0].0)
-            .map(|device| device.name.clone())
-            .unwrap_or_default();
-        let verb = if older == 1 { "is" } else { "are" };
-        Some(format!("{copies} of {name} {verb} listed."))
-    } else {
-        Some(format!(
-            "{copies} from {} phones are listed.",
-            duplicated.len()
-        ))
-    }
-}
-
-/// The line under the device details on a pairing request that replaces an
-/// earlier phone. Says nothing about the time when the sighting is unknown.
+/// The line under the request's name when it replaces an earlier phone. Says
+/// nothing about the time when the sighting is unknown.
 pub fn replaced_line(name: &str, last_seen_ms: Option<u64>, now_ms: u64) -> String {
     match last_seen_ms {
         Some(seen) => format!(
@@ -180,152 +198,166 @@ pub fn replaced_line(name: &str, last_seen_ms: Option<u64>, now_ms: u64) -> Stri
 mod tests {
     use super::*;
 
+    /// The moment "now" of these tests. Its local time is given to `clock`.
     const NOW: u64 = 1_800_000_000_000;
 
-    fn device(id: &str, name: &str, last_seen_ms: Option<u64>) -> PairedDevice {
-        device_with_scopes(id, name, last_seen_ms, vec![1, 2, 3, 4, 5])
-    }
-
-    fn device_with_scopes(
-        id: &str,
-        name: &str,
-        last_seen_ms: Option<u64>,
-        scope_numbers: Vec<i32>,
-    ) -> PairedDevice {
-        PairedDevice {
-            id: id.to_string(),
-            name: name.to_string(),
-            paired_at_ms: 1,
-            last_seen_ms,
-            scope_numbers,
-        }
-    }
-
     #[test]
-    fn ago_text_is_plain_and_pluralised() {
-        assert_eq!(ago_text(0), "just now");
-        assert_eq!(ago_text(59_999), "just now");
-        assert_eq!(ago_text(MINUTE_MS), "1 minute ago");
-        assert_eq!(ago_text(5 * MINUTE_MS), "5 minutes ago");
-        assert_eq!(ago_text(HOUR_MS), "1 hour ago");
-        assert_eq!(ago_text(23 * HOUR_MS), "23 hours ago");
-        assert_eq!(ago_text(DAY_MS), "1 day ago");
-        assert_eq!(ago_text(3 * DAY_MS), "3 days ago");
-        assert_eq!(ago_text(29 * DAY_MS), "29 days ago");
-        assert_eq!(ago_text(45 * DAY_MS), "1 month ago");
-        assert_eq!(ago_text(200 * DAY_MS), "6 months ago");
-        assert_eq!(ago_text(400 * DAY_MS), "over a year ago");
-    }
-
-    #[test]
-    fn unknown_sighting_says_nothing() {
-        let status = seen_status(NOW, None);
-        assert_eq!(status, SeenStatus::Unknown);
-        assert_eq!(status_line(&status), None);
-    }
-
-    #[test]
-    fn recent_sightings_are_online_and_older_ones_are_ago() {
-        assert_eq!(seen_status(NOW, Some(NOW)), SeenStatus::Online);
+    fn last_here_says_today_with_the_time_on_the_same_day() {
+        let now_local = LocalTime {
+            year: 2026,
+            month: 12,
+            day: 20,
+            hour: 16,
+            minute: 5,
+        };
+        let seen_local = LocalTime {
+            year: 2026,
+            month: 12,
+            day: 20,
+            hour: 14,
+            minute: 20,
+        };
         assert_eq!(
-            seen_status(NOW, Some(NOW - ONLINE_WINDOW_MS + 1)),
+            last_here_text(NOW, NOW - 2 * HOUR_MS, &clock(now_local, seen_local)),
+            "Last here today at 14:20"
+        );
+    }
+
+    #[test]
+    fn last_here_says_yesterday_on_the_day_before() {
+        let now_local = LocalTime {
+            year: 2026,
+            month: 12,
+            day: 20,
+            hour: 9,
+            minute: 0,
+        };
+        let seen_local = LocalTime {
+            year: 2026,
+            month: 12,
+            day: 19,
+            hour: 23,
+            minute: 40,
+        };
+        assert_eq!(
+            last_here_text(NOW, NOW - 9 * HOUR_MS, &clock(now_local, seen_local)),
+            "Last here yesterday"
+        );
+    }
+
+    #[test]
+    fn last_here_gives_the_day_and_month_for_this_year_and_adds_the_year_before_it() {
+        let now_local = LocalTime {
+            year: 2026,
+            month: 12,
+            day: 20,
+            hour: 9,
+            minute: 0,
+        };
+        let this_year = LocalTime {
+            year: 2026,
+            month: 12,
+            day: 3,
+            hour: 8,
+            minute: 15,
+        };
+        assert_eq!(
+            last_here_text(NOW, NOW - 17 * DAY_MS, &clock(now_local, this_year)),
+            "Last here on 3 December"
+        );
+        let earlier = LocalTime {
+            year: 2025,
+            month: 12,
+            day: 3,
+            hour: 8,
+            minute: 15,
+        };
+        assert_eq!(
+            last_here_text(NOW, NOW - 382 * DAY_MS, &clock(now_local, earlier)),
+            "Last here on 3 December 2025"
+        );
+    }
+
+    #[test]
+    fn a_clock_that_went_back_never_says_connected_and_still_gives_its_own_time() {
+        let now_local = LocalTime {
+            year: 2026,
+            month: 12,
+            day: 20,
+            hour: 9,
+            minute: 0,
+        };
+        let future_today = LocalTime {
+            year: 2026,
+            month: 12,
+            day: 20,
+            hour: 14,
+            minute: 20,
+        };
+        let future = NOW + 5 * HOUR_MS;
+        assert_eq!(
+            last_here_text(NOW, future, &clock(now_local, future_today)),
+            "Last here today at 14:20"
+        );
+        assert_ne!(
+            seen_status(NOW, Some(future), &clock(now_local, future_today)),
             SeenStatus::Online
         );
-        // A sighting in the future (clock moved) is still online.
-        assert_eq!(seen_status(NOW, Some(NOW + 5_000)), SeenStatus::Online);
+    }
+
+    #[test]
+    fn a_sighting_just_now_is_connected_now_and_older_ones_are_last_here() {
+        let now_local = LocalTime {
+            year: 2026,
+            month: 12,
+            day: 20,
+            hour: 9,
+            minute: 0,
+        };
+        let clock_now = clock(now_local, now_local);
+        assert_eq!(seen_status(NOW, Some(NOW), &clock_now), SeenStatus::Online);
         assert_eq!(
-            seen_status(NOW, Some(NOW - 3 * DAY_MS)),
-            SeenStatus::Ago("3 days ago".to_string())
-        );
-        assert_eq!(
-            status_line(&SeenStatus::Ago("3 days ago".to_string())).as_deref(),
-            Some("last seen 3 days ago")
+            seen_status(NOW, Some(NOW - ONLINE_WINDOW_MS + 1), &clock_now),
+            SeenStatus::Online
         );
         assert_eq!(
             status_line(&SeenStatus::Online).as_deref(),
-            Some("seen just now")
+            Some("Connected now")
         );
+        assert_eq!(seen_status(NOW, None, &clock_now), SeenStatus::Unknown);
+        assert_eq!(status_line(&SeenStatus::Unknown), None);
     }
 
     #[test]
-    fn initials_come_from_the_first_visible_letter() {
-        assert_eq!(initial_of("OnePlus CPH2649"), 'O');
-        assert_eq!(initial_of("  pixel 9"), 'P');
-        assert_eq!(initial_of("éclair"), 'É');
-        assert_eq!(initial_of(""), '?');
-        assert_eq!(initial_of("   "), '?');
-    }
-
-    #[test]
-    fn device_row_combines_name_initial_and_status() {
-        let row = device_row(&device("d1", "Pixel 9", Some(NOW - 3 * DAY_MS)), NOW);
-        assert_eq!(row.initial, 'P');
-        assert_eq!(row.name, "Pixel 9");
-        assert_eq!(row.status, SeenStatus::Ago("3 days ago".to_string()));
-        let old = device_row(&device("d2", "Old", None), NOW);
-        assert_eq!(old.status, SeenStatus::Unknown);
-    }
-
-    #[test]
-    fn duplicate_sentence_counts_older_copies_of_one_phone() {
-        let devices = vec![
-            device("a", "OnePlus CPH2649", Some(NOW)),
-            device("b", "onePlus cph2649 ", Some(NOW - DAY_MS)),
-            device("c", "OnePlus CPH2649", Some(NOW - 2 * DAY_MS)),
-            device("d", "Pixel 9", Some(NOW)),
-        ];
+    fn pictures_follow_the_name_tablets_and_pcs_get_their_own_and_phones_the_default() {
+        assert_eq!(picture_for("iPad"), "device-tablet");
+        assert_eq!(picture_for("Galaxy Tab S9"), "device-tablet");
+        assert_eq!(picture_for("Tablet"), "device-tablet");
+        assert_eq!(picture_for("Office PC"), "desktop-tower");
+        assert_eq!(picture_for("Mac"), "desktop-tower");
+        assert_eq!(picture_for("Pixel 9"), "device-mobile");
+        assert_eq!(picture_for("iPhone (3FA9)"), "device-mobile");
         assert_eq!(
-            duplicate_sentence(&devices).as_deref(),
-            Some("2 older copies of OnePlus CPH2649 are listed.")
-        );
-        let pair = vec![
-            device("a", "Pixel 9", None),
-            device("b", "Pixel 9", Some(NOW)),
-        ];
-        assert_eq!(
-            duplicate_sentence(&pair).as_deref(),
-            Some("1 older copy of Pixel 9 is listed.")
+            picture_for("Tabletop game phone"),
+            "device-mobile",
+            "a word must match, not a part of one"
         );
     }
 
     #[test]
-    fn duplicate_sentence_spans_several_phones_and_is_none_without_duplicates() {
-        let devices = vec![
-            device("a", "Pixel 9", None),
-            device("b", "Pixel 9", None),
-            device("c", "Tab", None),
-            device("d", "Tab", None),
-            device("e", "Tab", None),
-        ];
-        assert_eq!(
-            duplicate_sentence(&devices).as_deref(),
-            Some("3 older copies from 2 phones are listed.")
-        );
-        let distinct = vec![device("a", "Pixel 9", None), device("b", "Tab", None)];
-        assert_eq!(duplicate_sentence(&distinct), None);
-        assert_eq!(duplicate_sentence(&[]), None);
-    }
-
-    #[test]
-    fn power_controls_are_off_by_default_and_follow_scope_six() {
-        let plain = device("a", "Pixel 9", Some(NOW));
-        assert!(!power_controls_on(&plain));
-        assert!(!device_row(&plain, NOW).power_controls);
-
-        let granted = device_with_scopes("b", "Pixel 9", Some(NOW), vec![1, 2, 3, 4, 5, 6]);
-        assert!(power_controls_on(&granted));
-        assert!(device_row(&granted, NOW).power_controls);
-
-        let without_six = device_with_scopes("c", "Tablet", Some(NOW), vec![2, 3, 4, 5]);
-        assert!(!power_controls_on(&without_six));
-        assert!(!device_row(&without_six, NOW).power_controls);
-    }
-
-    #[test]
-    fn power_controls_label_is_plain() {
-        assert_eq!(POWER_CONTROLS_LABEL, "Power controls");
-        assert!(!POWER_CONTROLS_LABEL.contains('!'));
-        assert!(!POWER_CONTROLS_LABEL.contains('\u{2014}'));
+    fn a_device_row_has_its_picture_and_status() {
+        let device = PairedDevice {
+            id: "a".into(),
+            name: "iPad".into(),
+            shown: "iPad".into(),
+            paired_at_ms: 1,
+            last_seen_ms: Some(NOW - 3 * DAY_MS),
+            scope_numbers: vec![Scope::SystemPower as i32],
+        };
+        let row = device_row(&device, NOW);
+        assert_eq!(row.picture, "device-tablet");
+        assert_eq!(row.name, "iPad");
+        assert!(matches!(row.status, SeenStatus::Last(_)));
     }
 
     #[test]
@@ -338,5 +370,18 @@ mod tests {
             replaced_line("Pixel 9", None, NOW),
             "This replaces the earlier Pixel 9."
         );
+    }
+
+    #[test]
+    fn ago_text_is_plain_and_pluralised() {
+        assert_eq!(ago_text(0), "just now");
+        assert_eq!(ago_text(5 * MINUTE_MS), "5 minutes ago");
+        assert_eq!(ago_text(3 * DAY_MS), "3 days ago");
+        assert_eq!(ago_text(400 * DAY_MS), "over a year ago");
+    }
+
+    /// A fake PC clock: `NOW` reads as `now`, every other moment as `seen`.
+    fn clock(now: LocalTime, seen: LocalTime) -> impl Fn(u64) -> Option<LocalTime> {
+        move |ms| Some(if ms == NOW { now } else { seen })
     }
 }

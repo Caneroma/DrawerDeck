@@ -5,8 +5,8 @@
 1 RT_MANIFEST "deck-host.manifest"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION     0,1,2,0
-PRODUCTVERSION  0,1,2,0
+FILEVERSION     0,2,0,0
+PRODUCTVERSION  0,2,0,0
 FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
 FILEFLAGS       0x0L
 FILEOS          VOS_NT_WINDOWS32
@@ -17,12 +17,12 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "FileDescription",  "Open Deck"
-            VALUE "ProductName",      "Open Deck"
-            VALUE "FileVersion",      "0.1.2.0"
-            VALUE "ProductVersion",   "0.1.2.0"
-            VALUE "OriginalFilename", "Deck Host.exe"
-            VALUE "InternalName",     "deck-host"
+            VALUE "FileDescription",  "DrawerDeck"
+            VALUE "ProductName",      "DrawerDeck"
+            VALUE "FileVersion",      "0.2.0.0"
+            VALUE "ProductVersion",   "0.2.0.0"
+            VALUE "OriginalFilename", "DrawerDeck.exe"
+            VALUE "InternalName",     "drawerdeck"
         END
     END
     BLOCK "VarFileInfo"

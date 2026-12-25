@@ -4,64 +4,66 @@
 
 mod app;
 mod autostart;
+mod background;
+mod buttons;
 mod checks;
-mod checks_banner;
 mod device_model;
-mod devices_card;
+mod devices;
+mod extras;
 mod helpers;
 mod host;
 mod layout;
+mod local_clock;
+mod look;
 mod macros;
-mod nav_icons;
-mod page_icons;
-mod pages_layout;
-mod pages_model;
-mod pages_view;
+mod notices;
 mod palettes;
 mod pc_name;
 mod qr_plan;
-mod right_column;
+mod quit;
+mod run;
 mod screens;
 mod scroll;
+mod section_head;
 mod sections;
 mod settings;
-mod settings_card;
+mod settings_section;
 mod sidebar;
-mod support_details;
-mod switch;
+mod startup;
+mod switches;
 mod theme;
 mod update_model;
 mod update_ui;
+mod update_words;
 mod update_worker;
-mod updates_section;
-mod widgets;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
-use eframe::egui;
 use tracing_subscriber::EnvFilter;
 
-use crate::app::DeckApp;
 use crate::helpers::default_data_dir;
 use crate::host::LaunchConfig;
 
 const USAGE: &str = "\
-Open Deck: one-click desktop host for the browser client on phones and tablets
+DrawerDeck: one-click desktop host for the browser client on phones and tablets
 
-Usage: deck-desktop [OPTIONS]
+Usage: drawerdeck [OPTIONS]
 
-Launching with no arguments starts Open Deck in live mode with your normal
+Launching with no arguments starts DrawerDeck in live mode with your normal
 data directory (`~/.local/share/deck` on Linux, `%LOCALAPPDATA%\\deck` on
 Windows). The window shows a pairing QR code. Closing the window keeps the
-host running in the background unless that is turned off in Settings. Quit
-Open Deck stops it.
+host running in the background unless that is turned off in Settings: where the
+desktop has a tray, the window goes and an icon stays beside the clock;
+elsewhere the window is minimised. Quit DrawerDeck stops it. A second start
+with the same data directory opens the window of the first.
 
 Options:
   --data-dir <PATH>  Use another data directory (config, macros, identity, devices, cache)
   --dev              Development only: simulated usage, sensors, and input; loopback default bind
   --bind <ADDR>      Listen address override, e.g. 0.0.0.0:47653 or 127.0.0.1:47653
-  --minimized        Start the window minimised
+  --minimized        Start with only the icon beside the clock (minimised where
+                     there is no tray)
   -h, --help         Show this help
 ";
 
@@ -155,20 +157,11 @@ fn init_logging(data_dir: &Path) {
         .try_init();
 }
 
-/// Window and taskbar icon: the Open Deck mark, the same bytes as the header.
-fn window_icon() -> egui::IconData {
-    egui::IconData {
-        rgba: theme::BRAND_MARK_RGBA.to_vec(),
-        width: theme::BRAND_MARK_SIZE,
-        height: theme::BRAND_MARK_SIZE,
-    }
-}
-
 fn main() {
     let parsed = match parse_args(std::env::args().skip(1)) {
         Ok(parsed) => parsed,
         Err(error) => {
-            eprintln!("deck-desktop: {error}\n\n{USAGE}");
+            eprintln!("drawerdeck: {error}\n\n{USAGE}");
             std::process::exit(2);
         }
     };
@@ -179,30 +172,13 @@ fn main() {
 
     let launch = parsed.launch;
     init_logging(&launch.data_dir);
+    crate::look::motion::read_system_setting();
 
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("Open Deck")
-            .with_app_id("deck-host")
-            .with_inner_size([1120.0, 700.0])
-            .with_min_inner_size([880.0, 560.0])
-            .with_resizable(true)
-            .with_icon(Arc::new(window_icon())),
-        centered: true,
-        ..Default::default()
-    };
-    let app_launch = launch.clone();
-    let result = eframe::run_native(
-        "Open Deck",
-        options,
-        Box::new(move |cc| Ok(Box::new(DeckApp::new(cc, app_launch)))),
-    );
-    if let Err(error) = result {
-        tracing::error!(%error, "could not open the Open Deck window");
-        eprintln!("deck-desktop: couldn't open the Open Deck window: {error}");
+    if let Err(error) = run::run(launch) {
+        eprintln!("drawerdeck: couldn't open the DrawerDeck window: {error}");
         std::process::exit(1);
     }
-    tracing::info!("deck desktop window closed; host stopped");
+    tracing::info!("DrawerDeck ended");
 }
 
 #[cfg(test)]
@@ -215,7 +191,7 @@ mod tests {
 
     #[test]
     fn window_icon_uses_the_brand_mark_bytes() {
-        let icon = window_icon();
+        let icon = run::window_icon();
         assert_eq!(icon.width, 256);
         assert_eq!(icon.height, 256);
         assert_eq!(icon.rgba.len(), 256 * 256 * 4);

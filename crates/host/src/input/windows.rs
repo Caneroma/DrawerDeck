@@ -11,9 +11,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_0, VK_9, VK_A, VK_BACK, VK_CONTROL,
     VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_F2, VK_F3, VK_F4, VK_F5, VK_F6, VK_F7, VK_F8,
     VK_F9, VK_F10, VK_F11, VK_F12, VK_HOME, VK_INSERT, VK_LEFT, VK_LWIN, VK_MEDIA_NEXT_TRACK,
-    VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN,
-    VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
-    VK_Z,
+    VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP, VK_MENU, VK_NEXT, VK_OEM_2, VK_OEM_6,
+    VK_OEM_MINUS, VK_OEM_PLUS, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SNAPSHOT, VK_SPACE,
+    VK_TAB, VK_UP, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP, VK_Z,
 };
 
 use super::{InputError, InputSink, validate_key, validate_text};
@@ -93,48 +93,19 @@ impl InputSink for WindowsInputSink {
     }
 
     fn key_chord(&self, modifiers: &[Modifier], key: &str) -> Result<(), InputError> {
-        let mut active = [false; 4];
-        for &modifier in modifiers {
-            match modifier {
-                Modifier::Ctrl => active[0] = true,
-                Modifier::Alt => active[1] = true,
-                Modifier::Shift => active[2] = true,
-                Modifier::Meta => active[3] = true,
-                Modifier::Unspecified => {
-                    return Err(InputError::InvalidKey(
-                        "modifier must be specified".to_string(),
-                    ));
-                }
-            }
-        }
-
-        if !validate_key(key) {
-            return Err(InputError::InvalidKey(key.to_string()));
-        }
-        let (virtual_key, extended) =
-            key_to_virtual_key(key).ok_or_else(|| InputError::InvalidKey(key.to_string()))?;
-
-        let modifier_keys: Vec<VIRTUAL_KEY> = [
-            (active[0], VK_CONTROL),
-            (active[1], VK_MENU),
-            (active[2], VK_SHIFT),
-            (active[3], VK_LWIN),
-        ]
-        .into_iter()
-        .filter_map(|(pressed, vk)| pressed.then_some(vk))
-        .collect();
-
-        let mut inputs = Vec::with_capacity(modifier_keys.len() * 2 + 2);
-        for &modifier_key in &modifier_keys {
-            inputs.push(key_input(modifier_key, false, false));
-        }
-        inputs.push(key_input(virtual_key, extended, false));
-        inputs.push(key_input(virtual_key, extended, true));
-        for &modifier_key in modifier_keys.iter().rev() {
-            inputs.push(key_input(modifier_key, false, true));
-        }
-
+        // One call, so that nothing else comes between the press and the lift.
+        let mut inputs = key_inputs(modifiers, Some(key), true)?;
+        inputs.extend(key_inputs(modifiers, Some(key), false)?);
         self.send(&inputs)
+    }
+
+    fn keys(
+        &self,
+        modifiers: &[Modifier],
+        key: Option<&str>,
+        pressed: bool,
+    ) -> Result<(), InputError> {
+        self.send(&key_inputs(modifiers, key, pressed)?)
     }
 
     fn text(&self, text: &str) -> Result<(), InputError> {
@@ -146,6 +117,53 @@ impl InputSink for WindowsInputSink {
         }
         self.send(&inputs)
     }
+}
+
+/// The inputs that put these keys of a chord down, modifiers first and then the
+/// key, or that lift them the other way round.
+fn key_inputs(
+    modifiers: &[Modifier],
+    key: Option<&str>,
+    pressed: bool,
+) -> Result<Vec<INPUT>, InputError> {
+    let mut active = [false; 4];
+    for &modifier in modifiers {
+        match modifier {
+            Modifier::Ctrl => active[0] = true,
+            Modifier::Alt => active[1] = true,
+            Modifier::Shift => active[2] = true,
+            Modifier::Meta => active[3] = true,
+            Modifier::Unspecified => {
+                return Err(InputError::InvalidKey(
+                    "modifier must be specified".to_string(),
+                ));
+            }
+        }
+    }
+
+    let mut inputs: Vec<INPUT> = [
+        (active[0], VK_CONTROL),
+        (active[1], VK_MENU),
+        (active[2], VK_SHIFT),
+        (active[3], VK_LWIN),
+    ]
+    .into_iter()
+    .filter(|(on, _)| *on)
+    .map(|(_, virtual_key)| key_input(virtual_key, false, !pressed))
+    .collect();
+
+    if let Some(key) = key {
+        if !validate_key(key) {
+            return Err(InputError::InvalidKey(key.to_string()));
+        }
+        let (virtual_key, extended) =
+            key_to_virtual_key(key).ok_or_else(|| InputError::InvalidKey(key.to_string()))?;
+        inputs.push(key_input(virtual_key, extended, !pressed));
+    }
+    if !pressed {
+        inputs.reverse();
+    }
+    Ok(inputs)
 }
 
 fn mouse_input(dx: i32, dy: i32, mouse_data: u32, flags: MOUSE_EVENT_FLAGS) -> INPUT {
@@ -218,6 +236,10 @@ fn key_to_virtual_key(key: &str) -> Option<(VIRTUAL_KEY, bool)> {
         "end" => (VK_END, true),
         "page_up" => (VK_PRIOR, true),
         "page_down" => (VK_NEXT, true),
+        "equal" => (VK_OEM_PLUS, false),
+        "minus" => (VK_OEM_MINUS, false),
+        "bracket_right" => (VK_OEM_6, false),
+        "slash" => (VK_OEM_2, false),
         "up" => (VK_UP, true),
         "down" => (VK_DOWN, true),
         "left" => (VK_LEFT, true),
@@ -242,6 +264,7 @@ fn key_to_virtual_key(key: &str) -> Option<(VIRTUAL_KEY, bool)> {
         "next_track" => (VK_MEDIA_NEXT_TRACK, true),
         "prev_track" => (VK_MEDIA_PREV_TRACK, true),
         "stop_media" => (VK_MEDIA_STOP, true),
+        "print_screen" => (VK_SNAPSHOT, true),
         "a" => (VK_A, false),
         "z" => (VK_Z, false),
         "0" => (VK_0, false),

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Remove what install.sh installed for the current user. Needs no root access.
+# Remove what install.sh installed for the current user, including an install from 0.1.x. Needs no root access.
 #
 #   ./uninstall.sh [--prefix DIR]
 #
@@ -11,7 +11,7 @@ usage() {
     cat <<USAGE
 Usage: ./uninstall.sh [--prefix DIR]
 
-Removes Open Deck installed by install.sh. Default prefix: \$HOME/.local
+Removes DrawerDeck installed by install.sh. Default prefix: \$HOME/.local
 USAGE
 }
 
@@ -52,7 +52,7 @@ BIN_DIR="$PREFIX/bin"
 APPS_DIR="$PREFIX/share/applications"
 ICON_ROOT="$PREFIX/share/icons/hicolor"
 
-rm -f "$BIN_DIR/deck-host" "$APPS_DIR/deck-host.desktop"
+rm -f "$BIN_DIR/drawerdeck" "$BIN_DIR/deck-host" "$APPS_DIR/deck-host.desktop"
 for size in 16 32 48 64 128 256 512; do
     rm -f "$ICON_ROOT/${size}x${size}/apps/deck-host.png"
 done
@@ -64,5 +64,5 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -q -t -f "$ICON_ROOT" >/dev/null 2>&1 || true
 fi
 
-echo "Removed Open Deck from $PREFIX."
+echo "Removed DrawerDeck from $PREFIX."
 echo "Settings and pairings were kept in ${XDG_DATA_HOME:-$HOME/.local/share}/deck."

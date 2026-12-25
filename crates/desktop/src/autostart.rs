@@ -1,4 +1,4 @@
-//! Start Open Deck when the user signs in.
+//! Start DrawerDeck when the user signs in.
 //!
 //! Pure builders produce the desktop entry text and the `reg.exe` argument
 //! lists. The appliers at the bottom do the file and process I/O. Tests only
@@ -16,7 +16,7 @@ use std::fs;
 pub const ENTRY_NAME: &str = "Deck Host";
 /// `Name=` of the Linux autostart entry written by this version.
 #[cfg(any(not(windows), test))]
-pub const LINUX_DISPLAY_NAME: &str = "Open Deck";
+pub const LINUX_DISPLAY_NAME: &str = "DrawerDeck";
 /// Autostart file name under `<config dir>/autostart`.
 #[cfg(any(not(windows), test))]
 pub const LINUX_FILE_NAME: &str = "deck-host.desktop";
@@ -125,7 +125,7 @@ fn config_dir() -> Result<PathBuf, String> {
 
 fn current_launch_path() -> Result<PathBuf, String> {
     let current = std::env::current_exe()
-        .map_err(|error| format!("couldn't find the Open Deck program: {error}"))?;
+        .map_err(|error| format!("couldn't find the DrawerDeck program: {error}"))?;
     Ok(launch_path(
         std::env::var("APPIMAGE").ok().as_deref(),
         &current,
@@ -254,7 +254,7 @@ mod tests {
             text,
             "[Desktop Entry]\n\
              Type=Application\n\
-             Name=Open Deck\n\
+             Name=DrawerDeck\n\
              Exec=\"/opt/Deck Host/deck.AppImage\" --minimized\n\
              Icon=deck-host\n\
              Terminal=false\n\

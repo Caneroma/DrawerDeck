@@ -108,6 +108,23 @@ test("repeated and nested messages decode to the expected shape", () => {
   );
 });
 
+test("a button list carries which buttons are switches and what is known of them", () => {
+  const list = decode("Envelope", loadFixture("event-macro-states")).event.macroList;
+  const [mic] = list.macros;
+  assert.deepEqual([mic.isSwitch, mic.onWord, mic.offWord, mic.warnWhenOff], [true, "On", "Muted", true]);
+  assert.deepEqual(list.states.map((s) => [s.macroId, s.state, s.closedAtMs]), [
+    ["mic", "SWITCH_STATE_OFF", 0],
+    ["browser", "SWITCH_STATE_OFF", 1_800_000_060_000],
+    ["notes", "SWITCH_STATE_UNKNOWN", 0],
+  ]);
+});
+
+test("a button list from an app without states has no switch and an empty list of states", () => {
+  const list = decode("Envelope", loadFixture("event-macro-list")).event.macroList;
+  assert.deepEqual(list.states, []);
+  assert.deepEqual(list.macros.map((m) => m.isSwitch), [false, false]);
+});
+
 test("macro lists keep the run exit code and the output tail", () => {
   const list = decode("Envelope", loadFixture("event-macro-list")).event.macroList;
   assert.equal(list.macros[1].confirm, true);
@@ -174,6 +191,16 @@ test("enums accept names and numbers and fall back to numbers when unknown", () 
     () => encode("Envelope", { protocolVersion: 1, request: { id: 1, watch: { stream: "STREAM_NOPE" } } }),
     ProtoError,
   );
+});
+
+test("the Lock power action is number 4 on the wire, by name or by number", () => {
+  const byName = encode("Envelope", {
+    protocolVersion: 1,
+    request: { id: 1, systemPower: { action: "POWER_ACTION_LOCK" } },
+  });
+  assert.equal(decode("Envelope", byName).request.systemPower.action, "POWER_ACTION_LOCK");
+  const byNumber = encode("Envelope", { protocolVersion: 1, request: { id: 1, systemPower: { action: 4 } } });
+  assert.deepEqual(byNumber, byName);
 });
 
 test("unknown fields are skipped on decode", () => {

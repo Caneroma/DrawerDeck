@@ -9,7 +9,7 @@ fn config_example_parses_with_expected_values_and_defaults() {
     let text = std::fs::read_to_string(path).expect("read config example");
     let config: HostConfig = toml::from_str(&text).expect("config example parses");
 
-    assert_eq!(config.host.name.as_deref(), Some("Open Deck"));
+    assert_eq!(config.host.name.as_deref(), Some("DrawerDeck"));
     assert_eq!(config.host.bind, "0.0.0.0:47653");
     assert!(config.host.advertised_addrs.is_empty());
     assert_eq!(config.host.pairing_ttl_secs, 300);
@@ -65,6 +65,9 @@ fn config_example_parses_with_expected_values_and_defaults() {
 fn macros_example_loads_and_validates() {
     let path = Path::new("../../examples/macros.example.toml");
     let registry = MacroRegistry::load(path).expect("macros example loads");
+    let text = std::fs::read_to_string(path).expect("macros example reads");
+    assert!(text.starts_with("# DrawerDeck macros example.\n"), "{text}");
+    assert!(!text.contains("Open Deck"));
 
     assert_eq!(registry.macros().len(), 5);
 

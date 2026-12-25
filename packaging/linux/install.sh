@@ -1,10 +1,11 @@
 #!/bin/sh
-# Install Open Deck for the current user. Needs no root access and never uses sudo.
+# Install DrawerDeck for the current user. Needs no root access and never uses sudo.
 #
 #   ./install.sh [--prefix DIR]
 #
 # The default prefix is ~/.local. Files go to:
-#   DIR/bin/deck-host                                   the program
+#   DIR/bin/drawerdeck                                  the program
+#   DIR/bin/deck-host                                   a link to the program: autostart entries from 0.1.x name it
 #   DIR/share/applications/deck-host.desktop            menu entry (absolute Exec path)
 #   DIR/share/icons/hicolor/<size>/apps/deck-host.png   icons (16, 32, 48, 64, 128, 256, 512)
 set -eu
@@ -13,7 +14,7 @@ usage() {
     cat <<USAGE
 Usage: ./install.sh [--prefix DIR]
 
-Installs Open Deck for the current user. Default prefix: \$HOME/.local
+Installs DrawerDeck for the current user. Default prefix: \$HOME/.local
 USAGE
 }
 
@@ -52,7 +53,7 @@ PREFIX="${PREFIX%/}"
 
 SOURCE_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
 PAYLOAD="$SOURCE_DIR/usr"
-[ -f "$PAYLOAD/bin/deck-host" ] || die "usr/bin/deck-host is missing; run install.sh from the unpacked archive"
+[ -f "$PAYLOAD/bin/drawerdeck" ] || die "usr/bin/drawerdeck is missing; run install.sh from the unpacked archive"
 [ -f "$PAYLOAD/share/applications/deck-host.desktop" ] || die "desktop template is missing from the archive"
 
 BIN_DIR="$PREFIX/bin"
@@ -66,9 +67,11 @@ exec_quote() {
 }
 
 install -d "$BIN_DIR" "$APPS_DIR"
-install -m 0755 "$PAYLOAD/bin/deck-host" "$BIN_DIR/deck-host"
+install -m 0755 "$PAYLOAD/bin/drawerdeck" "$BIN_DIR/drawerdeck"
+# Earlier versions installed the program as deck-host, and their autostart entries name that path.
+ln -sfn drawerdeck "$BIN_DIR/deck-host"
 
-EXEC_VALUE="\"$(exec_quote "$BIN_DIR/deck-host")\""
+EXEC_VALUE="\"$(exec_quote "$BIN_DIR/drawerdeck")\""
 DESKTOP_TMP="$APPS_DIR/.deck-host.desktop.tmp.$$"
 DECK_EXEC_LINE="Exec=$EXEC_VALUE" awk '/^Exec=/ { print ENVIRON["DECK_EXEC_LINE"]; next } { print }' \
     "$PAYLOAD/share/applications/deck-host.desktop" > "$DESKTOP_TMP"
@@ -88,11 +91,11 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -q -t -f "$ICON_ROOT" >/dev/null 2>&1 || true
 fi
 
-echo "Installed Open Deck to $BIN_DIR/deck-host"
+echo "Installed DrawerDeck to $BIN_DIR/drawerdeck"
 echo "Menu entry: $APPS_DIR/deck-host.desktop"
 case ":$PATH:" in
     *":$BIN_DIR:"*) ;;
-    *) echo "Note: $BIN_DIR is not on your PATH. Start Open Deck from the application menu." ;;
+    *) echo "Note: $BIN_DIR is not on your PATH. Start DrawerDeck from the application menu." ;;
 esac
-echo "One more step for mouse and keyboard control: in Open Deck, use the button"
+echo "One more step for mouse and keyboard control: in DrawerDeck, use the button"
 echo "that sets up input access. Pairing and the phone or tablet browser work without it."

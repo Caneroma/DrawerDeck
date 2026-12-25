@@ -1,4 +1,4 @@
-# Open Deck wire protocol (version 1)
+# DrawerDeck wire protocol (version 1)
 
 **Authority:** `protocol/deck/v1/deck.proto` is the source of truth for message names, field
 numbers, and enum numeric values. This document records the semantics the schema cannot
@@ -31,8 +31,7 @@ express. Wire protocol version is `1` (`Envelope.protocol_version = 1`,
    TLS/WebSocket setup before the socket opens, awaiting `ServerHello`, awaiting the pair
    response, and awaiting `AuthResult`. On expiry it closes/cancels the socket and fails the
    attempt (next candidate, pairing failure, or paired reconnect/backoff). After
-   `PairPending` it waits without an artificial timeout while the PC user decides the
-   approval prompt.
+   `PairPending` it runs no timer of its own: the host answers within two minutes.
 4. Pairing connections end after `PairDecision`; the phone then reconnects and authenticates.
 
 ### Pairing flow
@@ -60,12 +59,15 @@ express. Wire protocol version is `1` (`Envelope.protocol_version = 1`,
    public-key SPKI, and signature. On failure it sends
    `PairDecision { accepted: false, reason: "Pairing code invalid or expired" }` and closes.
    (The reason is deliberately generic and does not reveal which check failed.)
-3. On a valid request the host sends `PairPending {}`, then asks the terminal operator to
-   approve. Approval is serialized behind a server-wide pairing gate so a single token can
-   never admit two devices; the gate is held while the operator answers and has no separate
-   approval timeout.
-4. Denied: `PairDecision { accepted: false, reason: "Denied on host" }`, then close. Nothing
-   is persisted and the token is not consumed.
+3. On a valid request the host sends `PairPending {}` at once, then asks the PC operator (window or
+   terminal) to approve. Approval is serialized behind a server-wide pairing gate so a single
+   token can never admit two devices; the gate is held for at most two minutes from when the
+   request is shown. A device that leaves while it waits in line or on the card gets no card,
+   and at its turn the code is checked again, so a code used meanwhile is refused with
+   `Pairing code invalid or expired` and no card.
+4. Denied: `PairDecision { accepted: false, reason: "Denied on host" }`, then close. No answer
+   within the two minutes: the same, with `reason: "No answer on the PC. Try again."`. In both
+   cases nothing is persisted and the token is not consumed.
 5. Approved: the host persists the device (`device_id` is a UUID v4 assigned by the host,
    name, SPKI public key, scope numbers, paired timestamp), consumes that token so it cannot
    be reused, sends `PairDecision { accepted: true, device_id, granted_scopes }`, and closes.
@@ -121,13 +123,13 @@ approval on the PC.
   ignored. Paths are matched exactly against the embedded table, so `..`, empty segments,
   backslashes and percent-encoding never match. Other methods get 405 with
   `Allow: GET, HEAD`.
-- **`/version.json`** returns `{"name":"Open Deck","version":"<host version>","protocol":1,"web":true}`.
+- **`/version.json`** returns `{"name":"DrawerDeck","version":"<host version>","protocol":1,"web":true}`.
   It carries no host id and no host name.
 - **Headers on every static response.** `Content-Security-Policy: default-src 'self'; script-src 'self';
   style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' wss:; base-uri 'none';
   form-action 'none'; frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `Cross-Origin-Opener-Policy: same-origin`
-  and `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
+  and `Permissions-Policy: camera=(self), microphone=(), geolocation=()` (the camera only for this page, to scan the code).
 - **Request heads.** The host reads the request head within 5 seconds, up to 8 KiB. Larger heads get
   431, malformed ones 400.
 - **Origin rule.** An upgrade that carries an `Origin` header comes from a browser. It is refused with
@@ -165,7 +167,7 @@ https://<first addr>/#pair=<token hex>&fp=<sha256 hex>&host=<id>&name=<urlencode
 - The host prints the link as a terminal Unicode QR code plus the raw link. The token is
   single-use and expires after `host.pairing_ttl_secs` (default 300 s). The host reprints
   and rotates the token every `max(pairing_ttl_secs - 60, 30)` seconds (240 s by default);
-  rotation immediately invalidates the previous token.
+  rotation immediately invalidates the previous token. A new token also appears as soon as one has been used.
 
 ## Post-authentication messages
 
@@ -185,6 +187,9 @@ are protocol violations and close the connection.
 | `Unwatch { stream }` | stream's scope (same mapping; `CONFIG` needs none) | `Ack` | `INVALID_ARGUMENT`; `PERMISSION_DENIED` |
 | `RefreshUsage { provider_id }` | `USAGE_READ` | `Ack` after the refresh attempt | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Provider not found") for unknown id; `RATE_LIMITED` (true, "Refresh rate limited; try again in Ns.") during the per-provider manual cooldown (`manual_cooldown_secs`, default 60 s), or while the provider is backing off; `INTERNAL` (true, "Provider refresh failed") when a named provider fetch fails; `INTERNAL` (false, "Internal error") |
 | `RunMacro { macro_id, confirm_acknowledged }` | `MACROS_RUN` | `MacroRunAck { run_id }` once accepted | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Macro not found"); `CONFIRM_REQUIRED` (false, "Macro requires confirmation"); `BUSY` (true, "Macro is busy") for same-macro or concurrency limit; `INTERNAL` |
+| `StopMacro { macro_id }` | `MACROS_RUN` | `Ack`, also when nothing of the button is running | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Macro not found") |
+| `HoldKeys { macro_id, again }` | `MACROS_RUN` | `Ack`: the keys are down | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Macro not found") for a button that does not hold keys; `NOT_HELD` (false, "Those keys are not held") for `again` when this connection holds nothing for the button; `INTERNAL` (false, "Couldn't press the keys on this PC") |
+| `ReleaseKeys { macro_id }` | `MACROS_RUN` | `Ack`, also when nothing is held | `PERMISSION_DENIED` |
 | `MediaControl { action, ... }` | `INPUT_CONTROL` | `Ack` after the backend call | `PERMISSION_DENIED`; `INVALID_ARGUMENT` (false, "Invalid media control.") for an unspecified action, a missing repeat mode or player id, or a non-finite volume; `INVALID_ARGUMENT` (false, "This media action is not supported on this PC.") when the backend cannot do the action; `NOT_FOUND` (false, "Media player not found.") for an unknown player id; `RATE_LIMITED` (true, "Too many media controls. Slow down.") above 20 controls per second on one connection; `INTERNAL` (true, "Media is not available right now.") |
 | `GetMediaArtwork { artwork_id }` | `SYSTEM_READ` | `MediaArtwork { artwork_id, mime_type, data }` | `PERMISSION_DENIED`; `INVALID_ARGUMENT` (false, "Invalid artwork id") for an empty id; `NOT_FOUND` (false, "Artwork not found.") for an unknown id; `INTERNAL` (true, "Artwork is not available right now.") |
 | `GetMacroIcon { macro_id }` | `MACROS_READ` | `MacroIcon { mime_type, data }` | `PERMISSION_DENIED`; `INVALID_ARGUMENT` (false, "Invalid macro id") for an empty id; `NOT_FOUND` (false, "Icon not found.") for an unknown macro or one with no site icon; `INTERNAL` (true, "Icon is not available right now.") |
@@ -210,6 +215,19 @@ Details:
   accepting. Accepted runs publish `RUNNING` first, then `SUCCEEDED` / `FAILED` / `TIMED_OUT`
   through the `MacroList` stream; `run_id` is a UUID v4. A client need not watch macros to
   run them, though state transitions are only pushed while watched.
+- `StopMacro` (added in version 1, request field 19) ends the running script of a button, as a person asked.
+  Only a `script` run can be stopped; for anything else the `Ack` changes nothing. The script and what it
+  started that has no window of its own are asked to end (`SIGTERM`) and ended three seconds later
+  (`SIGKILL`); on Windows they are ended at once. On Linux a program with a connection to the display server
+  is left, with what it started, and so is everything in a session of its own. The run then ends as `FAILED`
+  with `stopped` true and `error` "Stopped": a device that does not know `stopped` shows a failed run.
+- `HoldKeys` and `ReleaseKeys` (request fields 20 and 21) are for a button with `holds_keys`. They are handled
+  in connection order. `HoldKeys` without `again` presses the keys; sending it again, with or without `again`,
+  keeps them down. The host lets them go when `ReleaseKeys` arrives, when the connection ends, after 5 seconds
+  without a `HoldKeys` for the button, after 5 minutes at the latest, and when the host ends. A key that two
+  connections or two buttons hold goes up when the last one lets go, and a `KeyChord` or a button press does
+  not lift a held key. With `again` nothing is ever pressed, so a late message after a release changes nothing.
+  The page sends `HoldKeys` with `again` once a second while the finger is on the button.
 - `MediaControl` and `GetMediaArtwork` are awaited in connection order, so controls reach the
   player in the order the phone sent them. `GetMediaArtwork` runs in its own task like
   `RunMacro`. The `RATE_LIMITED` guard is a token bucket per connection: it starts with 20
@@ -217,9 +235,9 @@ Details:
 - `Ping` is the only request allowed with any authenticated scope; a device with no valid
   scopes is rejected. The web client uses the echoed `client_time_ms` to compute RTT.
 - `SystemPower` requires `SCOPE_SYSTEM_POWER` (6), a per-device grant made on the PC and off
-  by default. `PowerAction` is `POWER_OFF`, `SUSPEND` or `RESTART` (`POWER_ACTION_UNSPECIFIED`
-  is invalid); a successful request returns `SystemPowerResult` with the performed action.
-  Failures are short plain messages and never echo system output.
+  by default. `PowerAction` is `POWER_OFF`, `SUSPEND`, `RESTART` or `LOCK` (additive, value 4; a PC
+  that does not know it answers with an error). `POWER_ACTION_UNSPECIFIED` is invalid. A successful
+  request returns `SystemPowerResult` with the performed action. Failures are short plain messages and never echo system output.
 - Errors are deliberately generic for permission and internal failures.
 
 ### Events
@@ -325,17 +343,58 @@ Details:
 
 #### Macro stream (`STREAM_MACROS`)
 
-- `MacroList { macros[], runs[] }`. `Macro { id, label, description, group, icon, color,
-  confirm, icon_hash }` never includes command, args, cwd, or env. `icon_hash` is empty when the
+- `MacroList { macros[], runs[], states[] }`. `Macro { id, label, description, group, icon, color,
+  confirm, icon_hash, is_switch, on_word, off_word, warn_when_off, holds_keys, stoppable }` never includes command, args, cwd, env, keys,
+  an audio device, or a program a state is read from. `icon_hash` is empty when the
   macro has no site icon; otherwise it is the id to pass to `GetMacroIcon` (see the icon flow below). `icon` is a short symbol of at most 4
-  characters (an emoji or a short symbol); the host rejects a longer icon when it loads or saves
-  `macros.toml`. `MacroRun { run_id, macro_id,
+  characters (an emoji or a short symbol), or `:` and a picture name such as `:youtube-logo` (1 to 30
+  lowercase letters, digits or hyphens); the host rejects any other icon when it loads or saves
+  `macros.toml`. A picture name the phone's picture set does not have shows a star. The colour is
+  `#RRGGBB`; the PC offers seven, stored as their bright values (`#FF7A66` coral, `#FFBE55` amber,
+  `#4FD69A` green, `#52CDEB` cyan, `#74A8FF` blue, `#AC93FF` violet, `#D5DDEE` slate), and any other
+  colour shows as the nearest of the seven. `MacroRun { run_id, macro_id,
   macro_label, state (RUNNING, SUCCEEDED, FAILED, TIMED_OUT), optional exit_code,
-  started_at_ms, finished_at_ms, output_tail, error }`.
+  started_at_ms, finished_at_ms, output_tail, error, stopped }`. `holds_keys` (field 13) says the button's keys
+  stay down while it is pressed, `stoppable` (field 14) that its run can be ended with `StopMacro`, and
+  `stopped` (`MacroRun` field 10) that a person ended the run. A PC that does not know these fields never sets
+  them, so a newer page neither holds nor stops there; a page that does not know them presses a button that
+  holds as any other, and the host taps its keys once. The host always sends `output_tail` empty to
+  phones: what a program printed stays on the PC, and only the PC window reads it. `error` is sent.
 - `runs` is newest first, up to 20 recent runs, active runs included. Latest finished render
   state is published as a `MacroList` event on every run state change; subscribers see
   ordered updates.
-- Macro kinds: `command` (default), `hotkey`, `url`, and `script`. A `script` macro sets
+- States (added in version 1 as additive fields; `states` is `MacroList` field 3, the switch fields are
+  `Macro` fields 9 to 12). `MacroState { macro_id, state (UNKNOWN, ON, OFF), since_ms, closed_at_ms, opening }`.
+  There is one for every switch and for every `command` button that opens a program (not one that only
+  hands a folder or a file to the desktop, such as `xdg-open`). `UNKNOWN` is 0: the PC cannot tell, and a
+  device claims nothing. Times are the PC's clock in milliseconds.
+  - A switch (`is_switch`): `on_word` and `off_word` are the words to show; `warn_when_off` is set for a
+    mute, where off is a warning. `since_ms` is when the state last changed.
+  - A program button (`is_switch` false): `ON` while the program is open, whether the button or anything
+    else opened it, with `since_ms` the time it has been open since. `closed_at_ms` is set when the program
+    was closed (it was open for a second and seen as a process, or its run lasted at least 5 seconds); it
+    stays 0 when a run ends without that, as with a starter that hands over. A device shows "Done" when
+    `closed_at_ms` changes while it is looking.
+  - `opening` (`MacroState` field 5, false when a device does not know it): a program button that is ON and
+    was started while the PC was looked at, and whose window is not there yet. It is true from the start of
+    the program until a window of one of its processes is shown, or until the wait is over, whichever comes
+    first. The wait is 15 seconds from the start where the PC's windows can be read, and 3 seconds where they
+    cannot. Once the wait is over it does not come back until the program is closed and started again. A
+    program that was already open at the first reading is never opening, nor one that started more than 15
+    seconds before it was seen. Switches and scripts are never opening. A change of `opening` is sent like a
+    change of the state.
+  - The host reads the PC only while at least one connection watches the macro stream (or its own window
+    shows the buttons): right after a press and then every second. Otherwise every state is `UNKNOWN`,
+    except a program whose run is going. A `MediaControl` with `SET_MUTE` reads again at once.
+  - The end of a run and what it changed are published in the same `MacroList`.
+- Compatibility: an app that does not know these fields skips them; a button list without them has no
+  switch and no states, and a device then shows runs as before. An earlier web client that presses a mic or
+  sound button gets an ordinary run that ends at once.
+- Macro kinds: `command` (default), `hotkey`, `url`, `script`, `mic`, `sound`, `lock` and `sleep`. A `lock` or
+  `sleep` button locks the PC or puts it to sleep through the power backend, with no field of its own. A `mic` or `sound`
+  button mutes and unmutes the microphone or the sound output the PC uses now, or the one named in its
+  `device` (a source or sink name for `pactl` on Linux, an endpoint id on Windows). Its run fails with
+  "Couldn't mute or unmute on this PC". A `script` macro sets
   `interpreter` (`sh`, `bash`, `python`, `powershell`, `cmd`, or `autohotkey`) and `script`
   (1 to 16384 bytes of UTF-8 text). The host writes the script to an owner-only file in the
   temp directory, runs it with an explicit argv, and deletes the file when the run ends. An
@@ -343,16 +402,82 @@ Details:
   Script text, interpreter, and file paths never appear in `Macro` metadata or logs.
 - Host `macros.toml` validation: top-level key only `macros`; each `[[macros]]` allows only
   `id` (`[a-z0-9_-]{1,64}`, unique), `label` (1..=48 chars after trim),
-  `description`, `group`, `icon` (at most 4 characters), `color` (`#RRGGBB`, default `#5EEAD4`), `confirm`
+  `description`, `group`, `icon` (at most 4 characters, or `:` and a picture name), `color` (`#RRGGBB`, default `#5EEAD4`), `confirm`
   (default false), `command` (required non-blank), `args` (string array), `cwd` (optional),
-  `timeout_secs` (1..=3600, default 30), `env` (string map). Unknown fields are rejected.
+  `timeout_secs` (1..=3600; not written: no limit), `env` (string map), for `hotkey` the optional `hold`
+  (boolean, not together with `confirm`), and for `mic` and `sound` the optional
+  `device`. Any button may have a `[macros.switch]` table: `on` and `off` (words of at most 24
+  characters), and `when`: how the state is known, `"mic"` or `"sound"` (with an optional `device`) or
+  `"running"` (with `command` and optional `args`). A `mic` or `sound` button takes only the words; the
+  table of any other button needs `when`. A `hotkey` may have `[macros.to]` and a `mic` may have `[macros.of]`,
+  each with `command` and optional `args`: the one program the keys go to, or whose recordings are muted
+  (`[macros.of]` not together with `device`). Neither table is part of the `Macro` metadata. Unknown fields are
+  rejected.
+- A `hotkey` with `[macros.to]` can fail with "The program is not open.", "This desktop does not let DrawerDeck
+  bring a program forward.", "Couldn't look at the windows on this PC", "Couldn't bring the program to the front on
+  this PC" or "Another button is being held."; nothing is pressed then. No program is named to a device. A `mic`
+  with `[macros.of]` is `UNKNOWN` while its program is not recording, when only some of its recordings are muted,
+  and when they cannot be read.
 - Processes run directly with the args array (no implicit shell), optional cwd/env, and
   `stdin` null. Stdout and stderr are captured separately, combined as `[stdout]\n...` and
   `[stderr]\n...`, and truncated to the last 8 KiB on a UTF-8 boundary. At most 4 macros run
-  concurrently; a second run of the same macro returns `BUSY`. Timeout kills the process
-  tree (Unix process group `SIGKILL`; Windows `taskkill /PID <pid> /T /F`) and marks
-  `TIMED_OUT`. Exit 0 → `SUCCEEDED`; non-zero → `FAILED` with exit code; spawn error →
+  concurrently (opened programs and mutes do not count, and a run counts only in its first 60 seconds); a
+  second run of the same macro returns `BUSY`. A script has no time limit unless `timeout_secs` is written; at
+  a written limit it is ended as `StopMacro` ends it, and marked `TIMED_OUT`. A program button has a limit only
+  when `timeout_secs` is written with another value than 30; its process group is then killed (Windows
+  `taskkill /PID <pid> /T /F`). Exit 0 → `SUCCEEDED`; non-zero → `FAILED` with exit code; spawn error →
   `FAILED` with no exit code.
+
+#### Levels and one of a few
+
+- Added in version 1 as an additive change. An older device ignores the fields and shows these buttons as ordinary
+  ones; a `RunMacro` for them is refused with `INVALID_ARGUMENT`.
+- `Macro.control` (field 15) says what a button is: `CONTROL_BUTTON`, `CONTROL_WHEEL`, `CONTROL_SLIDER` or
+  `CONTROL_ONE_OF_A_FEW`. `Macro.blind` (16) marks a wheel without a number: it presses keys. `Macro.choices` (17) are
+  the parts of one of a few: `Choice { id, label, icon }`, where `id` is the place in the button's list, from 1.
+- `MacroState` of a level: `ON` with `value` (field 6, 0 to 1) when it works, `OFF` without `value` when there is
+  nothing to turn (the program is not playing), `UNKNOWN` without `value` when it cannot be read. A blind wheel is `ON`
+  without `value`. For one of a few: `ON` with `chosen` (field 7), or without it when something else is in use; `gone`
+  (field 8) lists the ids of the choices that are not connected now.
+- `SetLevel { macro_id, value }` sets a level. A value that is not finite is refused, others are clamped to 0 to 1
+  (brightness never below 0.05). The newest value wins: the answer comes when this value, or the one that replaced it,
+  has been set. `TurnKeys { macro_id, steps }` presses the keys of a blind wheel, to the right when positive, at most 20
+  steps a request and 40 a second; what waits is dropped when no request comes for 300 ms, when the connection ends and
+  when the button changes. `Choose { macro_id, choice }` chooses an output.
+- All three need `SCOPE_MACROS_RUN`. Errors besides the general ones: `NOT_PLAYING` "Not playing" and `NOT_THERE` "Not
+  connected".
+- The host reads the levels once a second for everybody, and only while at least one device or its own window looks. A
+  slow reading never holds up the list of the buttons. The names of programs, outputs, ports and screens are never sent:
+  a choice carries only the label its owner gave it.
+- In `macros.toml`: `kind = "level"` with `[macros.level]` (`of`: `pc`, `program`, `mic`, `light` or `keys`; `how`:
+  `wheel` or `slider`; `command` and `args` for a program; `right` and `left` for keys), and `kind = "few"` with
+  `[macros.few]` (`outputs`: two to four of `name`, optional `port`, `label`, optional `icon`). Neither takes `confirm`.
+
+#### Places in a deck's grid
+
+- Added in version 1 as an additive change. An older device ignores the fields and fills the page in order.
+- `Macro.phone_place` (field 18) and `Macro.tablet_place` (field 19) are a `GridPlace { row, column }`, counted from 0:
+  where the button stands in a phone's grid of 3 columns and in a tablet's of 4. They are set only for a deck that was
+  arranged by hand in that grid, and then for every button of it. A wheel and a slider take two places from there to the
+  right, one of a few one for each of its choices. The host has settled every overlap; nothing leaves the row.
+- In `macros.toml`: `[macros.place]` with the optional `phone = [row, column]` and `tablet = [row, column]`, rows 0 to 99.
+  What overlaps or does not fit goes to the next free place; the file stays valid.
+
+#### Chats stream (`STREAM_CHATS`)
+
+- Added in version 1 as an additive change: `SCOPE_CHATS_READ` (7), `STREAM_CHATS` (6), `Event.chat_list` (6). A PC that
+  predates it answers the `Watch` with an error.
+- It needs `SCOPE_CHATS_READ`, which is refused at pairing and is given on the PC for all devices with one switch,
+  off at first. When the right is given or taken, the PC ends the connection and the device signs in again; a device that
+  watched the chats gets an empty list before that.
+- `ChatList { chats[] }`, `Chat { id, program, title, state, since_ms }`. `state` is working, needs you, done, stopped or
+  failed. `since_ms` is when the PC first saw the state. `id` is a number of the host's own and stays the same while the
+  chat is in the list. The order is: needs you, failed, working, done, stopped, and within it the newest first; at most 30.
+- A chat that was already over when the PC first saw it is not in the list. One that ends stays for ten minutes. A chat
+  that pauses for less than two seconds is not done.
+- The host reads Claude Code (`claude agents --json`), OpenCode (its session table, opened read-only, and
+  `opencode api permission.request.list` while its service runs already) and Antigravity (its summary table, opened
+  read-only) every two seconds, and only while a device watches the stream.
 
 #### Config stream (`STREAM_CONFIG`)
 
@@ -385,13 +510,16 @@ Events are latest-value: a stale sample never replaces a newer one.
 - `timestamp_ms`: host wall-clock time of the sample.
 - `available` and `unavailable_reason`: when `available` is false, the phone shows the reason
   and the other fields are not meaningful. The reasons the host sends are:
-  - Linux, no session bus reachable: `Media control needs a desktop session. Start Open Deck from your desktop.`
+  - Linux, no session bus reachable: `Media control needs a desktop session. Start DrawerDeck from your desktop.`
   - Windows, media manager not created: `Windows media sessions are not available on this PC.`
   - A platform without a media backend (not Linux or Windows): `Media control is not set up on this PC yet.`
 
   With `available` true and no player running, `players` is empty and the title is empty.
 - `players[]` (`MediaPlayer { id, name, state }`) and `active_player_id`: the operating
   system's media sessions. Controls with `player_id` address one of these ids.
+- `can_previous` and `can_next` are also true for a YouTube video on Linux with KDE when the browser
+  offers neither: the host then uses the browser's Back and YouTube's own next key (`docs/security.md`).
+- `can_shuffle` and `can_repeat` are true only when the player really has them.
 - `title`, `artist`, `album`, and `artwork_id`. `artwork_id` is a 16-character lower-case hex
   string derived from the source. It is empty when there is no artwork. Artwork bytes are not
   in the stream; see the artwork flow below.
@@ -463,10 +591,10 @@ events and backend errors are dropped silently (never echoed or logged with cont
 
 | Body | Validation / meaning |
 |---|---|
-| `PointerMove { dx, dy }` | Relative pointer pixels (sint32). |
+| `PointerMove { dx, dy }` | Relative pointer pixels (sint32). A move of 0,0 moves nothing: the page sends one every second while it holds a button. The host releases a connection's held buttons when it ends, or after 5 seconds with no message from it; a button another connection holds stays down. |
 | `PointerButton { button, pressed }` | `LEFT`, `RIGHT`, or `MIDDLE`; `UNSPECIFIED` invalid. |
 | `PointerScroll { dx, dy }` | Wheel notches; positive `dy` scrolls down, positive `dx` scrolls right. Windows sends `-120 * dy` via `MOUSEEVENTF_WHEEL` and `+120 * dx` via `MOUSEEVENTF_HWHEEL`. |
-| `KeyChord { modifiers, key }` | Modifiers `CTRL`, `ALT`, `SHIFT`, `META` (no `UNSPECIFIED`). `key` is lowercase: `a`..`z`, `0`..`9`, or one of `enter`, `escape`, `tab`, `backspace`, `delete`, `insert`, `home`, `end`, `page_up`, `page_down`, `up`, `down`, `left`, `right`, `space`, `f1`..`f12`, or media keys `volume_up`, `volume_down`, `mute`, `play_pause`, `next_track`, `prev_track`, `stop_media`. Unknown names invalid. |
+| `KeyChord { modifiers, key }` | Modifiers `CTRL`, `ALT`, `SHIFT`, `META` (no `UNSPECIFIED`). `key` is lowercase: `a`..`z`, `0`..`9`, or one of `enter`, `escape`, `tab`, `backspace`, `delete`, `insert`, `home`, `end`, `page_up`, `page_down`, `up`, `down`, `left`, `right`, `space`, `f1`..`f12`, or media keys `volume_up`, `volume_down`, `mute`, `play_pause`, `next_track`, `prev_track`, `stop_media`, or `print_screen` (the key labelled Print). Unknown names invalid. |
 | `TextInput { text }` | UTF-8 text of 1..=4096 bytes; empty or oversized rejected. Windows sends UTF-16 code units with `KEYEVENTF_UNICODE`. |
 
 The media key names were added to wire version 1 without a version bump; the proto is unchanged. A host built before them rejects these names as invalid input. Input is fire-and-forget, so the phone shows nothing when that happens.

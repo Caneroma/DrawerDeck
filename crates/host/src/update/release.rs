@@ -34,12 +34,14 @@ pub fn parse(bytes: &[u8]) -> Result<ReleaseJson, UpdateError> {
 }
 
 /// The asset names the app looks for in a release of `version` (no leading `v`).
+/// Only the new names: the copies under the 0.1.x names are for the older apps
+/// (see `scripts/release-files.sh`).
 pub fn wanted_asset_names(version: &str) -> Vec<String> {
     vec![
-        "DeckHost-x86_64.AppImage".to_owned(),
-        "DeckHost-Setup.exe".to_owned(),
-        format!("deck-host_{version}_amd64.deb"),
-        format!("deck-host-{version}-linux-x86_64.tar.gz"),
+        "DrawerDeck-x86_64.AppImage".to_owned(),
+        "DrawerDeck-Setup.exe".to_owned(),
+        format!("drawerdeck_{version}_amd64.deb"),
+        format!("drawerdeck-{version}-linux-x86_64.tar.gz"),
         "SHA256SUMS".to_owned(),
         "SHA256SUMS.sig".to_owned(),
     ]
@@ -141,9 +143,26 @@ mod tests {
 
     #[test]
     fn asset_names_follow_the_release_naming() {
-        let names = wanted_asset_names("0.2.0");
-        assert!(names.contains(&"deck-host_0.2.0_amd64.deb".to_owned()));
-        assert!(names.contains(&"deck-host-0.2.0-linux-x86_64.tar.gz".to_owned()));
-        assert_eq!(names.len(), 6);
+        assert_eq!(
+            wanted_asset_names("0.2.0"),
+            [
+                "DrawerDeck-x86_64.AppImage",
+                "DrawerDeck-Setup.exe",
+                "drawerdeck_0.2.0_amd64.deb",
+                "drawerdeck-0.2.0-linux-x86_64.tar.gz",
+                "SHA256SUMS",
+                "SHA256SUMS.sig",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_app_does_not_look_for_the_0_1_names() {
+        for name in wanted_asset_names("0.2.0") {
+            assert!(
+                !name.starts_with("DeckHost") && !name.starts_with("deck-host"),
+                "{name}"
+            );
+        }
     }
 }

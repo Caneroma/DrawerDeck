@@ -1,25 +1,32 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use deck_protocol::Macro;
+use deck_protocol::{Control, Macro};
 use serde::{Deserialize, Serialize};
 use toml::{Table, Value};
 
 use super::MacroError;
+use super::few::{self, FewSpec};
+use super::icon::valid_icon;
+use super::keys_to::{self, KeysTo};
+use super::level::{self, LevelHow, LevelOf, LevelSpec};
+use super::places::{self, Placed};
 use super::script::{Interpreter, MAX_SCRIPT_BYTES};
+use super::switch::{self, Press, Switch, When};
 use super::writer::write_definitions;
 use crate::input::validate_key;
 
 pub(super) const DEFAULT_COLOR: &str = "#5EEAD4";
-pub(super) const DEFAULT_TIMEOUT_SECS: u64 = 30;
+/// A program's button was once given this limit whether it was wanted or not,
+/// so for a program it still says nothing.
+pub(super) const PROGRAM_UNSET_SECS: u64 = 30;
 const MAX_ID_LEN: usize = 64;
 pub(super) const MAX_LABEL_CHARS: usize = 48;
 const MAX_TIMEOUT_SECS: u64 = 3600;
 const MAX_HOTKEY_ENTRIES: usize = 5;
 const MAX_URL_BYTES: usize = 2048;
-const MAX_ICON_CHARS: usize = 4;
 
-const ALLOWED_FIELDS: [&str; 18] = [
+const ALLOWED_FIELDS: [&str; 26] = [
     "id",
     "label",
     "description",
@@ -38,11 +45,21 @@ const ALLOWED_FIELDS: [&str; 18] = [
     "interpreter",
     "script",
     "site_icon",
+    "device",
+    "switch",
+    "hold",
+    "to",
+    "of",
+    "level",
+    "few",
+    "place",
 ];
 
 /// What a macro does when it runs. `Command` is the default and runs an
 /// explicit argv array; `Hotkey` presses a key chord; `Url` opens a web link;
-/// `Script` runs script text with an interpreter.
+/// `Script` runs script text with an interpreter; `Mic` and `Sound` mute and
+/// unmute a microphone or the sound output; `Lock` and `Sleep` lock the PC or
+/// put it to sleep.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MacroKind {
@@ -51,6 +68,13 @@ pub enum MacroKind {
     Hotkey,
     Url,
     Script,
+    Mic,
+    Sound,
+    Lock,
+    Sleep,
+    Level,
+    /// A button that chooses one of a few outputs of the sound system.
+    Few,
 }
 
 impl MacroKind {
@@ -60,6 +84,12 @@ impl MacroKind {
             Self::Hotkey => "hotkey",
             Self::Url => "url",
             Self::Script => "script",
+            Self::Mic => "mic",
+            Self::Sound => "sound",
+            Self::Lock => "lock",
+            Self::Sleep => "sleep",
+            Self::Level => "level",
+            Self::Few => "few",
         }
     }
 }
@@ -89,7 +119,8 @@ pub struct MacroDefinition {
     pub args: Vec<String>,
     #[serde(default)]
     pub cwd: Option<String>,
-    #[serde(default = "default_timeout_secs")]
+    /// The limit of a run in seconds, as written in the file; 0: none is.
+    #[serde(default)]
     pub timeout_secs: u64,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
@@ -109,20 +140,113 @@ pub struct MacroDefinition {
     /// Set by saving a web macro's site icon; any kind may have one.
     #[serde(default)]
     pub site_icon: Option<String>,
+    /// The microphone or output of a `Mic` or `Sound` button; none: the one
+    /// the PC uses now.
+    #[serde(default)]
+    pub device: Option<String>,
+    /// Makes the button one that stays on or off, or gives a mic or sound
+    /// button words of its own.
+    #[serde(default)]
+    pub switch: Option<Switch>,
+    /// A `Hotkey` button keeps its keys down while a finger is on it.
+    #[serde(default)]
+    pub hold: bool,
+    /// A `Hotkey` button brings this program forward before it presses its keys.
+    #[serde(default)]
+    pub to: Option<KeysTo>,
+    /// A `Mic` button mutes only the recordings of this program; none: the PC's
+    /// own microphone.
+    #[serde(default)]
+    pub of: Option<KeysTo>,
+    /// The table `[macros.level]` of a `Level` button: what it sets.
+    #[serde(default)]
+    pub level: Option<LevelSpec>,
+    /// The table `[macros.few]` of a `Few` button: the outputs it chooses from.
+    #[serde(default)]
+    pub few: Option<FewSpec>,
+    /// The table `[macros.place]`: where the button was put in the phone's and
+    /// the tablet's grid.
+    #[serde(skip)]
+    pub place: Placed,
 }
 
 fn default_color() -> String {
     DEFAULT_COLOR.to_string()
 }
 
-fn default_timeout_secs() -> u64 {
-    DEFAULT_TIMEOUT_SECS
-}
-
 impl MacroDefinition {
-    /// Wire metadata for phones. Deliberately omits command, args, cwd, and env.
+    /// What the state of this button is read from; none: it is no switch.
+    pub fn read_from(&self) -> Option<When> {
+        let device = self.device.clone();
+        match self.kind {
+            MacroKind::Mic => Some(When::Mic { device }),
+            MacroKind::Sound => Some(When::Sound { device }),
+            _ => self.switch.as_ref().and_then(|switch| switch.when.clone()),
+        }
+    }
+
+    /// The press a button does now: its press for off when it is on and has one
+    /// of its own, else its own press.
+    pub fn press_now(&self, on: bool) -> MacroDefinition {
+        let mut press = self.clone();
+        let Some(off) = self
+            .switch
+            .as_ref()
+            .and_then(|switch| switch.off_press.as_ref())
+            .filter(|_| on)
+        else {
+            return press;
+        };
+        press.keys.clear();
+        press.command.clear();
+        press.args.clear();
+        press.interpreter = None;
+        press.script.clear();
+        match off {
+            Press::Keys(keys) => {
+                press.kind = MacroKind::Hotkey;
+                press.keys = keys.clone();
+            }
+            Press::Command { command, args } => {
+                press.kind = MacroKind::Command;
+                press.command = command.clone();
+                press.args = args.clone();
+            }
+            Press::Script {
+                interpreter,
+                script,
+            } => {
+                press.kind = MacroKind::Script;
+                press.interpreter = Some(*interpreter);
+                press.script = script.clone();
+            }
+        }
+        press
+    }
+
+    /// Wire metadata for phones. Deliberately omits command, args, cwd, env and
+    /// everything about devices and programs a state is read from.
     pub fn metadata(&self) -> Macro {
+        let way = self.read_from();
+        let (mut on_word, mut off_word) = way.as_ref().map_or(("", ""), When::words);
+        if let Some(switch) = self.switch.as_ref().filter(|_| way.is_some()) {
+            if !switch.on.is_empty() {
+                on_word = &switch.on;
+            }
+            if !switch.off.is_empty() {
+                off_word = &switch.off;
+            }
+        }
         Macro {
+            // Where it stands depends on its deck: `places::tell` writes it.
+            phone_place: None,
+            tablet_place: None,
+            is_switch: way.is_some(),
+            on_word: on_word.to_string(),
+            off_word: off_word.to_string(),
+            warn_when_off: way.as_ref().is_some_and(When::mutes),
+            holds_keys: self.hold,
+            stoppable: self.kind == MacroKind::Script,
             id: self.id.clone(),
             label: self.label.clone(),
             description: self.description.clone(),
@@ -131,7 +255,32 @@ impl MacroDefinition {
             color: self.color.clone(),
             confirm: self.confirm,
             icon_hash: self.site_icon.clone().unwrap_or_default(),
+            control: self.control() as i32,
+            blind: self.blind(),
+            choices: self.few.as_ref().map_or_else(Vec::new, few::choices),
         }
+    }
+
+    /// What the control of this button is for a device: a level is a wheel or a
+    /// slider, and a button is pressed.
+    pub fn control(&self) -> Control {
+        if self.few.is_some() {
+            return Control::OneOfAFew;
+        }
+        match self.level.as_ref() {
+            Some(spec) => match (spec.of, spec.how) {
+                (_, LevelHow::Slider) => Control::Slider,
+                (_, LevelHow::Wheel) => Control::Wheel,
+            },
+            None => Control::Button,
+        }
+    }
+
+    /// A level of keys has no number a device can show.
+    pub fn blind(&self) -> bool {
+        self.level
+            .as_ref()
+            .is_some_and(|spec| spec.of == LevelOf::Keys)
     }
 }
 
@@ -222,7 +371,9 @@ impl MacroRegistry {
 
     /// Metadata for every macro, with no command, args, cwd, or env.
     pub fn metadata(&self) -> Vec<Macro> {
-        self.macros.iter().map(MacroDefinition::metadata).collect()
+        let mut told: Vec<Macro> = self.macros.iter().map(MacroDefinition::metadata).collect();
+        places::tell(&self.macros, &mut told);
+        told
     }
 }
 
@@ -290,8 +441,21 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
             "hotkey" => MacroKind::Hotkey,
             "url" => MacroKind::Url,
             "script" => MacroKind::Script,
+            "mic" => MacroKind::Mic,
+            "sound" => MacroKind::Sound,
+            "lock" => MacroKind::Lock,
+            "sleep" => MacroKind::Sleep,
+            "level" => MacroKind::Level,
+            "few" => MacroKind::Few,
+            "restart" | "poweroff" | "shutdown" => {
+                return Err(context.error(
+                    "a button can lock or put the PC to sleep; restart and turn off are not available as buttons",
+                ));
+            }
             _ => {
-                return Err(context.error("field 'kind' must be command, hotkey, url, or script"));
+                return Err(context.error(
+                    "field 'kind' must be mic, sound, lock, sleep, level, few, command, hotkey, url, or script",
+                ));
             }
         },
         Some(_) => return Err(context.error("field 'kind' must be a string")),
@@ -344,6 +508,46 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
         Some(Value::String(value)) => Some(value.clone()),
         Some(_) => return Err(context.error("field 'site_icon' must be a string")),
     };
+    let device = match table.get("device") {
+        None => None,
+        Some(Value::String(value)) => Some(value.clone()),
+        Some(_) => return Err(context.error("field 'device' must be a string")),
+    };
+    let switch = match table.get("switch") {
+        None => None,
+        Some(Value::Table(entries)) => {
+            Some(switch::parse(entries).map_err(|problem| context.error(&problem))?)
+        }
+        Some(_) => return Err(context.error("field 'switch' must be a table")),
+    };
+    let to = match table.get("to") {
+        None => None,
+        Some(Value::Table(entries)) => {
+            Some(keys_to::parse(entries, "to").map_err(|problem| context.error(&problem))?)
+        }
+        Some(_) => return Err(context.error("field 'to' must be a table")),
+    };
+    let of = match table.get("of") {
+        None => None,
+        Some(Value::Table(entries)) => {
+            Some(keys_to::parse(entries, "of").map_err(|problem| context.error(&problem))?)
+        }
+        Some(_) => return Err(context.error("field 'of' must be a table")),
+    };
+    let level = match table.get("level") {
+        None => None,
+        Some(Value::Table(entries)) => {
+            Some(level::parse(entries).map_err(|problem| context.error(&problem))?)
+        }
+        Some(_) => return Err(context.error("field 'level' must be a table")),
+    };
+    let few = match table.get("few") {
+        None => None,
+        Some(Value::Table(entries)) => {
+            Some(few::parse(entries).map_err(|problem| context.error(&problem))?)
+        }
+        Some(_) => return Err(context.error("field 'few' must be a table")),
+    };
     let command = string_field(table, "command", "", &context)?;
     let args = match table.get("args") {
         None => Vec::new(),
@@ -365,7 +569,7 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
         Some(_) => return Err(context.error("field 'cwd' must be a string")),
     };
     let timeout_secs = match table.get("timeout_secs") {
-        None => DEFAULT_TIMEOUT_SECS,
+        None => 0,
         Some(Value::Integer(value)) => {
             if *value < 1 || *value > MAX_TIMEOUT_SECS as i64 {
                 return Err(context.error(&format!("timeout_secs must be 1..={MAX_TIMEOUT_SECS}")));
@@ -393,6 +597,20 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
         Some(_) => return Err(context.error("field 'env' must map strings to strings")),
     };
 
+    let place = match table.get("place") {
+        None => Placed::default(),
+        Some(Value::Table(entries)) => {
+            places::parse(entries).map_err(|problem| context.error(&problem))?
+        }
+        Some(_) => return Err(context.error("field 'place' must be a table")),
+    };
+
+    let hold = match table.get("hold") {
+        None => false,
+        Some(Value::Boolean(value)) => *value,
+        Some(_) => return Err(context.error("field 'hold' must be a boolean")),
+    };
+
     Ok(MacroDefinition {
         id,
         label,
@@ -412,14 +630,69 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
         interpreter,
         script,
         site_icon,
+        device,
+        switch,
+        hold,
+        to,
+        of,
+        level,
+        few,
+        place,
     })
 }
 
 /// Fields that only make sense for other kinds. Presence in the file is an error.
 fn kind_forbidden_fields(kind: MacroKind) -> &'static [&'static str] {
     match kind {
-        MacroKind::Command => &["keys", "url", "interpreter", "script"],
+        MacroKind::Level => &[
+            "few",
+            "command",
+            "args",
+            "cwd",
+            "env",
+            "keys",
+            "url",
+            "interpreter",
+            "script",
+            "device",
+            "hold",
+            "switch",
+            "to",
+            "of",
+            "timeout_secs",
+        ],
+        MacroKind::Few => &[
+            "level",
+            "command",
+            "args",
+            "cwd",
+            "env",
+            "keys",
+            "url",
+            "interpreter",
+            "script",
+            "device",
+            "hold",
+            "switch",
+            "to",
+            "of",
+            "timeout_secs",
+        ],
+        MacroKind::Command => &[
+            "level",
+            "few",
+            "keys",
+            "url",
+            "interpreter",
+            "script",
+            "device",
+            "hold",
+            "to",
+            "of",
+        ],
         MacroKind::Hotkey => &[
+            "level",
+            "few",
             "command",
             "args",
             "cwd",
@@ -427,8 +700,13 @@ fn kind_forbidden_fields(kind: MacroKind) -> &'static [&'static str] {
             "url",
             "interpreter",
             "script",
+            "device",
+            "of",
         ],
         MacroKind::Url => &[
+            "level",
+            "few",
+            "hold",
             "command",
             "args",
             "cwd",
@@ -436,8 +714,60 @@ fn kind_forbidden_fields(kind: MacroKind) -> &'static [&'static str] {
             "keys",
             "interpreter",
             "script",
+            "device",
+            "to",
+            "of",
         ],
-        MacroKind::Script => &["command", "args", "cwd", "env", "keys", "url"],
+        MacroKind::Script => &[
+            "level", "few", "command", "args", "cwd", "env", "keys", "url", "device", "hold", "to",
+            "of",
+        ],
+        MacroKind::Mic => &[
+            "level",
+            "few",
+            "hold",
+            "command",
+            "args",
+            "cwd",
+            "env",
+            "keys",
+            "url",
+            "interpreter",
+            "script",
+            "to",
+        ],
+        MacroKind::Sound => &[
+            "level",
+            "few",
+            "hold",
+            "command",
+            "args",
+            "cwd",
+            "env",
+            "keys",
+            "url",
+            "interpreter",
+            "script",
+            "to",
+            "of",
+        ],
+        MacroKind::Lock | MacroKind::Sleep => &[
+            "level",
+            "few",
+            "hold",
+            "command",
+            "args",
+            "cwd",
+            "env",
+            "keys",
+            "url",
+            "interpreter",
+            "script",
+            "device",
+            "switch",
+            "to",
+            "of",
+        ],
     }
 }
 
@@ -496,8 +826,12 @@ fn validate_definition(
         }
     }
 
-    if definition.icon.chars().count() > MAX_ICON_CHARS {
-        return Err(invalid(index, raw_id, "icon must be at most 4 characters"));
+    if !valid_icon(&definition.icon) {
+        return Err(invalid(
+            index,
+            raw_id,
+            "icon must be at most 4 characters, or : and a picture name such as :youtube-logo",
+        ));
     }
 
     if let Some(field) = field_for_other_kind(&definition) {
@@ -511,7 +845,29 @@ fn validate_definition(
         ));
     }
 
-    if definition.timeout_secs == 0 || definition.timeout_secs > MAX_TIMEOUT_SECS {
+    if definition.kind == MacroKind::Level && definition.confirm {
+        return Err(invalid(
+            index,
+            raw_id,
+            "a level button cannot ask first: remove 'confirm'",
+        ));
+    }
+    if definition.kind == MacroKind::Few && definition.confirm {
+        return Err(invalid(
+            index,
+            raw_id,
+            "a button that picks an output cannot ask first: remove 'confirm'",
+        ));
+    }
+    if definition.hold && definition.confirm {
+        return Err(invalid(
+            index,
+            raw_id,
+            "a button that holds its keys cannot ask first: remove 'hold' or 'confirm'",
+        ));
+    }
+
+    if definition.timeout_secs > MAX_TIMEOUT_SECS {
         return Err(invalid(
             index,
             raw_id,
@@ -540,6 +896,78 @@ fn validate_definition(
                 return Err(invalid(index, raw_id, &problem));
             }
         }
+        MacroKind::Mic | MacroKind::Sound => {
+            if let Some(device) = &definition.device {
+                switch::check_device(device).map_err(|problem| invalid(index, raw_id, problem))?;
+            }
+        }
+        // Nothing to check: a lock or a sleep takes no words of its own.
+        MacroKind::Lock | MacroKind::Sleep => {}
+        MacroKind::Level => match &definition.level {
+            Some(spec) => {
+                // The table is checked again here, for a definition made in code.
+                level::check(spec).map_err(|problem| invalid(index, raw_id, &problem))?;
+            }
+            None => {
+                return Err(invalid(
+                    index,
+                    raw_id,
+                    "the table [macros.level] is required for kind 'level'",
+                ));
+            }
+        },
+        MacroKind::Few => match &definition.few {
+            // Checked again here, for a definition made in code.
+            Some(spec) => few::check(spec).map_err(|problem| invalid(index, raw_id, &problem))?,
+            None => {
+                return Err(invalid(
+                    index,
+                    raw_id,
+                    "the table [macros.few] is required for kind 'few'",
+                ));
+            }
+        },
+    }
+
+    if let Some(to) = &definition.to {
+        keys_to::check(to, "to").map_err(|problem| invalid(index, raw_id, &problem))?;
+    }
+    if let Some(of) = &definition.of {
+        keys_to::check(of, "of").map_err(|problem| invalid(index, raw_id, &problem))?;
+        if definition.device.is_some() {
+            return Err(invalid(
+                index,
+                raw_id,
+                "field 'device' is not valid with 'of': a microphone of a program has no device",
+            ));
+        }
+    }
+
+    if let Some(table) = definition.switch.take() {
+        let table = switch::check(table).map_err(|problem| invalid(index, raw_id, &problem))?;
+        let own = matches!(definition.kind, MacroKind::Mic | MacroKind::Sound);
+        match (own, &table.when) {
+            (true, Some(_)) => {
+                return Err(invalid(
+                    index,
+                    raw_id,
+                    "field 'switch.when' is not valid here: a mic or sound button's state is its own",
+                ));
+            }
+            (false, None) => {
+                return Err(invalid(index, raw_id, "field 'switch.when' is required"));
+            }
+            (true, None) if table.off_press.is_some() => {
+                return Err(invalid(
+                    index,
+                    raw_id,
+                    "field 'switch.off_*' is not valid here: a mic or sound button's press is its mute",
+                ));
+            }
+            _ => {}
+        }
+        // A table that says nothing is not kept, so that it is not written.
+        definition.switch = (table != Switch::default()).then_some(table);
     }
 
     Ok(definition)
@@ -559,11 +987,18 @@ fn field_for_other_kind(definition: &MacroDefinition) -> Option<&'static str> {
             "url" => !definition.url.is_empty(),
             "interpreter" => definition.interpreter.is_some(),
             "script" => !definition.script.is_empty(),
+            "device" => definition.device.is_some(),
+            "switch" => definition.switch.is_some(),
+            "hold" => definition.hold,
+            "to" => definition.to.is_some(),
+            "of" => definition.of.is_some(),
+            "level" => definition.level.is_some(),
+            "few" => definition.few.is_some(),
             _ => false,
         })
 }
 
-fn validate_hotkey(keys: &[String]) -> Result<(), String> {
+pub(super) fn validate_hotkey(keys: &[String]) -> Result<(), String> {
     let Some((last, modifiers)) = keys.split_last() else {
         return Err(format!("keys must have 1..={MAX_HOTKEY_ENTRIES} entries"));
     };
@@ -609,7 +1044,10 @@ fn is_modifier(key: &str) -> bool {
     MODIFIER_NAMES.contains(&key)
 }
 
-fn validate_script(interpreter: Option<Interpreter>, script: &str) -> Result<(), String> {
+pub(super) fn validate_script(
+    interpreter: Option<Interpreter>,
+    script: &str,
+) -> Result<(), String> {
     if interpreter.is_none() {
         return Err("interpreter is required".to_string());
     }

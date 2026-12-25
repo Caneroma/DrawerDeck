@@ -7,38 +7,38 @@
 
 use std::net::SocketAddr;
 use std::path::Path;
-use std::sync::mpsc::{Sender, SyncSender, sync_channel};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{RecvTimeoutError, Sender, SyncSender, sync_channel};
 use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use deck_host::config::{DEFAULT_BIND, HostConfig};
 use deck_host::devices::DeviceStore;
-use deck_host::discovery;
+use deck_host::discovery::{self, Advertiser};
 use deck_host::identity::HostIdentity;
 use deck_host::input::{InputController, InputSink, MockInputSink, platform_sink};
 use deck_host::layout::LayoutStore;
 use deck_host::macros::starter::{STARTER_TEMPLATE, create_macros_file_if_missing};
 use deck_host::macros::{
-    MacroRegistry, MacroService, MacroSettings, MacroStore, SystemMacroActions,
+    MacroRegistry, MacroService, MacroSettings, MacroStore, SystemMacroActions, probes,
 };
 use deck_host::media::{
     MediaBackend, MediaService, MediaSettings, MockMediaBackend, platform_backend,
 };
-use deck_host::pairing::{ApprovalRequest, ClientKind, PairingApprover, PairingManager};
+use deck_host::pairing::{
+    ApprovalRequest, ClientKind, DepartureFlag, PairingApprover, PairingManager,
+};
 use deck_host::power::{self, PowerBackend, RefusingPowerBackend};
 use deck_host::qr::PairingInfo;
 use deck_host::server::{DeviceAdmin, Server, ServerDeps, ensure_crypto_provider};
 use deck_host::system::{MockSystemSource, NativeSystemSource, SystemService, SystemSource};
 use deck_host::usage::{UsageConfig, UsageService, UsageSettings};
 use deck_host::web::WebConfig;
-use deck_protocol::Scope;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
-use crate::helpers::{
-    advertised_addresses, display_address, display_device_name, refresh_interval,
-};
+use crate::helpers::{advertised_addresses, display_device_name, refresh_interval};
 
 /// Loopback default bind used by `--dev` when the config keeps the stock bind.
 pub const DEV_BIND: &str = "127.0.0.1:47653";
@@ -60,7 +60,6 @@ pub struct HostInfo {
     pub host_name: String,
     pub addresses: Vec<String>,
     pub data_dir: String,
-    pub ttl_secs: u64,
     /// `https://<address>/#pair=<token>&fp=…&host=…&name=…&addr=…` for browsers;
     /// `None` when no address is advertised.
     pub initial_browser_url: Option<String>,
@@ -74,25 +73,37 @@ pub struct HostInfo {
 #[derive(Debug)]
 pub enum HostEvent {
     Ready(HostInfo),
-    PairingCode { browser_url: Option<String> },
+    PairingCode {
+        browser_url: Option<String>,
+    },
+    /// The PC's addresses changed (the network changed): the window shows these, and the code is made new.
+    Addresses(Vec<String>),
     Fatal(String),
 }
 
 /// A pairing request awaiting an explicit Approve/Deny in the window.
 pub struct UiApproval {
+    /// Different for every request, so that two cards are never the same widget.
+    pub id: u64,
     pub device_name: String,
-    pub address: String,
-    pub scopes: Vec<Scope>,
     /// True when a browser asks to pair.
     pub browser: bool,
     /// Name and last sighting of the phone this request replaces, if any.
     pub replaces: Option<(String, Option<u64>)>,
+    /// When the server stops waiting and the card goes.
+    pub deadline: Instant,
+    /// Set when the device left; the card goes then.
+    pub departed: DepartureFlag,
     pub reply: SyncSender<bool>,
 }
 
+/// How often a waiting approver looks whether the device has left.
+const DEVICE_CHECK_INTERVAL: Duration = Duration::from_millis(100);
+
 /// `PairingApprover` that forwards the request to the GUI and blocks the
-/// server's `spawn_blocking` task until the window answers. Dropping the reply
-/// (for example when the window closes) denies the request.
+/// server's `spawn_blocking` task until the window answers or the request's
+/// deadline passes. Dropping the reply (for example when the window closes)
+/// denies the request.
 pub struct GuiApprover {
     tx: Sender<UiApproval>,
 }
@@ -106,21 +117,38 @@ impl GuiApprover {
 impl PairingApprover for GuiApprover {
     fn approve(&self, request: &ApprovalRequest) -> bool {
         let (reply, reply_rx) = sync_channel(1);
+        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
         let approval = UiApproval {
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             device_name: display_device_name(&request.device_name),
-            address: display_address(request.remote_addr.as_deref()),
-            scopes: request.scopes.clone(),
             browser: request.kind == ClientKind::Browser,
             replaces: request
                 .replaces
                 .as_ref()
                 .map(|device| (display_device_name(&device.name), device.last_seen_ms)),
+            deadline: request.deadline,
+            departed: request.departed.clone(),
             reply,
         };
         if self.tx.send(approval).is_err() {
             return false;
         }
-        reply_rx.recv().unwrap_or(false)
+        // Looks at the device again at least every tenth of a second, so the
+        // answer is given up as soon as the device has left.
+        loop {
+            if request.departed.has_left() {
+                return false;
+            }
+            let left = request.deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            match reply_rx.recv_timeout(left.min(DEVICE_CHECK_INTERVAL)) {
+                Ok(answer) => return answer && !request.departed.has_left(),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return false,
+            }
+        }
     }
 }
 
@@ -136,8 +164,12 @@ pub struct MacroHandles {
 struct HostSlots {
     admin: OnceLock<DeviceAdmin>,
     macros: OnceLock<MacroHandles>,
+    /// The sound, mic and brightness of this PC, for the wheels and sliders of the deck.
+    levels: OnceLock<deck_host::levels::LevelService>,
     layout: OnceLock<Arc<LayoutStore>>,
     runtime: OnceLock<tokio::runtime::Handle>,
+    /// Sends the PC's new name to the pairing code refresher.
+    names: OnceLock<tokio::sync::mpsc::UnboundedSender<String>>,
 }
 
 /// Handle to the host OS thread. Dropping or stopping it signals shutdown and
@@ -187,8 +219,9 @@ impl HostRuntime {
                 if let Err(message) = result {
                     let _ = events_tx.send(HostEvent::Fatal(message));
                 }
-                // Do not wait for in-flight provider requests when closing.
-                runtime.shutdown_background();
+                // Connections drop here and release held mouse buttons, so this waits briefly for
+                // that, but not for in-flight provider requests.
+                runtime.shutdown_timeout(Duration::from_millis(250));
             })
             .map_err(|error| format!("Couldn't start the host thread: {error}"))?;
         Ok(Self {
@@ -205,49 +238,49 @@ impl HostRuntime {
             .slots
             .admin
             .get()
-            .ok_or_else(|| "Open Deck is not running.".to_string())?;
+            .ok_or_else(|| "DrawerDeck is not running.".to_string())?;
         admin
             .remove_device(device_id)
             .map_err(|error| format!("could not update devices.json: {error}"))
     }
 
-    /// Turn power controls on or off for one paired phone. Turning them off
-    /// closes its live connection at once; turning them on applies on the
-    /// phone's next connect. Returns whether a device with that id existed.
-    pub fn set_power_control(&self, device_id: &str, enabled: bool) -> Result<bool, String> {
-        let admin = self
-            .slots
+    /// The ids of the phones with a live connection now. Empty until the host runs.
+    pub fn connected_device_ids(&self) -> Vec<String> {
+        self.slots
             .admin
             .get()
-            .ok_or_else(|| "Open Deck is not running.".to_string())?;
-        admin
-            .set_power_control(device_id, enabled)
-            .map_err(|error| format!("could not update devices.json: {error}"))
+            .map_or_else(Vec::new, DeviceAdmin::connected_device_ids)
     }
 
-    /// Remove the older copies of phones listed more than once. Returns how many
-    /// were removed.
-    pub fn remove_older_duplicates(&self) -> Result<usize, String> {
-        let admin = self
+    /// Tells the running host the PC's new name: the pairing code is made new with it at once.
+    /// Phones hear the name the next time DrawerDeck starts.
+    pub fn set_pairing_name(&self, name: &str) -> Result<(), String> {
+        let names = self
             .slots
-            .admin
+            .names
             .get()
-            .ok_or_else(|| "Open Deck is not running.".to_string())?;
-        admin
-            .remove_older_duplicates()
-            .map_err(|error| format!("could not update devices.json: {error}"))
+            .ok_or_else(|| "DrawerDeck is not running.".to_string())?;
+        names
+            .send(name.to_string())
+            .map_err(|_| "DrawerDeck is not running.".to_string())
     }
 
-    /// Remove every paired phone. Their live connections are closed and none of
-    /// them can authenticate again. Returns how many devices were removed.
-    pub fn revoke_all_devices(&self) -> Result<usize, String> {
+    /// Grants or revokes rights of one paired phone together, as the Settings
+    /// switches do. Its live connection closes once, when a right changed; the
+    /// phone signs in again with the rights it has now. Returns whether a device
+    /// with that id existed.
+    pub fn set_rights(
+        &self,
+        device_id: &str,
+        rights: &[(deck_protocol::Scope, bool)],
+    ) -> Result<bool, String> {
         let admin = self
             .slots
             .admin
             .get()
-            .ok_or_else(|| "Open Deck is not running.".to_string())?;
+            .ok_or_else(|| "DrawerDeck is not running.".to_string())?;
         admin
-            .remove_all_devices()
+            .set_rights(device_id, rights)
             .map_err(|error| format!("could not update devices.json: {error}"))
     }
 
@@ -258,6 +291,11 @@ impl HostRuntime {
 
     /// The page layout the phones watch. The window edits it through the same
     /// store the router saves to, so a saved change reaches connected phones.
+    /// The level service of the server: reads and sets the wheels and sliders of the deck.
+    pub fn levels(&self) -> Option<deck_host::levels::LevelService> {
+        self.slots.levels.get().cloned()
+    }
+
     pub fn layout(&self) -> Option<&Arc<LayoutStore>> {
         self.slots.layout.get()
     }
@@ -360,22 +398,29 @@ async fn run_host(
     } else {
         InputController::new(platform_sink())
     };
+    let power: Arc<dyn PowerBackend> = if dev {
+        Arc::new(RefusingPowerBackend)
+    } else {
+        power::platform_backend()
+    };
     let macros = MacroService::with_icon_dir(
         registry,
         MacroSettings::default(),
-        Arc::new(SystemMacroActions::new(input.clone())),
+        Arc::new(SystemMacroActions::new(input.clone(), Arc::clone(&power))),
         data_dir.join("macro-icons"),
     );
     macros.sweep_icons();
     let store = Arc::new(MacroStore::new(macros_path.clone(), macros.clone()));
-    crate::macros::icon_backfill::request(Arc::clone(&store), None);
     let _ = slots.macros.set(MacroHandles {
         store,
         service: macros.clone(),
     });
     let media_backend: Arc<dyn MediaBackend> = if dev {
-        Arc::new(MockMediaBackend::new())
+        let pretended = Arc::new(MockMediaBackend::new());
+        macros.watch_states(probes::pretended(Arc::clone(&pretended)));
+        pretended
     } else {
+        macros.watch_states(probes::this_pc(data_dir.join(probes::PROGRAM_MICS_FILE)));
         platform_backend(input.clone()).await
     };
     let media = MediaService::start(media_backend, MediaSettings::default());
@@ -385,11 +430,9 @@ async fn run_host(
     let approver: Arc<dyn PairingApprover> = Arc::new(GuiApprover::new(approvals_tx));
     let layout = Arc::new(LayoutStore::load(data_dir.join("layout.toml")));
     let _ = slots.layout.set(Arc::clone(&layout));
-    let power: Arc<dyn PowerBackend> = if dev {
-        Arc::new(RefusingPowerBackend)
-    } else {
-        power::platform_backend()
-    };
+    let keys = input.clone();
+    let quitting_macros = macros.clone();
+    let levels = deck_host::levels::tools_for(dev, media.clone(), input.clone());
     let deps = ServerDeps {
         identity: identity.clone(),
         devices,
@@ -402,11 +445,14 @@ async fn run_host(
         input,
         layout,
         power,
+        levels,
+        chats: deck_host::chats::ChatService::system(),
         web: WebConfig::embedded(config.web.enabled),
     };
     let server = Server::new(deps);
     let pairing = server.pairing();
     let _ = slots.admin.set(server.device_admin());
+    let _ = slots.levels.set(server.levels());
     let _ = slots.runtime.set(tokio::runtime::Handle::current());
 
     let listener = TcpListener::bind(&bind)
@@ -420,15 +466,25 @@ async fn run_host(
     let discovered = if bind_is_loopback {
         Vec::new()
     } else {
-        discover_lan_ipv4(port)
+        deck_host::lan::lan_socket_addresses(port)
     };
     let addresses = advertised_addresses(&config.host, local_addr, dev, &discovered);
-    let _advertiser = discovery::start_best_effort(
+    let advertiser = discovery::start_best_effort(
         &identity.host_id,
         &identity.host_name,
         local_addr,
         &addresses,
     );
+    // Phones may move to another network while the window is open: the addresses are read again every few
+    // seconds. Loopback binds have no network to change.
+    let watch: Option<AddressWatch> = (!bind_is_loopback).then(|| {
+        let host = config.host.clone();
+        Box::new(move |current: &[String]| {
+            let discovered = deck_host::lan::lan_socket_addresses(port);
+            let next = advertised_addresses(&host, local_addr, dev, &discovered);
+            addresses_to_switch_to(current, &discovered, next)
+        }) as AddressWatch
+    });
 
     let initial_token = pairing.rotate_token(SystemTime::now());
     let initial = PairingInfo {
@@ -444,7 +500,6 @@ async fn run_host(
         host_name: identity.host_name.clone(),
         addresses: addresses.clone(),
         data_dir: data_dir.display().to_string(),
-        ttl_secs,
         initial_browser_url,
         bind: local_addr,
         bind_is_loopback,
@@ -460,6 +515,9 @@ async fn run_host(
         "deck desktop host starting"
     );
 
+    // The window sends a new name through this from the moment it is Ready.
+    let (name_tx, names) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let _ = slots.names.set(name_tx);
     if events_tx.send(HostEvent::Ready(info)).is_err() {
         return Ok(());
     }
@@ -471,16 +529,45 @@ async fn run_host(
         host_name: identity.host_name.clone(),
         fingerprint,
         addresses,
+        local_addr,
+        advertiser,
         interval,
+        watch,
+        names,
     });
 
     let result = tokio::select! {
         _ = &mut shutdown_rx => Ok(()),
         result = server.serve(listener) => result
-            .map_err(|error| format!("The Open Deck server stopped unexpectedly: {error}")),
+            .map_err(|error| format!("The DrawerDeck server stopped unexpectedly: {error}")),
     };
     refresh.abort();
+    // No key stays down when the host ends.
+    keys.release_all_keys();
+    // Nor a recording of a program that was muted by a button.
+    quitting_macros.release_program_mics().await;
     result
+}
+
+/// How often the PC's addresses are read again while the window is open.
+const LAN_CHECK_INTERVAL: Duration = Duration::from_secs(5);
+
+/// Reads the addresses again: given the ones in use, returns the new list when it must be used (see
+/// `addresses_to_switch_to`).
+type AddressWatch = Box<dyn Fn(&[String]) -> Option<Vec<String>> + Send>;
+
+/// The new address list when the PC has an address now and the list differs from the one in use; `None` otherwise.
+/// With no address at all (Wi-Fi off) the code and its addresses stay as they are, until there is one again.
+pub(crate) fn addresses_to_switch_to(
+    current: &[String],
+    discovered: &[String],
+    next: Vec<String>,
+) -> Option<Vec<String>> {
+    if discovered.is_empty() || next == current {
+        None
+    } else {
+        Some(next)
+    }
 }
 
 struct QrRefresh {
@@ -490,56 +577,102 @@ struct QrRefresh {
     host_name: String,
     fingerprint: String,
     addresses: Vec<String>,
+    local_addr: SocketAddr,
+    advertiser: Option<Advertiser>,
     interval: Duration,
+    watch: Option<AddressWatch>,
+    names: tokio::sync::mpsc::UnboundedReceiver<String>,
 }
 
-fn spawn_qr_refresh(config: QrRefresh) -> tokio::task::JoinHandle<()> {
+impl QrRefresh {
+    /// Sends the code with the addresses in use. False when the window is gone.
+    fn send_code(&self, token_hex: &str) -> bool {
+        let info = PairingInfo {
+            host_id: &self.host_id,
+            host_name: &self.host_name,
+            addresses: &self.addresses,
+            fingerprint_hex: &self.fingerprint,
+            token_hex,
+        };
+        self.events_tx
+            .send(HostEvent::PairingCode {
+                browser_url: info.browser_url(),
+            })
+            .is_ok()
+    }
+
+    /// Uses the new addresses: the announcement on the network is started again with them. The old one is
+    /// stopped off the runtime, since stopping it waits for the network thread.
+    /// Uses the PC's new name from now on: the announcement on the network carries it, and the
+    /// pairing code is made new with it. The old announcement is stopped off the runtime.
+    fn rename(&mut self, name: String) {
+        self.host_name = name;
+        if let Some(old) = self.advertiser.take() {
+            tokio::task::spawn_blocking(move || drop(old));
+        }
+        self.advertiser = discovery::start_best_effort(
+            &self.host_id,
+            &self.host_name,
+            self.local_addr,
+            &self.addresses,
+        );
+    }
+
+    fn switch_addresses(&mut self, next: Vec<String>) {
+        tracing::info!(addresses = ?next, "the PC's addresses changed; the pairing code is made new");
+        if let Some(old) = self.advertiser.take() {
+            tokio::task::spawn_blocking(move || drop(old));
+        }
+        self.advertiser =
+            discovery::start_best_effort(&self.host_id, &self.host_name, self.local_addr, &next);
+        self.addresses = next;
+    }
+}
+
+fn spawn_qr_refresh(mut config: QrRefresh) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(config.interval);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         ticker.tick().await;
+        let mut lan_check = tokio::time::interval(LAN_CHECK_INTERVAL);
+        lan_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        lan_check.tick().await;
         loop {
-            ticker.tick().await;
-            let token = config.pairing.rotate_token(SystemTime::now());
-            let info = PairingInfo {
-                host_id: &config.host_id,
-                host_name: &config.host_name,
-                addresses: &config.addresses,
-                fingerprint_hex: &config.fingerprint,
-                token_hex: &token.token,
-            };
-            let event = HostEvent::PairingCode {
-                browser_url: info.browser_url(),
-            };
-            if config.events_tx.send(event).is_err() {
-                break;
+            tokio::select! {
+                token = config.pairing.next_token(&mut ticker) => {
+                    if !config.send_code(&token.token) {
+                        break;
+                    }
+                }
+                Some(name) = config.names.recv() => {
+                    config.rename(name);
+                    let token = config.pairing.rotate_token(SystemTime::now());
+                    ticker.reset();
+                    if !config.send_code(&token.token) {
+                        break;
+                    }
+                }
+                _ = lan_check.tick(), if config.watch.is_some() => {
+                    let next = config
+                        .watch
+                        .as_ref()
+                        .and_then(|watch| watch(&config.addresses));
+                    let Some(next) = next else {
+                        continue;
+                    };
+                    config.switch_addresses(next);
+                    let token = config.pairing.rotate_token(SystemTime::now());
+                    ticker.reset();
+                    let shown = config.addresses.clone();
+                    if config.events_tx.send(HostEvent::Addresses(shown)).is_err()
+                        || !config.send_code(&token.token)
+                    {
+                        break;
+                    }
+                }
             }
         }
     })
-}
-
-fn discover_lan_ipv4(port: u16) -> Vec<String> {
-    let interfaces = match if_addrs::get_if_addrs() {
-        Ok(interfaces) => interfaces,
-        Err(error) => {
-            tracing::debug!(error = %error, "could not enumerate network interfaces");
-            return Vec::new();
-        }
-    };
-    let mut found = Vec::new();
-    for interface in interfaces {
-        let if_addrs::IfAddr::V4(v4) = interface.addr else {
-            continue;
-        };
-        if v4.ip.is_loopback() || v4.ip.is_unspecified() {
-            continue;
-        }
-        let address = format!("{}:{port}", v4.ip);
-        if !found.contains(&address) {
-            found.push(address);
-        }
-    }
-    found
 }
 
 /// Create the starter macros file on first run. An existing file is never overwritten.
@@ -550,6 +683,8 @@ fn ensure_macros_file(path: &Path) -> Result<(), std::io::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use deck_host::pairing::APPROVAL_TIMEOUT;
+    use deck_protocol::Scope;
 
     fn sample_request(name: &str, addr: Option<&str>) -> ApprovalRequest {
         ApprovalRequest {
@@ -564,6 +699,8 @@ mod tests {
             remote_addr: addr.map(str::to_string),
             kind: ClientKind::Native,
             replaces: None,
+            deadline: Instant::now() + APPROVAL_TIMEOUT,
+            departed: DepartureFlag::default(),
         }
     }
 
@@ -579,8 +716,6 @@ mod tests {
         });
         let approval = rx.recv().expect("approval arrives in GUI");
         assert_eq!(approval.device_name, "Pixel 9 Pro");
-        assert_eq!(approval.address, "192.168.1.50:51234");
-        assert_eq!(approval.scopes.len(), 5);
         approval.reply.send(true).expect("reply sends");
         assert!(worker.join().expect("approver thread"));
     }
@@ -592,7 +727,6 @@ mod tests {
         let first = Arc::clone(&approver);
         let worker = std::thread::spawn(move || first.approve(&sample_request("Phone", None)));
         let approval = rx.recv().expect("approval arrives");
-        assert_eq!(approval.address, "unknown address");
         approval.reply.send(false).expect("reply sends");
         assert!(!worker.join().expect("approver thread"));
 
@@ -626,11 +760,102 @@ mod tests {
     }
 
     #[test]
+    fn gui_approver_gives_up_when_the_device_leaves() {
+        let (tx, rx) = std::sync::mpsc::channel::<UiApproval>();
+        let approver = GuiApprover::new(tx);
+        let request = sample_request("Phone", None);
+        let departed = request.departed.clone();
+        let (answer_tx, answer) = std::sync::mpsc::channel();
+        std::thread::spawn(move || answer_tx.send(approver.approve(&request)));
+        let _approval = rx.recv().expect("approval arrives");
+        departed.set_left();
+        assert_eq!(answer.recv_timeout(Duration::from_millis(500)), Ok(false));
+    }
+
+    #[test]
+    fn gui_approver_ignores_an_answer_once_the_device_has_left() {
+        let (tx, rx) = std::sync::mpsc::channel::<UiApproval>();
+        let approver = GuiApprover::new(tx);
+        let request = sample_request("Phone", None);
+        let departed = request.departed.clone();
+        let (answer_tx, answer) = std::sync::mpsc::channel();
+        std::thread::spawn(move || answer_tx.send(approver.approve(&request)));
+        let approval = rx.recv().expect("approval arrives");
+        departed.set_left();
+        approval
+            .reply
+            .send(true)
+            .expect("the approver is still waiting");
+        assert_eq!(answer.recv_timeout(Duration::from_secs(5)), Ok(false));
+    }
+
+    #[test]
+    fn gui_approver_stops_waiting_at_the_deadline() {
+        let (tx, rx) = std::sync::mpsc::channel::<UiApproval>();
+        let approver = GuiApprover::new(tx);
+        let mut request = sample_request("Phone", None);
+        request.deadline = Instant::now() + Duration::from_millis(100);
+        let (answer_tx, answer) = std::sync::mpsc::channel();
+        std::thread::spawn(move || answer_tx.send(approver.approve(&request)));
+        let approval = rx.recv().expect("approval arrives");
+        assert_eq!(answer.recv_timeout(Duration::from_secs(5)), Ok(false));
+        assert!(
+            approval.reply.send(true).is_err(),
+            "a late approve goes nowhere"
+        );
+    }
+
+    #[test]
     fn gui_approver_denies_when_gui_channel_is_closed() {
         let (tx, rx) = std::sync::mpsc::channel::<UiApproval>();
         drop(rx);
         let approver = GuiApprover::new(tx);
         assert!(!approver.approve(&sample_request("Phone", Some("10.0.0.5:1234"))));
+    }
+
+    /// A try with `--dev` reads and sets pretended levels, never those of this PC.
+    #[test]
+    fn a_dev_window_uses_pretended_levels() {
+        use deck_host::macros::level::{LevelHow, LevelOf, LevelSpec};
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let launch = LaunchConfig {
+            data_dir: dir.path().to_path_buf(),
+            dev: true,
+            bind: Some("127.0.0.1:0".to_string()),
+            minimized: false,
+        };
+        let (events_tx, events_rx) = std::sync::mpsc::channel();
+        let (approvals_tx, _approvals_rx) = std::sync::mpsc::channel();
+        let runtime = HostRuntime::spawn(launch, events_tx, approvals_tx).expect("spawn");
+        assert!(matches!(
+            events_rx.recv_timeout(Duration::from_secs(30)),
+            Ok(HostEvent::Ready(_))
+        ));
+        let levels = runtime.levels().expect("levels");
+        let asked: Vec<(String, LevelSpec)> = [LevelOf::Mic, LevelOf::Light]
+            .into_iter()
+            .map(|of| {
+                let spec = LevelSpec {
+                    of,
+                    how: LevelHow::Wheel,
+                    command: String::new(),
+                    args: Vec::new(),
+                    right: Vec::new(),
+                    left: Vec::new(),
+                };
+                (format!("{of:?}"), spec)
+            })
+            .collect();
+        let values: Vec<Option<f64>> = runtime
+            .runtime_handle()
+            .expect("runtime")
+            .block_on(levels.observe(&asked))
+            .into_iter()
+            .map(|state| state.value)
+            .collect();
+        assert_eq!(values, [Some(0.6), Some(0.7)]);
+        runtime.stop();
     }
 
     #[test]
@@ -678,7 +903,6 @@ mod tests {
         assert_eq!(info.port, addr.port());
         assert!(info.bind_is_loopback);
         assert!(info.dev);
-        assert_eq!(info.ttl_secs, 300);
         assert_eq!(info.data_dir, dir.path().display().to_string());
         assert!(dir.path().join("config.toml").exists());
         assert!(dir.path().join("macros.toml").exists());
@@ -728,7 +952,43 @@ mod tests {
     }
 
     #[test]
-    fn set_power_control_grants_and_revokes_the_scope_on_the_running_host() {
+    fn a_new_pc_name_makes_the_pairing_code_new_with_it() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let launch = LaunchConfig {
+            data_dir: dir.path().to_path_buf(),
+            dev: true,
+            bind: Some("127.0.0.1:0".to_string()),
+            minimized: false,
+        };
+        let (events_tx, events_rx) = std::sync::mpsc::channel();
+        let (approvals_tx, _approvals_rx) = std::sync::mpsc::channel();
+        let runtime = HostRuntime::spawn(launch, events_tx, approvals_tx).expect("spawn");
+        match events_rx
+            .recv_timeout(Duration::from_secs(30))
+            .expect("ready event within timeout")
+        {
+            HostEvent::Ready(_) => {}
+            other => panic!("expected Ready, got {other:?}"),
+        }
+
+        runtime.set_pairing_name("Studio PC").expect("name sent");
+        let url = loop {
+            match events_rx
+                .recv_timeout(Duration::from_secs(30))
+                .expect("a new pairing code")
+            {
+                HostEvent::PairingCode {
+                    browser_url: Some(url),
+                } => break url,
+                _ => continue,
+            }
+        };
+        assert!(url.contains("name=Studio%20PC"), "{url}");
+        runtime.stop();
+    }
+
+    #[test]
+    fn set_rights_grants_and_revokes_the_scopes_on_the_running_host() {
         let dir = tempfile::tempdir().expect("temp dir");
         let mut store = DeviceStore::load(dir.path()).expect("load store");
         let record = store
@@ -752,64 +1012,24 @@ mod tests {
             other => panic!("expected Ready, got {other:?}"),
         }
 
-        assert_eq!(runtime.set_power_control("missing", true), Ok(false));
-        assert_eq!(runtime.set_power_control(&record.device_id, true), Ok(true));
+        let power = [(Scope::SystemPower, true), (Scope::ChatsRead, true)];
+        assert_eq!(runtime.set_rights("missing", &power), Ok(false));
+        assert_eq!(runtime.set_rights(&record.device_id, &power), Ok(true));
         let saved = DeviceStore::load(dir.path()).expect("reload store");
+        let scopes = &saved.get(&record.device_id).expect("device").scope_numbers;
+        assert!(scopes.contains(&(Scope::SystemPower as i32)));
+        assert!(scopes.contains(&(Scope::ChatsRead as i32)));
+
+        let off = [(Scope::SystemPower, false), (Scope::ChatsRead, false)];
+        assert_eq!(runtime.set_rights(&record.device_id, &off), Ok(true));
+        let saved = DeviceStore::load(dir.path()).expect("reload store");
+        let scopes = &saved.get(&record.device_id).expect("device").scope_numbers;
+        assert!(!scopes.contains(&(Scope::SystemPower as i32)));
+        assert!(!scopes.contains(&(Scope::ChatsRead as i32)));
         assert!(
-            saved
-                .get(&record.device_id)
-                .expect("device")
-                .scope_numbers
-                .contains(&(Scope::SystemPower as i32))
+            scopes.contains(&(Scope::UsageRead as i32)),
+            "other rights stay"
         );
-
-        assert_eq!(
-            runtime.set_power_control(&record.device_id, false),
-            Ok(true)
-        );
-        let saved = DeviceStore::load(dir.path()).expect("reload store");
-        assert!(
-            !saved
-                .get(&record.device_id)
-                .expect("device")
-                .scope_numbers
-                .contains(&(Scope::SystemPower as i32))
-        );
-        runtime.stop();
-    }
-
-    #[test]
-    fn revoke_all_devices_removes_every_paired_phone_from_the_running_host() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let mut store = DeviceStore::load(dir.path()).expect("load store");
-        store
-            .add("Pixel 9".into(), vec![1, 2, 3], &[Scope::UsageRead])
-            .expect("add first device");
-        store
-            .add("Old Tablet".into(), vec![4, 5, 6], &[Scope::SystemRead])
-            .expect("add second device");
-        let launch = LaunchConfig {
-            data_dir: dir.path().to_path_buf(),
-            dev: true,
-            bind: Some("127.0.0.1:0".to_string()),
-            minimized: false,
-        };
-
-        let (events_tx, events_rx) = std::sync::mpsc::channel();
-        let (approvals_tx, _approvals_rx) = std::sync::mpsc::channel();
-        let runtime = HostRuntime::spawn(launch, events_tx, approvals_tx).expect("spawn");
-        match events_rx
-            .recv_timeout(Duration::from_secs(30))
-            .expect("ready event within timeout")
-        {
-            HostEvent::Ready(_) => {}
-            other => panic!("expected Ready, got {other:?}"),
-        }
-
-        assert_eq!(runtime.revoke_all_devices(), Ok(2));
-        assert_eq!(runtime.revoke_all_devices(), Ok(0));
-        let saved = DeviceStore::load(dir.path()).expect("reload store");
-        assert!(saved.list().is_empty(), "removal is persisted");
         runtime.stop();
     }
 
@@ -836,5 +1056,30 @@ mod tests {
         std::fs::write(&path, "# custom\n").expect("overwrite");
         ensure_macros_file(&path).expect("existing file kept");
         assert_eq!(std::fs::read_to_string(&path).expect("read"), "# custom\n");
+    }
+
+    #[test]
+    fn a_change_of_address_brings_a_new_code_and_no_change_brings_none() {
+        let current = vec!["192.168.1.20:47653".to_string()];
+        let found = vec!["10.0.0.7:47653".to_string()];
+        // another address: switch to the new list
+        let next = vec!["10.0.0.7:47653".to_string()];
+        assert_eq!(
+            addresses_to_switch_to(&current, &found, next.clone()),
+            Some(next)
+        );
+        // the same addresses: nothing is made new
+        assert_eq!(
+            addresses_to_switch_to(&current, &current, current.clone()),
+            None
+        );
+    }
+
+    #[test]
+    fn with_no_address_at_all_the_old_code_stays() {
+        let current = vec!["192.168.1.20:47653".to_string()];
+        // Wi-Fi off: nothing found, even though the list the host would build differs
+        let next = vec!["127.0.0.1:47653".to_string()];
+        assert_eq!(addresses_to_switch_to(&current, &[], next), None);
     }
 }

@@ -1,0 +1,23 @@
+{
+  "bus_name": "org.mpris.MediaPlayer2.chromium.instance3524",
+  "root": {
+    "Identity": "Chrome",
+    "CanQuit": true,
+    "CanRaise": true,
+    "HasTrackList": false
+  },
+  "player": {
+    "PlaybackStatus": "Playing",
+    "Metadata": {
+      "mpris:trackid": { "object_path": "/org/mpris/MediaPlayer2/track/youtube2" },
+      "xesam:title": "(3524) Sample video - YouTube"
+    },
+    "Position": 61000000,
+    "CanControl": true,
+    "CanPlay": true,
+    "CanPause": true,
+    "CanSeek": true,
+    "CanGoNext": false,
+    "CanGoPrevious": false
+  }
+}

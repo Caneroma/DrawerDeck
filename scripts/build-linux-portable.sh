@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Build the portable x86_64 Linux Open Deck artifacts. The version is read from
+# Build the portable x86_64 Linux DrawerDeck artifacts. The version is read from
 # crates/desktop/Cargo.toml.
 #
-#   dist/linux/deck-host                                 portable GUI binary (stripped), built in Debian 11 (glibc 2.31)
-#   dist/linux/DeckHost-x86_64.AppImage                  one-file AppImage; AppRun checks the desktop libraries first
-#   dist/linux/DeckHost-x86_64.AppImage.sha256
-#   dist/linux/deck-host_<version>_amd64.deb             Debian/Ubuntu/Mint package, built in the same Debian 11 image
-#   dist/linux/deck-host-<version>-linux-x86_64.tar.gz   no-root tarball: install.sh and uninstall.sh
+#   dist/linux/drawerdeck                                 portable GUI binary (stripped), built in Debian 11 (glibc 2.31)
+#   dist/linux/DrawerDeck-x86_64.AppImage                  one-file AppImage; AppRun checks the desktop libraries first
+#   dist/linux/DrawerDeck-x86_64.AppImage.sha256
+#   dist/linux/drawerdeck_<version>_amd64.deb             Debian/Ubuntu/Mint package, built in the same Debian 11 image
+#   dist/linux/drawerdeck-<version>-linux-x86_64.tar.gz   no-root tarball: install.sh and uninstall.sh
 #
 # The binary is compiled inside Docker using packaging/linux/Dockerfile.build so
 # it links only GLIBC symbols <= 2.31 (Ubuntu 20.04+, Debian 11+, RHEL/Rocky/Alma 9+,
@@ -26,7 +26,7 @@ ROOT_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 cd "$ROOT_DIR"
 
 DIST_LINUX="$ROOT_DIR/dist/linux"
-BIN="$DIST_LINUX/deck-host"
+BIN="$DIST_LINUX/drawerdeck"
 
 IMAGE_NAME="${DECK_DOCKER_IMAGE:-deck-linux-portable-builder}"
 DOCKERFILE="$ROOT_DIR/packaging/linux/Dockerfile.build"
@@ -41,8 +41,8 @@ if [[ -z "$DECK_VERSION" ]]; then
     echo "ERROR: could not read the version from crates/desktop/Cargo.toml" >&2
     exit 1
 fi
-DEB_NAME="deck-host_${DECK_VERSION}_amd64.deb"
-TARBALL_NAME="deck-host-${DECK_VERSION}-linux-x86_64.tar.gz"
+DEB_NAME="drawerdeck_${DECK_VERSION}_amd64.deb"
+TARBALL_NAME="drawerdeck-${DECK_VERSION}-linux-x86_64.tar.gz"
 DEB_PATH="$DIST_LINUX/$DEB_NAME"
 TARBALL_PATH="$DIST_LINUX/$TARBALL_NAME"
 PACKAGE_WORK="$ROOT_DIR/target/linux-package"
@@ -51,7 +51,7 @@ DESKTOP_TEMPLATE="$ROOT_DIR/packaging/linux/deck-host.desktop"
 ICON_SIZES="16 32 48 64 128 256 512"
 BRAND_DIR="$ROOT_DIR/packaging/brand"
 
-APPIMAGE_NAME="DeckHost-x86_64.AppImage"
+APPIMAGE_NAME="DrawerDeck-x86_64.AppImage"
 APPIMAGE_PATH="$DIST_LINUX/$APPIMAGE_NAME"
 APPIMAGE_SHA="$APPIMAGE_PATH.sha256"
 APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
@@ -62,7 +62,7 @@ APPIMAGETOOL_DIR="$CACHE_DIR/appimagetool-x86_64"
 APPIMAGETOOL_RUN="$APPIMAGETOOL_DIR/squashfs-root/AppRun"
 APPIMAGE_RUNTIME="$CACHE_DIR/runtime-x86_64"
 APPIMAGE_WORK="$ROOT_DIR/target/appimage"
-APPDIR="$APPIMAGE_WORK/DeckHost.AppDir"
+APPDIR="$APPIMAGE_WORK/DrawerDeck.AppDir"
 
 NO_APPIMAGE=0
 APPIMAGE_ONLY=0
@@ -78,13 +78,13 @@ Docker container, then packages it as an AppImage, a .deb and a tarball installe
 
 Options:
   --no-appimage     Skip the AppImage (the .deb and tarball are still built)
-  --appimage-only   Rebuild only the AppImage from the existing dist/linux/deck-host
+  --appimage-only   Rebuild only the AppImage from the existing dist/linux/drawerdeck
   --rebuild-image   Rebuild the Docker image without cache
   --no-smoke        Skip the GUI launch smoke test (also DECK_SMOKE_LAUNCH=0)
   -h, --help        Show this help
 
 Outputs (gitignored):
-  dist/linux/deck-host
+  dist/linux/drawerdeck
   dist/linux/$APPIMAGE_NAME
   dist/linux/$APPIMAGE_NAME.sha256
   dist/linux/$DEB_NAME
@@ -272,7 +272,7 @@ ensure_appimagetool() {
 build_appdir() {
     rm -rf "$APPDIR"
     mkdir -p "$APPDIR/usr/bin"
-    install -m 0755 "$BIN" "$APPDIR/usr/bin/deck-host"
+    install -m 0755 "$BIN" "$APPDIR/usr/bin/drawerdeck"
     install -m 0755 "$ROOT_DIR/packaging/linux/AppRun" "$APPDIR/AppRun"
     # The 256 px mark is the AppDir icon and .DirIcon; the hicolor tree gets the full ladder.
     install -m 0644 "$BRAND_DIR/open-deck-256.png" "$APPDIR/deck-host.png"
@@ -297,12 +297,12 @@ build_payload() {
         "$PAYLOAD_DIR/usr/share/applications" \
         "$PAYLOAD_DIR/usr/lib/udev/rules.d" \
         "$PAYLOAD_DIR/usr/lib/modules-load.d"
-    install -m 0755 "$BIN" "$PAYLOAD_DIR/usr/bin/deck-host"
+    install -m 0755 "$BIN" "$PAYLOAD_DIR/usr/bin/drawerdeck"
     install -m 0644 "$DESKTOP_TEMPLATE" "$PAYLOAD_DIR/usr/share/applications/deck-host.desktop"
-    mkdir -p "$PAYLOAD_DIR/usr/share/doc/deck-host"
+    mkdir -p "$PAYLOAD_DIR/usr/share/doc/drawerdeck"
     local licence
     for licence in LICENSE-MIT LICENSE-APACHE THIRD_PARTY_LICENSES.md; do
-        install -m 0644 "$ROOT_DIR/$licence" "$PAYLOAD_DIR/usr/share/doc/deck-host/$licence"
+        install -m 0644 "$ROOT_DIR/$licence" "$PAYLOAD_DIR/usr/share/doc/drawerdeck/$licence"
     done
     local size
     for size in $ICON_SIZES; do
@@ -353,7 +353,7 @@ validate_deb() {
         return 1
     fi
     local rel
-    for rel in usr/bin/deck-host usr/share/applications/deck-host.desktop \
+    for rel in usr/bin/drawerdeck usr/share/applications/deck-host.desktop \
         usr/share/icons/hicolor/256x256/apps/deck-host.png \
         usr/share/icons/hicolor/512x512/apps/deck-host.png \
         usr/lib/udev/rules.d/70-deck-uinput.rules usr/lib/modules-load.d/deck-uinput.conf; do
@@ -363,8 +363,13 @@ validate_deb() {
             return 1
         fi
     done
-    if ! cmp -s "$tmp/usr/bin/deck-host" "$BIN"; then
+    if ! cmp -s "$tmp/usr/bin/drawerdeck" "$BIN"; then
         echo "ERROR: $DEB_NAME payload differs from $BIN" >&2
+        rm -rf "$tmp"
+        return 1
+    fi
+    if [[ "$(readlink "$tmp/usr/bin/deck-host" 2>/dev/null || true)" != "drawerdeck" ]]; then
+        echo "ERROR: $DEB_NAME does not link usr/bin/deck-host to drawerdeck (autostart entries from 0.1.x name that path)" >&2
         rm -rf "$tmp"
         return 1
     fi
@@ -378,7 +383,7 @@ validate_deb() {
 
 # Plain tarball: the same payload plus install.sh and uninstall.sh, rooted in one folder.
 build_tarball() {
-    local top="deck-host-${DECK_VERSION}-linux-x86_64" stage tmp
+    local top="drawerdeck-${DECK_VERSION}-linux-x86_64" stage tmp
     stage="$PACKAGE_WORK/tarball"
     mkdir -p "$stage/$top"
     cp -R "$PAYLOAD_DIR/usr" "$stage/$top/usr"
@@ -396,8 +401,8 @@ build_tarball() {
     local listing
     listing="$(tar -tzf "$TARBALL_PATH")"
     if ! grep -qx "$top/install.sh" <<<"$listing" \
-        || ! grep -qx "$top/usr/bin/deck-host" <<<"$listing"; then
-        echo "ERROR: $TARBALL_NAME does not contain install.sh and usr/bin/deck-host" >&2
+        || ! grep -qx "$top/usr/bin/drawerdeck" <<<"$listing"; then
+        echo "ERROR: $TARBALL_NAME does not contain install.sh and usr/bin/drawerdeck" >&2
         return 1
     fi
 }
@@ -424,14 +429,14 @@ validate_appimage() {
         rm -rf "$tmp"
         return 1
     fi
-    for rel in AppRun .DirIcon deck-host.desktop deck-host.png usr/bin/deck-host; do
+    for rel in AppRun .DirIcon deck-host.desktop deck-host.png usr/bin/drawerdeck; do
         if [[ ! -e "$tmp/squashfs-root/$rel" ]]; then
             echo "ERROR: extracted AppImage is missing $rel" >&2
             rm -rf "$tmp"
             return 1
         fi
     done
-    if ! cmp -s "$tmp/squashfs-root/usr/bin/deck-host" "$BIN"; then
+    if ! cmp -s "$tmp/squashfs-root/usr/bin/drawerdeck" "$BIN"; then
         echo "ERROR: AppImage payload differs from $BIN" >&2
         rm -rf "$tmp"
         return 1
@@ -446,20 +451,20 @@ validate_appimage() {
         rm -rf "$tmp"
         return 1
     fi
-    if ! grep -qx 'Exec=deck-host' "$tmp/squashfs-root/deck-host.desktop" \
+    if ! grep -qx 'Exec=drawerdeck' "$tmp/squashfs-root/deck-host.desktop" \
         || ! grep -qx 'Icon=deck-host' "$tmp/squashfs-root/deck-host.desktop" \
         || ! grep -qx 'Terminal=false' "$tmp/squashfs-root/deck-host.desktop"; then
         echo "ERROR: AppImage deck-host.desktop is missing expected Exec/Icon/Terminal keys" >&2
         rm -rf "$tmp"
         return 1
     fi
-    verify_portable_binary "$tmp/squashfs-root/usr/bin/deck-host"
+    verify_portable_binary "$tmp/squashfs-root/usr/bin/drawerdeck"
 
     # AppRun must resolve its own directory even when the AppDir path has spaces.
     mkdir -p "$tmp/path with spaces"
-    mv "$tmp/squashfs-root" "$tmp/path with spaces/Deck Host.AppDir"
-    if ! "$tmp/path with spaces/Deck Host.AppDir/AppRun" --help 2>/dev/null | grep -q 'Usage: deck-desktop'; then
-        echo "ERROR: AppRun failed to launch deck-host from a path containing spaces" >&2
+    mv "$tmp/squashfs-root" "$tmp/path with spaces/DrawerDeck.AppDir"
+    if ! "$tmp/path with spaces/DrawerDeck.AppDir/AppRun" --help 2>/dev/null | grep -q 'Usage: drawerdeck'; then
+        echo "ERROR: AppRun failed to launch drawerdeck from a path containing spaces" >&2
         rm -rf "$tmp"
         return 1
     fi
@@ -592,7 +597,7 @@ maybe_run_launch_smoke() {
 }
 
 START=$SECONDS
-echo "==> Portable Linux Open Deck build (version $DECK_VERSION, Debian 11 / glibc $MAX_GLIBC ceiling)"
+echo "==> Portable Linux DrawerDeck build (version $DECK_VERSION, Debian 11 / glibc $MAX_GLIBC ceiling)"
 
 if [[ "$APPIMAGE_ONLY" -eq 0 ]]; then
     build_portable_binary

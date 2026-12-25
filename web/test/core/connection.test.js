@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { createConnection, REQUESTED_SCOPES, REQUEST_TIMEOUT_MS } from "../../public/js/core/connection.js";
+import { createConnection, QUIET_MS, REQUESTED_SCOPES, REQUEST_TIMEOUT_MS } from "../../public/js/core/connection.js";
 import { decode, encode } from "../../public/js/core/proto.js";
 import { createDeviceKeys, KeyError } from "../../public/js/core/keys.js";
 import {
@@ -113,11 +113,12 @@ test("a full pairing ends authenticated, and the identity is announced", async (
   assert.deepEqual(auth.signature, FAKE_SIGNATURE);
   assert.equal(decoder.decode(keys.signed[1]), expectedAuthTranscript("dev-1", 9, new Uint8Array(32).fill(0xcd)));
 
-  second.serverSend(serverFrame({ authResult: { ok: true, grantedScopes: REQUESTED_SCOPES, reason: "", serverTimeMs: 1 } }));
+  second.serverSend(serverFrame({ authResult: { ok: true, grantedScopes: REQUESTED_SCOPES, reason: "", serverTimeMs: 1_800_000_000_000 } }));
   assert.equal(lastStatus(events)[0], "ready");
   const ready = events.find((event) => event.type === "ready");
   assert.deepEqual(ready.identity, IDENTITY);
   assert.equal(ready.hostName, "Studio PC");
+  assert.equal(ready.serverTimeMs, 1_800_000_000_000, "the PC's clock at sign-in comes with ready");
   assert.ok(conn.getStatus().status === "ready");
 });
 
@@ -186,10 +187,11 @@ test("losing the connection while waiting for approval is final for pairing", as
 });
 
 test("a paired connection authenticates, then requests and events flow", async () => {
-  const { conn, events, socket } = await readyConnection();
+  const { conn, events, socket, clock } = await readyConnection();
   assert.deepEqual(lastStatus(events), ["ready", null]);
+  clock.advance(QUIET_MS);
   const pingFrame = sent(socket).find((env) => env.request?.ping);
-  assert.ok(pingFrame, "a ping is sent once ready");
+  assert.ok(pingFrame, "a ping is sent once the link has been quiet for 5 seconds");
   socket.serverSend(
     serverFrame({ response: { id: pingFrame.request.id, ok: true, pong: { clientTimeMs: 0, serverTimeMs: 5 } } }),
   );
@@ -223,13 +225,17 @@ test("a request answered with an error resolves with the host's code and message
   assert.deepEqual(await pending, { ok: false, code: "BUSY", message: "Macro is busy", retryable: true });
 });
 
-test("requests fail at once when not connected, and time out when the PC is silent", async () => {
+test("requests fail at once when not connected, and time out when the PC answers nothing", async () => {
   const offline = setup();
   assert.equal((await offline.conn.request({ ping: { clientTimeMs: 0 } })).code, "NOT_CONNECTED");
 
-  const { conn, clock } = await readyConnection();
+  // The PC keeps sending frames, so the link is alive; only the request goes unanswered.
+  const { conn, clock, socket } = await readyConnection();
   const waiting = conn.request({ watch: { stream: "STREAM_MACROS" } });
-  clock.advance(REQUEST_TIMEOUT_MS);
+  for (let elapsed = 0; elapsed < REQUEST_TIMEOUT_MS; elapsed += 3000) {
+    clock.advance(3000);
+    socket.serverSend(serverFrame({ event: { usage: { fetchedAtMs: 1, providers: [] } } }));
+  }
   const result = await waiting;
   assert.equal(result.code, "TIMEOUT");
   assert.equal(result.message, "The PC did not answer in time.");
@@ -410,4 +416,52 @@ test("the real device key module signs through a fake WebCrypto", async () => {
   assert.deepEqual(first.pairRequest.signature, FAKE_SIGNATURE);
   socket.serverSend(serverFrame({ pairPending: {} }));
   assert.equal(lastStatus(events)[0], "pending");
+});
+
+// The reason word of each failed status: what the pairing screens read instead of the PC's sentence.
+function failedReasons(events) {
+  return events.filter((event) => event.type === "status" && event.status === "failed").map((event) => event.reason);
+}
+
+test("each refused pairing reason reaches the screens as its word", async () => {
+  const cases = [
+    ["Pairing code invalid or expired", "used"],
+    ["Denied on host", "refused"],
+    ["No answer on the PC. Try again.", "no-answer"],
+    ["Pairing failed", "storage"],
+  ];
+  for (const [reason, word] of cases) {
+    const { conn, events } = setup();
+    conn.pair(TOKEN, "Browser");
+    const socket = FakeSocket.instances.at(-1);
+    socket.serverOpen();
+    socket.serverSend(serverHello());
+    await flush();
+    socket.serverSend(serverFrame({ pairDecision: { accepted: false, reason } }));
+    assert.deepEqual(failedReasons(events), [word], reason);
+  }
+});
+
+test("a pairing the PC never answers, or that is closed, is 'unreachable' for the screens", () => {
+  const timed = setup();
+  timed.conn.pair(TOKEN, "Browser");
+  timed.clock.advance(10000);
+  assert.deepEqual(failedReasons(timed.events), ["unreachable"]);
+
+  const closed = setup();
+  closed.conn.pair(TOKEN, "Browser");
+  FakeSocket.instances.at(-1).serverOpen();
+  FakeSocket.instances.at(-1).serverClose(1008);
+  assert.deepEqual(failedReasons(closed.events), ["unreachable"]);
+});
+
+test("a device the PC no longer knows is 'removed' when it signs in", async () => {
+  const { conn, events } = setup();
+  conn.connectPaired(IDENTITY);
+  const socket = FakeSocket.instances.at(-1);
+  socket.serverOpen();
+  socket.serverSend(serverHello());
+  await flush();
+  socket.serverSend(serverFrame({ authResult: { ok: false, grantedScopes: [], reason: "", serverTimeMs: 0 } }));
+  assert.deepEqual(failedReasons(events), ["removed"]);
 });

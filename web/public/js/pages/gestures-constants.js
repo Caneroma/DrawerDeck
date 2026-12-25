@@ -11,7 +11,6 @@ export const SEND_FRAME_FALLBACK_MS = 16;
 export const MIN_SENSITIVITY = 0.5;
 export const MAX_SENSITIVITY = 2.5;
 export const DEFAULT_SENSITIVITY = 1;
-export const SENSITIVITY_STEP = 0.1;
 
 /** Clamps to the supported range. NaN and infinite values fall back to the default. */
 export function clampSensitivity(value) {

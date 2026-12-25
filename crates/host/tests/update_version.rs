@@ -37,3 +37,19 @@ fn compares_numerically_not_as_text() {
 fn current_version_matches_the_crate_version() {
     assert_eq!(Version::current().to_string(), env!("CARGO_PKG_VERSION"));
 }
+
+#[test]
+fn a_version_below_one_is_read_as_alpha_and_one_and_up_as_the_plain_number() {
+    assert_eq!(Version::new(0, 2, 0).label(), "0.2.0 alpha");
+    assert_eq!(Version::new(0, 3, 0).label(), "0.3.0 alpha");
+    assert_eq!(Version::new(1, 0, 0).label(), "1.0.0");
+    assert_eq!(Version::new(1, 4, 2).label(), "1.4.2");
+}
+
+#[test]
+fn the_label_of_this_build_says_alpha_while_it_is_below_one() {
+    assert_eq!(
+        Version::current().label(),
+        format!("{} alpha", env!("CARGO_PKG_VERSION"))
+    );
+}

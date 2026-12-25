@@ -1,22 +1,11 @@
-# Open Deck setup guide
+# DrawerDeck setup guide
 
-This guide covers building and running the desktop app, Open Deck, on Linux and Windows,
-the Linux input fix, the Checks card, media control, colour themes, discovery, provider setup,
+This guide covers building and running the desktop app, DrawerDeck, on Linux and Windows,
+the Linux input fix, the notices, media control, discovery, provider setup,
 pairing from a phone or tablet browser, the browser pages, and troubleshooting. For the
-security model and limitations see [security.md](security.md). For what was run on which system
+security model and limitations see [security.md](security.md). For the systems it runs on
 see [compatibility.md](compatibility.md).
 
-> **Verification status:** the Linux artifacts were started in headless containers on eight
-> distribution images (see [compatibility.md](compatibility.md)). The Windows executable and
-> installer were run under Wine 11 only, which is not Windows. Nothing has run on a real
-> Windows PC, and the Linux desktop sessions were not tested except for the author's own
-> machine, where the container runs were made. The Linux media backend was run once against a
-> fake MPRIS player in a container. Real players, browsers, volume tools, real provider
-> endpoints, LibreHardwareMonitor, Windows Firewall, `SendInput`, Windows media sessions, and the
-> phone's later screens have not been verified on hardware.
-> Treat the steps below as the intended procedure and record results in
-> [smoke-test.md](smoke-test.md).
->
 > Phone and PC traffic stays on the LAN with no relay or account service. The PC host makes
 > outbound HTTPS requests to the configured Claude and OpenCode provider APIs, and it runs the
 > optional local `agy` CLI and the optional LibreHardwareMonitor web server. The PC needs outbound
@@ -24,10 +13,10 @@ see [compatibility.md](compatibility.md).
 
 ## 0. Desktop app
 
-The desktop app is the way to run the host on Linux and Windows. It opens the **Open Deck**
+The desktop app is the way to run the host on Linux and Windows. It opens the **DrawerDeck**
 window, starts the host, shows the pairing QR code, and handles approval requests. It does not
-need a terminal, flags, or a separate `deck-host` process. Its file names keep the `DeckHost` and
-`deck-host` names, and its Windows install folder is still `%LOCALAPPDATA%\Programs\Deck Host`.
+need a terminal, flags, or a separate `deck-host` process. On Windows it is installed in
+`%LOCALAPPDATA%\Programs\Deck Host`, a folder name kept from earlier versions.
 
 ### Build the artifacts
 
@@ -68,12 +57,12 @@ SHA-256 at the end.
 
 | Platform | File | How to use it |
 |---|---|---|
-| Linux | `dist/linux/DeckHost-x86_64.AppImage` (+ `.sha256`) | One file. Make it executable and run it. Without FUSE, use `APPIMAGE_EXTRACT_AND_RUN=1 ./DeckHost-x86_64.AppImage`. Its launcher (`AppRun`) checks the desktop libraries before it starts the host. |
-| Linux, Debian and Ubuntu family | `dist/linux/deck-host_0.1.2_amd64.deb` | `sudo apt install ./deck-host_0.1.2_amd64.deb`. Installs the binary, menu entry, icons, the udev rule and the modules-load file. The package declares its library dependencies, so apt installs them. Remove it with `sudo apt remove deck-host`. |
-| Linux, any distribution | `dist/linux/deck-host-0.1.2-linux-x86_64.tar.gz` | Unpack it, then run `./install.sh`. It installs into `~/.local` (or `--prefix DIR`) without root. `./uninstall.sh` removes the same files. The installer does not check for desktop libraries. |
-| Linux | `dist/linux/deck-host` | The plain stripped binary. It needs the desktop libraries already installed, and it does not check for them. Use it only when you know the libraries are present. |
-| Windows 10 and 11 (x64) | `dist/windows/DeckHost-Setup.exe` (+ `.sha256`) | Per-user installer. No administrator rights are needed. It installs to `%LOCALAPPDATA%\Programs\Deck Host`, adds an Open Deck Start Menu shortcut, and has an unchecked option "Start Open Deck when I sign in". Uninstall from Windows Settings, Apps, or run `Uninstall.exe` in the install folder. The uninstaller keeps your data in `%LOCALAPPDATA%\deck`. Silent install: `DeckHost-Setup.exe /S`. The installer does not check whether the app is already running. |
-| Windows 10 and 11 (x64) | `dist/windows/DeckHost.exe` (+ `.sha256`) | Portable copy with no installer. It is a GUI-subsystem executable, so no console window opens. It embeds the app icon, version information and a per-monitor DPI manifest. |
+| Linux | `dist/linux/DrawerDeck-x86_64.AppImage` (+ `.sha256`) | One file. Make it executable and run it. Without FUSE, use `APPIMAGE_EXTRACT_AND_RUN=1 ./DrawerDeck-x86_64.AppImage`. Its launcher (`AppRun`) checks the desktop libraries before it starts the host. |
+| Linux, Debian and Ubuntu family | `dist/linux/drawerdeck_0.1.2_amd64.deb` | `sudo apt install ./drawerdeck_0.1.2_amd64.deb`. Installs the binary, menu entry, icons, the udev rule and the modules-load file. The package declares its library dependencies, so apt installs them. Remove it with `sudo apt remove drawerdeck`. |
+| Linux, any distribution | `dist/linux/drawerdeck-0.1.2-linux-x86_64.tar.gz` | Unpack it, then run `./install.sh`. It installs into `~/.local` (or `--prefix DIR`) without root. `./uninstall.sh` removes the same files. The installer does not check for desktop libraries. |
+| Linux | `dist/linux/drawerdeck` | The plain stripped binary. It needs the desktop libraries already installed, and it does not check for them. Use it only when you know the libraries are present. |
+| Windows 10 and 11 (x64) | `dist/windows/DrawerDeck-Setup.exe` (+ `.sha256`) | Per-user installer. No administrator rights are needed. It installs to `%LOCALAPPDATA%\Programs\Deck Host`, adds a DrawerDeck Start Menu shortcut, and has an unchecked option "Start DrawerDeck when I sign in". Uninstall from Windows Settings, Apps, or run `Uninstall.exe` in the install folder. The uninstaller keeps your data in `%LOCALAPPDATA%\deck`. Silent install: `DrawerDeck-Setup.exe /S`. The installer does not check whether the app is already running. |
+| Windows 10 and 11 (x64) | `dist/windows/DrawerDeck.exe` (+ `.sha256`) | Portable copy with no installer. It is a GUI-subsystem executable, so no console window opens. It embeds the app icon, version information and a per-monitor DPI manifest. |
 
 The Windows resource version is `0.1.2.0`. It is written by hand in
 `packaging/windows/deck-host.rc` and `packaging/windows/deck-host.manifest`. A version change must
@@ -93,10 +82,10 @@ If one is missing, it prints this message to stderr and, when a display is set, 
 distribution:
 
 ```text
-Open Deck cannot start because a required system library is missing:
+DrawerDeck cannot start because a required system library is missing:
   keyboard support (libxkbcommon.so.0)
 
-Install the packages for your distribution, then start Open Deck again.
+Install the packages for your distribution, then start DrawerDeck again.
 Debian/Ubuntu: libxkbcommon0 libxkbcommon-x11-0 libgl1 libegl1 libwayland-client0 libx11-6 libx11-xcb1 libxcursor1 libxi6
 Fedora: libxkbcommon libxkbcommon-x11 mesa-libGL mesa-libEGL libwayland-client libX11 libX11-xcb libXcursor libXi
 Arch: libxkbcommon libxkbcommon-x11 mesa libglvnd wayland libx11 libxcursor libxi
@@ -108,7 +97,7 @@ missing, the Rust program panics from inside its windowing dependency instead of
 message. The `.deb` declares the same libraries, so apt installs them. Running the AppImage is
 the path that gives the explained message.
 
-Package files: the `.deb` installs the menu entry with `Name=Open Deck`, the icon ladder
+Package files: the `.deb` installs the menu entry with `Name=DrawerDeck`, the icon ladder
 (16 to 512 px PNG files) under `/usr/share/icons/hicolor`, the udev rule and the modules-load
 file. The AppImage uses the 256 px icon as its `.DirIcon`.
 
@@ -119,8 +108,8 @@ from the manual steps in the next section.
 
 ### Linux: the Fix button (input access)
 
-Linux needs write access to `/dev/uinput` to create the virtual mouse and keyboard. The Checks card
-shows a row named **Mouse and keyboard control** when that access is missing. Click **Fix**, then
+Linux needs write access to `/dev/uinput` to create the virtual mouse and keyboard. When that access is
+missing, the window shows the notice **The touchpad and keyboard need your permission**. Press **Allow**, then
 approve the system prompt. The window runs this fixed script through `/usr/bin/pkexec`:
 
 ```sh
@@ -166,14 +155,14 @@ sudo udevadm control --reload-rules
 sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput
 ```
 
-Then start Open Deck again and check that the row is gone.
+Then start DrawerDeck again. The notice goes once the access is there.
 
 ### Linux: media control
 
-The Media page reads what the desktop session plays. Start Open Deck from your desktop (the app
+The Music tab reads what the desktop session plays. Start DrawerDeck from your desktop (the app
 menu or the autostart entry), not from an SSH session or a root shell. The host connects to the
 session bus named by `DBUS_SESSION_BUS_ADDRESS`, or to `$XDG_RUNTIME_DIR/bus` when that is unset.
-Without a session bus the phone shows "Media control needs a desktop session. Start Open Deck
+Without a session bus the phone shows "Media control needs a desktop session. Start DrawerDeck
 from your desktop."
 
 - **Players.** Any player that publishes MPRIS (the standard media interface on Linux) can show up:
@@ -186,16 +175,13 @@ from your desktop."
   with fixed arguments and no shell. Without either, the phone shows no volume level. The volume
   and mute controls then press the media keys. The host assumes each press changes the level by
   5 percent, and the real step depends on the desktop.
-- **Verification.** The backend was run once against a fake MPRIS player in a Debian 12 container
-  with a private session bus (`packaging/verify/run-mpris-check.sh`). Real desktop players, browsers
-  and volume tools have not been tested on hardware.
 
 Dependency: the Linux backend uses the `zbus` crate (pure Rust D-Bus, tokio runtime, default
 features off). No system D-Bus library is linked.
 
 ### Windows: media control
 
-The Media page shows whatever appears in the Windows media overlay (the volume flyout's
+The Music tab shows whatever appears in the Windows media overlay (the volume flyout's
 "now playing" card): Spotify, Media Player, VLC, and browser tabs such as YouTube in Chrome or
 Netflix in Edge. The host reads the title, artist, artwork and timeline, and sends play, pause,
 seek, next, previous, shuffle and repeat to the active session. The player names come from the
@@ -205,102 +191,91 @@ mute controls press the media keys, and the host assumes each press changes the 
 A PC where the media manager is missing or blocked by policy shows "Windows media sessions are not
 available on this PC."
 
-This code has been type-checked for the Windows target and its pure logic is unit tested on Linux.
-It has not been run on a Windows PC. See `smoke-test.md`, section 19, for the checks to run there.
-
 ### Background running, start at login and settings
 
-- **Closing the window** minimises it. The host keeps running, so a paired phone can still
-  connect. This is the default. Turn it off in **Settings** and closing the window stops the host
-  and releases TCP 47653 instead.
-- **Quit Open Deck** in the window footer, the Quit button on an error card, and Ctrl+Q always
-  stop the host.
+- **The X, where the desktop has a tray** (Linux with a StatusNotifierItem tray, such as KDE Plasma or Xfce, and GNOME
+  with an AppIndicator extension): with **Keep running** or **Start with the PC** on, the window closes, the host keeps
+  running and an icon stands beside the clock. The first time, the system shows the message "DrawerDeck is still
+  running". With both switches off, the X quits. Minimise only minimises.
+- **On KDE** the window is brought to the front through KWin when you ask for it, or when a device or a failure brings
+  it up, also with focus stealing prevention set higher than usual.
+- **The icon** is there as long as the app runs. A click on it, or **Open DrawerDeck** in its menu, opens the window in
+  the section it showed last. The menu's first line says how many devices are connected. **Quit** in the menu stops the
+  host at once. A device that asks to connect while there is no window opens the window in Devices, and so does a
+  failure to start.
+- **The X without a tray** (plain GNOME, and Windows for now): with **Keep running** on, the window is minimised and the
+  host keeps running. Turn it off and closing the window stops the host and releases TCP 47653.
+- **Starting DrawerDeck again** (Linux) with the same data directory opens the window of the running one and ends.
+  A start with another `--data-dir` is a separate app with its own icon.
+- **Quit** in the sidebar stops the host.
 - **Start at login** is off by default. Turn it on in **Settings** and the window applies it
   immediately. On Linux it writes `~/.config/autostart/deck-host.desktop`, with an `Exec` line that
   points at the AppImage when `$APPIMAGE` is set. On Windows it writes a value named `Deck Host`
   under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. The value keeps its old name so that
   existing installs are not orphaned. Both start the program with `--minimized`.
-- Settings are stored in `desktop.json` in the data directory. The keys are `keep_running_on_close`
-  (default `true`), `start_at_login` (default `false`), `theme_id` (default `deck`) and `last_section`, the
-  section that opens at start (default `connect`). An unknown
-  theme id loads as the Deck theme. Each key falls back on its own, and an unreadable file gives the
+- Settings are stored in `desktop.json` in the data directory. The keys are `keep_running_on_close` (default `true`),
+  `start_at_login` (default `false`), `last_section` (default `connect`, which opens Devices), `auto_update_check`
+  (default `true`), `power_buttons` (the Power buttons switch; absent until the first start with this version) and
+  `kept_running_told`. A stored `theme_id` is ignored. Each key falls back on its own, and an unreadable file gives the
   defaults. The file is written owner-only on Unix.
-- `--minimized` is applied by sending a minimise command on the first frame. The window may flash
-  for a moment before it minimises. Not tested on Windows.
+- With a tray, `--minimized` opens no window: only the icon shows. At sign-in the tray may start after the app, so it
+  is waited for up to 20 seconds. Without a tray the window starts minimised, by a minimise command on its first frame;
+  it may flash for a moment. A tray that goes away while there is no window (and stays away for 20 seconds) brings the
+  window back.
 
-### Macros, pages and the PC name
+### The PC window: sections and notices
 
-The window has four sections: **Connect**, **Macros**, **Pages** and **Settings**. Ctrl+1 to Ctrl+4 switch
-between them, and the section you were in is remembered as `last_section`.
+The window has four sections in the sidebar: **Your Decks**, **Devices**, **Pages** and **Settings**.
+Ctrl+1 to Ctrl+4 open them in that order, and the section you were in is remembered as `last_section`.
 
-- **Macros** makes and edits the buttons the phones show. See [Macros file](#macros-file).
-- **Pages** turns the phone's pages on and off and sets their order. The layout is saved to `layout.toml`, and the
-  phones follow it live. At least one page must stay on. Unsaved changes stop you from leaving the section until
-  you save or revert them.
-- **Settings** holds keep running, start at login, the theme, and the **PC name**. The PC name defaults to the
-  computer's own name. Phones see it in the pairing QR code, in the local network advertisement, and in the
-  About section of the phone. Saving a new name applies it the next time Open Deck starts. A phone refreshes the
-  name it shows every time it connects.
+- **Your Decks** holds the decks and their buttons. The decks are tabs; click one to open it, and change its name or
+  place, or delete it, in the column on the right. Drag a tab to move its deck. **New deck** stands at the end of the
+  row. Click a button to change it in the same column: each button has a name, a picture and a colour, and one of
+  four actions: a program, a website, keys or a script. **Ask first** makes the phone ask before the button runs, and
+  **Try it** runs it on this PC. Drag a button to another place, or onto another deck's tab to move it there. The
+  order is saved with the buttons in `macros.toml`, and the phones follow it live. A deck is stored by its buttons,
+  so a deck without any lasts only until DrawerDeck quits. See [Macros file](#macros-file) and
+  [Keys in Your Decks](#keys-in-your-decks).
+- **Devices** shows the code to add a phone or tablet (and **Copy link**), lists the paired devices by name, and asks
+  you to press **Allow** for each new request. A request waits two minutes for Allow; after that it is refused. A
+  click on the code, or Enter while it has the keyboard focus, shows it large; a click, Esc or Enter closes it.
+- **Pages** chooses which pages the phone and tablet show. The Deck is always there; Music, Touchpad (with the
+  keyboard) and PC (the readings, the AI limits and the power buttons) each have a switch. The choice is saved to
+  `layout.toml`, and the phones follow it live.
+- **Settings** holds Start with the PC, Keep running (the phone stays connected when the window closes), Power
+  buttons (one switch for all paired devices), Touchpad and keyboard (they need your permission once), Updates, and
+  the **PC name**. The PC name defaults to the computer's own name, and a new name applies at once; a phone shows it
+  the next time it connects.
 
-### Site icons for web macros
+#### Keys in Your Decks
 
-When you save a web macro, the PC contacts that site once to fetch its icon (the touch icon, then the
-largest page icon, then `/favicon.ico`). The PC converts the image to PNG and keeps it on the PC, then
-sends it to the browser client. No third-party icon service is used, and phones never
-contact the site. Saving a macro that has no icon yet tries again, and changing the macro's address
-fetches the new site's icon. If the new site gives no usable image, the old icon is cleared. If you
-remove an icon in the editor, the button keeps its text symbol for that editing session until the
-address changes. If the site cannot be reached, blocks the fetch, or gives no usable image (including
-an SVG-only icon), the button shows its text symbol. See
-[security.md](security.md#site-icons-for-web-macros) for the limits.
+The white frame shows where the keyboard is. None of these keys acts while you type in a field or record keys.
 
-### Colour themes
-
-Open Deck has ten dark themes. There is no light mode. Each theme is a full palette: background,
-surfaces, text, and an accent colour that marks the controls you act on and the live state.
-
-| Id | Name |
+| Key | What it does |
 |---|---|
-| `deck` | Deck (default) |
-| `github-dark` | GitHub Dark |
-| `github-dimmed` | GitHub Dark Dimmed |
-| `catppuccin-mocha` | Catppuccin Mocha |
-| `dracula` | Dracula |
-| `nord` | Nord |
-| `tokyo-night` | Tokyo Night |
-| `gruvbox-dark` | Gruvbox Dark |
-| `rose-pine` | Rosé Pine |
-| `one-dark` | One Dark |
+| Arrows | Go from button to button, up to the decks, and from choice to choice. Left from the first column goes to the menu; in the menu, right goes into the section |
+| Enter | Change the button or deck (into the first field on the right), or take a choice. In a name field, save it |
+| Esc | Back to the button or deck; close a list or a question. In a name field, keep the old name |
+| Shift or Alt with arrows | Move the button, or the deck, to another place |
+| Page up, Page down | The deck before, the next deck |
+| Home, End | The first and the last button |
+| N | New button |
+| Delete | Delete the button or the deck, with Undo |
 
-- **On the phone:** open **Settings** from the Settings row at the bottom of the home screen, then pick a theme from the **Colour theme**
-  list under **Appearance**. The theme applies at once and is saved on the phone.
-- **On the PC:** open the **Settings** section, then pick a name from the **Theme** dropdown. The choice
-  is saved as `theme_id` in `desktop.json`.
+Above **Quit**, the sidebar shows the version and **Check for updates**, which does what **Check now** in Settings
+does and shows the same state.
 
-The phone and the PC use the same ids, names and colour values. Each theme passes the same contrast
-rules in the tests, which are described in [ui-review.md](ui-review.md#colour-themes).
-
-### Checks card
-
-The Checks card runs the host health checks in a background thread when the window starts, after
-Retry, after a fix, and every 30 seconds. When every check passes, the card collapses to a single
-"Ready to pair" line. Otherwise each row shows its status:
-
-- **Phone connection.** Warns when the host listens only on loopback, and shows the `--bind
-  0.0.0.0:<port>` change to make. Shows the LAN addresses when the host has them.
-- **Mouse and keyboard control.** On Linux, shows the Fix button described above when `/dev/uinput`
-  is missing or not writable. On Windows, it notes that elevated windows and the lock screen cannot
-  be controlled. In development mode it reports that input is simulated.
-- **Firewall.** Warns when `firewalld` is running (with a command that opens TCP `<port>`) or when
-  `ufw` is enabled (with `sudo ufw allow <port>/tcp`). On Windows, the row is OK and reminds you to
-  allow Open Deck on Private networks.
+The window shows notices, one at a time, when it needs your attention: the PC is not on a network; only this PC can
+connect (the `bind` line in `config.toml` is set that way); the firewall may keep phones out; the touchpad and keyboard
+need your permission on the PC; the app keeps running after the window closes (where there is no tray); and an update is ready. A notice goes
+by itself when its reason is gone. **Later** hides a notice until the next start.
 
 The network check does not read `advertised_addrs` from `config.toml`. It uses the detected LAN
 addresses only.
 
 ### Updates
 
-The window checks GitHub for a newer release. The **Updates** entry in the sidebar (Ctrl+5) shows a
+The window checks GitHub for a newer release. **Updates**, in **Settings** (Ctrl+4), shows a
 dot when a release that has `SHA256SUMS` and `SHA256SUMS.sig` is known. The section shows:
 
 - the running version and when the last check ran;
@@ -321,21 +296,16 @@ Nothing installs without a click. What the button does depends on how the app wa
   The previous file is one backup and is overwritten by the next update. **Restart now** starts the
   new file and quits the old window.
 - **Linux package or tarball, or a development run.** The tarball is saved to `<data folder>/updates`
-  and the window shows the path. You install it yourself and restart Open Deck.
-- **Windows.** **Install update** asks you to confirm. After **Run installer**, Open Deck closes and
+  and the window shows the path. You install it yourself and restart DrawerDeck.
+- **Windows.** **Install update** asks you to confirm. After **Run installer**, DrawerDeck closes and
   the installer opens. The hash is checked again before the installer runs. The signature was checked
   when the file was downloaded. There is no silent install.
 
 The download only goes through when the release lists `SHA256SUMS` and `SHA256SUMS.sig` and the
 signature verifies with the key built into the app. A build with the placeholder key shows
 "Updates are not set up in this build yet." and downloads are refused. The app looks for these
-release files: `DeckHost-x86_64.AppImage`, `DeckHost-Setup.exe`, `deck-host-<version>-linux-x86_64.tar.gz`,
+release files: `DrawerDeck-x86_64.AppImage`, `DrawerDeck-Setup.exe`, `drawerdeck-<version>-linux-x86_64.tar.gz`,
 `SHA256SUMS` and `SHA256SUMS.sig`.
-
-Other people's update checks reach GitHub only while the repository is public. While it is private,
-GitHub does not answer anonymous requests for the latest release, and the check says it could not
-reach the update server. The real GitHub round trip, the AppImage swap and the Windows installer
-have not been run yet. See [smoke-test.md](smoke-test.md), section 23.
 
 ### Phone pairing from the window
 
@@ -344,11 +314,11 @@ Open the phone's or tablet's camera app and scan the QR code shown in the window
 The PC window also has **Copy pairing link**, which copies the same `https://` link to paste into the
 phone's or tablet's browser. Both carry the same single-use token.
 
-When the phone's request reaches the PC, a **Pairing request** card appears at
+When the phone's request reaches the PC, a **<name> wants to connect** card appears at
 the top of the window. It lists the device name, the remote address, and the access the phone asked
 for, in plain words: Usage limits, PC metrics, Macros (view), Macros (run), and Mouse and keyboard.
-Click **Approve** to admit the phone or **Deny** to reject it. Nothing is approved automatically. After
-approval, a short "Paired <name>" note appears and the phone is listed in **Paired devices**.
+Click **Allow** to admit the device or **Refuse** to reject it. Nothing is allowed automatically. After
+allowing, a short "Connected <name>" note appears and the device is listed in **Your devices**.
 
 If the phone's browser already has a pairing with this PC, the pairing page shows a plain note instead of pairing again.
 
@@ -361,24 +331,21 @@ in the list, the device list has one button that removes them.
 
 ### Removing a paired phone
 
-In **Paired devices**, press **Remove** next to a phone, then **Remove** again to confirm. The
-window removes the phone from `devices.json`, closes its live connection, and makes its next sign-in
-fail with the same generic message as any other refused sign-in. The window confirms with "Removed
-<name>" for four seconds. The phone's next sign-in fails. Its page shows **Forget this PC** when the
-host refuses it, and tapping that deletes the pairing on the phone. When two or more phones are
-paired, **Remove all** in the Paired devices card removes every phone after one confirmation.
+In **Devices**, press **Remove** next to a device. The row asks "Remove <name>?" and says that the device has to
+be connected again; press **Remove** to confirm. The window removes the phone from `devices.json`, closes
+its live connection, and makes its next sign-in fail. The phone's page then says "This device was removed".
 
-### Power controls and Wake-on-LAN
+### Power buttons and Wake-on-LAN
 
-Power off, sleep and restart from a phone need a grant that is off by default. In **Paired devices**,
-turn on the power controls switch for that phone. Revoking it closes the phone's live connection, and
-the phone's System page shows a disabled hint until the grant is back. Pairing never grants power.
+The PC window's **Settings** section has one switch, **Power buttons**, for sleep, restart and turn off from a device.
+Turning it on gives that right to every paired phone or tablet, and turning it off takes the right from each of them.
+A phone paired while the switch is on gets the right too. The phone's PC page shows the power keys (Lock, Sleep,
+Restart and Turn off) only while the right is there; Sleep, Restart and Turn off ask first.
 
-Wake-on-LAN needs two things on the PC. Turn on Wake-on-LAN in the BIOS or UEFI setting, and enable
-the wake option on the network adapter in its driver properties (Windows Device Manager or the
-adapter's advanced settings). The PC's own Wake-on-LAN code is kept, but a browser cannot send the magic packet,
-so the phone Wake button is gone. Linux power actions go
-through logind, and the Windows power actions need the shutdown privilege of the signed-in user.
+A phone cannot wake the PC: a browser cannot send Wake-on-LAN packets.
+
+A **Lock** or **Sleep** button made in the PC window works without this switch, for every paired device
+that may press buttons. The reason is in `docs/security.md`, "Lock and sleep buttons".
 
 ### Discovery and its limits
 
@@ -405,15 +372,26 @@ reach the address it saved.
   entries in `advertised_addrs` that are not on any interface are dropped from mDNS at the first
   refresh after a network change. They stay in the QR code and in the phone's saved list.
 
-### Compatibility status
+### What works where
 
-The current build was started in headless containers on eight distribution images. The results and
-the exact commands are in [compatibility.md](compatibility.md). A PASS there means the artifact
-started, listened and drew its window on a virtual display. It does not mean the app works on that
-distribution's desktop session.
+DrawerDeck runs on Windows 10 and 11 and on Linux. Everything in this guide works on both, except what the system itself
+decides:
 
-The Windows executable and installer were run under Wine 11 on Arch Linux. Wine 8.0 and Wine 10.0 in
-Debian containers could not run the executable. Nothing has run on Windows.
+| | Windows 10, 11 | Linux |
+|---|---|---|
+| Programs, websites, folders, shortcuts, holding keys, scripts | Yes | Yes |
+| Touchpad and keyboard | Yes | Yes, after you allow it once |
+| Music, volume of the PC, muting the mic and the sound | Yes | Yes |
+| Lock, sleep, restart, turn off | Yes | Yes |
+| Level of the mic, volume or mic of one program, "Speakers or headset", one certain mic or speaker | | With PipeWire or PulseAudio |
+| Brightness | | With KDE, or on a built-in screen |
+| Shortcuts for a program in the background | | With KDE |
+| An icon beside the clock | | Where the desktop has a tray |
+
+DrawerDeck offers only what your PC can do. What works in one program only (its shortcuts, its volume, its mic) is
+**experimental** and may not work in all programs.
+
+### Starting it with options
 
 **Advanced flags** (optional; end users do not need them):
 
@@ -421,7 +399,7 @@ Debian containers could not run the executable. Nothing has run on Windows.
 --data-dir <PATH>   Use another data directory (config, macros, identity, devices, cache)
 --bind <ADDR>       Listen address override, e.g. 0.0.0.0:47653 or 127.0.0.1:47654
 --dev               Development only: simulated usage, sensors, and input; loopback default bind
---minimized         Start with the window minimised (used by start at login)
+--minimized         Start with only the tray icon, or minimised without a tray (used by start at login)
 -h, --help          Show help
 ```
 
@@ -436,7 +414,7 @@ discovery picks the wrong network interface.
 
 **If startup fails** (for example another process already uses TCP 47653, `config.toml` or
 `macros.toml` is invalid, or the data directory is not writable), the window shows "Couldn't start
-Open Deck" with the error text and **Retry** and **Quit** buttons. Fix the problem and click Retry.
+DrawerDeck" with the error text and **Retry** and **Quit** buttons. Fix the problem and click Retry.
 
 ## 1. Windows host prerequisites
 
@@ -469,7 +447,7 @@ By default the host stores everything under the user's local app data directory:
 - **Linux:** `~/.local/share/deck/` (or `$XDG_DATA_HOME/deck` when set)
 - Override with `--data-dir <path>` (for example `.deck-dev` during development).
 - The desktop app also writes `desktop.json` (window settings: keep running on close, start at
-  login, theme, and the section that opens) and appends host diagnostics to `deck-desktop.log`.
+  login, and the section that opens) and appends host diagnostics to `deck-desktop.log`.
 
 On first run the host creates missing files in the data directory:
 
@@ -477,7 +455,7 @@ On first run the host creates missing files in the data directory:
 config.toml          host/usage/system config
 macros.toml          host-owned macro definitions (empty in real mode, with a comment header;
                      two sample macros with --dev)
-layout.toml          the PC's page order and enabled flags (written when the Pages section saves)
+layout.toml          which pages the phone shows (written when a switch in the Pages section changes)
 identity/host.json   generated host id, name, self-signed TLS certificate and private key
 devices.json         paired devices (created after the first successful pairing)
 cache/usage.bin      normalized usage snapshot cache
@@ -496,7 +474,7 @@ Pair a phone or tablet browser with this PC over your local network.
 Usage: deck-host [OPTIONS]
 
 Options:
-      --data-dir <DATA_DIR>    Directory for all Open Deck data files and cache
+      --data-dir <DATA_DIR>    Directory for all DrawerDeck data files and cache
       --config <CONFIG>        Host settings file (TOML); defaults in data dir
       --macros <MACROS>        Macros file (TOML); defaults in data dir
       --bind <BIND>            Address to listen on, e.g. 0.0.0.0:47653
@@ -548,7 +526,7 @@ Behavior notes:
   terminal); set `RUST_LOG=debug` (or `info`, the default) for verbosity.
 - `--config` / `host.name`: `host.name` is only used when the identity file is first created. When it
   is not set, the PC's own name is used: `COMPUTERNAME` on Windows, and on Linux the first usable of
-  `/proc/sys/kernel/hostname`, `/etc/hostname`, `HOSTNAME` and `HOST`. `Open Deck` is used when none of
+  `/proc/sys/kernel/hostname`, `/etc/hostname`, `HOSTNAME` and `HOST`. `DrawerDeck` is used when none of
   these gives a name. Changing `host.name` later does not rename an existing identity. Use the PC name field
   in the desktop Settings section instead. Edit `identity/host.json` only if you accept re-pairing
   implications.
@@ -559,7 +537,7 @@ Behavior notes:
 
 ```toml
 [host]
-# name = "Open Deck"           # optional; used when creating a new identity (default: the PC's name)
+# name = "DrawerDeck"           # optional; used when creating a new identity (default: the PC's name)
 bind = "0.0.0.0:47653"         # listen address
 advertised_addrs = []          # extra addr:port entries shown in the QR
 pairing_ttl_secs = 300         # QR token lifetime; reprint interval = max(ttl - 60, 30)
@@ -595,43 +573,35 @@ sample_interval_ms = 1000
 
 ### Macros file
 
-Macros are made in Open Deck on the PC, in the **Macros** section. The list is saved to `macros.toml`
+Buttons are made in DrawerDeck on the PC, in **Your Decks**. The list is saved to `macros.toml`
 in the data directory, and every paired phone or tablet shows it live. A new install has no macros.
-The phone shows an empty state that says to make them in Open Deck on this PC.
+The phone shows "No buttons here yet. You make them in DrawerDeck on the PC."
 
 Phones only see `id`, `label`, `description`, `group`, `icon`, `color`, and `confirm`. Keys, URLs,
 commands, arguments, working folders, environment variables and script text stay on the PC.
 
 #### Making and editing macros
 
-- **Add macro** makes a blank macro, or adds one of the presets: Play / Pause, Next track, Previous
-  track, Volume up, Volume down, Mute and Open a website. A preset is saved at once and opened for
-  editing. The Open a website preset opens its form first, because it needs an address. Lock screen is not
-  offered.
-- Each macro has a name, a group, an icon (a short symbol of up to four characters, picked from a grid
-  or typed), a colour from eight swatches, an optional description and an **Ask before running** switch.
-  Then the fields for its kind:
-  - **Key combination** records the keys you press, or picks a media key. Record captures Ctrl, Alt and
-    Shift. A Windows or Super key cannot be recorded on this PC.
-  - **Web link** takes an `http://` or `https://` address.
-  - **Program** takes the program name or full path, the arguments (one per line), an optional working
-    folder and a time limit in seconds.
-  - **Script** takes an interpreter and the script text (see below).
-- The up and down buttons move a macro in the list. The more menu duplicates or deletes it. Delete asks
-  a second time.
-- **Save** writes the file, and the phones update. The line under the form reads "Saved. Phones updated."
-  **Revert** drops unsaved changes. **Test on this PC** runs the saved macro on this PC, without the
-  phone's confirmation step.
-- **Reload from file** reads `macros.toml` again. A file that fails validation is refused, the error is
-  shown, and the list stays as it was.
+- **New button**, the dashed **Add** place or the key N makes a button in the open deck; **New deck** makes a deck.
+- A new button starts with "What should your button do?". Type what you want or the name of a program, or choose a
+  tile. One question follows at the most, then "This is your button" shows it with its name, picture and colour
+  filled in. **Try it** runs it on this PC, and **Add to my deck** puts it in the deck.
+- Click a button to change it. The column on the right shows what it does as a sentence, and **Change** opens the same
+  pages again. **Ask me first** makes the phone ask before the button runs.
+- **Only in one program** (keys, experimental) sends the keys to one program, also when it is in the background: DrawerDeck brings it
+  to the front, presses the keys and goes back. On Linux this needs the KDE desktop.
+- **Only in one program** (a mic button, experimental) mutes the mic in one program. Other programs still hear you. The program itself
+  does not show that you are muted. A press while the program does not use the mic counts from the next call on.
+- The picture is one of 1,512 from the library that DrawerDeck carries. The file stores its name with a colon in front,
+  for example `:star`.
 
 #### The file
 
 - Saving writes `macros.toml` in one step, and the previous version is kept as `macros.toml.bak`.
-- Hand edits still work. They take effect the next time Open Deck starts, or after **Reload from file**.
+- Hand edits still work. They take effect the next time DrawerDeck starts, or after **Reload from file**.
 - Saving from the window writes the whole file again, so comments written by hand are lost on the first
   save.
-- A file that fails validation stops Open Deck from starting. The start-up card names the macro and the
+- A file that fails validation stops DrawerDeck from starting. The start-up card names the macro and the
   rule that failed. Fix the file and click **Retry**.
 
 The rules below describe the file format. Every macro has a `kind`. The default is `command`.
@@ -642,20 +612,32 @@ The rules below describe the file format. Every macro has a `kind`. The default 
 | `hotkey` | `keys` | Presses a key combination on this PC. |
 | `url` | `url` | Opens an `http://` or `https://` link in the default browser. |
 | `script` | `interpreter`, `script` | Runs a script with the chosen interpreter. |
+| `mic`, `sound` | none; optional `device` | Mutes and unmutes the mic or the sound of this PC. |
+| `lock` | none | Locks this PC's session. Like `command`, it takes no other field. |
+| `level` | table `[macros.level]` | A wheel or a slider for a level of this PC, or a wheel that presses keys. |
+| `few` | table `[macros.few]` | Two to four sound outputs side by side. A tap makes one the default output. |
+| `sleep` | none | Puts this PC to sleep. Its button asks first when the editor sets `confirm`. Restart and turn off are not kinds: the file refuses them. |
 
 Fields that belong to another kind are an error. For example, `command` on a hotkey macro
 or `keys` on a command macro stops the host from starting.
+
+A `hotkey` may have a `[macros.to]` table and a `mic` a `[macros.of]` table, each with `command` and optional `args`:
+the one program that the button is for. An older version of the app does not read a file with these tables, or with the
+kinds `level` and `few`.
 
 Common fields for every kind:
 
 - `id`: required. Lowercase letters, digits, `-` or `_`, up to 64 characters. Ids must be unique.
 - `label`: required. 1 to 48 characters after trimming.
-- `description`, `group`: optional text.
-- `icon`: optional. A short symbol of at most 4 characters, such as `>>` or `+`.
+- `description`, `group`: optional text. `group` is the deck the button is in.
+- `icon`: optional. A colon and a picture's name, such as `:star`, or a short symbol of at most 4 characters.
 - `color`: optional `#RRGGBB`. Defaults to `#5EEAD4`.
 - `confirm`: optional. When `true`, the phone asks before the macro runs. Defaults to `false`.
-- `timeout_secs`: optional, 1 to 3600. Defaults to 30. Command, url and script macros stop after this
-  time and their process tree is killed. Hotkey macros accept it but finish immediately.
+- `timeout_secs`: optional, 1 to 3600. Not written: no time limit. A script with a limit is stopped after
+  this time; what it started that has a window of its own stays open. A command macro opens a program, which
+  is stopped only if the file gives it a value other than 30. Url and hotkey macros accept it and ignore it:
+  no limit closes a browser. In the window a script's limit is **Stop it if it takes too long**; it is
+  off unless you turn it on. A running script is ended with **Stop** in the window, or on the phone by holding its button.
 
 Hotkey macros (`kind = "hotkey"`):
 
@@ -665,10 +647,13 @@ Hotkey macros (`kind = "hotkey"`):
   of: `enter`, `escape`, `tab`, `backspace`, `delete`, `insert`, `home`, `end`, `page_up`,
   `page_down`, `up`, `down`, `left`, `right`, `space`, `volume_up`, `volume_down`, `mute`,
   `play_pause`, `next_track`, `prev_track`, `stop_media`.
+- `hold`: optional. When `true`, the keys stay down as long as a finger is on the button (**Hold the keys
+  while I press** in the window), for push to talk and the like. Such a button cannot have `confirm`. The
+  keys are let go at the latest after 5 minutes, and after 5 seconds without a word from the phone.
 - `["volume_up"]` and `["ctrl", "shift", "escape"]` are valid. `["ctrl"]` alone is not, and
   neither is a modifier listed twice.
-- Hotkeys need mouse-and-keyboard access on the PC. On Linux, the Checks card in the Open Deck
-  window offers a fix for `/dev/uinput` access. On Windows, keys reach ordinary desktop
+- Hotkeys need mouse-and-keyboard access on the PC. On Linux, the window's permission notice offers the fix for
+  `/dev/uinput` access. On Windows, keys reach ordinary desktop
   windows only (see troubleshooting).
 - A paired phone with the Macros (run) scope can run hotkey macros. The Mouse & keyboard
   scope is not needed for them.
@@ -682,14 +667,27 @@ URL macros (`kind = "url"`):
 - The URL has no spaces or control characters, is at most 2048 bytes, and includes a host
   after `://`.
 - The host opens the link with `xdg-open` on Linux, `open` on macOS, and
-  `rundll32 url.dll,FileProtocolHandler` on Windows. No shell is used. A zero exit code counts
-  as opened; the page itself is not checked.
+  `rundll32 url.dll,FileProtocolHandler` on Windows. No shell is used. The run is done when this opener
+  ends with exit code 0, or when it is still running after 3 seconds, because it has then become the
+  browser. An opener that ends with an error before that has failed. The page itself is not checked.
+- The browser is on its own: DrawerDeck never closes it, also not when it quits, and it does not say
+  whether a page is still open. A press opens the page once more.
 - The run record shows only the host name, for example `Opened example.com`. Paths, queries,
   and user information in the URL are never written to the run record or the logs.
 
-Command macros (`kind = "command"`) keep the rules they have always had: the `command`
-must not be empty, `args` is an array of strings passed as argv, and `env` maps strings to
-strings. Commands never run through an implicit shell.
+Command macros (`kind = "command"`) open a program. The `command` must not be empty, `args` is an
+array of strings passed as argv, and `env` maps strings to strings. Commands never run through an
+implicit shell.
+
+- The program is on its own once it is open. Quitting or updating DrawerDeck leaves it open. What it
+  prints is not read, so **Try it** has no "What it said" for a program; use a script button for that.
+- While it is open the button shows "Running" with the time, and **Try it** says "It is open." A second
+  press does not start a second copy.
+- When it is closed the button says "Done". Only a program that ends with an error within 5 seconds
+  has failed; later on any exit code counts as closed.
+- Open programs do not count toward the four runs that can go at the same time.
+- DrawerDeck does not look for programs it opened before it was started again: their buttons are ready,
+  and a press opens whatever the program itself does when it is started twice.
 
 Script macros (`kind = "script"`):
 
@@ -704,7 +702,34 @@ Script macros (`kind = "script"`):
   The rules are in [security.md](security.md#script-macros).
 - The editor offers an example script for each system. On Linux, `sh` runs `xdg-open "$HOME"`. On
   Windows, PowerShell runs `Start-Process $env:USERPROFILE`, and AutoHotkey v2 sends a key chord.
-- Script macros have not been run on Windows. The checks are in [smoke-test.md](smoke-test.md), section 12.
+
+Level macros (`kind = "level"`) have the table `[macros.level]`:
+
+- `of` says what it sets: `pc` (the volume), `mic` (the level of the default mic), `light` (the brightness of the screen,
+  never below 5 percent), `program` (the volume of one program, with `command` and optional `args`) or `keys`.
+- `how` is `wheel` or `slider`. `keys` is a wheel only: it presses `right` for each step to the right and `left` for each
+  step to the left, and shows no number.
+- The volume of a program works while the program plays something. DrawerDeck keeps no level: what you change elsewhere
+  on the PC stays.
+- `mic`, `program` and `light` work on Linux only for now. The brightness needs KDE or a built-in screen.
+
+Every macro may have the table `[macros.place]`, which says where the button stands in its deck, counted from 0:
+
+```toml
+[macros.place]
+phone = [2, 0]    # third row, first of 3 columns
+tablet = [1, 3]   # second row, last of 4 columns
+```
+
+Without it a deck fills itself in order. DrawerDeck writes it when a button is dragged. A place that is taken or does not
+fit moves to the next free one.
+
+One of a few (`kind = "few"`) has the table `[macros.few]` with `outputs`, two to four of them:
+
+- `name` and optional `port` are the sound system's own names of the output. They stay on the PC.
+- `label` is the word on the button, 1 to 14 characters, never the same twice. `icon` is its picture.
+- A tap changes the default output and nothing else: what plays follows, unless it was tied to an output elsewhere.
+- An output that is not connected says so and cannot be chosen. It works on Linux only for now.
 
 The complete runnable examples are
 [examples/macros.example.toml](../examples/macros.example.toml).
@@ -723,7 +748,7 @@ no credentials are sent to the phone.
    - `%CLAUDE_CONFIG_DIR%\.credentials.json` if `CLAUDE_CONFIG_DIR` is set, else
    - `%USERPROFILE%\.claude\.credentials.json` (on Linux/macOS:
      `$HOME/.claude/.credentials.json`).
-2. If the login is expired or missing, the Usage page shows `Sign in needed` with "Claude
+2. If the login is expired or missing, the PC page shows `Sign in needed` with "Claude
    login expired. Open Claude Code to refresh." / credentials not found. Open Claude Code on
    the PC to refresh the login, then tap the refresh icon (or wait for the next poll).
 3. The host calls `https://api.anthropic.com/api/oauth/usage` with the bearer token and
@@ -753,7 +778,7 @@ no credentials are sent to the phone.
    ```
 
    `setx` updates the persistent user environment, but **only new terminals/windows** see
-   it. Open a new terminal before starting `deck-host`. To set it only for the current
+   it. Open a new terminal before starting DrawerDeck. To set it only for the current
    session, use `$env:OPENCODE_API_KEY = "your-key-here"` instead.
 3. On each fetch the host uses the env key if set, otherwise the stored key, and calls
    `https://opencode.ai/inference/go/v1/usage` with a bearer token. If neither is available,
@@ -767,7 +792,7 @@ no credentials are sent to the phone.
 
 1. Install Antigravity CLI **1.5.22 or newer** so `agy usage --json` exists, and sign in
    with a supported account. Quota usage is **not available with API-key login**; `agy
-   usage --json` must be usable from the same environment that runs `deck-host`.
+   usage --json` must be usable from the same environment that runs DrawerDeck.
 2. Verify on the PC:
 
    ```powershell
@@ -778,13 +803,13 @@ no credentials are sent to the phone.
    `command.data.groups[]` buckets. It runs the command from `usage.antigravity.command`
    (default `agy`) with arguments `usage --json`, a 15 s timeout, and a 1 MiB output cap.
 3. If `agy` is not on PATH for the host process, set `command` to its full path in
-   `config.toml`, or ensure it is on PATH before launching `deck-host`. Missing binary shows
+   `config.toml`, or ensure it is on PATH before launching DrawerDeck. Missing binary shows
    `Unavailable` with "Antigravity CLI (agy) not found. Install Antigravity CLI 1.5.22+."
-   Antigravity CLI versions before 1.5.22 cannot report usage, so the Usage page shows them as Not available with a hint to update.
+   Antigravity CLI versions before 1.5.22 cannot report usage, so the PC page shows them as Not available with a hint to update.
 
 ### Usage polling, rate limits and missing providers
 
-The host only asks providers for usage while a phone is on the Usage page. With no phone
+The host only asks providers for usage while a phone is on the PC page. With no phone
 watching, there are no provider requests and no `agy` runs.
 
 - **Poll intervals:** Claude 300 s, OpenCode Go 120 s, Antigravity 180 s by default. A
@@ -838,7 +863,7 @@ When `nvidia-smi` is installed locally, the host also runs it once per sample wi
 (`GPU Core`, usage %, used/total bytes). Missing `nvidia-smi`, failures, timeouts, or
 `[N/A]` values silently omit the NVIDIA fields; no output is logged. AMD/Intel GPU hwmon
 chips (for example `amdgpu`) still contribute `GPU ...` sensors. On Linux without any
-readable sensors, the System page honestly shows "No temperature or fan sensors reported."
+readable sensors, the PC page honestly shows "No temperature or fan sensors reported."
 
 **Windows (optional LibreHardwareMonitor):** temperature, fan, power, load, voltage, and
 clock sensors come from a **user-run** LibreHardwareMonitor (LHM) web server:
@@ -855,8 +880,8 @@ clock sensors come from a **user-run** LibreHardwareMonitor (LHM) web server:
    lhm_url = "http://127.0.0.1:8085/data.json"
    ```
 
-5. Restart `deck-host`. The host fetches `lhm_url` each sample with a 2 s timeout and no
-   redirects. If LHM is not running or returns invalid data, the System page still works and
+5. Restart DrawerDeck. The host fetches `lhm_url` each sample with a 2 s timeout and no
+   redirects. If LHM is not running or returns invalid data, the PC page still works and
    simply shows no LHM sensors ("No temperature or fan sensors reported." if no native Linux
    sensors exist either). Keep the LHM web server bound to localhost; it has no
    authentication. On Linux, LHM is only fetched if configured and native hwmon sensors are
@@ -869,7 +894,7 @@ private LAN and block public networks, create an inbound rule for the Private pr
 **administrator** PowerShell:
 
 ```powershell
-New-NetFirewallRule -DisplayName "Open Deck (Private)" `
+New-NetFirewallRule -DisplayName "DrawerDeck (Private)" `
   -Direction Inbound -Protocol TCP -LocalPort 47653 `
   -Profile Private -Action Allow
 ```
@@ -938,9 +963,8 @@ Only approve if you just scanned or pasted a pairing code from this PC.
 Approve this phone? [y/N]
 ```
 
-Type `y` or `yes` and press Enter to approve; anything else (or closing stdin) denies. The
-approval prompt blocks other pairing requests until answered; there is no separate prompt
-timeout.
+Type `y` or `yes` and press Enter to approve; anything else (or closing stdin) denies. A request
+left unanswered for two minutes is refused. Until then other pairing requests wait behind it.
 
 ### Pairing steps on the phone
 
@@ -957,109 +981,73 @@ timeout.
 5. After approval the browser saves the pairing, reconnects by signing the auth challenge, and opens the
    home screen.
 
-## Use Open Deck in a browser
+## Use DrawerDeck in a browser
 
-The PC serves the phone and tablet pages on the same port. Any browser on the same network can use them,
-with nothing to install. Browser access is switched on by default. It can be turned off
-in Settings on the PC window (the same setting as `web.enabled` in the config file). When it is off,
-browsers get a short "off" page and cannot pair.
+The PC serves the phone and tablet pages on its port. Any browser on the same network can use them, with nothing
+to install. Browser access is always on.
 
-1. Start Open Deck on the PC and scan the QR code in the PC window with the phone's or tablet's camera app. The
-   camera opens the browser link, which has the form
-   `https://<PC address>:<port>/#pair=<token>&fp=<fingerprint>&host=<id>&name=<name>&addr=<address>`.
-   You can also press the **Copy pairing link** button in the PC window and paste that link into the
-   browser. The token is single-use and expires, so use the link that is showing now.
-2. The browser page pairs on its own. Each pairing needs approval on the PC.
-3. The first visit shows a certificate warning (see below). Open the details and continue to the page.
-   The pairing page explains this warning once per browser.
-4. The PC asks "Approve this browser?". Approve only when you just opened the link from this PC.
-   Say no to anything you did not expect.
-5. The browser shows the phone and tablet pages: a home screen with Monitor, Buttons, Media and
-   Input cards and a Settings row, and the Usage, System, Macros, Media, Keyboard and Touchpad pages
-   behind those cards.
+1. Start DrawerDeck on the PC. The **Devices** section shows the code. Scan it with the phone's or tablet's camera
+   app, or press **Copy link** and paste the link into the browser. The link has the form
+   `https://<PC address>:<port>/#pair=<token>&fp=<fingerprint>&host=<id>&name=<name>&addr=<address>`. The code is
+   single-use and expires, so use the one that is showing now.
+2. Or open the browser's **Scan code** on the connect page: its camera reads the code on the PC's screen. A device
+   with no camera is told so.
+3. The page asks the PC for approval. Press **Allow** in the PC window's Devices section, and only when you just
+   opened the link from this PC. A request waits two minutes; after that it is refused.
+4. The first visit shows a certificate warning (see below). Continue only from the link you have just opened.
+5. The phone opens the Deck. The four tabs are Deck, Music, Touchpad and PC, and Settings opens over them (see
+   [Phone and tablet pages](#6-phone-and-tablet-pages)).
 
-**The certificate warning.** Open Deck makes its own certificate on the PC, and no browser trusts
-that certificate, so the browser warns once for this PC. The warning means the connection is
-encrypted but the browser cannot check who the PC is. That check is why the PC asks you to approve
-the browser, and why you should only continue when the link came from your own PC window. The same
-note appears once on the pairing page and in the PC window's pairing steps.
+**The certificate warning.** DrawerDeck makes its own certificate on the PC, and no browser trusts that certificate,
+so the browser warns once for this PC. The connection is encrypted, but the browser cannot check who the PC is. That
+check is why the PC asks you to allow the device, and why you should continue only from a link that came from your
+own PC window.
 
-**Full screen and the iPhone.** Browsers do not show a full screen mode on their own. On iPhone and
-iPad, open the Share menu and choose Add to Home Screen, then open Open Deck from the home screen.
-The pairing page shows this hint when full screen is not available, so it appears where iPhone owners
-land first. On browsers that allow it, the full screen button in the home header hides the browser's
-address bar. Headless tests cover the button, the hint and the page flow, but a real phone browser has
-not been checked for this (see [smoke-test.md](smoke-test.md)).
+**Home screen.** On iPhone and iPad, Settings has a **Home screen** row with **Add**, which explains how to add
+DrawerDeck to the home screen from the Share menu. **Full screen** is shown where the browser allows it.
 
 **Browser limits.**
 
-- The PC must be running and reachable. The pages do nothing offline, and a dropped connection
-  shows a reconnecting state.
-- Pairing is kept by this browser: a random device key stays in the browser's storage and cannot
-  be exported, and the PC identity is remembered. Clearing site data forgets the pairing, and so
-  does Forget this PC in the page's Settings. Forgetting only clears this browser. The PC still
-  lists the browser until it is removed on the PC.
-- Keyboard and touchpad input use the browser's own events, so some keys and gestures a phone's
-  own keyboard may behave differently. On the Touchpad page, use one
-  finger to move the pointer and two fingers to scroll, and keep the finger on the pad; the browser
-  check covers finger-sized touch contacts and drags that leave the pad.
-- Only the pages the PC has switched on appear; a hidden page's group card is hidden too.
+- The PC must be running and reachable. When the connection is lost, the page shows the box "Your PC does not
+  answer" with **Connect again**, and it returns by itself when the PC is back.
+- Pairing is kept by this browser: a random device key stays in the browser's storage and cannot be exported. Clearing
+  the site data forgets the pairing. **Disconnect** in Settings forgets it too, and then asks you to scan the code on
+  the PC again. The PC still lists the device until it is removed there.
+- Keyboard and touchpad input use the browser's own events, so some keys and gestures may behave differently from the
+  phone's own keyboard. On the Touchpad, one finger moves the pointer and two fingers scroll.
+- Only the pages the PC allows in its Pages section show. The Deck is always there.
 
 ## 6. Phone and tablet pages
 
-### Phone pages and settings
+### Phone pages and Settings
 
-The pages and their order come from the PC. In the **Pages** section of Open Deck on the PC, each
-page can be turned on or off and moved up or down. The phone follows that layout live, and it keeps
-the last layout it received for each paired PC, so its cards are right at launch and while the PC is
-offline. At least one page must stay on. The six pages are Usage, Macros, Media, System, Touchpad and
-Keyboard. A phone cannot add or remove a page.
+The phone has four tabs. Which of the three tabs after the Deck show depends on the PC's Pages section.
 
-The phone opens on a **grouped home screen** with four cards, in the order of their first enabled page
-in the PC layout:
+- **Deck.** Four readings (Processor, Graphics, Memory and Claude's limit) and your decks of buttons. The buttons
+  show Sent, Running, Done or Failed after a press. A button that asks first shows "Run <name>?" before it runs.
+- **Music.** What is playing, with play, pause, previous, next, seek, shuffle, repeat and mute, and the volume wheel.
+  The wheel changes the PC's volume when you drag it or press the arrow keys.
+- **Touchpad.** Pointer movement, tap to click, two fingers to scroll, and **Drag**, which holds the left button until
+  you press Drag again or leave the page. A phone shows the Touchpad and the Keyboard as two segments; a tablet shows
+  both at once.
+- **Keyboard** (in the Touchpad tab). A field for text, a Send button, the special keys and the shortcuts.
+- **PC.** The readings (Processor, Graphics, Memory and Disk), the AI limits with their reset times, and the power
+  keys. Lock does not ask first; Sleep, Restart and Turn off do. The power keys show only while the PC's Power
+  buttons switch is on.
 
-- **Monitor** shows live CPU and GPU readings and opens the Usage and System pages with a Usage /
-  System segment switch.
-- **Buttons** shows up to four macro keys with their icons and opens the Macros page.
-- **Media** shows what is playing and play, pause, previous and next, and opens the Media page.
-- **Input** shows Keyboard and Touchpad shortcuts and opens those pages with a Keyboard / Touchpad
-  segment switch.
+The **Settings** sheet opens over the tabs, from the gear in the header. It has these rows:
 
-Disabled pages drop out of their card, a card with no enabled page is hidden, and a **Settings** row
-sits at the bottom of the home screen. The home screen watches the System, Macros and Media streams
-while it is open; opening a group watches that page's streams. The opened page has a back chevron to
-return home. Rotation keeps the open page and the
-selected segment. When no page is enabled at all, an empty state with an open-settings action shows.
-A phone that talks to an older PC, one without the page layout, waits 3 seconds for a layout and then
-shows all six pages in the default order.
+- **Full screen**, where the browser allows it.
+- **Home screen**, with **Add**, on iPhone and iPad and where the browser allows it.
+- **Pointer speed**, for the touchpad.
+- **PC**, the name of the paired PC.
+- **Disconnect**, which asks "Disconnect from <PC>?" first.
 
-The **Settings sheet** opens from the Settings row at the bottom of the home screen. Its dot shows
-the connection: green when connected, amber while reconnecting and red when offline. While the
-phone is reconnecting or offline, a slim banner slides in over the top of the page with the PC name.
-The banner does not move the page content, and tapping it opens Settings. The Settings sheet has
-these sections, in this order:
-
-- **Appearance.** **Colour theme** shows the current theme. Tapping it opens a list of the ten themes, each
-  with its colours. The theme applies at once and is saved on the phone.
-- **Controls.**
-  - **Mouse pointer speed** from 0.5x to 2.5x. It scales touchpad movement on the phone before the
-    pointer is sent to the PC.
-  - **Natural scroll**, on by default. Two-finger scrolling moves the content with your fingers.
-    Turn it off to reverse the direction.
-  - **Haptic feedback**, on by default. Short ticks on keyboard keys, macro taps, drag-lock toggles and
-    pull to refresh.
-  - **Keep screen on while the page is open**, off by default. The screen stays awake while the home
-    screen is open.
-- **Pages.** The PC's pages in order, with the sentence "Pages are set in Open Deck on your PC." There
-  are no switches or reorder controls on the phone.
-- **About.** The Open Deck version, the name of the paired PC (the phone refreshes it on every connect),
-  the connection state in words, and **Forget this PC**, which asks first.
-
-The browser keeps its own settings on the device, and they are not sent to the PC.
+A PC that does not answer is shown by the box over the tabs, not by a page of its own.
 
 ## 6. Troubleshooting
 
-- **Desktop window says "Couldn't start Open Deck":** the card shows the exact error. For
+- **Desktop window says "Couldn't start DrawerDeck":** the card shows the exact error. For
   `Couldn't listen on 0.0.0.0:47653: Address already in use`, another host/process owns TCP
   47653. Close it (or set another `bind` in `config.toml`) and click **Retry**. For config or
   macros errors, fix the named file and click **Retry**; no relaunch is needed. Diagnostics
@@ -1068,12 +1056,12 @@ The browser keeps its own settings on the device, and they are not sent to the P
   `127.0.0.1`, so phones cannot connect. Edit `bind = "0.0.0.0:47653"` in `config.toml` (or
   launch with `--bind 0.0.0.0:47653`), then close and reopen the window (or use **Retry** only
   when the host is in the error state). `--dev` intentionally defaults to loopback.
-- **Desktop pairing request never appears / phone waits:** keep the Open Deck window open
-  and check its **Pairing request** card; the approval gate serializes requests, so answer
-  Approve or Deny on the current card first. Closing the window denies a pending request.
-- **Windows shows a warning before `DeckHost-Setup.exe` or `DeckHost.exe` runs:** the files are not
-  code signed. Run only a build you made yourself or downloaded from a source you trust. This
-  repository's checks did not run the executable on Windows.
+- **Desktop pairing request never appears / phone waits:** keep the DrawerDeck window open
+  and check its **<name> wants to connect** card; the approval gate serializes requests, so answer
+  Allow or Refuse on the current card first. Closing the window denies a pending request.
+- **Windows shows a warning before `DrawerDeck-Setup.exe` or `DrawerDeck.exe` runs:** the files are not
+  code signed. Run only a build you made yourself or downloaded from the releases page
+  of this project.
 - **Pairing link/QR expired or rejected:** the token rotates every
   `max(pairing_ttl_secs - 60, 30)` seconds (240 s default) and expires after
   `pairing_ttl_secs`. Wait for the next QR/reprint in the host terminal (or restart the host)
@@ -1101,15 +1089,17 @@ The browser keeps its own settings on the device, and they are not sent to the P
   `https://` browser link. If it does not, copy the pairing link from the PC window and paste it into the
   browser's address bar. On iPhone, choose Add to Home Screen from the Share menu if you want full screen.
 - **"Denied on host":** the operator answered anything other than `y`/`yes` (or stdin
-  closed) in the CLI, or clicked **Deny** in the desktop window (closing the window while a
+  closed) in the CLI, or clicked **Refuse** in the desktop window (closing the window while a
   request is pending also denies). Start pairing again with a fresh QR and approve.
-- **Approval prompt seems stuck / another pairing waits:** the operator hasn't answered; the
-  pairing gate serializes approvals. Answer the prompt/card or restart the host.
+- **"No answer on the PC. Try again.":** nobody answered within two minutes. Start pairing again,
+  with a fresh QR if the old one has expired.
+- **Another pairing waits:** the pairing gate serializes approvals. Answer the prompt/card, or
+  wait up to two minutes for it to be refused.
 - **"Authentication failed" / stale pairing after host changes:** if the device was removed
   from `devices.json` or the stored key no longer matches, the host returns authentication
   failure. If the host identity/certificate was deleted/regenerated, the phone fails the TLS
   pin before opening the socket and keeps reconnecting; there is no separate re-pair flow
-  without Forget. In either case on the phone open **Settings** and use **Forget this PC** in About, then pair again
+  without Forget. In either case on the phone open **Settings** and press **Disconnect** in Settings, then pair again
   with a fresh QR. On the host, verify `devices.json` and `identity/host.json` were not
   unintentionally deleted/regenerated.
 - **Provider shows "Sign in needed" / stale:** for Claude, sign in/refresh in Claude Code and
@@ -1117,11 +1107,11 @@ The browser keeps its own settings on the device, and they are not sent to the P
   OpenCode, sign in to OpenCode Go on the PC so OpenCode's local store has an active
   `opencode-go` credential (the host reads it read-only), or confirm `OPENCODE_API_KEY` /
   the configured `api_key_env` is set in the environment of the terminal/window that
-  launched `deck-host` (after `setx`, open a new terminal) and the key is valid; for custom
+  launched DrawerDeck (after `setx`, open a new terminal) and the key is valid; for custom
   OpenCode installs set `usage.opencode.credentials_db`; for
   Antigravity, confirm CLI 1.5.22+, a non-API-key login with quota access, and that `agy
   usage --json` succeeds from the same environment. Check the host terminal logs and the
-  provider's message on the Usage page. Cached windows remain visible marked `Stale` when
+  provider's message on the PC page. Cached windows remain visible marked `Stale` when
   refresh fails. A manual refresh is limited to once per `manual_cooldown_secs` (60 s by default)
   per provider, and a refresh during a provider's rate-limit wait is refused until the wait ends.
 - **Live-mode sensors missing or show "No sensor":** `--dev` always shows simulated mock
@@ -1140,7 +1130,7 @@ The browser keeps its own settings on the device, and they are not sent to the P
 - **Input does nothing on Windows:** clicks/keys only work on ordinary desktop windows; UIPI
   blocks elevated windows, and the secure desktop (UAC/lock screen) is not reachable. Confirm
   the device was granted `input control` at pairing.
-- **Checks card shows Mouse and keyboard control on Linux:** click **Fix** and approve the prompt,
+- **The notice says the touchpad and keyboard need your permission (Linux):** press **Allow** and approve the prompt,
   or run the manual steps in section 0. The tarball installer does not install the udev rule, so
   this row is the usual way to set it up after a tarball install. Check that `/dev/uinput` is
   writable afterwards with `ls -l /dev/uinput`, and that the active user has an ACL on it with
@@ -1150,12 +1140,12 @@ The browser keeps its own settings on the device, and they are not sent to the P
   `idle_retry_secs` (600 s by default), and **Check again** works once per cooldown.
 - **Phone label reads "Looking for this PC on your network":** the saved address failed and the
   phone is browsing with mDNS. It stops when the connection is ready again. If the label stays,
-  check the Phone connection row on the PC's Checks card, then the discovery limits in section 0.
-- **Desktop binary panics with a message about a missing library:** the plain `deck-host` binary and
+  check the notices in the PC window, then the discovery limits in section 0.
+- **Desktop binary panics with a message about a missing library:** the plain `drawerdeck` binary and
   the tarball's installed binary do not check for desktop libraries. Install the packages listed in
   section 0 for your distribution, or run the AppImage, whose launcher prints them.
 - **Input does nothing on Linux:** real mode (without `--dev`) needs write access to
-  `/dev/uinput` for the user running `deck-host` (`[ -w /dev/uinput ]` should succeed; grant
+  `/dev/uinput` for the user running DrawerDeck (`[ -w /dev/uinput ]` should succeed; grant
   it with a udev ACL or `input` group membership, then restart the host). Without access the
   host falls back to an unsupported no-op sink. Check `/proc/bus/input/devices` for
   `Deck Virtual Mouse` and `Deck Virtual Keyboard` after startup (these are the device names the host creates), and confirm the paired

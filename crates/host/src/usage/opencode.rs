@@ -110,6 +110,31 @@ impl KeySource {
     }
 }
 
+/// Where OpenCode keeps its database, for usage and for the AI chats alike: the
+/// `OPENCODE_DB` path when it is set, else `opencode.db` in the data folder from
+/// `XDG_DATA_HOME`, else in `~/.local/share`. A blank value counts as not set.
+pub fn database_path(
+    opencode_db: Option<&std::ffi::OsStr>,
+    xdg_data_home: Option<&std::ffi::OsStr>,
+    home: Option<&Path>,
+) -> Option<PathBuf> {
+    fn set(value: Option<&std::ffi::OsStr>) -> Option<&std::ffi::OsStr> {
+        value.filter(|value| !value.to_string_lossy().trim().is_empty())
+    }
+    if let Some(path) = set(opencode_db) {
+        return Some(PathBuf::from(path));
+    }
+    if let Some(data) = set(xdg_data_home) {
+        return Some(PathBuf::from(data).join("opencode").join("opencode.db"));
+    }
+    home.map(|home| {
+        home.join(".local")
+            .join("share")
+            .join("opencode")
+            .join("opencode.db")
+    })
+}
+
 fn default_credentials_db() -> Option<PathBuf> {
     if let Ok(path) = std::env::var("OPENCODE_DB")
         && !path.trim().is_empty()
@@ -383,6 +408,30 @@ fn parse_reset_ms(object: &serde_json::Map<String, Value>) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn database_path_rules_are_shared_and_blank_values_count_as_unset() {
+        use std::ffi::OsStr;
+        use std::path::Path;
+        let home = Path::new("/made/up/home");
+        assert_eq!(
+            super::database_path(
+                Some(OsStr::new("/made/o.db")),
+                Some(OsStr::new("/x")),
+                Some(home)
+            ),
+            Some(Path::new("/made/o.db").to_path_buf())
+        );
+        assert_eq!(
+            super::database_path(Some(OsStr::new("  ")), Some(OsStr::new("/x")), Some(home)),
+            Some(Path::new("/x/opencode/opencode.db").to_path_buf())
+        );
+        assert_eq!(
+            super::database_path(None, Some(OsStr::new("")), Some(home)),
+            Some(Path::new("/made/up/home/.local/share/opencode/opencode.db").to_path_buf())
+        );
+        assert_eq!(super::database_path(None, None, None), None);
+    }
+
     use super::*;
 
     const STORE_KEY: &str = "store-key-SENTINEL-3f9a";

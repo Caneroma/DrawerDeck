@@ -28,7 +28,7 @@ struct Release {
 }
 
 fn signed_release() -> Release {
-    let sums = sums_file(&[("DeckHost-Setup.exe", INSTALLER)]);
+    let sums = sums_file(&[("DrawerDeck-Setup.exe", INSTALLER)]);
     let sums_sig = sign_der(&test_signing_key(), &sums);
     Release {
         listed_asset_size: INSTALLER.len() as u64,
@@ -43,17 +43,18 @@ fn signed_release() -> Release {
 async fn start(release: Release) -> FakeGitHub {
     serve_at(move |base| {
         let base = base.to_owned();
-        let mut assets: Vec<(&str, u64)> = vec![("DeckHost-Setup.exe", release.listed_asset_size)];
+        let mut assets: Vec<(&str, u64)> =
+            vec![("DrawerDeck-Setup.exe", release.listed_asset_size)];
         if release.include_sums {
             assets.push(("SHA256SUMS", release.listed_sums_size));
             assets.push(("SHA256SUMS.sig", 70));
         }
-        let json = release_json("v0.2.0", "", &format!("{base}/dl"), &assets);
+        let json = release_json("v0.3.0", "", &format!("{base}/dl"), &assets);
         move |path: &str| match path {
-            "/repos/Caneroma/deck/releases/latest" => Reply::ok(json.clone()),
+            "/repos/Caneroma/DrawerDeck/releases/latest" => Reply::ok(json.clone()),
             "/dl/SHA256SUMS" => Reply::ok(release.sums.clone()),
             "/dl/SHA256SUMS.sig" => Reply::ok(release.sums_sig.clone()),
-            "/dl/DeckHost-Setup.exe" => release.asset.clone(),
+            "/dl/DrawerDeck-Setup.exe" => release.asset.clone(),
             _ => Reply::status(404),
         }
     })
@@ -85,12 +86,12 @@ async fn verified_download_lands_at_the_target_and_reports_progress() {
     let dir = tempfile::tempdir().unwrap();
     let checker = checker(dir.path(), &server.base, &public_pem(&test_signing_key()));
     let info = available(&checker).await;
-    let target = dir.path().join("DeckHost-Setup.exe");
+    let target = dir.path().join("DrawerDeck-Setup.exe");
 
     let seen: Arc<Mutex<Vec<DownloadProgress>>> = Arc::new(Mutex::new(Vec::new()));
     let sink = seen.clone();
     let written = checker
-        .download_verified(&info, "DeckHost-Setup.exe", &target, move |progress| {
+        .download_verified(&info, "DrawerDeck-Setup.exe", &target, move |progress| {
             sink.lock().unwrap().push(progress)
         })
         .await
@@ -112,14 +113,14 @@ async fn existing_file_mode_is_kept_on_replace() {
 
     let server = start(signed_release()).await;
     let dir = tempfile::tempdir().unwrap();
-    let target = dir.path().join("DeckHost-Setup.exe");
+    let target = dir.path().join("DrawerDeck-Setup.exe");
     fs::write(&target, b"old").unwrap();
     fs::set_permissions(&target, fs::Permissions::from_mode(0o750)).unwrap();
 
     let checker = checker(dir.path(), &server.base, &public_pem(&test_signing_key()));
     let info = available(&checker).await;
     checker
-        .download_verified(&info, "DeckHost-Setup.exe", &target, |_| {})
+        .download_verified(&info, "DrawerDeck-Setup.exe", &target, |_| {})
         .await
         .unwrap();
 
@@ -138,9 +139,9 @@ async fn raw_64_byte_signature_is_accepted_too() {
     let dir = tempfile::tempdir().unwrap();
     let checker = checker(dir.path(), &server.base, &public_pem(&test_signing_key()));
     let info = available(&checker).await;
-    let target = dir.path().join("DeckHost-Setup.exe");
+    let target = dir.path().join("DrawerDeck-Setup.exe");
     checker
-        .download_verified(&info, "DeckHost-Setup.exe", &target, |_| {})
+        .download_verified(&info, "DrawerDeck-Setup.exe", &target, |_| {})
         .await
         .unwrap();
     assert_eq!(fs::read(&target).unwrap(), INSTALLER);
@@ -154,15 +155,15 @@ async fn bad_signature_stops_before_the_asset_is_fetched() {
     let dir = tempfile::tempdir().unwrap();
     let checker = checker(dir.path(), &server.base, &public_pem(&test_signing_key()));
     let info = available(&checker).await;
-    let target = dir.path().join("DeckHost-Setup.exe");
+    let target = dir.path().join("DrawerDeck-Setup.exe");
 
     let error = checker
-        .download_verified(&info, "DeckHost-Setup.exe", &target, |_| {})
+        .download_verified(&info, "DrawerDeck-Setup.exe", &target, |_| {})
         .await
         .unwrap_err();
     assert_eq!(error, UpdateError::BadSignature);
     assert!(!target.exists());
-    assert_eq!(server.count("/dl/DeckHost-Setup.exe"), 0);
+    assert_eq!(server.count("/dl/DrawerDeck-Setup.exe"), 0);
 }
 
 #[tokio::test]
@@ -173,10 +174,10 @@ async fn asset_that_does_not_match_the_signed_hash_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let checker = checker(dir.path(), &server.base, &public_pem(&test_signing_key()));
     let info = available(&checker).await;
-    let target = dir.path().join("DeckHost-Setup.exe");
+    let target = dir.path().join("DrawerDeck-Setup.exe");
 
     let error = checker
-        .download_verified(&info, "DeckHost-Setup.exe", &target, |_| {})
+        .download_verified(&info, "DrawerDeck-Setup.exe", &target, |_| {})
         .await
         .unwrap_err();
     assert_eq!(error, UpdateError::ChecksumMismatch);
@@ -197,10 +198,10 @@ async fn truncated_download_is_refused_and_leaves_no_file() {
     let dir = tempfile::tempdir().unwrap();
     let checker = checker(dir.path(), &server.base, &public_pem(&test_signing_key()));
     let info = available(&checker).await;
-    let target = dir.path().join("DeckHost-Setup.exe");
+    let target = dir.path().join("DrawerDeck-Setup.exe");
 
     let error = checker
-        .download_verified(&info, "DeckHost-Setup.exe", &target, |_| {})
+        .download_verified(&info, "DrawerDeck-Setup.exe", &target, |_| {})
         .await
         .unwrap_err();
     assert_eq!(error, UpdateError::Truncated);
@@ -220,14 +221,14 @@ async fn asset_listed_over_200_mib_is_refused_before_any_download() {
     let error = checker
         .download_verified(
             &info,
-            "DeckHost-Setup.exe",
+            "DrawerDeck-Setup.exe",
             &dir.path().join("x.exe"),
             |_| {},
         )
         .await
         .unwrap_err();
     assert_eq!(error, UpdateError::TooLarge);
-    assert_eq!(server.count("/dl/DeckHost-Setup.exe"), 0);
+    assert_eq!(server.count("/dl/DrawerDeck-Setup.exe"), 0);
 }
 
 #[tokio::test]
@@ -244,14 +245,14 @@ async fn checksum_list_larger_than_64_kib_is_refused_while_reading() {
     let error = checker
         .download_verified(
             &info,
-            "DeckHost-Setup.exe",
+            "DrawerDeck-Setup.exe",
             &dir.path().join("x.exe"),
             |_| {},
         )
         .await
         .unwrap_err();
     assert_eq!(error, UpdateError::TooLarge);
-    assert_eq!(server.count("/dl/DeckHost-Setup.exe"), 0);
+    assert_eq!(server.count("/dl/DrawerDeck-Setup.exe"), 0);
 }
 
 #[tokio::test]
@@ -266,7 +267,7 @@ async fn missing_asset_is_a_download_error_without_urls() {
     let error = checker
         .download_verified(
             &info,
-            "DeckHost-Setup.exe",
+            "DrawerDeck-Setup.exe",
             &dir.path().join("x.exe"),
             |_| {},
         )
@@ -282,17 +283,17 @@ async fn rate_limited_checksum_fetch_is_reported_as_rate_limited() {
     release.sums = Vec::new();
     let server = serve_at(move |base| {
         let json = release_json(
-            "v0.2.0",
+            "v0.3.0",
             "",
             &format!("{base}/dl"),
             &[
-                ("DeckHost-Setup.exe", 5),
+                ("DrawerDeck-Setup.exe", 5),
                 ("SHA256SUMS", 5),
                 ("SHA256SUMS.sig", 70),
             ],
         );
         move |path: &str| match path {
-            "/repos/Caneroma/deck/releases/latest" => Reply::ok(json.clone()),
+            "/repos/Caneroma/DrawerDeck/releases/latest" => Reply::ok(json.clone()),
             _ => Reply::status(403),
         }
     })
@@ -304,7 +305,7 @@ async fn rate_limited_checksum_fetch_is_reported_as_rate_limited() {
     let error = checker
         .download_verified(
             &info,
-            "DeckHost-Setup.exe",
+            "DrawerDeck-Setup.exe",
             &dir.path().join("x.exe"),
             |_| {},
         )
@@ -316,15 +317,15 @@ async fn rate_limited_checksum_fetch_is_reported_as_rate_limited() {
 #[tokio::test]
 async fn redirect_to_a_host_outside_the_allow_list_is_not_followed() {
     let mut release = signed_release();
-    release.asset = Reply::redirect("https://evil.example.com/DeckHost-Setup.exe");
+    release.asset = Reply::redirect("https://evil.example.com/DrawerDeck-Setup.exe");
     let server = start(release).await;
     let dir = tempfile::tempdir().unwrap();
     let checker = checker(dir.path(), &server.base, &public_pem(&test_signing_key()));
     let info = available(&checker).await;
-    let target = dir.path().join("DeckHost-Setup.exe");
+    let target = dir.path().join("DrawerDeck-Setup.exe");
 
     let error = checker
-        .download_verified(&info, "DeckHost-Setup.exe", &target, |_| {})
+        .download_verified(&info, "DrawerDeck-Setup.exe", &target, |_| {})
         .await
         .unwrap_err();
     assert_eq!(error, UpdateError::DownloadUnavailable);
@@ -343,14 +344,14 @@ async fn release_without_signed_checksums_installs_nothing() {
     let error = checker
         .download_verified(
             &info,
-            "DeckHost-Setup.exe",
+            "DrawerDeck-Setup.exe",
             &dir.path().join("x.exe"),
             |_| {},
         )
         .await
         .unwrap_err();
     assert_eq!(error, UpdateError::NoSignedChecksums);
-    assert_eq!(server.count("/dl/DeckHost-Setup.exe"), 0);
+    assert_eq!(server.count("/dl/DrawerDeck-Setup.exe"), 0);
 }
 
 #[tokio::test]
@@ -359,10 +360,10 @@ async fn placeholder_public_key_fails_closed_before_any_download() {
     let dir = tempfile::tempdir().unwrap();
     let checker = checker(dir.path(), &server.base, PLACEHOLDER_PEM);
     let info = available(&checker).await;
-    let target = dir.path().join("DeckHost-Setup.exe");
+    let target = dir.path().join("DrawerDeck-Setup.exe");
 
     let error = checker
-        .download_verified(&info, "DeckHost-Setup.exe", &target, |_| {})
+        .download_verified(&info, "DrawerDeck-Setup.exe", &target, |_| {})
         .await
         .unwrap_err();
     assert_eq!(error, UpdateError::NotConfigured);

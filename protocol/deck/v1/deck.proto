@@ -68,6 +68,8 @@ enum Scope {
   SCOPE_MACROS_RUN = 4;
   SCOPE_INPUT_CONTROL = 5;
   SCOPE_SYSTEM_POWER = 6;
+  // Shows the AI chats of this PC (ChatList). Off at first; granted per device from the PC.
+  SCOPE_CHATS_READ = 7;
 }
 
 message Request {
@@ -82,6 +84,12 @@ message Request {
     GetMediaArtworkRequest get_media_artwork = 16;
     GetMacroIconRequest get_macro_icon = 17;
     SystemPowerRequest system_power = 18;
+    StopMacroRequest stop_macro = 19;
+    HoldKeysRequest hold_keys = 20;
+    ReleaseKeysRequest release_keys = 21;
+    SetLevelRequest set_level = 22;
+    TurnKeysRequest turn_keys = 23;
+    ChooseRequest choose = 24;
   }
 }
 
@@ -100,6 +108,8 @@ enum Stream {
   STREAM_MACROS = 3;
   STREAM_MEDIA = 4;
   STREAM_CONFIG = 5;
+  // The AI chats: a ChatList, sent while watched and needs SCOPE_CHATS_READ.
+  STREAM_CHATS = 6;
 }
 
 message RefreshUsageRequest {
@@ -111,6 +121,56 @@ message RunMacroRequest {
   bool confirm_acknowledged = 2;
 }
 
+// Ends the running script of a button, as a person asked. Needs the scope that
+// running it needs. Nothing to end is no error.
+message StopMacroRequest {
+  string macro_id = 1;
+}
+
+// Presses the keys of a button that holds them (Macro.holds_keys) and keeps them
+// down for this connection. Sent again with `again` while the finger stays on the
+// button: the PC lets go after 5 seconds without it, and after 5 minutes at the
+// latest. With `again` it never presses: keys that were let go stay up, and the
+// answer is an error. Needs the scope that running the button needs.
+message HoldKeysRequest {
+  string macro_id = 1;
+  bool again = 2;
+}
+
+// Lets go of what this connection holds for the button. Nothing held is no error.
+message ReleaseKeysRequest {
+  string macro_id = 1;
+}
+
+// Sets a level button (Macro.control is wheel or slider) to `value`, from 0 to 1.
+// A value that is not finite is refused; any other is clamped to the range. The
+// PC applies at most one value at a time per control and the newest one wins:
+// the answer comes once the value that was applied (or that replaced this one)
+// is done. Needs the scope that running a button needs. A button of another
+// kind is refused.
+message SetLevelRequest {
+  string macro_id = 1;
+  double value = 2;
+}
+
+// Turns a level button that has keys (Macro.blind): each step presses its right
+// key chord (positive) or its left key chord (negative), one press per step. At
+// most 20 steps in a request and 40 presses a second; the steps still waiting are
+// dropped when no request comes for 300 ms, so that a wheel stops with the finger.
+// Needs the scope that running a button needs. A button of another kind is refused.
+message TurnKeysRequest {
+  string macro_id = 1;
+  sint32 steps = 2;
+}
+
+// Chooses one output of a button of one of a few (Macro.control one-of-a-few).
+// The choice is one of Macro.choices. Needs the scope that running a button needs.
+// A button of another kind is refused.
+message ChooseRequest {
+  string macro_id = 1;
+  uint32 choice = 2;
+}
+
 message PingRequest {
   uint64 client_time_ms = 1;
 }
@@ -120,6 +180,7 @@ enum PowerAction {
   POWER_ACTION_POWER_OFF = 1;
   POWER_ACTION_SUSPEND = 2;
   POWER_ACTION_RESTART = 3;
+  POWER_ACTION_LOCK = 4;
 }
 
 message SystemPowerRequest {
@@ -168,6 +229,7 @@ message Event {
     MacroList macro_list = 3;
     MediaSnapshot media = 4;
     HostConfig host_config = 5;
+    ChatList chat_list = 6;
   }
 }
 
@@ -276,6 +338,9 @@ message DiskUsage {
 message MacroList {
   repeated Macro macros = 1;
   repeated MacroRun runs = 2;
+  // What is known now about the buttons that show a state: every switch, and
+  // every button that opens a program.
+  repeated MacroState states = 3;
 }
 
 message Macro {
@@ -288,6 +353,82 @@ message Macro {
   bool confirm = 7;
   // Id of the site icon (16 hex characters) or empty. Fetch the bytes with GetMacroIcon.
   string icon_hash = 8;
+  // The button stays on or off: it has a lamp at rest and the two words below.
+  bool is_switch = 9;
+  string on_word = 10;
+  string off_word = 11;
+  // A switch whose off state is a warning: a muted microphone or muted sound.
+  bool warn_when_off = 12;
+  // The keys are down as long as a finger is on the button: HoldKeys and ReleaseKeys.
+  // A device that does not know this runs the button, which presses the keys once.
+  bool holds_keys = 13;
+  // While this button's run is going a person can end it with StopMacro.
+  bool stoppable = 14;
+  // What the control is. A button is pressed; a wheel or a slider is a level
+  // (SetLevel, or TurnKeys for a blind wheel); one of a few picks an output (Choose).
+  Control control = 15;
+  // A level with no number of its own: a wheel that presses keys (TurnKeys). The
+  // device shows no value for it.
+  bool blind = 16;
+  // The outputs of a one-of-a-few button, in the order they are shown.
+  repeated Choice choices = 17;
+  // Where the button stands in a phone's grid of 3 columns and in a tablet's of 4.
+  // Set only for a deck that was arranged by hand in that grid. A wheel and a
+  // slider take two places from here, one of a few one for each of its outputs.
+  GridPlace phone_place = 18;
+  GridPlace tablet_place = 19;
+}
+
+// A place in a deck's grid, counted from 0.
+message GridPlace {
+  uint32 row = 1;
+  uint32 column = 2;
+}
+
+enum Control {
+  CONTROL_BUTTON = 0;
+  CONTROL_WHEEL = 1;
+  CONTROL_SLIDER = 2;
+  CONTROL_ONE_OF_A_FEW = 3;
+}
+
+// One output of a one-of-a-few button. The id is a number of the PC's own; the
+// device's name of the output never leaves the PC.
+message Choice {
+  uint32 id = 1;
+  string label = 2;
+  string icon = 3;
+}
+
+enum SwitchState {
+  // Not known. A device claims nothing about the button.
+  SWITCH_STATE_UNKNOWN = 0;
+  SWITCH_STATE_ON = 1;
+  SWITCH_STATE_OFF = 2;
+}
+
+// For a switch: on or off. For a button that opens a program: on while the
+// program is open.
+message MacroState {
+  string macro_id = 1;
+  SwitchState state = 2;
+  // PC time of the last change. For an open program: since when it is open.
+  uint64 since_ms = 3;
+  // A program button only: when the program was last closed. 0 when it was not
+  // seen to be open.
+  uint64 closed_at_ms = 4;
+  // A program button only: it has just been started and its window is not
+  // there yet. False once a window is seen or the wait is over.
+  bool opening = 5;
+  // A level button that can be read: its level from 0 to 1. Not set when it cannot
+  // be read; nothing is claimed then.
+  optional double value = 6;
+  // A one-of-a-few button: the id of the output that is chosen now (a Choice id).
+  optional uint32 chosen = 7;
+  // A one-of-a-few button: the ids of the outputs that are not there now. Such an
+  // output is shown dimmed and cannot be chosen. A device that does not know this
+  // field shows none as gone.
+  repeated uint32 gone = 8;
 }
 
 message MacroRun {
@@ -300,6 +441,9 @@ message MacroRun {
   uint64 finished_at_ms = 7;
   string output_tail = 8;
   string error = 9;
+  // A person ended it. The state is then MACRO_RUN_STATE_FAILED, which a device
+  // that does not know this field understands.
+  bool stopped = 10;
 }
 
 enum MacroRunState {
@@ -463,4 +607,31 @@ message PageConfig {
 message HostConfig {
   uint64 revision = 1;
   repeated PageConfig pages = 2;
+}
+
+// The state of an AI chat as the PC shows it. Working and NeedsYou are live; Done,
+// Stopped and Failed are over.
+enum ChatState {
+  CHAT_STATE_UNSPECIFIED = 0;
+  CHAT_STATE_WORKING = 1;
+  CHAT_STATE_NEEDS_YOU = 2;
+  CHAT_STATE_DONE = 3;
+  CHAT_STATE_STOPPED = 4;
+  CHAT_STATE_FAILED = 5;
+}
+
+// The chats in the order to show them: asks you, failed, working, done, stopped; the
+// newest first within each. An empty list is sent when nothing is shown or the right ends.
+message ChatList {
+  repeated Chat chats = 1;
+}
+
+// One AI chat. The id is a number the PC counts up for each chat it sees; the program
+// is its name. Nothing else of the chat leaves the PC.
+message Chat {
+  uint64 id = 1;
+  string program = 2;
+  string title = 3;
+  ChatState state = 4;
+  uint64 since_ms = 5;
 }

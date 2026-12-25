@@ -6,7 +6,7 @@ use deck_protocol::{Envelope, envelope};
 use prost::Message as _;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
-const FAKE_INDEX: &[u8] = b"<!doctype html><title>Fake Open Deck</title>";
+const FAKE_INDEX: &[u8] = b"<!doctype html><title>Fake DrawerDeck</title>";
 const FAKE_SCRIPT: &[u8] = b"window.fake = true;";
 
 fn fake_web(enabled: bool) -> WebConfig {
@@ -65,7 +65,7 @@ async fn root_serves_index_with_the_full_header_set() {
     assert!(head.contains("Referrer-Policy: no-referrer\r\n"));
     assert!(head.contains("Cache-Control: no-store\r\n"));
     assert!(head.contains("Cross-Origin-Opener-Policy: same-origin\r\n"));
-    assert!(head.contains("Permissions-Policy: camera=(), microphone=(), geolocation=()\r\n"));
+    assert!(head.contains("Permissions-Policy: camera=(self), microphone=(), geolocation=()\r\n"));
 }
 
 #[tokio::test]
@@ -139,7 +139,7 @@ async fn version_json_has_name_version_protocol_and_web_flag_only() {
     assert_eq!(status, "HTTP/1.1 200 OK");
     assert!(head.contains("Content-Type: application/json; charset=utf-8\r\n"));
     let expected = format!(
-        "{{\"name\":\"Open Deck\",\"version\":\"{}\",\"protocol\":1,\"web\":true}}",
+        "{{\"name\":\"DrawerDeck\",\"version\":\"{}\",\"protocol\":1,\"web\":true}}",
         env!("CARGO_PKG_VERSION")
     );
     assert_eq!(body, expected.as_bytes());
@@ -206,7 +206,7 @@ async fn disabled_web_refuses_static_and_browser_upgrades_but_not_native_clients
     let response = raw_exchange(&harness, &http_head(&harness, "GET", "/", "")).await;
     let (status, _, body) = parse(&response);
     assert_eq!(status, "HTTP/1.1 503 Service Unavailable");
-    assert!(String::from_utf8_lossy(&body).contains("Browser access is off in Open Deck"));
+    assert!(String::from_utf8_lossy(&body).contains("Browser access is off in DrawerDeck"));
 
     let port = harness.addr.port();
     let extra = format!(

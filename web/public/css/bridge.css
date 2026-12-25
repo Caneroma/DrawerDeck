@@ -1,0 +1,28 @@
+/* The old pages' names in the new colours, so that they fit the frame until they are rebuilt. */
+:root {
+  color-scheme: dark;
+  --bg: #101828;
+  --surface: #172136;
+  --raised: #2E3B56;
+  --highest: #3A4867;
+  --well: #0B1120;
+  --text: #EEF2FA;
+  --muted: #A3B0CB;
+  --faint: #A3B0CB;
+  --accent: #52CDEB;
+  --accent-dim: #1F7E96;
+  --on-accent: #0B1120;
+  --accent-label: #52CDEB;
+  --success: #4FD69A;
+  --warning: #FFBE55;
+  --danger: #FF7A66;
+  --info: #74A8FF;
+  --hairline: rgba(238, 242, 250, .1);
+  --hairline-strong: rgba(238, 242, 250, .2);
+  --outline: rgba(238, 242, 250, .4);
+  --scrim: rgba(6, 10, 19, .8);
+  --sheet-scrim: rgba(6, 10, 19, .66);
+  --font-sans: Rubik, sans-serif;
+  --font-display: Rubik, sans-serif;
+  --font-mono: Rubik, sans-serif;
+}

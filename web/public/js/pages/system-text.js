@@ -13,7 +13,7 @@ export const systemText = Object.freeze({
   waitingBody: 'Live CPU, memory, network and hardware readings appear while this page is open.',
   waitingConnection: 'Waiting for the connection to this PC.',
   errorTitle: 'Something went wrong',
-  errorBody: 'Try again in a moment. If it keeps happening, check that Open Deck is open on your PC.',
+  errorBody: 'Try again in a moment. If it keeps happening, check that DrawerDeck is open on your PC.',
   expanded: 'Expanded',
   collapsed: 'Collapsed',
   power: Object.freeze({

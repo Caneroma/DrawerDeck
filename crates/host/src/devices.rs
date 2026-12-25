@@ -65,9 +65,43 @@ struct StoredDevice {
     last_seen_ms: Option<u64>,
 }
 
-/// Device names match when they are equal after trimming and ignoring case.
-pub(crate) fn same_device_name(left: &str, right: &str) -> bool {
-    left.trim().to_lowercase() == right.trim().to_lowercase()
+/// Device names match when they are equal after trimming and ignoring case. When both end in a browser's suffix
+/// (" (xxxx)", four hex digits), the same suffix is the same device, whatever stands in front of it.
+pub fn same_device_name(left: &str, right: &str) -> bool {
+    match (split_device_suffix(left), split_device_suffix(right)) {
+        (Some((_, a)), Some((_, b))) => a.eq_ignore_ascii_case(b),
+        _ => left.trim().to_lowercase() == right.trim().to_lowercase(),
+    }
+}
+
+/// The name in front of a browser's suffix and the suffix itself, when the name ends in " (xxxx)".
+pub fn split_device_suffix(name: &str) -> Option<(&str, &str)> {
+    let rest = name.strip_suffix(')')?;
+    let open = rest.rfind(" (")?;
+    let digits = &rest[open + 2..];
+    let is_suffix = digits.len() == 4 && digits.bytes().all(|byte| byte.is_ascii_hexdigit());
+    is_suffix.then(|| (&rest[..open], digits))
+}
+
+/// The name a device is shown with: without its suffix, unless another device in `all` has the same name in front
+/// of it (`all` holds this device once). Two iPhones then show their suffixes, and one iPhone shows "iPhone".
+pub fn shown_device_name(name: &str, all: &[&str]) -> String {
+    let Some((front, _)) = split_device_suffix(name) else {
+        return name.to_string();
+    };
+    let front_key = front.trim().to_lowercase();
+    let same_front = all
+        .iter()
+        .filter(|other| {
+            let other_front = split_device_suffix(other).map_or(**other, |(front, _)| front);
+            other_front.trim().to_lowercase() == front_key
+        })
+        .count();
+    if same_front > 1 {
+        name.to_string()
+    } else {
+        front.to_string()
+    }
 }
 
 /// Newest sighting first, by last seen and then by pairing time.
@@ -952,5 +986,77 @@ mod tests {
                 .list()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn names_with_a_browser_suffix_are_the_same_device_when_the_suffix_is() {
+        assert!(same_device_name(
+            "CPH2649 (f8bd)",
+            "Browser on Android (f8bd)"
+        ));
+        assert!(same_device_name("iPhone (3FA9)", "iPad (3fa9)"));
+        assert!(!same_device_name("iPhone (3fa9)", "iPhone (71c0)"));
+        // names without a suffix compare as before: trimmed and ignoring case
+        assert!(same_device_name(" Pixel 9 ", "pixel 9"));
+        assert!(!same_device_name("Pixel 9", "Pixel 9 (3fa9)"));
+    }
+
+    #[test]
+    fn the_suffix_is_four_hex_digits_at_the_end_of_the_name() {
+        assert_eq!(
+            split_device_suffix("iPhone (3fa9)"),
+            Some(("iPhone", "3fa9"))
+        );
+        assert_eq!(split_device_suffix("Odd (name) (12)"), None);
+        assert_eq!(split_device_suffix("iPhone (3fa9) more"), None);
+        assert_eq!(split_device_suffix("iPhone 3fa9"), None);
+        assert_eq!(split_device_suffix("(3fa9)"), None);
+    }
+
+    #[test]
+    fn a_name_shows_without_its_suffix_unless_another_device_has_the_same_name_in_front() {
+        let alone = ["iPhone (3fa9)", "Pixel 9 (71c0)"];
+        assert_eq!(shown_device_name("iPhone (3fa9)", &alone), "iPhone");
+        assert_eq!(shown_device_name("Pixel 9", &["Pixel 9"]), "Pixel 9");
+        let two = ["iPhone (3fa9)", "iPhone (71c0)"];
+        assert_eq!(shown_device_name("iPhone (3fa9)", &two), "iPhone (3fa9)");
+        assert_eq!(shown_device_name("iPhone (71c0)", &two), "iPhone (71c0)");
+        // a plain name next to a suffixed one of the same front: both keep the suffix
+        assert_eq!(
+            shown_device_name("Pixel 9 (71c0)", &["Pixel 9", "Pixel 9 (71c0)"]),
+            "Pixel 9 (71c0)"
+        );
+    }
+
+    #[test]
+    fn a_browser_that_connects_again_replaces_its_own_entry() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut store = DeviceStore::load(dir.path()).expect("empty store");
+        let key = vec![1u8, 2, 3];
+        let scopes = [Scope::UsageRead];
+        let first = store
+            .add_replacing_name("Browser on Android (f8bd)".into(), key.clone(), &scopes)
+            .expect("first");
+        assert!(first.removed.is_empty());
+        let again = store
+            .add_replacing_name("CPH2649 (f8bd)".into(), key.clone(), &scopes)
+            .expect("again");
+        assert_eq!(
+            again.removed.len(),
+            1,
+            "the same suffix replaces the old entry"
+        );
+        let other = store
+            .add_replacing_name("iPhone (3fa9)".into(), key.clone(), &scopes)
+            .expect("iphone");
+        assert!(other.removed.is_empty());
+        let iphone_two = store
+            .add_replacing_name("iPhone (71c0)".into(), key, &scopes)
+            .expect("second iphone");
+        assert!(
+            iphone_two.removed.is_empty(),
+            "two iPhones stand side by side"
+        );
+        assert_eq!(store.list().len(), 3);
     }
 }

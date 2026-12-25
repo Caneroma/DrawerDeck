@@ -11,14 +11,17 @@ use deck_protocol::PROTOCOL_VERSION;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 
 use crate::pairing::ClientKind;
+use crate::pictures;
 
 include!(concat!(env!("OUT_DIR"), "/web_assets.rs"));
 
 /// Largest request head read before the connection is answered with 431.
 pub const MAX_HEAD_BYTES: usize = 8 * 1024;
 const VERSION_PATH: &str = "/version.json";
+const PICTURES_PREFIX: &str = "/pictures/";
+const SVG: &str = "image/svg+xml";
 const HTML: &str = "text/html; charset=utf-8";
-const OFF_MESSAGE: &str = "Browser access is off in Open Deck.";
+const OFF_MESSAGE: &str = "Browser access is off in DrawerDeck.";
 
 const SECURITY_HEADERS: &[(&str, &str)] = &[
     (
@@ -31,7 +34,7 @@ const SECURITY_HEADERS: &[(&str, &str)] = &[
     ("Cross-Origin-Opener-Policy", "same-origin"),
     (
         "Permissions-Policy",
-        "camera=(), microphone=(), geolocation=()",
+        "camera=(self), microphone=(), geolocation=()",
     ),
 ];
 
@@ -106,7 +109,7 @@ impl Response {
     /// A short plain page for refusals and errors.
     pub fn page(status: Status, message: &str) -> Self {
         let body = format!(
-            "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n<title>Open Deck</title>\n<p>{message}</p>\n"
+            "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n<title>DrawerDeck</title>\n<p>{message}</p>\n"
         );
         Self {
             status,
@@ -350,6 +353,17 @@ pub fn static_response(head: &RequestHead, web: &WebConfig) -> Response {
     if path == VERSION_PATH {
         return version_response();
     }
+    if let Some(file) = path.strip_prefix(PICTURES_PREFIX) {
+        return match pictures::svg_for(file) {
+            Some(svg) => Response {
+                status: Status::Ok,
+                content_type: SVG,
+                body: Cow::Owned(svg.into_bytes()),
+                allow: None,
+            },
+            None => not_found(),
+        };
+    }
     let Some(key) = asset_key(path) else {
         return not_found();
     };
@@ -389,7 +403,7 @@ fn asset_key(path: &str) -> Option<&str> {
 
 fn version_response() -> Response {
     let body = format!(
-        "{{\"name\":\"Open Deck\",\"version\":\"{}\",\"protocol\":{PROTOCOL_VERSION},\"web\":true}}",
+        "{{\"name\":\"DrawerDeck\",\"version\":\"{}\",\"protocol\":{PROTOCOL_VERSION},\"web\":true}}",
         env!("CARGO_PKG_VERSION")
     );
     Response {
@@ -530,6 +544,50 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_is_served_as_a_small_svg_file_with_the_same_headers() {
+        let web = fake_web(true);
+        let Route::Respond(response) = route(&head("GET /pictures/star.svg HTTP/1.1"), &web) else {
+            panic!("a picture request must not upgrade");
+        };
+        assert_eq!(response.status, Status::Ok);
+        assert_eq!(response.content_type, "image/svg+xml");
+        assert!(String::from_utf8_lossy(&response.body).starts_with("<svg "));
+        let wire = String::from_utf8_lossy(&serialize(&response, false)).into_owned();
+        assert!(wire.contains("Cache-Control: no-store\r\n"), "{wire}");
+        assert!(
+            wire.contains("X-Content-Type-Options: nosniff\r\n"),
+            "{wire}"
+        );
+    }
+
+    #[test]
+    fn a_picture_the_library_does_not_have_is_not_found() {
+        let web = fake_web(true);
+        for target in [
+            "/pictures/no-such-picture.svg",
+            "/pictures/star.png",
+            "/pictures/../index.html",
+            "/pictures/%2e%2e/index.html",
+            "/pictures/",
+        ] {
+            let Route::Respond(response) = route(&head(&format!("GET {target} HTTP/1.1")), &web)
+            else {
+                panic!("static request must not upgrade: {target}");
+            };
+            assert_eq!(response.status, Status::NotFound, "{target}");
+        }
+    }
+
+    #[test]
+    fn pictures_are_off_with_browser_access_off() {
+        let web = fake_web(false);
+        assert_eq!(
+            status_of(route(&head("GET /pictures/star.svg HTTP/1.1"), &web)),
+            Status::Unavailable
+        );
+    }
+
+    #[test]
     fn unknown_and_unsafe_paths_are_not_found() {
         let web = fake_web(true);
         for target in [
@@ -567,7 +625,7 @@ mod tests {
         let response = static_response(&head("GET /version.json HTTP/1.1"), &fake_web(true));
         assert_eq!(response.status, Status::Ok);
         let expected = format!(
-            "{{\"name\":\"Open Deck\",\"version\":\"{}\",\"protocol\":1,\"web\":true}}",
+            "{{\"name\":\"DrawerDeck\",\"version\":\"{}\",\"protocol\":1,\"web\":true}}",
             env!("CARGO_PKG_VERSION")
         );
         assert_eq!(response.body.as_ref(), expected.as_bytes());
@@ -579,7 +637,7 @@ mod tests {
         let response = static_response(&head("GET / HTTP/1.1"), &web);
         assert_eq!(response.status, Status::Unavailable);
         let text = String::from_utf8_lossy(&response.body);
-        assert!(text.contains("Browser access is off in Open Deck"));
+        assert!(text.contains("Browser access is off in DrawerDeck"));
         assert_eq!(
             static_response(&head("GET /version.json HTTP/1.1"), &web).status,
             Status::Unavailable
@@ -651,7 +709,9 @@ mod tests {
         assert!(full.contains("X-Content-Type-Options: nosniff\r\n"));
         assert!(full.contains("Referrer-Policy: no-referrer\r\n"));
         assert!(full.contains("Cross-Origin-Opener-Policy: same-origin\r\n"));
-        assert!(full.contains("Permissions-Policy: camera=(), microphone=(), geolocation=()\r\n"));
+        assert!(
+            full.contains("Permissions-Policy: camera=(self), microphone=(), geolocation=()\r\n")
+        );
         assert!(full.contains("frame-ancestors 'none'"));
         assert!(full.ends_with("<p>index</p>"));
 

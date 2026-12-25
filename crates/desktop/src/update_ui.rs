@@ -1,42 +1,34 @@
-//! The update banner above the page, and the glue between the window and the
-//! update worker. The Updates section is drawn in `updates_section.rs`. Nothing
-//! here installs anything without a click: "Download and install" starts the
-//! download, an AppImage swap follows that same click, and a Windows installer
-//! runs only after its own confirm click.
+//! The glue between the window and the update worker: what the Settings row and
+//! the notice bar ask for (`update_words.rs`). Nothing here installs anything
+//! without a click: Install starts the download, an AppImage swap follows that
+//! same click, and a Windows installer runs only after its own confirm click.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
-use eframe::egui::{self, Align, CornerRadius, Layout, Margin, RichText, vec2};
+use eframe::egui;
 
 use deck_host::config::HostConfig;
 use deck_host::update::{
-    Install, UpdateChecker, UpdateError, Verified, detect_install, last_check_unix, recheck,
+    Install, UpdateChecker, UpdateError, Verified, Version, detect_install, recheck,
 };
 
 use crate::app::DeckApp;
-use crate::sections::Section;
-use crate::theme;
-use crate::update_model::{
-    Status, UpdateAction, UpdateModel, auto_checks_on, banner_title, is_release_page,
-};
+use crate::update_model::{Status, UpdateModel, auto_checks_on, is_release_page};
+use crate::update_words::{self, BarView, MenuView, RowView};
 use crate::update_worker::{Command as WorkerCommand, Event, UpdateWorker};
-use crate::widgets::{Tone, pill_button};
 
-const BANNER_RADIUS: u8 = 16;
-const BUTTON_HEIGHT: f32 = 40.0;
-
-/// What a click on the banner or the Updates section asks for.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What a press on the Settings row or on the notice bar asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiAction {
+    /// A manual check for a newer version.
     Check,
-    SetAutoCheck(bool),
     /// Download the offered file (and install it, where this install can).
     Download,
-    Later,
-    OpenUpdates,
+    /// Open the release page in the browser.
+    OpenPage,
     Restart,
     AskInstall,
     CancelInstall,
@@ -56,32 +48,34 @@ pub struct UpdateUi {
     pub model: UpdateModel,
     data_dir: PathBuf,
     worker: Option<UpdateWorker>,
-    /// Read by the worker before each automatic check.
-    auto: Arc<AtomicBool>,
-    /// The `[update]` setting in config.toml.
-    config_allows: bool,
     /// How this install takes a verified file. Fixed at start-up.
     pub install: Install,
+    /// Debug builds only: whether the pretended release has this install's file.
+    #[cfg(debug_assertions)]
+    fake_has_file: Option<bool>,
 }
 
 impl UpdateUi {
+    /// `setting` is the stored "check automatically" value; the config file can still turn checks off.
     pub fn new(data_dir: &Path, setting: bool) -> Self {
-        let config_allows = config_allows_checks(data_dir);
-        let auto = Arc::new(AtomicBool::new(auto_checks_on(config_allows, setting)));
-        let worker = UpdateWorker::spawn(data_dir.to_path_buf(), Arc::clone(&auto));
+        // The worker reads this before each automatic check.
+        let auto = Arc::new(AtomicBool::new(auto_checks_on(
+            config_allows_checks(data_dir),
+            setting,
+        )));
+        let worker = UpdateWorker::spawn(data_dir.to_path_buf(), auto);
         let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from);
         let install = detect_install(cfg!(windows), appimage.as_deref());
         let mut ui = Self {
             model: UpdateModel::new(),
             data_dir: data_dir.to_path_buf(),
             worker,
-            auto,
-            config_allows,
             install,
+            #[cfg(debug_assertions)]
+            fake_has_file: None,
         };
-        ui.model.set_last_checked(last_check_unix(data_dir));
         // A placeholder signing key still reads releases, but nothing can be
-        // verified, so the window says so calmly and offers no banner.
+        // verified, so the window says so calmly and offers no update.
         let configured = UpdateChecker::new(data_dir).map_or(true, |c| c.is_configured());
         if !configured {
             ui.model.set_not_configured();
@@ -90,22 +84,55 @@ impl UpdateUi {
         ui
     }
 
-    /// Test-only: `OPEN_DECK_UPDATE_FAKE=1.2.0` in a debug build offers that
-    /// version without a network request, so the banner can be screenshot.
-    /// Release builds ignore the variable.
+    /// Test-only: in a debug build `OPEN_DECK_UPDATE_FAKE` pretends a state without a
+    /// network request, so the Settings row and the notice can be looked at. The value
+    /// is `VERSION` and optional `:` parts: `file` (the release lists this install's
+    /// file), `appimage` (this install replaces an AppImage), then one of `loading`,
+    /// `restart`, `failed`, `checkfailed`, `uptodate`.
+    /// Without a part the release is offered. Release builds ignore the variable.
     fn apply_fake_offer(&mut self) {
         #[cfg(debug_assertions)]
-        if let Some(version) = std::env::var("OPEN_DECK_UPDATE_FAKE")
+        if let Some(value) = std::env::var("OPEN_DECK_UPDATE_FAKE")
             .ok()
             .filter(|value| !value.trim().is_empty())
         {
+            let mut parts = value.split(':').map(str::trim);
+            let version = parts.next().unwrap_or_default().to_string();
+            let parts: Vec<String> = parts.map(str::to_string).collect();
+            let has = |word: &str| parts.iter().any(|part| part == word);
+            self.fake_has_file = Some(has("file"));
+            if has("appimage") {
+                self.install = Install::ReplaceAppImage {
+                    path: PathBuf::from("/tmp/DrawerDeck-fake.AppImage"),
+                };
+            }
             self.model.latest = Some(deck_host::update::UpdateInfo {
-                html_url: format!("https://github.com/Caneroma/deck/releases/tag/v{version}"),
-                version,
+                html_url: format!("https://github.com/Caneroma/DrawerDeck/releases/tag/v{version}"),
+                version: version.clone(),
                 notes: "Fixes the pairing list and makes the window quieter.".to_string(),
                 assets: Vec::new(),
             });
-            self.model.status = Status::Available;
+            self.model.target_version = Some(version);
+            self.model.status = if has("loading") {
+                Status::Downloading(deck_host::update::DownloadProgress {
+                    received: 6_000_000,
+                    total: 11_000_000,
+                })
+            } else if has("restart") {
+                Status::ReadyToRestart
+            } else if has("failed") {
+                Status::Failed(
+                    "Couldn't reach the update server. Check the connection and try again."
+                        .to_string(),
+                )
+            } else if has("checkfailed") {
+                Status::CheckFailed
+            } else if has("uptodate") {
+                self.model.latest = None;
+                Status::UpToDate
+            } else {
+                Status::Available
+            };
         }
     }
 
@@ -117,10 +144,7 @@ impl UpdateUi {
         };
         for event in events {
             match event {
-                Event::Checked { manual, result } => {
-                    self.model.apply_check(manual, result);
-                    self.model.set_last_checked(last_check_unix(&self.data_dir));
-                }
+                Event::Checked { manual, result } => self.model.apply_check(manual, result),
                 Event::Progress(progress) => self.model.on_progress(progress),
                 Event::Downloaded(result) => {
                     self.model.on_download(&self.install, result);
@@ -133,22 +157,41 @@ impl UpdateUi {
         }
     }
 
-    /// Sets the automatic-check switch for the worker. Config can still turn it off.
-    pub fn set_auto(&self, on: bool) {
-        self.auto
-            .store(auto_checks_on(self.config_allows, on), Ordering::Relaxed);
-    }
-
-    pub fn config_allows(&self) -> bool {
-        self.config_allows
-    }
-
     /// True when the offered release lists the file this install takes.
     pub fn has_file(&self) -> bool {
+        #[cfg(debug_assertions)]
+        if let Some(fake) = self.fake_has_file {
+            return fake;
+        }
         self.model
             .latest
             .as_ref()
             .is_some_and(|info| info.install_asset(&self.install).is_some())
+    }
+
+    /// The Settings row for the update, as its words and buttons stand now.
+    pub fn settings_row(&self) -> RowView {
+        update_words::row(
+            &self.model,
+            &self.install,
+            self.has_file(),
+            &Version::current().to_string(),
+        )
+    }
+
+    /// What the side menu says above Quit, from the same state as the Settings row.
+    pub fn menu(&self) -> MenuView {
+        update_words::menu(
+            &self.model,
+            &self.install,
+            self.has_file(),
+            &Version::current().to_string(),
+        )
+    }
+
+    /// The notice bar for the update, when its state has one.
+    pub fn bar(&self) -> Option<BarView> {
+        update_words::bar(&self.model, &self.install, self.has_file())
     }
 
     /// The AppImage path to restart into, when this install replaces one.
@@ -166,9 +209,7 @@ impl UpdateUi {
         }
         match &self.worker {
             Some(worker) => worker.send(WorkerCommand::CheckNow),
-            None => {
-                self.model.status = Status::Failed("Couldn't start update checks.".to_string());
-            }
+            None => self.model.status = Status::CheckFailed,
         }
     }
 
@@ -264,30 +305,22 @@ pub fn start_detached(path: &Path, args: &[std::ffi::OsString]) -> bool {
 }
 
 impl DeckApp {
-    /// Handles a banner or section click. Starting another process or closing
-    /// the window happens here, after the click.
+    /// Handles a press on the Settings row or the notice bar. Starting another
+    /// process or closing the window happens here, after the press.
     pub(crate) fn update_action(&mut self, ctx: &egui::Context, action: UiAction) {
         match action {
             UiAction::Check => self.updates.check(),
-            UiAction::SetAutoCheck(on) => {
-                self.settings.set_auto_update_check(on);
-                self.updates.set_auto(on);
-            }
-            UiAction::Download => match UpdateModel::primary_action(self.updates.has_file()) {
-                UpdateAction::Download => self.updates.download(),
-                UpdateAction::OpenReleasePage => {
-                    if let Some(info) = &self.updates.model.latest
-                        && !open_release_page(&info.html_url)
-                    {
-                        self.updates.model.status = Status::Failed(
-                            "Couldn't open the browser. Open the release page on GitHub yourself."
-                                .to_string(),
-                        );
-                    }
+            UiAction::Download => self.updates.download(),
+            UiAction::OpenPage => {
+                if let Some(info) = &self.updates.model.latest
+                    && !open_release_page(&info.html_url)
+                {
+                    self.updates.model.status = Status::OpenFailed(
+                        "Couldn't open the browser. Open the release page on GitHub yourself."
+                            .to_string(),
+                    );
                 }
-            },
-            UiAction::Later => self.updates.model.dismiss_banner(),
-            UiAction::OpenUpdates => self.select_section(Section::Updates),
+            }
             UiAction::AskInstall => self.updates.model.ask_install(),
             UiAction::CancelInstall => self.updates.model.cancel_install(),
             UiAction::Restart => self.restart_into_new_app(ctx),
@@ -302,12 +335,15 @@ impl DeckApp {
             return;
         };
         self.shutdown_host();
+        // Or the new copy would hand itself over to this one and end.
+        self.shell.release_name();
         if start_detached(&path, &[]) {
             self.request_quit(ctx);
         } else {
+            self.shell.claim_name();
             self.restart_host();
             self.updates.model.status = Status::Failed(
-                "Couldn't restart Open Deck. Start it again from the new file.".to_string(),
+                "Couldn't restart DrawerDeck. Start it again from the new file.".to_string(),
             );
         }
     }
@@ -331,50 +367,6 @@ impl DeckApp {
                 "Couldn't start the installer. Run it from the updates folder in your data folder."
                     .to_string(),
             );
-        }
-    }
-
-    /// The banner above the page, in every section. Returns a click, if any.
-    pub(crate) fn update_banner(&mut self, ui: &mut egui::Ui) -> Option<UiAction> {
-        let info = self.updates.model.banner()?.clone();
-        let mut picked = None;
-        egui::Frame::NONE
-            .fill(theme::raised())
-            .stroke(egui::Stroke::new(1.0, theme::line()))
-            .corner_radius(CornerRadius::same(BANNER_RADIUS))
-            .inner_margin(Margin::same(16))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
-                    ui.label(
-                        RichText::new(banner_title(&info))
-                            .font(theme::display_medium(18.0))
-                            .color(theme::text()),
-                    );
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
-                        if pill_button(ui, "Later", Tone::Quiet, vec2(96.0, BUTTON_HEIGHT))
-                            .clicked()
-                        {
-                            picked = Some(UiAction::Later);
-                        }
-                        if pill_button(ui, "View update", Tone::Primary, vec2(132.0, BUTTON_HEIGHT))
-                            .clicked()
-                        {
-                            picked = Some(UiAction::OpenUpdates);
-                        }
-                    });
-                });
-            });
-        ui.add_space(16.0);
-        picked
-    }
-
-    /// The banner hook at the top of the page. Called every frame in every section.
-    pub(crate) fn show_update_banner(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        if let Some(action) = self.update_banner(ui) {
-            self.update_action(ctx, action);
         }
     }
 }
@@ -427,7 +419,7 @@ mod tests {
     }
 
     #[test]
-    fn a_check_against_a_release_server_shows_the_banner_until_later() {
+    fn a_check_against_a_release_server_offers_the_newer_version() {
         use deck_host::update::{CheckMode, UpdateChecker};
         let base = fake_release_server(
             r#"{"tag_name":"v9.0.0","body":"Better lists.","draft":false,"prerelease":false,"assets":[]}"#,
@@ -443,16 +435,10 @@ mod tests {
         let result = runtime.block_on(checker.check(CheckMode::Manual));
         model.apply_check(true, result);
 
+        assert_eq!(model.status, Status::Available);
         assert_eq!(
-            model.banner().map(banner_title),
-            Some("Open Deck 9.0.0 is available".to_string())
+            model.latest.as_ref().map(|info| info.version.as_str()),
+            Some("9.0.0")
         );
-        assert_eq!(
-            model.result_line().as_deref(),
-            Some("Version 9.0.0 is available")
-        );
-        model.dismiss_banner();
-        assert!(model.banner().is_none());
-        assert!(model.latest.is_some());
     }
 }

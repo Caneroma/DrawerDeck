@@ -12,15 +12,15 @@ use common::{
     authenticate_client, envelope as make_envelope, scope_numbers, start_harness,
 };
 use deck_host::input::InputCall;
-#[cfg(unix)]
-use deck_host::macros::MacroRegistry;
-use deck_host::macros::MacroStore;
+use deck_host::macros::probes;
+use deck_host::macros::{MacroRegistry, MacroStore};
+use deck_host::media::MockMediaBackend;
 use deck_host::power::{FakePowerBackend, PowerAction as HostPowerAction, PowerError};
 use deck_protocol::{
     Event, GetMacroIconRequest, GetMediaArtworkRequest, MediaAction, MediaControlRequest,
     MediaSnapshot, PlaybackState, PowerAction, ProtocolError, RepeatMode, Request, Response, Scope,
-    Stream, SystemPowerRequest, SystemSnapshot, UnwatchRequest, UsageSnapshot, WatchRequest,
-    envelope, event, input_event, request, response,
+    Stream, SwitchState, SystemPowerRequest, SystemSnapshot, UnwatchRequest, UsageSnapshot,
+    WatchRequest, envelope, event, input_event, request, response,
 };
 #[cfg(unix)]
 use deck_protocol::{MacroList, MacroRun, MacroRunState};
@@ -863,7 +863,10 @@ async fn run_macro_flow() {
     assert_eq!(run.state, MacroRunState::Succeeded as i32);
     assert_eq!(run.exit_code, Some(0));
     assert!(run.finished_at_ms >= run.started_at_ms);
-    assert!(run.output_tail.contains("confirmed"));
+    assert!(
+        run.output_tail.is_empty(),
+        "printed output never reaches a phone"
+    );
     assert!(run.error.is_empty());
 
     let response = client
@@ -879,6 +882,71 @@ async fn run_macro_flow() {
     assert!(!error.retryable);
     assert_eq!(error.message, "Macro not found");
     assert!(!error.message.contains("missing"));
+}
+
+#[cfg(unix)]
+const FAILING_OUTPUT_TOML: &str = r##"
+[[macros]]
+id = "loud_failure"
+label = "Loud Failure"
+description = "Prints a line, then fails"
+group = "Tests"
+icon = ">_"
+color = "#5EEAD4"
+confirm = false
+command = "sh"
+args = ["-c", "echo printed-line; exit 3"]
+timeout_secs = 10
+"##;
+
+/// A phone gets a failed run's state and its error, never what the program printed. The PC
+/// window reads the printed text from the macro service itself.
+#[cfg(unix)]
+#[tokio::test]
+async fn run_output_never_reaches_phones() {
+    let registry = MacroRegistry::from_toml(FAILING_OUTPUT_TOML).expect("valid macros");
+    let creds = DeviceCreds::generate();
+    let scopes = vec![Scope::MacrosRead, Scope::MacrosRun];
+    let harness = start_harness(HostOptions {
+        macros: Some(registry),
+        pre_paired: Some(PrePairedDevice {
+            name: "Output Phone".to_string(),
+            public_key_der: creds.public_key_der.clone(),
+            scopes: scopes.clone(),
+        }),
+        ..HostOptions::default()
+    })
+    .await;
+    let device_id = harness
+        .pre_paired
+        .as_ref()
+        .expect("pre-paired device")
+        .device_id
+        .clone();
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+
+    watch(&mut client, 1, Stream::Macros).await;
+    let _catalog = macro_list_event(client.recv_event().await);
+
+    let response = client
+        .send_request(
+            2,
+            request::Body::RunMacro(deck_protocol::RunMacroRequest {
+                macro_id: "loud_failure".to_string(),
+                confirm_acknowledged: false,
+            }),
+        )
+        .await;
+    let run_id = run_id_from(response);
+
+    let (states, run) = wait_for_macro_finish(&mut client, &run_id).await;
+    assert_eq!(states.last(), Some(&MacroRunState::Failed));
+    assert_eq!(run.state, MacroRunState::Failed as i32);
+    assert!(!run.error.is_empty(), "the error still reaches the phone");
+    assert!(
+        run.output_tail.is_empty(),
+        "printed output never reaches a phone"
+    );
 }
 
 #[cfg(unix)]
@@ -946,8 +1014,9 @@ timeout_secs = 10
     assert_eq!(run_first.run_id, run_second.run_id);
     assert_eq!(run_first.state, MacroRunState::Succeeded as i32);
     assert_eq!(run_second.state, MacroRunState::Succeeded as i32);
-    assert!(run_first.output_tail.contains("fanout-ok"));
-    assert!(run_second.output_tail.contains("fanout-ok"));
+    // Both phones get the state; the printed text stays on the PC.
+    assert!(run_first.output_tail.is_empty());
+    assert!(run_second.output_tail.is_empty());
 }
 
 // Media stream, controls, and artwork.
@@ -1640,6 +1709,102 @@ async fn system_power_backend_failure_is_a_plain_error() {
 }
 
 #[tokio::test]
+async fn system_power_lock_goes_through_the_backend_as_the_power_scope_allows() {
+    let backend = Arc::new(FakePowerBackend::new());
+    let creds = DeviceCreds::generate();
+    let harness = start_harness(HostOptions {
+        pre_paired: Some(PrePairedDevice {
+            name: "Power Phone".to_string(),
+            public_key_der: creds.public_key_der.clone(),
+            scopes: vec![Scope::SystemPower],
+        }),
+        power: Some(backend.clone()),
+        ..HostOptions::default()
+    })
+    .await;
+    let device_id = harness
+        .pre_paired
+        .as_ref()
+        .expect("pre-paired device")
+        .device_id
+        .clone();
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+
+    let response = client
+        .send_request(
+            1,
+            request::Body::SystemPower(SystemPowerRequest {
+                action: PowerAction::Lock as i32,
+            }),
+        )
+        .await;
+    assert!(response.ok, "lock failed: {:?}", response.error);
+    assert!(response.error.is_none());
+    match response.result {
+        Some(response::Result::SystemPowerResult(result)) => {
+            assert_eq!(result.action, PowerAction::Lock as i32);
+        }
+        other => panic!("expected SystemPowerResult, got {other:?}"),
+    }
+    assert_eq!(backend.actions(), vec![HostPowerAction::Lock]);
+}
+
+#[tokio::test]
+async fn system_power_lock_needs_the_power_scope_and_never_reaches_the_backend() {
+    let backend = Arc::new(FakePowerBackend::new());
+    let creds = DeviceCreds::generate();
+    let harness = start_harness(HostOptions {
+        pre_paired: Some(PrePairedDevice {
+            name: "Test Phone".to_string(),
+            public_key_der: creds.public_key_der.clone(),
+            scopes: all_scopes(),
+        }),
+        power: Some(backend.clone()),
+        ..HostOptions::default()
+    })
+    .await;
+    let device_id = harness
+        .pre_paired
+        .as_ref()
+        .expect("pre-paired device")
+        .device_id
+        .clone();
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+
+    let response = client
+        .send_request(
+            1,
+            request::Body::SystemPower(SystemPowerRequest {
+                action: PowerAction::Lock as i32,
+            }),
+        )
+        .await;
+    expect_error(response, "PERMISSION_DENIED");
+    assert!(backend.actions().is_empty());
+}
+
+#[tokio::test]
+async fn system_power_lock_is_refused_in_dev_with_the_same_plain_message() {
+    let (harness, creds, device_id) = harness_with_device(&[Scope::SystemPower]).await;
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+
+    let response = client
+        .send_request(
+            1,
+            request::Body::SystemPower(SystemPowerRequest {
+                action: PowerAction::Lock as i32,
+            }),
+        )
+        .await;
+    assert!(!response.ok);
+    assert!(response.result.is_none());
+    let error = response.error.expect("lock refusal carries an error");
+    assert_eq!(error.code, "INTERNAL");
+    assert_eq!(error.message, "Power controls are off in development mode.");
+    assert!(!error.retryable);
+}
+
+#[tokio::test]
 async fn get_macro_icon_needs_macros_read() {
     let (harness, creds, device_id) = harness_with_device(&[Scope::MacrosRun]).await;
     let mut client = connect_authenticated(&harness, &creds, &device_id).await;
@@ -1652,4 +1817,353 @@ async fn get_macro_icon_needs_macros_read() {
         )
         .await;
     expect_error(response, "PERMISSION_DENIED");
+}
+
+// Held mouse buttons: a connection that ends, or goes quiet, lets go of what it pressed.
+
+async fn button(client: &mut TestClient, button: deck_protocol::MouseButton, pressed: bool) {
+    client
+        .send_input(input_event::Body::PointerButton(
+            deck_protocol::PointerButton {
+                button: button as i32,
+                pressed,
+            },
+        ))
+        .await;
+}
+
+async fn still_pointer_move(client: &mut TestClient) {
+    client
+        .send_input(input_event::Body::PointerMove(deck_protocol::PointerMove {
+            dx: 0,
+            dy: 0,
+        }))
+        .await;
+}
+
+/// Returns once the host has handled everything this client sent before.
+async fn settle(client: &mut TestClient, id: u64) {
+    let pong = client
+        .send_request(
+            id,
+            request::Body::Ping(deck_protocol::PingRequest { client_time_ms: 1 }),
+        )
+        .await;
+    assert!(pong.ok);
+}
+
+/// Closes the only connection and returns once the host has dropped its router.
+async fn disconnect(harness: &Harness, mut client: TestClient) {
+    watch(&mut client, 900, Stream::Usage).await;
+    wait_for_watcher_count(harness, 1).await;
+    drop(client);
+    wait_for_watcher_count(harness, 0).await;
+}
+
+/// Moves the host's clock on without waiting. Sockets run on real time again afterwards.
+async fn pass(duration: Duration) {
+    tokio::time::pause();
+    tokio::time::advance(duration).await;
+    // An expired timer wakes the host's task; these let it run, without real waiting.
+    for _ in 0..3 {
+        tokio::task::yield_now().await;
+    }
+    tokio::time::resume();
+}
+
+/// Waits until the input sink has seen exactly these calls.
+async fn wait_for_calls(harness: &Harness, expected: &[InputCall]) {
+    // Short: the clock is running again, and a long wait would let a late timer pass.
+    let deadline = std::time::Instant::now() + Duration::from_millis(300);
+    while harness.input_sink.calls() != expected {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "expected {expected:?}, got {:?}",
+            harness.input_sink.calls()
+        );
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+}
+
+fn button_call(button: deck_protocol::MouseButton, pressed: bool) -> InputCall {
+    InputCall::PointerButton(button as i32, pressed)
+}
+
+use deck_protocol::MouseButton::{Left, Right};
+
+#[tokio::test]
+async fn a_held_button_is_released_once_on_disconnect() {
+    let (harness, creds, device_id) = harness_with_device(&all_scopes()).await;
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+    button(&mut client, Left, true).await;
+    disconnect(&harness, client).await;
+    assert_eq!(
+        harness.input_sink.calls(),
+        vec![button_call(Left, true), button_call(Left, false)]
+    );
+}
+
+#[tokio::test]
+async fn a_released_button_and_no_button_release_nothing_on_disconnect() {
+    let (harness, creds, device_id) = harness_with_device(&all_scopes()).await;
+    let client = connect_authenticated(&harness, &creds, &device_id).await;
+    disconnect(&harness, client).await;
+    assert!(harness.input_sink.calls().is_empty());
+
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+    button(&mut client, Left, true).await;
+    button(&mut client, Left, false).await;
+    disconnect(&harness, client).await;
+    assert_eq!(
+        harness.input_sink.calls(),
+        vec![button_call(Left, true), button_call(Left, false)]
+    );
+}
+
+#[tokio::test]
+async fn two_held_buttons_are_both_released() {
+    let (harness, creds, device_id) = harness_with_device(&all_scopes()).await;
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+    button(&mut client, Left, true).await;
+    button(&mut client, Right, true).await;
+    disconnect(&harness, client).await;
+    assert_eq!(
+        harness.input_sink.calls()[2..],
+        [button_call(Left, false), button_call(Right, false)]
+    );
+}
+
+#[tokio::test]
+async fn a_connection_without_input_control_releases_nothing() {
+    let (harness, creds, device_id) = harness_with_device(&[Scope::UsageRead]).await;
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+    button(&mut client, Left, true).await;
+    disconnect(&harness, client).await;
+    assert!(harness.input_sink.calls().is_empty());
+}
+
+#[tokio::test]
+async fn removing_the_device_releases_its_held_button() {
+    let (harness, creds, device_id) = harness_with_device(&all_scopes()).await;
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+    button(&mut client, Left, true).await;
+    settle(&mut client, 1).await;
+    assert!(harness.remove_device(&device_id));
+    client.expect_closed().await;
+    assert_eq!(
+        harness.input_sink.calls(),
+        vec![button_call(Left, true), button_call(Left, false)]
+    );
+}
+
+#[test]
+fn stopping_the_host_releases_a_held_button() {
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let (harness, _client) = runtime.block_on(async {
+        let (harness, creds, device_id) = harness_with_device(&all_scopes()).await;
+        let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+        button(&mut client, Left, true).await;
+        settle(&mut client, 1).await;
+        (harness, client)
+    });
+    runtime.shutdown_timeout(Duration::from_secs(1));
+    assert_eq!(
+        harness.input_sink.calls(),
+        vec![button_call(Left, true), button_call(Left, false)]
+    );
+}
+
+#[tokio::test]
+async fn five_seconds_of_silence_releases_once_and_keeps_the_connection() {
+    let (harness, creds, device_id) = harness_with_device(&all_scopes()).await;
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+    button(&mut client, Left, true).await;
+    settle(&mut client, 1).await;
+
+    pass(Duration::from_millis(4_500)).await;
+    assert_eq!(harness.input_sink.calls(), vec![button_call(Left, true)]);
+    pass(Duration::from_millis(1_000)).await;
+    let released = vec![button_call(Left, true), button_call(Left, false)];
+    wait_for_calls(&harness, &released).await;
+
+    pass(Duration::from_secs(30)).await;
+    settle(&mut client, 2).await;
+    disconnect(&harness, client).await;
+    assert_eq!(harness.input_sink.calls(), released);
+}
+
+#[tokio::test]
+async fn a_still_pointer_move_every_second_keeps_a_button_held_without_moving() {
+    let (harness, creds, device_id) = harness_with_device(&all_scopes()).await;
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+    button(&mut client, Left, true).await;
+    settle(&mut client, 1).await;
+    for _ in 0..12 {
+        pass(Duration::from_secs(1)).await;
+        // Nothing else is sent, so this move alone has to keep the button down.
+        still_pointer_move(&mut client).await;
+        // The host must read it before the clock moves again, and a move leaves nothing to poll.
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    settle(&mut client, 2).await;
+    assert_eq!(harness.input_sink.calls(), vec![button_call(Left, true)]);
+}
+
+#[tokio::test]
+async fn another_connections_held_button_is_left_alone() {
+    let (harness, creds, device_id) = harness_with_device(&all_scopes()).await;
+    let mut holder = connect_authenticated(&harness, &creds, &device_id).await;
+    button(&mut holder, Right, true).await;
+    settle(&mut holder, 1).await;
+    let mut other = connect_authenticated(&harness, &creds, &device_id).await;
+    button(&mut other, Left, true).await;
+    disconnect(&harness, other).await;
+    assert_eq!(
+        harness.input_sink.calls(),
+        vec![
+            button_call(Right, true),
+            button_call(Left, true),
+            button_call(Left, false),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_button_two_connections_hold_is_released_when_the_last_one_ends() {
+    let (harness, creds, device_id) = harness_with_device(&all_scopes()).await;
+    let mut first = connect_authenticated(&harness, &creds, &device_id).await;
+    button(&mut first, Left, true).await;
+    settle(&mut first, 1).await;
+    let mut second = connect_authenticated(&harness, &creds, &device_id).await;
+    button(&mut second, Left, true).await;
+    settle(&mut second, 1).await;
+    let pressed = [button_call(Left, true), button_call(Left, true)];
+
+    disconnect(&harness, first).await;
+    assert_eq!(harness.input_sink.calls(), pressed);
+    disconnect(&harness, second).await;
+    assert_eq!(harness.input_sink.calls()[2..], [button_call(Left, false)]);
+}
+
+#[tokio::test]
+async fn a_silent_connection_does_not_release_a_button_another_one_holds() {
+    let (harness, creds, device_id) = harness_with_device(&all_scopes()).await;
+    let mut old = connect_authenticated(&harness, &creds, &device_id).await;
+    button(&mut old, Left, true).await;
+    settle(&mut old, 1).await;
+    pass(Duration::from_secs(3)).await;
+    let mut new = connect_authenticated(&harness, &creds, &device_id).await;
+    button(&mut new, Left, true).await;
+    settle(&mut new, 1).await;
+    let pressed = [button_call(Left, true), button_call(Left, true)];
+
+    // The old connection has now been silent for over 5 seconds, the new one for under 3.
+    pass(Duration::from_millis(2_500)).await;
+    assert_eq!(harness.input_sink.calls(), pressed);
+    disconnect(&harness, new).await;
+    assert_eq!(harness.input_sink.calls()[2..], [button_call(Left, false)]);
+}
+
+#[tokio::test]
+async fn a_users_own_release_goes_through_while_another_connection_holds() {
+    let (harness, creds, device_id) = harness_with_device(&all_scopes()).await;
+    let mut first = connect_authenticated(&harness, &creds, &device_id).await;
+    button(&mut first, Left, true).await;
+    settle(&mut first, 1).await;
+    let mut second = connect_authenticated(&harness, &creds, &device_id).await;
+    button(&mut second, Left, true).await;
+    button(&mut first, Left, false).await;
+    settle(&mut first, 2).await;
+    settle(&mut second, 1).await;
+    disconnect(&harness, first).await;
+    let calls = [
+        button_call(Left, true),
+        button_call(Left, true),
+        button_call(Left, false),
+    ];
+    assert_eq!(harness.input_sink.calls(), calls);
+    // The last holder ending sends one more "up", which does nothing to a button already up.
+    disconnect(&harness, second).await;
+    assert_eq!(harness.input_sink.calls()[3..], [button_call(Left, false)]);
+}
+
+// Buttons that show a state.
+
+const SOUND_BUTTON: &str = "[[macros]]\nid = \"sound\"\nlabel = \"Sound\"\nkind = \"sound\"\n";
+
+/// The state of the sound button in a list, and none in any other event.
+fn sound_state(event: Event) -> Option<SwitchState> {
+    match event.body {
+        Some(event::Body::MacroList(list)) => list.states.first().map(|state| state.state()),
+        _ => None,
+    }
+}
+
+async fn next_sound_state(client: &mut TestClient, wanted: SwitchState) {
+    for _ in 0..8 {
+        if sound_state(client.recv_event().await) == Some(wanted) {
+            return;
+        }
+    }
+    panic!("the sound button never showed {wanted:?}");
+}
+
+#[tokio::test]
+async fn watching_the_buttons_reads_their_states_and_the_mute_key_shows_at_once() {
+    let media = Arc::new(MockMediaBackend::new());
+    let creds = DeviceCreds::generate();
+    let harness = start_harness(HostOptions {
+        pre_paired: Some(PrePairedDevice {
+            name: "Test Phone".to_string(),
+            public_key_der: creds.public_key_der.clone(),
+            scopes: all_scopes(),
+        }),
+        macros: Some(MacroRegistry::from_toml(SOUND_BUTTON).expect("button")),
+        media: Some(media.clone()),
+        ..HostOptions::default()
+    })
+    .await;
+    let device_id = harness
+        .pre_paired
+        .as_ref()
+        .expect("paired")
+        .device_id
+        .clone();
+    harness.macros.watch_states(probes::pretended(media));
+    let unread = harness.macros.catalog().states[0].state();
+    assert_eq!(unread, SwitchState::Unknown, "nobody watches yet");
+
+    let mut client = connect_authenticated(&harness, &creds, &device_id).await;
+    watch(&mut client, 1, Stream::Macros).await;
+    next_sound_state(&mut client, SwitchState::On).await;
+
+    let mute = request::Body::MediaControl(MediaControlRequest {
+        action: MediaAction::SetMute as i32,
+        flag: true,
+        ..MediaControlRequest::default()
+    });
+    let started = tokio::time::Instant::now();
+    expect_ack(client.send_request(2, mute).await);
+    next_sound_state(&mut client, SwitchState::Off).await;
+    let taken = started.elapsed();
+    assert!(taken < Duration::from_millis(600), "{taken:?}");
+
+    unwatch(&mut client, 3, Stream::Macros).await;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while harness.macros.catalog().states[0].state() != SwitchState::Unknown {
+        assert!(tokio::time::Instant::now() < deadline, "still read");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    watch(&mut client, 4, Stream::Macros).await;
+    next_sound_state(&mut client, SwitchState::Off).await;
+    drop(client);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while harness.macros.catalog().states[0].state() != SwitchState::Unknown {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "read after the device left"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }

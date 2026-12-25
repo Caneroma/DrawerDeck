@@ -4,20 +4,20 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
 
-/// Comment-only header for a new `macros.toml`. Macros are made in Open Deck on
+/// Comment-only header for a new `macros.toml`. Macros are made in DrawerDeck on
 /// this PC, so the file starts with no `[[macros]]` tables.
-pub const STARTER_TEMPLATE: &str = r##"# Open Deck macros.
+pub const STARTER_TEMPLATE: &str = r##"# DrawerDeck macros.
 #
-# Make macros in Open Deck on this PC. Open Deck saves them to this file, and
+# Make macros in DrawerDeck on this PC. DrawerDeck saves them to this file, and
 # every connected phone or tablet pulls the list from this PC. Phones see a
 # macro's label, description, group, icon, and color, never its keys, URL,
 # command, arguments, working directory, or environment.
 #
-# Hand edits to this file take effect on the next start of Open Deck.
-# Open Deck keeps the previous version of this file as macros.toml.bak.
+# Hand edits to this file take effect on the next start of DrawerDeck.
+# DrawerDeck keeps the previous version of this file as macros.toml.bak.
 #
 # Hotkeys need mouse and keyboard access on this PC. On Linux, the Checks card
-# in the Open Deck window offers a fix.
+# in the DrawerDeck window offers a fix.
 #
 # See examples/macros.example.toml for a file with every macro kind.
 "##;

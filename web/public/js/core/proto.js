@@ -21,13 +21,11 @@ import {
   enumNumber,
   isPackable,
   isPlainDefault,
-  lookupEnum,
   ProtoError,
   readEnum,
   readScalar,
   Reader,
   wireOf,
-  WIRE,
   Writer,
   writeScalar,
 } from "./proto-wire.js";
@@ -48,13 +46,6 @@ function lookupMessage(typeName) {
   const message = messageIndex.get(short);
   if (!message) throw new ProtoError(`Unknown message type ${typeName}`);
   return message;
-}
-
-export function hasMessage(typeName) {
-  const short = typeName.startsWith(`${SCHEMA.package}.`)
-    ? typeName.slice(SCHEMA.package.length + 1)
-    : typeName;
-  return messageIndex.has(short);
 }
 
 

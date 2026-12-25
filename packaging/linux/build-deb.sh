@@ -1,10 +1,10 @@
 #!/bin/sh
-# Builds deck-host_<version>_amd64.deb from a staged payload. Runs inside the
+# Builds drawerdeck_<version>_amd64.deb from a staged payload. Runs inside the
 # Debian 11 build image (scripts/build-linux-portable.sh starts it with docker run),
 # which provides dpkg-deb.
 #
 # Environment:
-#   DECK_VERSION   package version, for example 0.1.2
+#   DECK_VERSION   package version, for example 0.2.0
 #   DECK_PAYLOAD   directory holding usr/ (binary, desktop entry, icons, udev files)
 #   DECK_DEB_OUT   output .deb path
 #   HOST_UID/GID   owner handed back for the output file
@@ -25,22 +25,27 @@ mkdir -p "$STAGE"
 cp -R "$DECK_PAYLOAD/usr" "$STAGE/usr"
 find "$STAGE/usr" -type d -exec chmod 0755 {} +
 find "$STAGE/usr" -type f -exec chmod 0644 {} +
-chmod 0755 "$STAGE/usr/bin/deck-host"
+chmod 0755 "$STAGE/usr/bin/drawerdeck"
+# Earlier versions installed the program as deck-host, and their autostart entries name that path.
+ln -s drawerdeck "$STAGE/usr/bin/deck-host"
 
 INSTALLED_KIB="$(du -sk "$STAGE/usr" | cut -f1)"
 
 mkdir -p "$STAGE/DEBIAN"
 cat > "$STAGE/DEBIAN/control" <<CONTROL
-Package: deck-host
+Package: drawerdeck
 Version: $DECK_VERSION
 Section: utils
 Priority: optional
 Architecture: amd64
 Maintainer: Deck <noreply@localhost>
+Provides: deck-host
+Conflicts: deck-host
+Replaces: deck-host
 Installed-Size: $INSTALLED_KIB
 Depends: libc6 (>= 2.31), libxkbcommon0, libxkbcommon-x11-0, libgl1 | libegl1, libwayland-client0 | libx11-6, libx11-xcb1, libxcursor1, libxi6
 Description: Control your PC from a phone or tablet browser
- Open Deck runs on this PC and serves a browser client over the local network.
+ DrawerDeck runs on this PC and serves a browser client over the local network.
  Pair a phone or tablet by scanning the QR code shown in the window, then
  approve the request there.
  .

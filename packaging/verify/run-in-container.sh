@@ -48,8 +48,8 @@ as_tester() {
 
 # run_app_check KEY EXE EXTRA_ENV MODE
 # Starts EXE as the test user with --dev, a temp data dir and a loopback port.
-# MODE x11: needs a window titled "Open Deck" on $DISPLAY_NUM and a screenshot.
-# MODE wayland: needs a Wayland toplevel titled "Open Deck" (WAYLAND_DEBUG output).
+# MODE x11: needs a window titled "DrawerDeck" on $DISPLAY_NUM and a screenshot.
+# MODE wayland: needs a Wayland toplevel titled "DrawerDeck" (WAYLAND_DEBUG output).
 # Sets RUN_REASON (empty on success) and RUN_DETAIL. Does not emit RESULT.
 run_app_check() {
     key=$1
@@ -91,23 +91,23 @@ run_app_check() {
         RUN_REASON="127.0.0.1:$port is listening but refused a TCP connection"
     fi
     if [ -z "$RUN_REASON" ] && [ "$mode" = x11 ]; then
-        if ! wid=$(wait_window "$DISPLAY_NUM" "Open Deck" "$WINDOW_WAIT_SECONDS"); then
-            RUN_REASON="no window titled \"Open Deck\" on $DISPLAY_NUM"
+        if ! wid=$(wait_window "$DISPLAY_NUM" "DrawerDeck" "$WINDOW_WAIT_SECONDS"); then
+            RUN_REASON="no window titled \"DrawerDeck\" on $DISPLAY_NUM"
         elif ! take_screenshot "$DISPLAY_NUM" "$wid" "$shot" || [ ! -s "$shot" ]; then
             RUN_REASON="screenshot was not written"
         fi
     fi
     if [ -z "$RUN_REASON" ] && [ "$mode" = wayland ]; then
-        if ! wait_log "$applog" 'set_title("Open Deck")' "$WINDOW_WAIT_SECONDS" "$pid"; then
-            RUN_REASON="no Wayland toplevel titled \"Open Deck\" (WAYLAND_DEBUG output)"
+        if ! wait_log "$applog" 'set_title("DrawerDeck")' "$WINDOW_WAIT_SECONDS" "$pid"; then
+            RUN_REASON="no Wayland toplevel titled \"DrawerDeck\" (WAYLAND_DEBUG output)"
         fi
     fi
 
     if [ -z "$RUN_REASON" ]; then
         if [ "$mode" = x11 ]; then
-            RUN_DETAIL="alive ${ALIVE_SECONDS}s, listening on 127.0.0.1:$port, window \"Open Deck\", screenshot $(basename "$shot")"
+            RUN_DETAIL="alive ${ALIVE_SECONDS}s, listening on 127.0.0.1:$port, window \"DrawerDeck\", screenshot $(basename "$shot")"
         else
-            RUN_DETAIL="alive ${ALIVE_SECONDS}s, listening on 127.0.0.1:$port, Wayland toplevel titled \"Open Deck\""
+            RUN_DETAIL="alive ${ALIVE_SECONDS}s, listening on 127.0.0.1:$port, Wayland toplevel titled \"DrawerDeck\""
         fi
     fi
     stop_app "$pid"
@@ -123,12 +123,12 @@ stage_portable() {
         result portable FAIL "$ENV_ERR"
         return
     fi
-    missing=$(ldd "$WORK/deck-host" 2>/dev/null | grep 'not found' || true)
+    missing=$(ldd "$WORK/drawerdeck" 2>/dev/null | grep 'not found' || true)
     if [ -n "$missing" ]; then
         result portable FAIL "unresolved shared libraries after the desktop runtime install: $(printf '%s' "$missing" | tr '\n' ' ')"
         return
     fi
-    if run_app_check portable "$WORK/deck-host" "DISPLAY=$DISPLAY_NUM" x11; then
+    if run_app_check portable "$WORK/drawerdeck" "DISPLAY=$DISPLAY_NUM" x11; then
         result portable PASS "$RUN_DETAIL"
     else
         result portable FAIL "$RUN_REASON"
@@ -140,7 +140,7 @@ stage_appimage() {
         result appimage FAIL "$ENV_ERR"
         return
     fi
-    if run_app_check appimage "$WORK/DeckHost-x86_64.AppImage" "DISPLAY=$DISPLAY_NUM APPIMAGE_EXTRACT_AND_RUN=1" x11; then
+    if run_app_check appimage "$WORK/DrawerDeck-x86_64.AppImage" "DISPLAY=$DISPLAY_NUM APPIMAGE_EXTRACT_AND_RUN=1" x11; then
         result appimage PASS "AppRun library check passed (it execs the binary only then), $RUN_DETAIL"
     else
         result appimage FAIL "$RUN_REASON"
@@ -160,13 +160,13 @@ stage_deb() {
         result deb FAIL "$ENV_ERR"
         return
     fi
-    for f in /usr/bin/deck-host /usr/lib/udev/rules.d/70-deck-uinput.rules /usr/lib/modules-load.d/deck-uinput.conf; do
+    for f in /usr/bin/drawerdeck /usr/lib/udev/rules.d/70-deck-uinput.rules /usr/lib/modules-load.d/deck-uinput.conf; do
         if [ ! -e "$f" ]; then
             result deb FAIL "installed package lacks $f"
             return
         fi
     done
-    if run_app_check deb /usr/bin/deck-host "DISPLAY=$DISPLAY_NUM" x11; then
+    if run_app_check deb /usr/bin/drawerdeck "DISPLAY=$DISPLAY_NUM" x11; then
         result deb PASS "apt-get resolved Depends; udev rule and modules-load file present; $RUN_DETAIL"
     else
         result deb FAIL "$RUN_REASON"
@@ -195,14 +195,14 @@ stage_tarball() {
         result tarball FAIL "install.sh exited with an error"
         return
     fi
-    for f in "$pfx/bin/deck-host" "$pfx/share/applications/deck-host.desktop" \
+    for f in "$pfx/bin/drawerdeck" "$pfx/share/applications/deck-host.desktop" \
         "$pfx/share/icons/hicolor/256x256/apps/deck-host.png"; do
         if [ ! -e "$f" ]; then
             result tarball FAIL "install.sh did not create $f"
             return
         fi
     done
-    if ! run_app_check tarball "$pfx/bin/deck-host" "DISPLAY=$DISPLAY_NUM" x11; then
+    if ! run_app_check tarball "$pfx/bin/drawerdeck" "DISPLAY=$DISPLAY_NUM" x11; then
         result tarball FAIL "installed binary: $RUN_REASON"
         rm -rf "$pfx"
         return
@@ -212,7 +212,7 @@ stage_tarball() {
         rm -rf "$pfx"
         return
     fi
-    if [ -e "$pfx/bin/deck-host" ] || [ -e "$pfx/share/applications/deck-host.desktop" ]; then
+    if [ -e "$pfx/bin/drawerdeck" ] || [ -e "$pfx/share/applications/deck-host.desktop" ]; then
         result tarball FAIL "uninstall.sh left the binary or menu entry behind"
     else
         result tarball PASS "install.sh and uninstall.sh ran as a non-root user; installed binary $RUN_DETAIL; uninstall removed the binary and menu entry"
@@ -259,7 +259,7 @@ stage_wayland() {
         result portable-wayland SKIPPED "headless weston did not create its socket (log lines above)"
         return
     fi
-    if run_app_check portable-wayland "$WORK/deck-host" "WAYLAND_DISPLAY=$sock XDG_RUNTIME_DIR=$xdg WAYLAND_DEBUG=1" wayland; then
+    if run_app_check portable-wayland "$WORK/drawerdeck" "WAYLAND_DISPLAY=$sock XDG_RUNTIME_DIR=$xdg WAYLAND_DEBUG=1" wayland; then
         result portable-wayland PASS "$RUN_DETAIL (headless weston with pixman, not a desktop)"
     else
         result portable-wayland FAIL "$RUN_REASON"
@@ -278,14 +278,14 @@ if ! pkg_update >"$WORK/pkg-update.log" 2>&1; then
     exit 0
 fi
 
-for f in deck-host DeckHost-x86_64.AppImage "$DEB_NAME" "$TARBALL_NAME"; do
+for f in drawerdeck DrawerDeck-x86_64.AppImage "$DEB_NAME" "$TARBALL_NAME"; do
     if [ -n "$f" ] && [ -f "/dist/$f" ]; then
         cp -p "/dist/$f" "$WORK/$f"
     fi
 done
 
 if want portable && command -v ldd >/dev/null 2>&1; then
-    bare=$(ldd "$WORK/deck-host" 2>/dev/null | grep 'not found' || true)
+    bare=$(ldd "$WORK/drawerdeck" 2>/dev/null | grep 'not found' || true)
     if [ -n "$bare" ]; then
         log "before any install, ldd reports missing: $(printf '%s' "$bare" | tr '\n' ' ')"
     else
@@ -295,9 +295,9 @@ fi
 
 # Before any desktop library is installed, the AppImage either reports the missing
 # libraries through AppRun (exit 1) or gets as far as the binary. Logged only.
-if want appimage && [ -f "$WORK/DeckHost-x86_64.AppImage" ]; then
+if want appimage && [ -f "$WORK/DrawerDeck-x86_64.AppImage" ]; then
     mkdir -p "$WORK/probe-tmp"
-    probe=$(TMPDIR="$WORK/probe-tmp" APPIMAGE_EXTRACT_AND_RUN=1 timeout 60 "$WORK/DeckHost-x86_64.AppImage" --help 2>&1 </dev/null)
+    probe=$(TMPDIR="$WORK/probe-tmp" APPIMAGE_EXTRACT_AND_RUN=1 timeout 60 "$WORK/DrawerDeck-x86_64.AppImage" --help 2>&1 </dev/null)
     probe_rc=$?
     if printf '%s' "$probe" | grep -q 'cannot start because a required system library is missing'; then
         log "before any desktop library install, AppRun exit $probe_rc and reports the missing libraries"

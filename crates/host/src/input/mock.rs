@@ -12,6 +12,8 @@ pub enum InputCall {
     PointerScroll(i32, i32),
     KeyChord(Vec<i32>, String),
     Text(String),
+    /// Keys put down (`true`) or lifted, and left so.
+    Keys(Vec<i32>, Option<String>, bool),
 }
 
 /// In-memory sink that records input calls in order.
@@ -67,6 +69,20 @@ impl InputSink for MockInputSink {
         self.push(InputCall::KeyChord(
             modifiers.iter().map(|modifier| *modifier as i32).collect(),
             key.to_string(),
+        ));
+        Ok(())
+    }
+
+    fn keys(
+        &self,
+        modifiers: &[Modifier],
+        key: Option<&str>,
+        pressed: bool,
+    ) -> Result<(), InputError> {
+        self.push(InputCall::Keys(
+            modifiers.iter().map(|modifier| *modifier as i32).collect(),
+            key.map(str::to_string),
+            pressed,
         ));
         Ok(())
     }

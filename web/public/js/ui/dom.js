@@ -35,7 +35,3 @@ export function clear(node) {
   node.replaceChildren();
   return node;
 }
-
-export function visuallyHidden(text, tag = 'span') {
-  return el(tag, { className: 'visually-hidden', text });
-}

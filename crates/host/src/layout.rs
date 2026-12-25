@@ -14,7 +14,7 @@ use tokio::sync::watch;
 /// Every page id the phone knows, in the default order.
 pub const PAGE_IDS: [&str; 6] = ["usage", "system", "macros", "media", "keyboard", "touchpad"];
 
-const FILE_HEADER: &str = "# Open Deck page layout, saved by Open Deck on this PC.\n";
+const FILE_HEADER: &str = "# DrawerDeck page layout, saved by DrawerDeck on this PC.\n";
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum LayoutError {

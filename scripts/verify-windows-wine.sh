@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Runs the Windows Open Deck exe and installer under Wine in a throwaway container.
+# Runs the Windows DrawerDeck exe and installer under Wine in a throwaway container.
 #
 #   scripts/verify-windows-wine.sh [--exe PATH] [--image IMAGE]
 #
-# Default exe: dist/windows/DeckHost.exe. The installer is expected next to it as
-# DeckHost-Setup.exe. The image defaults to archlinux:latest (current Wine from the
+# Default exe: dist/windows/DrawerDeck.exe. The installer is expected next to it as
+# DrawerDeck-Setup.exe. The image defaults to archlinux:latest (current Wine from the
 # Arch repositories). --image debian:12 selects the Debian 12 fallback (Wine 8.0, which
 # cannot run the exe because it lacks bcryptprimitives.dll).
 #
 # Phase 1, exe smoke: the exe runs with --dev --data-dir <tmp> --bind 127.0.0.1:<port>.
 # It must listen within 60 s, stay alive to 10 s, and a screenshot must be written to
 # .superpowers/matrix/windows-wine-<image>.png.
-# Phase 2, installer: DeckHost-Setup.exe /S installs, then the installed files, Start Menu
+# Phase 2, installer: DrawerDeck-Setup.exe /S installs, then the installed files, Start Menu
 # shortcut and uninstall key are checked, then the uninstaller /S removes them and the
 # user data directory is checked to be kept.
 #
@@ -75,12 +75,12 @@ case "$IMAGE" in
 esac
 
 if [[ -z "$EXE_PATH" ]]; then
-    EXE_PATH="$DIST_WINDOWS/DeckHost.exe"
+    EXE_PATH="$DIST_WINDOWS/DrawerDeck.exe"
 fi
 [[ -f "$EXE_PATH" ]] || die "exe not found: $EXE_PATH (run scripts/build-desktop.sh first, or pass --exe PATH)"
 EXE_DIR="$(cd -- "$(dirname -- "$EXE_PATH")" && pwd)"
 EXE_NAME="$(basename -- "$EXE_PATH")"
-SETUP_NAME="DeckHost-Setup.exe"
+SETUP_NAME="DrawerDeck-Setup.exe"
 [[ -f "$EXE_DIR/$SETUP_NAME" ]] || echo "verify-windows-wine: note: $SETUP_NAME is not next to the exe; the installer row will fail" >&2
 
 command -v docker >/dev/null 2>&1 || die "docker is not installed"

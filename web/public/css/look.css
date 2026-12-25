@@ -1,0 +1,186 @@
+/* The look. One rule: raised means you can press it, sunk in means it only shows something.
+   A lamp means it can be on or off (or is running now). Bright and half down means it is on.
+   Solid colours only: no see-through layers, no coloured glows, except the lamp.
+   Every rule sits under .new, so the old pages (inside .old wrappers) are not touched by it. The colours sit on :root, so sheets on the body have them too. */
+@font-face { font-family: Rubik; src: url(../fonts/rubik.woff2) format("woff2"); font-weight: 300 900; font-display: block; }
+:root {
+  --night: #101828; --well: #0B1120; --panel: #172136; --line: #25324C;
+  --text: #EEF2FA; --soft: #A3B0CB; --ink: #0B1120;
+  --lamp: #FF3B2F; --run: #FFC34D; --done: #5BE3A5; --bad: #B3190F;
+  --pop: cubic-bezier(.3, 1.5, .5, 1); --ease: cubic-bezier(.2, .8, .2, 1);
+}
+.new, .new * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+.new { font: 400 16px/1.35 Rubik, sans-serif; color: var(--text); -webkit-text-size-adjust: 100%; }
+.new button, .new input, .new textarea { font: inherit; color: inherit; }
+.new button { cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+.new h1, .new h2, .new h3 { font-weight: 500; letter-spacing: -.01em; line-height: 1.15; }
+.new h1 { font-size: 26px; letter-spacing: -.02em; } .new h2 { font-size: 19px; } .new h3 { font-size: 16px; letter-spacing: 0; }
+.new svg.i { display: block; width: 24px; height: 24px; fill: currentColor; flex: none; }
+.new .soft { color: var(--soft); } .new .num { font-variant-numeric: tabular-nums; }
+.new :focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+.touched .new :focus-visible:not(input), .new .sheet:focus-visible { outline: none; }   /* rings are for the keyboard */
+
+/* key colours: --b bright, --d deep, --x the side of the deep key, --xl the side when it is on */
+.new [data-c=coral] { --b: #FF7A66; --d: #5A2A35; --x: #35161E; --xl: #794040; }
+.new [data-c=amber] { --b: #FFBE55; --d: #5F4413; --x: #38270A; --xl: #795F38; }
+.new [data-c=green] { --b: #4FD69A; --d: #1B4C46; --x: #0D2E2A; --xl: #2A6A57; }
+.new [data-c=cyan] { --b: #52CDEB; --d: #1B4A63; --x: #0D2D3F; --xl: #2B667B; }
+.new [data-c=blue] { --b: #74A8FF; --d: #274279; --x: #15264C; --xl: #3A5584; }
+.new [data-c=violet] { --b: #AC93FF; --d: #40377C; --x: #241E4D; --xl: #534C84; }
+.new [data-c=slate] { --b: #D5DDEE; --d: #2E3B56; --x: #1A2438; --xl: #666D7D; }
+
+/* a key: the side stands still, the cap travels down into it */
+.new .key { --lip: 6px; --y: 0px; --r: 15px; position: relative; display: block; padding: 0 0 var(--lip); border: 0; background: none; text-align: left; min-width: 0; }
+.new .key::before { content: ""; position: absolute; inset: var(--lip) 0 0; border-radius: var(--r); background: var(--x); }
+.new .cap { position: relative; display: flex; flex-direction: column; height: 100%; padding: 11px 12px 9px; border-radius: var(--r); background: var(--d); color: var(--text);
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .14); transform: translateY(var(--y)); transition: transform .2s var(--pop), background-color .12s; }
+.new .key .ic { margin-bottom: auto; color: var(--b); }
+.new .key .ic svg { width: 28px; height: 28px; }
+.new .key .nm { font-weight: 500; font-size: 15.5px; line-height: 1.15; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* the second line: a word for the state and the time. It slides in under the name; if both do not fit, the time stays. */
+.new .key .st { display: flex; flex-flow: row-reverse wrap; justify-content: flex-end; gap: 0 4px; height: 0; overflow: hidden; font-size: 13px; line-height: 1.3; color: #D3DBEC; transition: height .2s var(--ease), margin .2s var(--ease); }
+.new .key.two .st { height: 1.3em; margin-top: 2px; }
+.new .key .st span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.new .key .st span:empty { display: none; }
+.new .key:focus-visible { border-radius: var(--r); }
+/* the lamp: only on keys that can be on or off, and while something runs. Its shape changes with the state, so it does not depend on colour alone */
+.new .lamp { display: none; position: absolute; top: 11px; right: 11px; width: 15px; height: 15px; border: 3px solid var(--ink); border-radius: 9px; background: #43303A; overflow: hidden; transition: width .2s var(--ease); }
+
+.new .lamped .lamp { display: block; }
+/* muted mic or sound: a red ring, as it is easy to forget */
+.new .warned .lamp { background: var(--ink); border-color: #FF7A66; }
+
+.new .key[data-state=on] { --y: 3px; --x: var(--xl); }
+.new .key[data-state=on] .cap { background: var(--b); color: var(--ink); box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .4); }
+.new .key[data-state=on] .ic, .new .key[data-state=on] .st { color: var(--ink); }
+.new .key[data-state=on] .lamp { background: var(--lamp); box-shadow: 0 0 10px 1px rgba(255, 59, 47, .6); }
+/* open and in use: a round amber lamp that stands still, half down. Opening moves its bar, as a script does. */
+.new .key[data-state=open] { --y: 3px; }
+.new .key[data-state=open] .lamp { width: 15px; background: var(--run); box-shadow: 0 0 10px 1px rgba(255, 195, 77, .5); }
+.new .key[data-state=running] { --y: 3px; }
+.new .key[data-state=running] .lamp { width: 34px; background: var(--ink); }
+.new .key[data-state=running] .lamp::after { content: ""; position: absolute; inset: 0; width: 12px; border-radius: 9px; background: var(--run); animation: sweep .7s infinite alternate ease-in-out; }
+@keyframes sweep { to { transform: translateX(16px); } }
+.new .key[data-state=done] .lamp { width: 34px; background: var(--done); }
+.new .key[data-state=failed] { --x: #8E97AB; }
+.new .key[data-state=failed] .cap { background: #F4F6FB; color: var(--ink); }
+.new .key[data-state=failed] .ic { color: var(--bad); }
+.new .key[data-state=failed] .st { color: var(--bad); font-weight: 500; letter-spacing: -.02em; }
+.new .key[data-state=failed] .lamp { width: 34px; background: repeating-linear-gradient(90deg, #fff 0 5px, var(--ink) 5px 9px); }
+.new .wave .cap { transition-delay: calc(var(--n, 0) * 28ms); }
+.new .key.down { --y: calc(var(--lip) - 1px); }
+.new .key.down .cap { transition-duration: .04s; transition-delay: 0s; filter: brightness(.88); }
+
+/* the same key as an ordinary button: one line. Bright and raised: the main thing to press. Bright and half down: it is on. */
+.new .key.btn { --lip: 4px; --r: 12px; }
+.new .btn .cap { flex-direction: row; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; font-weight: 500; font-size: 15px; white-space: nowrap; }
+.new .btn .ic { margin: 0; color: inherit; } .new .btn .ic svg { width: 20px; height: 20px; }
+.new .btn.square .cap { padding: 0; width: 100%; } .new .btn.square { width: 46px; flex: none; }
+.new .btn[aria-pressed=true] { --y: 2px; }
+.new .btn.lit { --x: var(--xl); } .new .btn.lit .cap { background: var(--b); color: var(--ink); box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .4); }
+
+/* sunk in: the tray that holds the keys, and readings */
+.new .tray { background: var(--well); border-radius: 22px; padding: 12px; }
+.new .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); --gap: 10px; gap: var(--gap); grid-auto-flow: dense; }
+.new .well { background: var(--well); border-radius: 14px; }
+.new .meter { height: 6px; border-radius: 6px; background: #1C3345; overflow: hidden; }
+.new .meter i { display: block; height: 100%; width: 100%; border-radius: 6px; background: #52CDEB; transform-origin: 0 50%; transform: translateX(calc((var(--v) - 1) * 100%)); transition: transform .5s var(--ease); }
+.new .meter.warn { background: #443619; } .new .meter.warn i { background: #FFBE55; }
+.new .meter.bad { background: #4A252E; } .new .meter.bad i { background: #FF7A66; }
+/* each AI service has its own bar (data-ai on the box or the reading; other keeps the cyan). From 90 percent every AI bar is red. */
+.new [data-ai=claude] { --bar: #D97757; --track: #3A2A2B; }
+.new [data-ai=opencode] { --bar: #EEF2FA; --track: #2C3547; }
+.new [data-ai=antigravity] { --bar: #4C8DFF; --track: #1B2F55; }
+.new [data-ai] .meter { background: var(--track, #1C3345); }
+.new [data-ai] .meter i { background: var(--bar, #52CDEB); }
+.new [data-ai] .meter.bad { background: #4A1B22; }
+.new [data-ai] .meter.bad i { background: #FF3B2F; }
+.new [data-ai] .meter.bad + .sl { color: #FF9C8C; }
+
+/* choosing one of a few: a key that slides along a slot. When there are too many names the row slides sideways instead. */
+.new .seg { position: relative; flex: none; min-width: 0; border-radius: 14px; background: var(--well); overflow: hidden; }
+.new .segrow { position: relative; display: flex; padding: 4px; overflow: hidden; }
+.new .seg .thumb { position: absolute; top: 4px; bottom: 7px; left: 0; border-radius: 11px; background: #2E3B56; box-shadow: 0 3px 0 #1A2438, inset 0 1.5px 0 rgba(255, 255, 255, .14); transition: transform .28s var(--ease), width .28s var(--ease); }
+.new .dragging .thumb { transition: none; }
+.new .seg button { position: relative; flex: 1 0 0; min-width: max-content; min-height: 44px; padding: 0 12px 3px; border: 0; background: none; color: var(--soft); font-weight: 500; font-size: 15px; white-space: nowrap; border-radius: 11px; }
+.new .seg button:active, .new .seg button[aria-checked=true] { color: var(--text); }
+.new .seg button:focus-visible { outline-offset: -4px; }
+.new .segs { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.new .segs .seg { flex: 1; }
+.new .segs > .btn { display: none; }
+.new .many > .btn { display: block; }
+.new .many .segrow { overflow-x: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.new .many .seg button, .new .seg .measure button { flex: none; min-width: 72px; max-width: 160px; padding: 0 14px 3px; overflow: hidden; text-overflow: ellipsis; }
+.new .seg .measure button { max-width: none; }
+/* more names behind this edge: they sink into the slot */
+.new .many .seg::before, .new .many .seg::after { content: ""; position: absolute; z-index: 1; top: 0; bottom: 0; width: 28px; opacity: 0; pointer-events: none; }
+.new .many .seg::before { left: 0; background: linear-gradient(90deg, #0B1120 15%, rgba(11, 17, 32, 0)); }
+.new .many .seg::after { right: 0; background: linear-gradient(-90deg, #0B1120 15%, rgba(11, 17, 32, 0)); }
+.new .many .seg.before::before, .new .many .seg.after::after { opacity: 1; }
+
+/* a fader: a slot and a cap you push along it */
+.new .fader { --v: .5; --w: 34px; position: relative; height: 48px; flex: 1; min-width: 0; touch-action: none; cursor: pointer; border-radius: 12px; }
+.new .fader .slot { position: absolute; top: 17px; left: 0; right: 0; height: 14px; border-radius: 9px; background: var(--well); overflow: hidden; }
+.new .fader .slot i { display: block; height: 100%; width: calc(var(--v) * (100% - var(--w)) + var(--w) / 2); background: var(--fill, #52CDEB); }
+.new .switch { position: relative; flex: none; width: 58px; height: 34px; border: 0; padding: 0; border-radius: 17px; background: var(--well); transition: background-color .15s; }
+.new .switch::after { content: ""; position: absolute; top: 4px; left: 4px; width: 26px; height: 24px; border-radius: 12px; background: #8492B0; box-shadow: 0 3px 0 #4A5672; transition: transform .22s var(--pop), background-color .15s; }
+.new .switch[aria-checked=true] { background: #52CDEB; } .new .switch[aria-checked=true]::after { transform: translateX(24px); background: #fff; box-shadow: 0 3px 0 #1F7E96; }
+.new .switch::before { content: ""; position: absolute; inset: -6px; }
+.new .fader .knob { position: absolute; top: 2px; left: calc(var(--v) * (100% - var(--w))); width: var(--w); height: 40px; border-radius: 10px; background: #D5DDEE; box-shadow: 0 5px 0 #6E7A93, inset 0 1.5px 0 #fff; }
+.new .fader .knob::after { content: ""; position: absolute; top: 9px; bottom: 9px; left: calc(50% - 1.5px); width: 3px; border-radius: 3px; background: #4A5672; }
+.new .fader.down .knob { background: #fff; transform: translateY(2px); box-shadow: 0 3px 0 #6E7A93, inset 0 1.5px 0 #fff; }
+.new .offline .fader { --fill: #3A4867; }
+.new .offline .fader .knob { background: #8492B0; box-shadow: 0 5px 0 #3A4867; }
+
+/* the volume wheel: a rubber grip ring in a slot, a row of small round lamps above it */
+.new .wheel { flex: 1; min-width: 0; padding: 6px; border-radius: 14px; background: #060A13; touch-action: none; cursor: ew-resize; user-select: none; -webkit-user-select: none; }
+.new .wheel .lamps { height: 5px; margin: 0 5px 6px; }
+.new .wheel .lamps svg { display: block; overflow: visible; }
+.new .wheel .lamps circle { fill: #1C3345; }
+.new .wheel .lamps .on { fill: #52CDEB; }
+.new .wheel.muted .lamps .on { fill: #3A4867; }
+.new .wheel canvas { display: block; width: 100%; height: 44px; border-radius: 8px; }
+
+/* the button held down for a drag has the lamp of a deck key, because it stays on */
+.new .btn.drag .lamp { display: block; top: 6px; right: 6px; }
+.new .btn.drag[aria-pressed=true] .lamp { background: var(--lamp); box-shadow: 0 0 10px 1px rgba(255, 59, 47, .6); }
+/* sound off: dark red and crossed out, as a muted mic */
+.new .btn.hushed { --x: #35161E; } .new .btn.hushed .cap { background: #5A2A35; } .new .btn.hushed .ic { color: #FF7A66; }
+
+/* the PC is away: every key lies flat, so nothing looks as if it can be pressed */
+.new .offline .key { --y: var(--lip); cursor: default; }
+.new .offline .key .cap { background: #1B253A; color: var(--soft); box-shadow: none; }
+.new .offline .key .ic, .new .offline .key .st { color: var(--soft); }
+.new .offline .key .lamp { width: 15px; background: #2A3348; box-shadow: none; }
+.new .offline .key .lamp::before, .new .offline .key .lamp::after { display: none; }
+.new .offline .meter i { background: #3A4867; }
+/* away: the AI bars are grey too, whatever the service and the percentage */
+.new .offline [data-ai] .meter, .new .offline [data-ai] .meter.bad { background: #1C3345; }
+.new .offline [data-ai] .meter i, .new .offline [data-ai] .meter.bad i { background: #3A4867; }
+.new .offline [data-ai] .meter.bad + .sl { color: var(--soft); }
+
+/* a sheet comes up from the bottom and can be pulled down again */
+.new .scrim { position: absolute; inset: 0; z-index: 20; background: #060A13; opacity: 0; }
+.new .sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 21; max-height: min(88%, 100% - var(--st, 0px) - 12px); display: flex; flex-direction: column; background: #1B2740; border-radius: 26px 26px 0 0; padding: 0 18px max(18px, var(--sb, 0px) + 8px); box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .1); }
+.new .sheet .grab { flex: none; height: 30px; margin: 0 -18px; touch-action: none; cursor: grab; }
+.new .sheet .grab::after { content: ""; display: block; width: 44px; height: 5px; margin: 0 auto; border-radius: 5px; background: #4A5876; transform: translateY(12px); }
+.new .sheet .body { overflow-y: auto; overscroll-behavior: contain; }
+
+/* a list that grows out of its button */
+.new .catcher { position: absolute; inset: 0; z-index: 20; }
+.new .menu { position: absolute; z-index: 21; width: 240px; overflow-y: auto; overscroll-behavior: contain; padding: 6px; border-radius: 16px; background: #1B2740; box-shadow: 0 16px 32px rgba(0, 0, 0, .45); }
+.new .menu.cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; width: 440px; }
+.new .opt { display: flex; align-items: center; gap: 10px; width: 100%; height: 56px; padding: 0 10px; border: 0; border-radius: 11px; background: none; text-align: left; }
+.new .opt[aria-selected=true] { background: #2E3B56; }
+.new .opt.down { background: #111A2E; }
+.new .opt[aria-disabled=true] { cursor: default; } .new .opt[aria-disabled=true] b, .new .opt[aria-disabled=true] .ic { color: var(--soft); opacity: .6; }
+.new .opt b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; font-size: 15px; }
+.new .opt:focus-visible { outline-offset: -3px; }
+.new .opt svg.i { width: 22px; height: 22px; }
+.new .opt .tx { flex: 1; min-width: 0; }
+.new .opt .tx span { display: block; font-size: 13px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .new, .new *, .new *::before, .new *::after { transition-duration: .01ms !important; transition-delay: 0s !important; animation: none !important; }
+}
+@media (prefers-contrast: more) { .new { --soft: #D3DBEC; } .new .key .cap { outline: 1px solid var(--text); outline-offset: -1px; } }

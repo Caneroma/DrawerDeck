@@ -12,6 +12,7 @@ export const SCHEMA = {
       ["SCOPE_MACROS_RUN", 4],
       ["SCOPE_INPUT_CONTROL", 5],
       ["SCOPE_SYSTEM_POWER", 6],
+      ["SCOPE_CHATS_READ", 7],
     ],
     "Stream": [
       ["STREAM_UNSPECIFIED", 0],
@@ -20,12 +21,14 @@ export const SCHEMA = {
       ["STREAM_MACROS", 3],
       ["STREAM_MEDIA", 4],
       ["STREAM_CONFIG", 5],
+      ["STREAM_CHATS", 6],
     ],
     "PowerAction": [
       ["POWER_ACTION_UNSPECIFIED", 0],
       ["POWER_ACTION_POWER_OFF", 1],
       ["POWER_ACTION_SUSPEND", 2],
       ["POWER_ACTION_RESTART", 3],
+      ["POWER_ACTION_LOCK", 4],
     ],
     "UsageState": [
       ["USAGE_STATE_UNSPECIFIED", 0],
@@ -56,6 +59,17 @@ export const SCHEMA = {
       ["SENSOR_KIND_PERCENT", 4],
       ["SENSOR_KIND_VOLTAGE_V", 5],
       ["SENSOR_KIND_CLOCK_MHZ", 6],
+    ],
+    "Control": [
+      ["CONTROL_BUTTON", 0],
+      ["CONTROL_WHEEL", 1],
+      ["CONTROL_SLIDER", 2],
+      ["CONTROL_ONE_OF_A_FEW", 3],
+    ],
+    "SwitchState": [
+      ["SWITCH_STATE_UNKNOWN", 0],
+      ["SWITCH_STATE_ON", 1],
+      ["SWITCH_STATE_OFF", 2],
     ],
     "MacroRunState": [
       ["MACRO_RUN_STATE_UNSPECIFIED", 0],
@@ -104,6 +118,14 @@ export const SCHEMA = {
       ["MEDIA_ACTION_SET_VOLUME", 11],
       ["MEDIA_ACTION_SET_MUTE", 12],
       ["MEDIA_ACTION_SELECT_PLAYER", 13],
+    ],
+    "ChatState": [
+      ["CHAT_STATE_UNSPECIFIED", 0],
+      ["CHAT_STATE_WORKING", 1],
+      ["CHAT_STATE_NEEDS_YOU", 2],
+      ["CHAT_STATE_DONE", 3],
+      ["CHAT_STATE_STOPPED", 4],
+      ["CHAT_STATE_FAILED", 5],
     ],
   },
   messages: {
@@ -186,8 +208,14 @@ export const SCHEMA = {
         { name: "getMediaArtwork", protoName: "get_media_artwork", number: 16, kind: "message", type: "GetMediaArtworkRequest", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
         { name: "getMacroIcon", protoName: "get_macro_icon", number: 17, kind: "message", type: "GetMacroIconRequest", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
         { name: "systemPower", protoName: "system_power", number: 18, kind: "message", type: "SystemPowerRequest", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
+        { name: "stopMacro", protoName: "stop_macro", number: 19, kind: "message", type: "StopMacroRequest", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
+        { name: "holdKeys", protoName: "hold_keys", number: 20, kind: "message", type: "HoldKeysRequest", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
+        { name: "releaseKeys", protoName: "release_keys", number: 21, kind: "message", type: "ReleaseKeysRequest", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
+        { name: "setLevel", protoName: "set_level", number: 22, kind: "message", type: "SetLevelRequest", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
+        { name: "turnKeys", protoName: "turn_keys", number: 23, kind: "message", type: "TurnKeysRequest", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
+        { name: "choose", protoName: "choose", number: 24, kind: "message", type: "ChooseRequest", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
       ],
-      oneofs: {"body": ["watch", "unwatch", "refreshUsage", "runMacro", "ping", "mediaControl", "getMediaArtwork", "getMacroIcon", "systemPower"]},
+      oneofs: {"body": ["watch", "unwatch", "refreshUsage", "runMacro", "ping", "mediaControl", "getMediaArtwork", "getMacroIcon", "systemPower", "stopMacro", "holdKeys", "releaseKeys", "setLevel", "turnKeys", "choose"]},
     },
     "WatchRequest": {
       fields: [
@@ -211,6 +239,46 @@ export const SCHEMA = {
       fields: [
         { name: "macroId", protoName: "macro_id", number: 1, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
         { name: "confirmAcknowledged", protoName: "confirm_acknowledged", number: 2, kind: "scalar", type: "bool", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "StopMacroRequest": {
+      fields: [
+        { name: "macroId", protoName: "macro_id", number: 1, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "HoldKeysRequest": {
+      fields: [
+        { name: "macroId", protoName: "macro_id", number: 1, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "again", protoName: "again", number: 2, kind: "scalar", type: "bool", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "ReleaseKeysRequest": {
+      fields: [
+        { name: "macroId", protoName: "macro_id", number: 1, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "SetLevelRequest": {
+      fields: [
+        { name: "macroId", protoName: "macro_id", number: 1, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "value", protoName: "value", number: 2, kind: "scalar", type: "double", wire: 1, repeated: false, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "TurnKeysRequest": {
+      fields: [
+        { name: "macroId", protoName: "macro_id", number: 1, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "steps", protoName: "steps", number: 2, kind: "scalar", type: "sint32", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "ChooseRequest": {
+      fields: [
+        { name: "macroId", protoName: "macro_id", number: 1, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "choice", protoName: "choice", number: 2, kind: "scalar", type: "uint32", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
       ],
       oneofs: {},
     },
@@ -279,8 +347,9 @@ export const SCHEMA = {
         { name: "macroList", protoName: "macro_list", number: 3, kind: "message", type: "MacroList", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
         { name: "media", protoName: "media", number: 4, kind: "message", type: "MediaSnapshot", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
         { name: "hostConfig", protoName: "host_config", number: 5, kind: "message", type: "HostConfig", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
+        { name: "chatList", protoName: "chat_list", number: 6, kind: "message", type: "ChatList", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
       ],
-      oneofs: {"body": ["usage", "system", "macroList", "media", "hostConfig"]},
+      oneofs: {"body": ["usage", "system", "macroList", "media", "hostConfig", "chatList"]},
     },
     "UsageSnapshot": {
       fields: [
@@ -370,6 +439,7 @@ export const SCHEMA = {
       fields: [
         { name: "macros", protoName: "macros", number: 1, kind: "message", type: "Macro", wire: 2, repeated: true, packed: false, optional: false, oneof: null },
         { name: "runs", protoName: "runs", number: 2, kind: "message", type: "MacroRun", wire: 2, repeated: true, packed: false, optional: false, oneof: null },
+        { name: "states", protoName: "states", number: 3, kind: "message", type: "MacroState", wire: 2, repeated: true, packed: false, optional: false, oneof: null },
       ],
       oneofs: {},
     },
@@ -383,6 +453,45 @@ export const SCHEMA = {
         { name: "color", protoName: "color", number: 6, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
         { name: "confirm", protoName: "confirm", number: 7, kind: "scalar", type: "bool", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
         { name: "iconHash", protoName: "icon_hash", number: 8, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "isSwitch", protoName: "is_switch", number: 9, kind: "scalar", type: "bool", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "onWord", protoName: "on_word", number: 10, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "offWord", protoName: "off_word", number: 11, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "warnWhenOff", protoName: "warn_when_off", number: 12, kind: "scalar", type: "bool", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "holdsKeys", protoName: "holds_keys", number: 13, kind: "scalar", type: "bool", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "stoppable", protoName: "stoppable", number: 14, kind: "scalar", type: "bool", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "control", protoName: "control", number: 15, kind: "enum", type: "Control", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "blind", protoName: "blind", number: 16, kind: "scalar", type: "bool", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "choices", protoName: "choices", number: 17, kind: "message", type: "Choice", wire: 2, repeated: true, packed: false, optional: false, oneof: null },
+        { name: "phonePlace", protoName: "phone_place", number: 18, kind: "message", type: "GridPlace", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "tabletPlace", protoName: "tablet_place", number: 19, kind: "message", type: "GridPlace", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "GridPlace": {
+      fields: [
+        { name: "row", protoName: "row", number: 1, kind: "scalar", type: "uint32", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "column", protoName: "column", number: 2, kind: "scalar", type: "uint32", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "Choice": {
+      fields: [
+        { name: "id", protoName: "id", number: 1, kind: "scalar", type: "uint32", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "label", protoName: "label", number: 2, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "icon", protoName: "icon", number: 3, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "MacroState": {
+      fields: [
+        { name: "macroId", protoName: "macro_id", number: 1, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "state", protoName: "state", number: 2, kind: "enum", type: "SwitchState", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "sinceMs", protoName: "since_ms", number: 3, kind: "scalar", type: "uint64", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "closedAtMs", protoName: "closed_at_ms", number: 4, kind: "scalar", type: "uint64", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "opening", protoName: "opening", number: 5, kind: "scalar", type: "bool", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "value", protoName: "value", number: 6, kind: "scalar", type: "double", wire: 1, repeated: false, packed: false, optional: true, oneof: null },
+        { name: "chosen", protoName: "chosen", number: 7, kind: "scalar", type: "uint32", wire: 0, repeated: false, packed: false, optional: true, oneof: null },
+        { name: "gone", protoName: "gone", number: 8, kind: "scalar", type: "uint32", wire: 0, repeated: true, packed: true, optional: false, oneof: null },
       ],
       oneofs: {},
     },
@@ -397,6 +506,7 @@ export const SCHEMA = {
         { name: "finishedAtMs", protoName: "finished_at_ms", number: 7, kind: "scalar", type: "uint64", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
         { name: "outputTail", protoName: "output_tail", number: 8, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
         { name: "error", protoName: "error", number: 9, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "stopped", protoName: "stopped", number: 10, kind: "scalar", type: "bool", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
       ],
       oneofs: {},
     },
@@ -530,6 +640,22 @@ export const SCHEMA = {
       fields: [
         { name: "revision", protoName: "revision", number: 1, kind: "scalar", type: "uint64", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
         { name: "pages", protoName: "pages", number: 2, kind: "message", type: "PageConfig", wire: 2, repeated: true, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "ChatList": {
+      fields: [
+        { name: "chats", protoName: "chats", number: 1, kind: "message", type: "Chat", wire: 2, repeated: true, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "Chat": {
+      fields: [
+        { name: "id", protoName: "id", number: 1, kind: "scalar", type: "uint64", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "program", protoName: "program", number: 2, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "title", protoName: "title", number: 3, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "state", protoName: "state", number: 4, kind: "enum", type: "ChatState", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "sinceMs", protoName: "since_ms", number: 5, kind: "scalar", type: "uint64", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
       ],
       oneofs: {},
     },

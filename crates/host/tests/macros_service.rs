@@ -81,7 +81,8 @@ fn registry_parses_valid_macros_and_applies_defaults() {
     assert_eq!(second.command, "echo");
     assert!(second.args.is_empty());
     assert_eq!(second.cwd, None);
-    assert_eq!(second.timeout_secs, 30);
+    // Not written: no limit.
+    assert_eq!(second.timeout_secs, 0);
     assert!(second.env.is_empty());
     assert!(registry.get("missing").is_none());
 
@@ -395,8 +396,9 @@ async fn runs_successful_macro_and_updates_catalog() {
 [[macros]]
 id = "hello"
 label = "Hello"
-command = "sh"
-args = ["-c", "printf hello"]
+kind = "script"
+interpreter = "sh"
+script = 'printf hello'
 "#,
         MacroSettings::default(),
     );
@@ -448,8 +450,9 @@ async fn runs_failing_macro_with_exit_code_and_stderr_tail() {
 [[macros]]
 id = "fails"
 label = "Fails"
-command = "sh"
-args = ['-c', 'printf oops >&2; exit 2']
+kind = "script"
+interpreter = "sh"
+script = 'printf oops >&2; exit 2'
 "#,
         MacroSettings::default(),
     );
@@ -563,14 +566,16 @@ async fn rejects_run_above_max_concurrent() {
 [[macros]]
 id = "one"
 label = "One"
-command = "sh"
-args = ["-c", "sleep 0.5"]
+kind = "script"
+interpreter = "sh"
+script = 'sleep 0.5'
 
 [[macros]]
 id = "two"
 label = "Two"
-command = "sh"
-args = ["-c", "printf second"]
+kind = "script"
+interpreter = "sh"
+script = 'printf second'
 "#,
         MacroSettings {
             max_concurrent: 1,
@@ -631,8 +636,9 @@ async fn output_tail_is_bounded_and_keeps_ending_marker() {
 [[macros]]
 id = "chatty"
 label = "Chatty"
-command = "sh"
-args = ['-c', 'i=0; while [ $i -lt 900 ]; do printf 1234567890; i=$((i+1)); done; printf END_MARKER']
+kind = "script"
+interpreter = "sh"
+script = 'i=0; while [ $i -lt 900 ]; do printf 1234567890; i=$((i+1)); done; printf END_MARKER'
 "#,
         MacroSettings::default(),
     );
@@ -661,8 +667,9 @@ async fn output_tail_honors_custom_byte_limit_and_utf8() {
 [[macros]]
 id = "unicode"
 label = "Unicode"
-command = "sh"
-args = ['-c', 'i=0; while [ $i -lt 40 ]; do printf "é"; i=$((i+1)); done; printf END']
+kind = "script"
+interpreter = "sh"
+script = 'i=0; while [ $i -lt 40 ]; do printf "é"; i=$((i+1)); done; printf END'
 "#,
         MacroSettings {
             output_tail_bytes: 32,
@@ -764,6 +771,198 @@ args = ["-c", "sleep 0.1; printf hi"]
 
     let late = service.subscribe();
     assert_eq!(late.borrow().runs[0].state, MacroRunState::Succeeded as i32);
+}
+
+/// Waits until `path` holds something, and returns it.
+#[cfg(unix)]
+async fn read_when_written(path: &std::path::Path) -> String {
+    for _ in 0..400 {
+        if let Ok(text) = std::fs::read_to_string(path)
+            && text.ends_with('\n')
+        {
+            return text;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("nothing was written to {}", path.display());
+}
+
+#[cfg(unix)]
+fn program(id: &str, script: &str) -> String {
+    format!(
+        "[[macros]]\nid = \"{id}\"\nlabel = \"{id}\"\ncommand = \"sh\"\nargs = [\"-c\", '{script}']\n"
+    )
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_program_has_a_session_of_its_own_and_nothing_of_the_apps() {
+    use std::os::fd::AsRawFd;
+    let dir = tempfile::tempdir().expect("temp dir");
+    let report = dir.path().join("report");
+    // A handle of the app's that is not marked to be closed in a new program.
+    let file = std::fs::File::create(dir.path().join("held")).expect("file");
+    // SAFETY: dup only makes a new descriptor for an open file.
+    let held = unsafe { libc::dup(file.as_raw_fd()) };
+    assert!(held > 2);
+    // The links are read before anything of the script's own is redirected.
+    let script = format!(
+        "a=$(readlink /proc/$$/fd/0); b=$(readlink /proc/$$/fd/1); c=$(readlink /proc/$$/fd/2); \
+         {{ cut -d\" \" -f1,6 /proc/$$/stat; echo $a; echo $b; echo $c; \
+         test -e /proc/$$/fd/{held} && echo inherited || echo closed; }} > {0}.part; mv {0}.part {0}",
+        report.display()
+    );
+    let service = service_with(&program("own", &script), MacroSettings::default());
+    service.run("own", false).expect("run accepted");
+    let text = read_when_written(&report).await;
+    // SAFETY: `held` is the descriptor made above and is closed once.
+    unsafe { libc::close(held) };
+    let lines: Vec<&str> = text.lines().collect();
+    let (pid, session) = lines[0].split_once(' ').expect("pid and session");
+    assert_eq!(pid, session, "it leads a session of its own");
+    assert_eq!(lines[1..4], ["/dev/null"; 3]);
+    assert_eq!(lines[4], "closed");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_stays_open_and_can_print_after_the_app_is_gone() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let marker = dir.path().join("alive");
+    let script = format!(
+        "sleep 1; head -c 1000000 /dev/zero; head -c 1000000 /dev/zero >&2; echo yes > {}",
+        marker.display()
+    );
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let service = service_with(&program("stays", &script), MacroSettings::default());
+    runtime.block_on(async {
+        service.run("stays", false).expect("run accepted");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    });
+    runtime.shutdown_timeout(Duration::from_millis(250));
+    let written = tokio::runtime::Runtime::new()
+        .expect("runtime")
+        .block_on(read_when_written(&marker));
+    assert_eq!(written, "yes\n");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn closing_a_program_after_a_while_is_done_whatever_the_code() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let pid_file = dir.path().join("pid");
+    let toml = program(
+        "odd",
+        &format!("echo $$ > {}; sleep 5.3; exit 7", pid_file.display()),
+    ) + &program("crash", "sleep 5.3; kill -9 $$");
+    let service = service_with(&toml, MacroSettings::default());
+    let mut rx = service.subscribe();
+    let odd = service.run("odd", false).expect("run accepted");
+    let crash = service.run("crash", false).expect("run accepted");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(
+        service
+            .catalog()
+            .runs
+            .iter()
+            .all(|run| run.state == MacroRunState::Running as i32),
+        "both are open"
+    );
+    let pid = read_when_written(&pid_file).await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    let odd = wait_terminal(&mut rx, &odd.run_id).await;
+    let crash = wait_terminal(&mut rx, &crash.run_id).await;
+    assert_eq!(odd.state, MacroRunState::Succeeded as i32);
+    assert_eq!(odd.exit_code, Some(7));
+    assert!(odd.error.is_empty());
+    assert_eq!(crash.state, MacroRunState::Succeeded as i32);
+    assert!(crash.error.is_empty());
+    // It has been waited for: no zombie is left.
+    #[cfg(target_os = "linux")]
+    assert!(!std::path::Path::new(&format!("/proc/{}", pid.trim())).exists());
+    let _ = pid;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_program_that_closes_with_an_error_at_once_has_failed() {
+    let toml = program("code", "exit 2") + &program("signal", "kill -9 $$");
+    let service = service_with(&toml, MacroSettings::default());
+    let mut rx = service.subscribe();
+    let code = service.run("code", false).expect("run accepted");
+    let signal = service.run("signal", false).expect("run accepted");
+    let code = wait_terminal(&mut rx, &code.run_id).await;
+    let signal = wait_terminal(&mut rx, &signal.run_id).await;
+    assert_eq!(code.state, MacroRunState::Failed as i32);
+    assert_eq!(code.exit_code, Some(2));
+    assert_eq!(code.error, "exited with code 2");
+    assert_eq!(signal.state, MacroRunState::Failed as i32);
+    assert_eq!(signal.error, "process terminated by signal");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn open_programs_do_not_count_for_the_runs_allowed_together() {
+    let mut toml = program("first", "sleep 1") + &program("second", "sleep 1");
+    for id in ["script", "other"] {
+        toml += &format!(
+            "[[macros]]\nid = \"{id}\"\nlabel = \"{id}\"\nkind = \"script\"\n\
+             interpreter = \"sh\"\nscript = \"sleep 0.5\"\n"
+        );
+    }
+    let service = service_with(
+        &toml,
+        MacroSettings {
+            max_concurrent: 1,
+            ..MacroSettings::default()
+        },
+    );
+    service.run("first", false).expect("a program");
+    service.run("second", false).expect("a second program");
+    service
+        .run("script", false)
+        .expect("one script beside them");
+    assert!(matches!(service.run("other", false), Err(MacroError::Busy)));
+    assert!(matches!(service.run("first", false), Err(MacroError::Busy)));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn open_programs_do_not_push_ended_runs_out_of_the_list() {
+    let toml = program("open", "sleep 2") + &program("quick", "exit 0");
+    let service = service_with(
+        &toml,
+        MacroSettings {
+            max_recent_runs: 1,
+            ..MacroSettings::default()
+        },
+    );
+    let mut rx = service.subscribe();
+    service.run("open", false).expect("run accepted");
+    let quick = service.run("quick", false).expect("run accepted");
+    let ended = wait_terminal(&mut rx, &quick.run_id).await;
+    assert_eq!(ended.state, MacroRunState::Succeeded as i32);
+    assert_eq!(service.catalog().runs.len(), 2);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_program_closed_after_later_runs_is_still_in_the_list() {
+    let toml = program("open", "sleep 1") + &program("quick", "exit 0");
+    let service = service_with(
+        &toml,
+        MacroSettings {
+            max_recent_runs: 1,
+            ..MacroSettings::default()
+        },
+    );
+    let mut rx = service.subscribe();
+    let open = service.run("open", false).expect("run accepted");
+    let quick = service.run("quick", false).expect("run accepted");
+    wait_terminal(&mut rx, &quick.run_id).await;
+    let closed = wait_terminal(&mut rx, &open.run_id).await;
+    assert_eq!(closed.state, MacroRunState::Succeeded as i32);
+    assert_eq!(service.catalog().runs.len(), 1);
 }
 
 fn kind_macro(body: &str) -> String {
@@ -999,7 +1198,7 @@ url = "{secret_url}"
             icon: ">>".to_string(),
             color: "#DAFA9C".to_string(),
             confirm: true,
-            icon_hash: String::new(),
+            ..Macro::default()
         }
     );
     assert_eq!(metadata[1].id, "link");
@@ -1272,6 +1471,95 @@ async fn url_run_reports_fixed_failure_when_opener_is_missing() {
     assert_eq!(run.error, "Couldn't open the link on this PC");
 }
 
+/// An opener that is `script`, for a test that needs a path of its own in it.
+#[cfg(target_os = "linux")]
+fn opener(script: String) -> Arc<FakeActions> {
+    Arc::new(FakeActions {
+        opener_script: Box::leak(script.into_boxed_str()),
+        ..FakeActions::default()
+    })
+}
+
+/// The process's state and session as `/proc` says them, or None when it is gone.
+#[cfg(target_os = "linux")]
+fn process(pid: &str) -> Option<(String, String)> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let mut fields = stat.rsplit_once(") ")?.1.split(' ');
+    let state = fields.next()?.to_string();
+    let session = fields.nth(2)?.to_string();
+    Some((state, session))
+}
+
+#[cfg(target_os = "linux")]
+fn end_process(pid: &str) {
+    // SAFETY: the pid is one that this test's opener wrote down.
+    unsafe { libc::kill(pid.parse().expect("a pid"), libc::SIGKILL) };
+}
+
+/// The opener becomes the browser, as `xdg-open` does when none was open.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_browser_that_the_opener_became_is_left_open() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file = dir.path().join("pid");
+    let fake = opener(format!("echo $$ > {}; exec sleep 30", file.display()));
+    // A limit written for a website closes no browser.
+    let toml = format!("{URL_TOML}timeout_secs = 1\n");
+    let service = service_with_actions(&toml, MacroSettings::default(), fake);
+    let mut rx = service.subscribe();
+
+    let started = Instant::now();
+    let first = service.run("docs", false).expect("run accepted");
+    let run = wait_terminal(&mut rx, &first.run_id).await;
+    assert!(started.elapsed() >= Duration::from_secs(3), "{run:?}");
+    assert_eq!(run.state, MacroRunState::Succeeded as i32, "{run:?}");
+    assert_eq!(run.exit_code, None);
+    assert_eq!(run.output_tail, "Opened example.com");
+    assert!(run.error.is_empty());
+
+    let browser = read_when_written(&file).await.trim().to_string();
+    let (state, session) = process(&browser).expect("still there");
+    assert_ne!(state, "Z");
+    assert_eq!(session, browser, "it leads a session of its own");
+
+    // The button is ready again, and the page opens once more.
+    std::fs::remove_file(&file).expect("removed");
+    service.run("docs", false).expect("a second press");
+    let again = read_when_written(&file).await.trim().to_string();
+    assert_ne!(again, browser);
+
+    // Closed later, it is waited for: no zombie stays.
+    end_process(&browser);
+    end_process(&again);
+    for _ in 0..200 {
+        if process(&browser).is_none() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the ended browser was not waited for");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_browser_outlives_the_app() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file = dir.path().join("pid");
+    let fake = opener(format!("echo $$ > {}; exec sleep 30", file.display()));
+    let service = service_with_actions(URL_TOML, MacroSettings::default(), fake);
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let browser = runtime.block_on(async {
+        service.run("docs", false).expect("run accepted");
+        read_when_written(&file).await.trim().to_string()
+    });
+    // The app goes while it still waits for the opener.
+    runtime.shutdown_timeout(Duration::from_millis(250));
+    std::thread::sleep(Duration::from_millis(200));
+    let state = process(&browser).map(|(state, _)| state);
+    end_process(&browser);
+    assert_eq!(state.as_deref(), Some("S"));
+}
+
 #[cfg(unix)]
 struct MissingOpener;
 
@@ -1289,42 +1577,13 @@ impl MacroActions for MissingOpener {
     }
 }
 
-#[cfg(unix)]
-#[tokio::test]
-async fn url_timeout_kills_opener_and_marks_timed_out() {
-    let fake = Arc::new(FakeActions {
-        opener_script: "sleep 5 & wait",
-        ..FakeActions::default()
-    });
-    let toml = r#"
-[[macros]]
-id = "slow_link"
-label = "Slow link"
-kind = "url"
-url = "https://example.com/slow"
-timeout_secs = 1
-"#;
-    let service = service_with_actions(toml, MacroSettings::default(), fake);
-    let mut rx = service.subscribe();
-    rx.borrow_and_update();
-
-    let started = Instant::now();
-    let ack = service.run("slow_link", false).expect("url run accepted");
-    let run = wait_terminal(&mut rx, &ack.run_id).await;
-    let elapsed = started.elapsed();
-
-    assert_eq!(run.state, MacroRunState::TimedOut as i32);
-    assert_eq!(run.exit_code, None);
-    assert!(run.output_tail.is_empty());
-    assert!(elapsed < Duration::from_secs(3), "timeout took {elapsed:?}");
-}
-
 #[test]
 fn starter_template_is_comment_only_and_loads_an_empty_catalog() {
     let registry = MacroRegistry::from_toml(STARTER_TEMPLATE).expect("starter template parses");
     assert!(registry.macros().is_empty());
     assert!(!STARTER_TEMPLATE.contains("[[macros]]"));
-    assert!(STARTER_TEMPLATE.contains("Open Deck"));
+    assert!(STARTER_TEMPLATE.starts_with("# DrawerDeck macros.\n"));
+    assert!(!STARTER_TEMPLATE.contains("Open Deck"));
     assert!(STARTER_TEMPLATE.contains("next start"));
 }
 

@@ -1,8 +1,8 @@
 use deck_host::devices::DeviceStore;
 use deck_host::identity::HostIdentity;
 use deck_host::pairing::{
-    ApprovalRequest, ClientKind, PairingApprover, PairingError, PairingManager, auth_signing_bytes,
-    pairing_signing_bytes, verify_device_signature,
+    APPROVAL_TIMEOUT, ApprovalRequest, ClientKind, DepartureFlag, PairingApprover, PairingError,
+    PairingManager, auth_signing_bytes, pairing_signing_bytes, verify_device_signature,
 };
 use deck_host::qr::{PairingInfo, render_terminal_qr};
 use deck_protocol::{PairRequest, Scope};
@@ -10,7 +10,8 @@ use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey};
 use p256::pkcs8::EncodePublicKey;
 use sha2::{Digest, Sha256};
-use std::time::{Duration, SystemTime};
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
 use url::Url;
 use uuid::Uuid;
 
@@ -275,6 +276,8 @@ fn pairing_accepts_valid_signature_and_returns_scopes() {
         remote_addr: Some("192.168.1.5:50000".into()),
         kind: ClientKind::Native,
         replaces: None,
+        deadline: Instant::now() + APPROVAL_TIMEOUT,
+        departed: DepartureFlag::default(),
     }));
 }
 
@@ -550,4 +553,128 @@ fn transcripts_match_exact_literal_bytes() {
     let auth = auth_signing_bytes("dev-123", &server_nonce, &client_nonce);
     let expected_auth = "deck-auth-v1\ndev-123\n0000000000000000000000000000000000000000000000000000000000000000\nffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
     assert_eq!(auth, expected_auth.as_bytes());
+}
+
+// The next_token tests use tokio's paused clock, so the 240 s interval passes instantly.
+
+#[tokio::test(start_paused = true)]
+async fn a_used_code_brings_a_new_valid_code_at_once() {
+    let manager = Arc::new(PairingManager::new(
+        Duration::from_secs(300),
+        SystemTime::now(),
+    ));
+    let old = manager.active_token(SystemTime::now());
+    let mut ticker = tokio::time::interval(Duration::from_secs(240));
+    ticker.tick().await;
+    let waiter = {
+        let manager = Arc::clone(&manager);
+        tokio::spawn(async move {
+            let token = manager.next_token(&mut ticker).await;
+            (token, tokio::time::Instant::now())
+        })
+    };
+    tokio::task::yield_now().await;
+    let used_at = tokio::time::Instant::now();
+    manager.consume_token(&old.token);
+    let (new, woke_at) = waiter.await.expect("waiter finished");
+    assert_eq!(woke_at - used_at, Duration::ZERO);
+    assert_ne!(new.token, old.token);
+
+    let nonce = [3u8; 32];
+    let (key, spki) = device_key();
+    let old_request = pair_request(
+        &old.token,
+        "Phone",
+        &spki,
+        &[Scope::UsageRead],
+        &key,
+        &nonce,
+    );
+    assert_eq!(
+        manager.verify_request(&old_request, &nonce, SystemTime::now()),
+        Err(PairingError::InvalidToken)
+    );
+    let new_request = pair_request(
+        &new.token,
+        "Phone",
+        &spki,
+        &[Scope::UsageRead],
+        &key,
+        &nonce,
+    );
+    manager
+        .verify_request(&new_request, &nonce, SystemTime::now())
+        .expect("the new code is valid");
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_use_the_next_code_waits_for_the_interval() {
+    let manager = PairingManager::new(Duration::from_secs(300), SystemTime::now());
+    let mut ticker = tokio::time::interval(Duration::from_secs(240));
+    ticker.tick().await;
+    let started = tokio::time::Instant::now();
+    let token = manager.next_token(&mut ticker).await;
+    assert_eq!(started.elapsed(), Duration::from_secs(240));
+    assert_eq!(manager.active_token(SystemTime::now()), token);
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_used_code_the_full_interval_runs_again() {
+    let manager = PairingManager::new(Duration::from_secs(300), SystemTime::now());
+    let mut ticker = tokio::time::interval(Duration::from_secs(240));
+    ticker.tick().await;
+    tokio::time::sleep(Duration::from_secs(100)).await;
+    let used = manager.active_token(SystemTime::now());
+    manager.consume_token(&used.token);
+    let started = tokio::time::Instant::now();
+    manager.next_token(&mut ticker).await;
+    assert_eq!(started.elapsed(), Duration::ZERO);
+    let after_used = tokio::time::Instant::now();
+    manager.next_token(&mut ticker).await;
+    assert_eq!(after_used.elapsed(), Duration::from_secs(240));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_wrong_code_wakes_nothing() {
+    let manager = PairingManager::new(Duration::from_secs(300), SystemTime::now());
+    let active = manager.active_token(SystemTime::now());
+    let mut ticker = tokio::time::interval(Duration::from_secs(240));
+    ticker.tick().await;
+    let wrong = async {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        manager.consume_token("not-the-token");
+    };
+    let waiting = tokio::time::timeout(Duration::from_secs(10), manager.next_token(&mut ticker));
+    let (result, ()) = tokio::join!(waiting, wrong);
+    assert!(result.is_err(), "a wrong code must not wake the loop");
+    assert_eq!(manager.active_token(SystemTime::now()), active);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_code_used_while_nobody_waits_is_not_missed() {
+    let manager = PairingManager::new(Duration::from_secs(300), SystemTime::now());
+    let old = manager.active_token(SystemTime::now());
+    let mut ticker = tokio::time::interval(Duration::from_secs(240));
+    ticker.tick().await;
+    manager.consume_token(&old.token);
+    let started = tokio::time::Instant::now();
+    let new = manager.next_token(&mut ticker).await;
+    assert_eq!(started.elapsed(), Duration::ZERO);
+    assert_ne!(new.token, old.token);
+}
+
+#[tokio::test(start_paused = true)]
+async fn approving_a_code_the_timer_replaced_does_not_bring_another() {
+    let manager = PairingManager::new(Duration::from_secs(300), SystemTime::now());
+    let old = manager.active_token(SystemTime::now());
+    let mut ticker = tokio::time::interval(Duration::from_secs(240));
+    ticker.tick().await;
+    // The timer replaces the code while a request holding it is still open.
+    let replaced = manager.next_token(&mut ticker).await;
+    assert_ne!(replaced.token, old.token);
+    manager.consume_token(&old.token);
+    let waiting =
+        tokio::time::timeout(Duration::from_secs(10), manager.next_token(&mut ticker)).await;
+    assert!(waiting.is_err(), "a stale approval must not wake the loop");
+    assert_eq!(manager.active_token(SystemTime::now()), replaced);
 }

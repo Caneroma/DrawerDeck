@@ -4,17 +4,6 @@
 
 use eframe::egui::{Event, Key, Modifiers};
 
-/// Media key names. Most keyboards have none of these, so the editor lists
-/// them apart from the ordinary keys.
-pub const MEDIA_KEY_NAMES: [&str; 6] = [
-    "play_pause",
-    "next_track",
-    "prev_track",
-    "volume_up",
-    "volume_down",
-    "mute",
-];
-
 /// The host name for a key, or `None` when the host does not accept the key.
 pub fn key_name(key: Key) -> Option<&'static str> {
     Some(match key {
@@ -91,6 +80,51 @@ pub fn key_name(key: Key) -> Option<&'static str> {
     })
 }
 
+/// The keys whose character changes with the keyboard's layout. They are stored by the
+/// place they stand on (as the host presses them again), not by the character typed.
+const LAYOUT_KEYS: [Key; 5] = [
+    Key::Plus,
+    Key::Equals,
+    Key::Minus,
+    Key::Slash,
+    Key::CloseBracket,
+];
+
+/// The place a key press stands on: the physical key for the layout keys, else the key itself.
+/// None when a layout key stands on a place the host has no name for: such a key is not recorded.
+/// A press and its release are the same key when their places are the same.
+pub fn place_of(key: Key, physical: Option<Key>) -> Option<Key> {
+    if !LAYOUT_KEYS.contains(&key) {
+        return Some(key);
+    }
+    match physical {
+        Some(place) if LAYOUT_KEYS.contains(&place) => Some(place),
+        Some(_) => None,
+        // Without the physical key, `+` is the `=` key, as on an American keyboard.
+        None => Some(match key {
+            Key::Plus => Key::Equals,
+            other => other,
+        }),
+    }
+}
+
+/// The host name of a key press. For a layout key, it is the key where it stands on the
+/// keyboard (`physical`), so that `+` on a US keyboard is `equal` (with Shift), on a German
+/// one `bracket_right`, and a German `-` is `slash`. Other keys are named by their character,
+/// as `key_name` names them. None when the place has no name the host knows.
+pub fn name_of_press(key: Key, physical: Option<Key>) -> Option<&'static str> {
+    if !LAYOUT_KEYS.contains(&key) {
+        return key_name(key);
+    }
+    match place_of(key, physical)? {
+        Key::Equals => Some("equal"),
+        Key::Minus => Some("minus"),
+        Key::Slash => Some("slash"),
+        Key::CloseBracket => Some("bracket_right"),
+        _ => None,
+    }
+}
+
 /// Host modifier names for the modifiers held, in the order `ctrl`, `alt`,
 /// `shift`, `meta`. `meta` comes from egui's `mac_cmd`, which only macOS sets,
 /// so on Windows and Linux the Windows or Super key cannot be captured.
@@ -113,7 +147,12 @@ pub fn modifier_names(modifiers: Modifiers) -> Vec<&'static str> {
 
 /// The chord for one key press: the held modifiers, then the key.
 pub fn chord(key: Key, modifiers: Modifiers) -> Option<Vec<String>> {
-    let name = key_name(key)?;
+    chord_at(key, None, modifiers)
+}
+
+/// `chord` for a press that also says where the key stands on the keyboard.
+pub fn chord_at(key: Key, physical: Option<Key>, modifiers: Modifiers) -> Option<Vec<String>> {
+    let name = name_of_press(key, physical)?;
     let mut keys: Vec<String> = modifier_names(modifiers)
         .into_iter()
         .map(String::from)
@@ -129,11 +168,11 @@ pub fn capture(events: &[Event]) -> Option<Vec<String>> {
     events.iter().find_map(|event| match event {
         Event::Key {
             key,
+            physical_key,
             pressed: true,
             repeat: false,
             modifiers,
-            ..
-        } => chord(*key, *modifiers),
+        } => chord_at(*key, *physical_key, *modifiers),
         _ => None,
     })
 }
@@ -258,11 +297,129 @@ mod tests {
         }
     }
 
+    /// The keys that change their character with the layout are stored by where they stand:
+    /// `+` on a US keyboard is Shift and the `=` key, on a German one it is the key beside Enter.
+    #[test]
+    fn plus_minus_and_equals_are_stored_by_the_key_they_stand_on() {
+        let ctrl = Modifiers {
+            ctrl: true,
+            ..Modifiers::NONE
+        };
+        let ctrl_shift = Modifiers {
+            shift: true,
+            ..ctrl
+        };
+        let press = |key, physical, modifiers| {
+            capture(&[Event::Key {
+                key,
+                physical_key: physical,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }])
+        };
+        // US: Ctrl and Shift and the key with `=` on it.
+        assert_eq!(
+            press(Key::Plus, Some(Key::Equals), ctrl_shift),
+            Some(vec!["ctrl".into(), "shift".into(), "equal".into()])
+        );
+        // German: Ctrl and the key beside Enter, which is the key the host presses again.
+        assert_eq!(
+            press(Key::Plus, Some(Key::CloseBracket), ctrl),
+            Some(vec!["ctrl".into(), "bracket_right".into()])
+        );
+        assert_eq!(
+            press(Key::Minus, Some(Key::Minus), ctrl),
+            Some(vec!["ctrl".into(), "minus".into()])
+        );
+        assert_eq!(
+            press(Key::Equals, Some(Key::Equals), ctrl),
+            Some(vec!["ctrl".into(), "equal".into()])
+        );
+        // Without the key's position, `+` is the `=` key with Shift, as on a US keyboard.
+        assert_eq!(
+            press(Key::Plus, None, ctrl_shift),
+            Some(vec!["ctrl".into(), "shift".into(), "equal".into()])
+        );
+    }
+
+    /// Minus and Plus on a German keyboard stand on the keys that are Slash and the key beside
+    /// Enter on an American one: the host presses the key where they stand. An American Plus and
+    /// Minus stand on `=` and `-`.
+    #[test]
+    fn german_and_american_plus_and_minus_are_stored_by_their_place() {
+        let ctrl = Modifiers {
+            ctrl: true,
+            ..Modifiers::NONE
+        };
+        let press = |key, physical| {
+            capture(&[Event::Key {
+                key,
+                physical_key: physical,
+                pressed: true,
+                repeat: false,
+                modifiers: ctrl,
+            }])
+        };
+        // German: `-` is the key where Slash stands on an American keyboard.
+        assert_eq!(
+            press(Key::Minus, Some(Key::Slash)),
+            Some(vec!["ctrl".into(), "slash".into()])
+        );
+        // German: `+` is the key beside Enter.
+        assert_eq!(
+            press(Key::Plus, Some(Key::CloseBracket)),
+            Some(vec!["ctrl".into(), "bracket_right".into()])
+        );
+        // American: `-` and `=` stand on their own keys.
+        assert_eq!(
+            press(Key::Minus, Some(Key::Minus)),
+            Some(vec!["ctrl".into(), "minus".into()])
+        );
+        assert_eq!(
+            press(Key::Plus, Some(Key::Equals)),
+            Some(vec!["ctrl".into(), "equal".into()])
+        );
+    }
+
+    /// A key whose place is not one the host can press is not recorded at all: no other key
+    /// is stored in its stead.
+    #[test]
+    fn a_key_whose_place_is_not_known_records_nothing() {
+        let ctrl = Modifiers {
+            ctrl: true,
+            ..Modifiers::NONE
+        };
+        // A `-` whose place is the semicolon key: the host has no name for that place.
+        assert_eq!(
+            capture(&[Event::Key {
+                key: Key::Minus,
+                physical_key: Some(Key::Semicolon),
+                pressed: true,
+                repeat: false,
+                modifiers: ctrl,
+            }]),
+            None
+        );
+        assert_eq!(name_of_press(Key::Minus, Some(Key::Semicolon)), None);
+    }
+
+    /// Every name the layout keys produce is one the host accepts.
+    #[test]
+    fn the_layout_key_names_are_names_the_host_accepts() {
+        let accepted = accepted_key_names();
+        for name in ["equal", "minus", "bracket_right", "slash"] {
+            assert!(
+                accepted.contains(&name.to_string()),
+                "{name} is not accepted"
+            );
+        }
+    }
+
     #[test]
     fn keys_the_host_does_not_know_have_no_name() {
         for key in [
             Key::Colon,
-            Key::Minus,
             Key::Comma,
             Key::Copy,
             Key::Paste,
@@ -272,24 +429,6 @@ mod tests {
             Key::ControlLeft,
         ] {
             assert_eq!(key_name(key), None, "{key:?} should have no name");
-        }
-    }
-
-    #[test]
-    fn media_key_names_are_the_host_names_for_media_keys() {
-        assert_eq!(
-            MEDIA_KEY_NAMES,
-            [
-                "play_pause",
-                "next_track",
-                "prev_track",
-                "volume_up",
-                "volume_down",
-                "mute"
-            ]
-        );
-        for name in MEDIA_KEY_NAMES {
-            assert!(host_accepts_chord(&[name.to_string()]), "{name:?} rejected");
         }
     }
 

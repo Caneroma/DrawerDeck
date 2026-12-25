@@ -279,7 +279,7 @@ const PKEXEC_PATH: &str = "/usr/bin/pkexec";
 const AUTH_DENIED_MESSAGE: &str =
     "Couldn't get permission, or a tool this step needs is missing. Use the manual steps.";
 const DID_NOT_FINISH_MESSAGE: &str = "The change didn't finish. Try again or use the manual steps.";
-const NO_POLKIT_MESSAGE: &str =
+pub const NO_POLKIT_MESSAGE: &str =
     "This PC has no permission prompt installed (polkit). Use the manual steps.";
 const TIMED_OUT_MESSAGE: &str =
     "The permission prompt timed out. Try again or use the manual steps.";

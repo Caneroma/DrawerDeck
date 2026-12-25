@@ -1,12 +1,11 @@
-//! Site icons for web macros. The PC asks the site once, when the owner saves
-//! the macro, converts what it keeps to PNG, and stores those bytes. Phones
+//! Site icons for web macros. The PC asks the site once, when a web link is saved, converts what it keeps to PNG, and stores those bytes. Phones
 //! only ever receive stored PNG bytes.
 //!
 //! Fetch rules: only http and https; 10 second total limit; at most 3 redirects;
 //! HTML is read up to 256 KiB and an icon up to 64 KiB; the image type comes from
 //! its magic bytes, never from the declared type; no cookies; a plain
 //! `User-Agent`. Addresses on the local network or loopback are refused unless the
-//! owner's own URL already pointed there, both for redirects and for icon links.
+//! the link's own URL already pointed there, both for redirects and for icon links.
 
 use std::error::Error as StdError;
 use std::fmt;
@@ -28,11 +27,11 @@ const MAX_PAGE_BYTES: usize = 256 * 1024;
 const MAX_REDIRECTS: usize = 3;
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_ICON_TRIES: usize = 4;
-const USER_AGENT: &str = concat!("OpenDeck/", env!("CARGO_PKG_VERSION"));
+const USER_AGENT: &str = concat!("DrawerDeck/", env!("CARGO_PKG_VERSION"));
 const PAGE_ACCEPT: &str = "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5";
 const ICON_ACCEPT: &str = "image/*";
 
-/// Why a site icon could not be fetched. The messages are shown to the owner.
+/// Why a site icon could not be fetched. The messages are shown to the person at the PC.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum IconError {
     #[error("Enter a web address that starts with http:// or https://.")]

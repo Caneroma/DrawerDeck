@@ -18,7 +18,9 @@ fn service(dir: &Path, toml: &str) -> MacroService {
     MacroService::with_icon_dir(
         registry,
         MacroSettings::default(),
-        Arc::new(SystemMacroActions::without_input()),
+        Arc::new(SystemMacroActions::without_input(Arc::new(
+            deck_host::power::RefusingPowerBackend,
+        ))),
         dir.join("macro-icons"),
     )
 }
@@ -111,7 +113,9 @@ fn an_icon_saved_by_one_run_is_served_after_a_restart() {
     let restarted = MacroService::with_icon_dir(
         MacroRegistry::from_toml(&text).unwrap(),
         MacroSettings::default(),
-        Arc::new(SystemMacroActions::without_input()),
+        Arc::new(SystemMacroActions::without_input(Arc::new(
+            deck_host::power::RefusingPowerBackend,
+        ))),
         dir.path().join("macro-icons"),
     );
     let icon = restarted.site_icon("open-docs").unwrap();

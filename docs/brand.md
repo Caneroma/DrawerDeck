@@ -1,13 +1,13 @@
 # Brand assets
 
-The Open Deck mark and lockup, cleaned up and exported as the icon and desktop assets.
+The DrawerDeck mark, cleaned up and exported as the icon and desktop assets.
 
 ## Sources
 
 Both source files were supplied by the owner, as their own artwork:
 
 - `OpenDeckLogo.webp`: the app mark, RGBA, 1024 x 1024.
-- `OpenDeckLogoWithName.webp`: the mark with the "Open Deck" wordmark on a near-black background, RGB, 1024 x 1024.
+- `OpenDeckLogoWithName.webp`: the mark with the earlier name "Open Deck" on a near-black background, RGB, 1024 x 1024.
 
 They are read from `~/Downloads` by default and are never modified or moved.
 
@@ -38,7 +38,7 @@ every output.
 In `packaging/brand/`:
 
 - `open-deck-mark.png`, `open-deck-mark.webp` (lossless): clean mark, 1024 px, transparent.
-- `open-deck-lockup.png`, `open-deck-lockup.webp` (lossless): clean lockup, transparent, native scale.
+- `open-deck-lockup.png`, `open-deck-lockup.webp` (lossless): the lockup with the earlier name. No longer used.
 - `open-deck-16.png`, `-32`, `-48`, `-64`, `-128`, `-192`, `-256`, `-512`: size ladder from the clean mark.
 - `open-deck.ico`: PNG entries 16, 32, 48, 64, 128, 256. The Windows resource file embeds it.
 - `open-deck-256.rgba`: raw 256 x 256 RGBA, straight alpha, row-major, no header. The desktop
@@ -51,12 +51,13 @@ Where the outputs are used:
   as the AppImage `.DirIcon`.
 - Windows: `open-deck.ico` as the executable icon. The Start Menu shortcut uses the executable's icon.
 
-## Documentation image
+## Documentation images
 
-`docs/brand/open-deck-lockup-on-ink.png` is the lockup on a dark panel for the README header. It is not made by the
-script. It was made with ImageMagick: a 1200 by 360 canvas filled with `#0B0C0A`, with `packaging/brand/open-deck-lockup.png`
-resized to 720 px wide and centred on it, saved as 8-bit PNG. The lockup itself has a transparent background, so it
-does not show on a light page. Regenerate the panel image with that command after the lockup changes.
+- `docs/brand/drawerdeck-lockup-for-dark.png` and `-for-light.png`: the mark beside the name DrawerDeck, set in Rubik
+  Medium, transparent, for dark and for light pages.
+- `docs/screenshots/`: the pictures of the README, taken from the running app in its test mode with made-up data:
+  `hero.png`, `make-a-button.gif`, `pc-new-button.png`, `phone-pages.png`, `tablet-deck.png`,
+  `tablet-pc.png` and `tablet-touchpad.png`. The songs, covers, chats and readings in them are invented.
 
 ## Regenerate
 
@@ -73,7 +74,7 @@ are transparent, that the WebP matches the PNG, and that `open-deck-256.rgba` ha
 
 ## Credits and licences
 
-The Open Deck mark, lockup and icon artwork are the owner's own work and are not covered by the MIT or
+The DrawerDeck mark, lockup and icon artwork are the owner's own work and are not covered by the MIT or
 Apache-2.0 licences. The fonts (Funnel Sans, Funnel Display and Martian Mono, SIL Open Font License 1.1), the
 Rust crates and the other third-party material are listed, with their copyright lines and licence texts, in
 [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md). "Built with Rust" uses the Rust logo, a trademark of the

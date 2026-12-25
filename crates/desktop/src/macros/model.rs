@@ -5,21 +5,23 @@
 
 use std::collections::BTreeMap;
 
-use deck_host::macros::MacroError;
+use deck_host::macros::few::FewSpec;
+use deck_host::macros::icon::valid_icon;
+use deck_host::macros::level::LevelSpec;
+use deck_host::macros::places::Placed;
 use deck_host::macros::registry::{MacroDefinition, MacroKind, MacroRegistry, url_host};
 use deck_host::macros::script::{Interpreter, MAX_SCRIPT_BYTES};
+use deck_host::macros::{KeysTo, MacroError, Switch};
 
-/// Colour swatches offered in the editor, in display order.
-pub const SWATCHES: [&str; 8] = [
-    "#DAFA9C", "#5EEAD4", "#60A5FA", "#FBBF24", "#F87171", "#C4B5FD", "#F9A8D4", "#A3A599",
-];
+use super::address::stored_address;
+use super::command_line::{join_line, split_line};
 
 /// Colour for a new button. Must be one of `SWATCHES`.
-pub const DEFAULT_COLOUR: &str = "#5EEAD4";
-pub const DEFAULT_TIMEOUT_SECS: u64 = 30;
+pub const DEFAULT_COLOUR: &str = "#52CDEB";
+/// The stored time limit of a button that has none written.
+pub const NO_LIMIT: u64 = 0;
 pub const MAX_TIMEOUT_SECS: u64 = 3600;
 pub const MAX_LABEL_CHARS: usize = 48;
-pub const MAX_ICON_CHARS: usize = 4;
 
 const MAX_SLUG_CHARS: usize = 48;
 
@@ -61,21 +63,44 @@ pub struct MacroForm {
     pub kind: MacroKind,
     /// Hotkey chord: modifiers, then the key name.
     pub chord: Vec<String>,
+    /// What the web address field holds as typed; `to_definition` stores it with its scheme.
     pub url: String,
+    /// The program and its arguments in one line, such as `konsole -e opencode`.
     pub program: String,
-    /// One argument per line.
-    pub arguments: String,
     pub interpreter: Option<Interpreter>,
     /// Script text for the script kind. Kept exactly as typed: indentation
     /// and blank lines inside the script are part of it.
     pub script: String,
     /// Typed text, so a half-typed number survives until validation.
     pub timeout: String,
+    /// A program's limit is only one that its own entry in the file has: a
+    /// script's "Stop after" never becomes one.
+    pub program_limit: u64,
     pub cwd: Option<String>,
     pub env: BTreeMap<String, String>,
     /// Hash of the stored site icon, `None` for the symbol. Set by the editor's
     /// icon actions and kept on save; the form does not edit it.
     pub site_icon: Option<String>,
+    /// The device a mic or sound button mutes; `None` for the one the PC uses.
+    pub device: Option<String>,
+    /// The button's table of words and of how its state is known, kept on save.
+    pub switch: Option<Switch>,
+    /// Keys stay down while the button is pressed.
+    pub hold: bool,
+    /// The program a keys button brings forward first, kept on save. The form
+    /// does not edit it yet.
+    pub to: Option<KeysTo>,
+    /// The program whose microphone a mic button mutes, kept on save. The form
+    /// does not edit it yet.
+    pub of: Option<KeysTo>,
+    /// The table `[macros.level]` of a level button. Kept as it is, so that a
+    /// change made in the window does not drop what the button sets.
+    pub level: Option<LevelSpec>,
+    /// The table `[macros.few]` of a button of one of a few. Kept as it is, so
+    /// that a change made in the window does not drop its outputs.
+    pub few: Option<FewSpec>,
+    /// Where the button stands in the grids, kept on save.
+    pub place: Placed,
 }
 
 impl Default for MacroForm {
@@ -92,13 +117,21 @@ impl Default for MacroForm {
             chord: Vec::new(),
             url: String::new(),
             program: String::new(),
-            arguments: String::new(),
             interpreter: None,
             script: String::new(),
-            timeout: DEFAULT_TIMEOUT_SECS.to_string(),
+            timeout: NO_LIMIT.to_string(),
+            program_limit: NO_LIMIT,
             cwd: None,
             env: BTreeMap::new(),
             site_icon: None,
+            device: None,
+            switch: None,
+            hold: false,
+            to: None,
+            of: None,
+            level: None,
+            few: None,
+            place: Placed::default(),
         }
     }
 }
@@ -116,14 +149,25 @@ impl MacroForm {
             kind: definition.kind,
             chord: definition.keys.clone(),
             url: definition.url.clone(),
-            program: definition.command.clone(),
-            arguments: definition.args.join("\n"),
+            program: join_line(&definition.command, &definition.args),
             interpreter: definition.interpreter,
             script: definition.script.clone(),
             timeout: definition.timeout_secs.to_string(),
+            program_limit: match definition.kind {
+                MacroKind::Command => definition.timeout_secs,
+                _ => NO_LIMIT,
+            },
             cwd: definition.cwd.clone(),
             env: definition.env.clone(),
             site_icon: definition.site_icon.clone(),
+            device: definition.device.clone(),
+            switch: definition.switch.clone(),
+            hold: definition.hold,
+            to: definition.to.clone(),
+            of: definition.of.clone(),
+            level: definition.level.clone(),
+            few: definition.few.clone(),
+            place: definition.place,
         }
     }
 
@@ -138,7 +182,8 @@ impl MacroForm {
         } else {
             self.id.clone()
         };
-        let timeout_secs = self.timeout.trim().parse().unwrap_or(DEFAULT_TIMEOUT_SECS);
+        let timeout_secs = self.timeout.trim().parse().unwrap_or(NO_LIMIT);
+        let words = split_line(&self.program).unwrap_or_default();
 
         let mut definition = MacroDefinition {
             id,
@@ -159,20 +204,42 @@ impl MacroForm {
             interpreter: None,
             script: String::new(),
             site_icon: self.site_icon.clone(),
+            device: None,
+            switch: self.switch.clone(),
+            hold: false,
+            to: None,
+            of: None,
+            level: None,
+            few: None,
+            place: self.place,
         };
         match self.kind {
             MacroKind::Command => {
-                definition.command = self.program.trim().to_string();
-                definition.args = self.argument_list();
+                definition.timeout_secs = self.program_limit;
+                let mut words = words.into_iter();
+                definition.command = words.next().unwrap_or_default();
+                definition.args = words.collect();
                 definition.cwd = self.cwd.clone();
                 definition.env = self.env.clone();
             }
-            MacroKind::Hotkey => definition.keys = self.chord.clone(),
-            MacroKind::Url => definition.url = self.url.trim().to_string(),
+            MacroKind::Hotkey => {
+                definition.keys = self.chord.clone();
+                definition.hold = self.hold;
+                definition.to = self.to.clone();
+                // A finger on the button cannot wait for a question.
+                definition.confirm &= !self.hold;
+            }
+            MacroKind::Url => definition.url = stored_address(&self.url),
             MacroKind::Script => {
                 definition.interpreter = self.interpreter;
                 definition.script = self.script.clone();
             }
+            // A mic that mutes a program's recordings has no device of its own.
+            MacroKind::Mic if self.of.is_some() => definition.of = self.of.clone(),
+            MacroKind::Mic | MacroKind::Sound => definition.device = self.device.clone(),
+            MacroKind::Lock | MacroKind::Sleep => {}
+            MacroKind::Level => definition.level = self.level.clone(),
+            MacroKind::Few => definition.few = self.few.clone(),
         }
         definition
     }
@@ -214,8 +281,11 @@ impl MacroForm {
             add(Field::Label, "Keep the name to 48 characters or fewer");
         }
 
-        if self.icon.trim().chars().count() > MAX_ICON_CHARS {
-            add(Field::Icon, "Use a symbol of 4 characters or fewer");
+        if !valid_icon(self.icon.trim()) {
+            add(
+                Field::Icon,
+                "Use a symbol of 4 characters or fewer, or a picture name such as :youtube-logo",
+            );
         }
 
         if parse_hex(&self.colour).is_none() {
@@ -226,7 +296,7 @@ impl MacroForm {
             .timeout
             .trim()
             .parse::<u64>()
-            .is_ok_and(|secs| (1..=MAX_TIMEOUT_SECS).contains(&secs));
+            .is_ok_and(|secs| secs <= MAX_TIMEOUT_SECS);
         if !timeout_ok {
             add(
                 Field::Timeout,
@@ -235,18 +305,22 @@ impl MacroForm {
         }
 
         match self.kind {
-            MacroKind::Command => {
-                if self.program.trim().is_empty() {
+            // The level's or the outputs' own table is checked by the host validator below.
+            MacroKind::Level | MacroKind::Few => {}
+            MacroKind::Command => match split_line(&self.program) {
+                Err(message) => add(Field::Program, message),
+                Ok(words) if words.first().is_none_or(String::is_empty) => {
                     add(Field::Program, "Choose a program to run");
                 }
-            }
+                Ok(_) => {}
+            },
             MacroKind::Hotkey => {
                 if self.chord.is_empty() {
                     add(Field::Hotkey, "Press the keys this button should send");
                 }
             }
             MacroKind::Url => {
-                if let Some(message) = url_problem(self.url.trim()) {
+                if let Some(message) = url_problem(&stored_address(&self.url)) {
                     add(Field::Url, message);
                 }
             }
@@ -266,16 +340,11 @@ impl MacroForm {
                     );
                 }
             }
+            // A mute needs nothing more: it is the PC's own device until one is chosen.
+            // A lock or a sleep needs nothing either.
+            MacroKind::Mic | MacroKind::Sound | MacroKind::Lock | MacroKind::Sleep => {}
         }
         errors
-    }
-
-    fn argument_list(&self) -> Vec<String> {
-        self.arguments
-            .lines()
-            .filter(|line| !line.trim().is_empty())
-            .map(str::to_string)
-            .collect()
     }
 }
 

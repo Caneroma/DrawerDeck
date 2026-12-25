@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 
 import {
   browserDeviceName,
+  withoutSuffix,
   closeReasonText,
+  pairRefusalWord,
   parsePairingInput,
   parseRetryAfterSeconds,
   reconnectDelayMs,
@@ -27,33 +29,68 @@ test("pairing input rejects anything that is not a token", () => {
   assert.equal(parsePairingInput("https://host/#/usage"), null);
 });
 
-test("browser device names say which kind of device is asking", () => {
+test("browser device names say what the device is, and end with the short suffix the browser keeps", () => {
+  const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari";
+  assert.equal(browserDeviceName(IPHONE, "3fa9"), "iPhone (3fa9)");
+  assert.equal(browserDeviceName(IPHONE), "iPhone");
   assert.equal(
-    browserDeviceName("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari"),
-    "Browser on iPhone",
+    browserDeviceName("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148", "3fa9"),
+    "iPad (3fa9)",
   );
-  assert.equal(browserDeviceName("Mozilla/5.0 (Linux; Android 15; Pixel 9)"), "Browser on Android (Pixel 9)");
+  // an iPad in desktop mode says Macintosh and has touch points
+  const IPAD_DESKTOP = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari";
+  assert.equal(browserDeviceName(IPAD_DESKTOP, "3fa9", { touchPoints: 5 }), "iPad (3fa9)");
+  assert.equal(browserDeviceName(IPAD_DESKTOP, "3fa9", { touchPoints: 0 }), "Mac (3fa9)");
+  // Android: the model from the user agent, else the model the browser gives, else phone or tablet
   assert.equal(
-    browserDeviceName("Mozilla/5.0 (Linux; Android 14; CPH2649 Build/UP1A.231005.007; wv) AppleWebKit/537.36 Chrome/120 Mobile"),
-    "Browser on Android (CPH2649)",
+    browserDeviceName("Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/120 Mobile", "3fa9"),
+    "Pixel 9 (3fa9)",
   );
-  assert.equal(browserDeviceName("Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 Safari"), "Browser on Android (SM-X710)");
-  assert.equal(browserDeviceName("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/120 Mobile"), "Browser on Android");
+  assert.equal(
+    browserDeviceName("Mozilla/5.0 (Linux; Android 14; CPH2649 Build/UP1A.231005.007; wv) AppleWebKit/537.36 Chrome/120 Mobile", "f8bd"),
+    "CPH2649 (f8bd)",
+  );
   assert.equal(
     browserDeviceName("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/120 Mobile", "3fa9"),
-    "Browser on Android (3fa9)",
+    "Android phone (3fa9)",
+  );
+  assert.equal(
+    browserDeviceName("Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 Safari", "3fa9"),
+    "SM-X710 (3fa9)",
   );
   assert.equal(
     browserDeviceName("Mozilla/5.0 (Linux; Android 13; wv) AppleWebKit/537.36", "00ff"),
-    "Browser on Android (00ff)",
+    "Android tablet (00ff)",
   );
-  assert.equal(browserDeviceName("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari", "3fa9"), "Browser on iPhone");
-  assert.equal(browserDeviceName("Mozilla/5.0 (Windows NT 10.0; Win64)"), "Browser on Windows");
-  assert.equal(browserDeviceName("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)"), "Browser on Mac");
-  assert.equal(browserDeviceName(""), "Web browser");
-  assert.ok(browserDeviceName("x".repeat(300)).length <= 64);
-  const longModel = `Mozilla/5.0 (Linux; Android 14; ${"M".repeat(200)}) Chrome/120`;
-  assert.ok(browserDeviceName(longModel).length <= 64);
+  assert.equal(
+    browserDeviceName("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/120 Mobile", "3fa9", { model: "Pixel 7" }),
+    "Pixel 7 (3fa9)",
+  );
+  // an Android tablet on the desktop site says Linux and has a finger as its main pointer
+  const TABLET_DESKTOP = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari";
+  assert.equal(browserDeviceName(TABLET_DESKTOP, "3fa9", { touchPoints: 5, coarse: true }), "Android tablet (3fa9)");
+  assert.equal(browserDeviceName(TABLET_DESKTOP, "3fa9", { touchPoints: 0, coarse: false }), "Linux PC (3fa9)");
+  assert.equal(browserDeviceName("Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "3fa9"), "Windows PC (3fa9)");
+  assert.equal(browserDeviceName("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)", "3fa9"), "Mac (3fa9)");
+  assert.equal(browserDeviceName("Mozilla/5.0 (X11; CrOS x86_64 15633.69.0)", "3fa9"), "Chromebook (3fa9)");
+  assert.equal(browserDeviceName("", "3fa9"), "Device (3fa9)");
+  // at most 64 characters, and the suffix is never cut off
+  const longModel = `Mozilla/5.0 (Linux; Android 14; ${"M".repeat(200)}) Chrome/120 Mobile`;
+  const long = browserDeviceName(longModel, "3fa9");
+  assert.ok(long.length <= 64 && long.endsWith(" (3fa9)"), long);
+  assert.ok(browserDeviceName("x".repeat(300), "3fa9").endsWith(" (3fa9)"));
+});
+
+test("two iPhones get two names, and the same browser keeps the same name with its suffix", () => {
+  const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari";
+  assert.notEqual(browserDeviceName(IPHONE, "3fa9"), browserDeviceName(IPHONE, "71c0"));
+  assert.equal(browserDeviceName(IPHONE, "3fa9"), browserDeviceName(IPHONE, "3fa9"));
+});
+
+test("the name without its suffix is what the device shows on its wait page", () => {
+  assert.equal(withoutSuffix("Pixel 9 (3fa9)"), "Pixel 9");
+  assert.equal(withoutSuffix("iPhone"), "iPhone");
+  assert.equal(withoutSuffix("Odd (name) (12)"), "Odd (name) (12)", "only four hex digits at the end are a suffix");
 });
 
 test("close codes map to short plain sentences", () => {
@@ -88,4 +125,13 @@ test("reconnect delays follow 1, 2, 4, 8, 15 seconds with jitter and a cap", () 
   assert.equal(reconnectDelayMs(-4, 1), 1000);
   assert.equal(reconnectDelayMs(2, Number.NaN), 2000);
   assert.equal(reconnectDelayMs(2, 2), 4000);
+});
+
+test("each reason the PC gives for a refused pairing becomes one short word for the screens", () => {
+  assert.equal(pairRefusalWord("Pairing code invalid or expired"), "used");
+  assert.equal(pairRefusalWord("Denied on host"), "refused");
+  assert.equal(pairRefusalWord("No answer on the PC. Try again."), "no-answer");
+  assert.equal(pairRefusalWord("Pairing failed"), "storage");
+  assert.equal(pairRefusalWord(""), "refused", "a refusal without a reason is a refusal");
+  assert.equal(pairRefusalWord("some other text"), "refused", "text the screens do not know is a refusal, never shown");
 });

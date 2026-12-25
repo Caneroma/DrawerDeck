@@ -1,4 +1,5 @@
 use super::*;
+use crate::macros::colour::{SWATCHES, nearest_swatch};
 use serde_json::json;
 
 fn definition(value: serde_json::Value) -> MacroDefinition {
@@ -47,7 +48,7 @@ fn default_form_has_no_panics_and_reports_the_missing_fields() {
 fn from_definition_then_to_definition_keeps_every_field() {
     let original = command_definition();
     let form = MacroForm::from_definition(&original);
-    assert_eq!(form.arguments, "--new\n--quiet");
+    assert_eq!(form.program, "notes --new --quiet");
     assert_eq!(form.timeout, "45");
     let rebuilt = form.to_definition(&[]);
     assert_eq!(rebuilt, original);
@@ -79,7 +80,6 @@ fn to_definition_drops_fields_that_belong_to_another_kind() {
         chord: vec!["mute".into()],
         program: "stale".into(),
         url: "https://example.com".into(),
-        arguments: "left over".into(),
         cwd: Some("/tmp".into()),
         ..MacroForm::default()
     };
@@ -92,17 +92,91 @@ fn to_definition_drops_fields_that_belong_to_another_kind() {
 }
 
 #[test]
-fn to_definition_trims_the_label_and_drops_blank_argument_lines() {
+fn to_definition_trims_the_label_and_splits_the_program_line() {
     let form = MacroForm {
         label: "  Open notes  ".into(),
-        program: " notes ".into(),
-        arguments: "--new\n\n   \n--quiet\r\n".into(),
+        program: "  notes   --new \"--my file\" ''  ".into(),
         ..MacroForm::default()
     };
     let built = form.to_definition(&[]);
     assert_eq!(built.label, "Open notes");
     assert_eq!(built.command, "notes");
-    assert_eq!(built.args, ["--new", "--quiet"]);
+    assert_eq!(built.args, ["--new", "--my file", ""]);
+}
+
+#[test]
+fn an_unclosed_quote_in_the_program_line_is_reported_on_the_program_field() {
+    let form = MacroForm {
+        program: "\"C:\\Program Files\\app.exe".into(),
+        ..valid_command_form()
+    };
+    let errors = form.validate(&[]);
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].field, Field::Program);
+    assert_eq!(errors[0].message, "A quote is not closed");
+}
+
+#[test]
+fn a_program_line_with_quotes_round_trips_through_the_form() {
+    let original = definition(json!({
+        "id": "app", "label": "App", "kind": "command",
+        "command": "C:\\Program Files\\App\\app.exe",
+        "args": ["--new", "my file", ""],
+    }));
+    let form = MacroForm::from_definition(&original);
+    assert_eq!(
+        form.program,
+        "\"C:\\Program Files\\App\\app.exe\" --new \"my file\" \"\""
+    );
+    assert_eq!(form.to_definition(&[]), original);
+}
+
+#[test]
+fn a_web_address_typed_without_a_scheme_is_stored_with_one_and_the_field_keeps_it() {
+    let form = MacroForm {
+        label: "Video".into(),
+        kind: MacroKind::Url,
+        url: " youtube.com ".into(),
+        ..MacroForm::default()
+    };
+    assert!(form.validate(&[]).is_empty());
+    assert_eq!(form.url, " youtube.com ");
+    assert_eq!(form.to_definition(&[]).url, "https://youtube.com");
+    let local = MacroForm {
+        url: "localhost:3000".into(),
+        ..form.clone()
+    };
+    assert_eq!(local.to_definition(&[]).url, "http://localhost:3000");
+}
+
+#[test]
+fn a_picture_name_is_a_valid_icon_and_a_long_symbol_is_not() {
+    let named = MacroForm {
+        icon: ":youtube-logo".into(),
+        ..valid_command_form()
+    };
+    assert!(named.validate(&[]).is_empty());
+    let bad = MacroForm {
+        icon: ":YouTube".into(),
+        ..valid_command_form()
+    };
+    let errors = bad.validate(&[]);
+    assert_eq!(errors[0].field, Field::Icon);
+    assert_eq!(
+        errors[0].message,
+        "Use a symbol of 4 characters or fewer, or a picture name such as :youtube-logo"
+    );
+}
+
+#[test]
+fn an_old_colour_is_kept_until_another_is_chosen() {
+    let original = definition(json!({
+        "id": "old", "label": "Old", "kind": "command",
+        "command": "notes", "color": "#5EEAD4",
+    }));
+    let form = MacroForm::from_definition(&original);
+    assert_eq!(form.to_definition(&[]).color, "#5EEAD4");
+    assert_eq!(nearest_swatch(&form.colour), "#52CDEB");
 }
 
 #[test]
@@ -192,7 +266,7 @@ fn colour_must_be_a_six_digit_hex_value() {
 
 #[test]
 fn timeout_must_be_a_whole_number_from_one_to_3600() {
-    for timeout in ["", "0", "3601", "abc", "-5", "1.5"] {
+    for timeout in ["", "3601", "abc", "-5", "1.5"] {
         let form = MacroForm {
             timeout: timeout.into(),
             ..valid_command_form()
@@ -200,7 +274,7 @@ fn timeout_must_be_a_whole_number_from_one_to_3600() {
         let errors = form.validate(&[]);
         assert_eq!(fields(&errors), vec![Field::Timeout], "{timeout:?}");
     }
-    for timeout in ["1", " 3600 "] {
+    for timeout in ["0", "1", " 3600 "] {
         let form = MacroForm {
             timeout: timeout.into(),
             ..valid_command_form()
@@ -326,9 +400,10 @@ fn parse_hex_reads_six_digit_colours_only() {
 
 #[test]
 fn swatches_are_valid_colours_the_host_accepts() {
-    assert_eq!(SWATCHES.len(), 8);
-    assert!(SWATCHES.contains(&"#DAFA9C"));
+    assert_eq!(SWATCHES.len(), 7);
+    assert!(SWATCHES.contains(&"#FF7A66"));
     assert!(SWATCHES.contains(&DEFAULT_COLOUR));
+    assert_eq!(DEFAULT_COLOUR, "#52CDEB");
     for colour in SWATCHES {
         assert!(parse_hex(colour).is_some(), "{colour}");
         let form = MacroForm {
@@ -484,4 +559,223 @@ fn a_site_icon_is_kept_whatever_the_kind() {
         form.to_definition(&[]).site_icon.as_deref(),
         Some("0123456789abcdef")
     );
+}
+
+#[test]
+fn a_scripts_stop_after_does_not_become_a_programs_limit() {
+    let mut form = MacroForm::from_definition(&definition(json!({
+        "id": "tidy", "label": "Tidy", "kind": "script",
+        "interpreter": "sh", "script": "true", "timeout_secs": 60,
+    })));
+    form.kind = MacroKind::Command;
+    form.program = "game".into();
+    assert_eq!(form.to_definition(&[]).timeout_secs, NO_LIMIT);
+
+    // A limit that the program's own entry has stays with it, there and back.
+    let mut form = MacroForm::from_definition(&command_definition());
+    form.kind = MacroKind::Script;
+    form.timeout = "3600".into();
+    form.kind = MacroKind::Command;
+    assert_eq!(form.to_definition(&[]).timeout_secs, 45);
+}
+
+#[test]
+fn a_mic_button_keeps_its_device_and_its_words_when_it_is_saved() {
+    let original = definition(json!({
+        "id": "mic", "label": "Mic", "kind": "mic", "device": "desk",
+        "switch": {"on": "Live", "off": "Not live"},
+    }));
+    let form = MacroForm::from_definition(&original);
+    assert_eq!(form.to_definition(&[]), original);
+    assert!(form.validate(&[]).is_empty());
+    let watched = definition(json!({
+        "id": "talk", "label": "Talk", "kind": "hotkey", "keys": ["a"],
+        "switch": {"when": {"mic": {"device": null}}},
+    }));
+    assert_eq!(
+        MacroForm::from_definition(&watched).to_definition(&[]),
+        watched
+    );
+}
+
+#[test]
+fn a_new_script_has_no_limit_and_a_stored_one_keeps_its_own() {
+    let mut form = MacroForm {
+        label: "Tidy".into(),
+        kind: MacroKind::Script,
+        interpreter: Some(Interpreter::Sh),
+        script: "true".into(),
+        ..MacroForm::default()
+    };
+    assert_eq!(form.to_definition(&[]).timeout_secs, NO_LIMIT);
+    form.timeout = "30".into();
+    assert_eq!(form.to_definition(&[]).timeout_secs, 30);
+
+    for stored in [NO_LIMIT, 30, 45] {
+        let mut definition = form.to_definition(&[]);
+        definition.timeout_secs = stored;
+        let form = MacroForm::from_definition(&definition);
+        assert_eq!(form.to_definition(&[]), definition);
+    }
+}
+
+#[test]
+fn a_keys_button_that_holds_does_not_ask_first() {
+    let original = definition(json!({
+        "id": "talk", "label": "Talk", "kind": "hotkey", "keys": ["a"], "hold": true,
+    }));
+    let mut form = MacroForm::from_definition(&original);
+    assert!(form.hold);
+    assert_eq!(form.to_definition(&[]), original);
+    form.confirm = true;
+    assert!(!form.to_definition(&[]).confirm);
+    assert!(form.validate(&[]).is_empty());
+    // Nothing but keys can hold.
+    form.kind = MacroKind::Url;
+    form.url = "example.com".into();
+    assert!(!form.to_definition(&[]).hold);
+}
+
+#[test]
+fn a_keys_button_keeps_its_program_through_the_form_and_back() {
+    let stored = definition(json!({
+        "id": "send",
+        "label": "Send",
+        "kind": "hotkey",
+        "keys": ["ctrl", "k"],
+        "to": { "command": "discord", "args": ["--start-minimized"] }
+    }));
+    let form = MacroForm::from_definition(&stored);
+    assert_eq!(form.to, stored.to, "the form holds the stored program");
+    assert_eq!(form.to_definition(&[]).to, stored.to);
+}
+
+#[test]
+fn a_kind_without_keys_does_not_keep_a_program() {
+    let stored = definition(json!({
+        "id": "send",
+        "label": "Send",
+        "kind": "hotkey",
+        "keys": ["ctrl", "k"],
+        "to": { "command": "discord" }
+    }));
+    let mut form = MacroForm::from_definition(&stored);
+    form.kind = MacroKind::Url;
+    form.url = "https://example.com".to_string();
+    assert_eq!(form.to_definition(&[]).to, None);
+}
+
+#[test]
+fn a_mic_program_is_kept_by_the_form_and_a_device_is_not_kept_with_it() {
+    let mut definition = definition(serde_json::json!({
+        "id": "call",
+        "label": "Call",
+        "kind": "mic",
+    }));
+    definition.of = Some(deck_host::macros::KeysTo {
+        command: "call-tool".into(),
+        args: vec!["--room".into(), "1".into()],
+    });
+    let form = MacroForm::from_definition(&definition);
+    assert_eq!(form.of, definition.of, "the form holds the stored program");
+    let stored = form.to_definition(&[]);
+    assert_eq!(stored.of, definition.of, "the program survives a save");
+    assert_eq!(stored.device, None);
+
+    let mut with_device = form.clone();
+    with_device.device = Some("usb-mic".into());
+    let saved = with_device.to_definition(&[]);
+    assert_eq!(saved.device, None, "a mic that has a program has no device");
+    assert_eq!(saved.of, definition.of);
+}
+
+#[test]
+fn a_mic_program_is_dropped_when_the_button_becomes_another_kind() {
+    let mut form = valid_command_form();
+    form.kind = MacroKind::Sound;
+    form.of = Some(deck_host::macros::KeysTo {
+        command: "call-tool".into(),
+        args: Vec::new(),
+    });
+    let stored = form.to_definition(&[]);
+    assert_eq!(stored.of, None, "a sound button has no program of a mic");
+}
+
+/// A stored level button: a wheel for the PC's sound.
+fn level_definition() -> MacroDefinition {
+    MacroRegistry::from_toml(
+        "[[macros]]\nid = \"volume-wheel\"\nlabel = \"Volume\"\ngroup = \"Sound\"\nkind = \"level\"\n\n[macros.level]\nof = \"pc\"\nhow = \"wheel\"\n",
+    )
+    .expect("valid level")
+    .macros()[0]
+        .clone()
+}
+
+#[test]
+fn a_stored_level_is_kept_by_the_form_and_by_every_change_made_in_it() {
+    let stored = level_definition();
+    let mut form = MacroForm::from_definition(&stored);
+    assert_eq!(form.kind, MacroKind::Level);
+    assert!(form.validate(&[]).is_empty(), "{:?}", form.validate(&[]));
+
+    // Changing the name, the colour and the group leaves the level as it was.
+    form.label = "Loudness".to_string();
+    form.colour = "#52CDEB".to_string();
+    form.group = "Desk".to_string();
+    assert!(form.validate(&[]).is_empty(), "{:?}", form.validate(&[]));
+    let changed = form.to_definition(std::slice::from_ref(&stored.id));
+    assert_eq!(changed.kind, MacroKind::Level);
+    assert_eq!(changed.level, stored.level);
+    assert_eq!(changed.label, "Loudness");
+
+    let registry = MacroRegistry::from_definitions(vec![changed.clone()]).expect("still valid");
+    let again = MacroRegistry::from_toml(&registry.to_toml()).expect("written file loads");
+    assert_eq!(
+        again.get("volume-wheel").and_then(|d| d.level.clone()),
+        stored.level
+    );
+}
+
+#[test]
+fn a_level_is_not_given_a_table_of_another_kind_when_it_is_saved() {
+    let stored = level_definition();
+    let form = MacroForm::from_definition(&stored);
+    let saved = form.to_definition(&[]);
+    assert!(saved.command.is_empty() && saved.keys.is_empty() && saved.of.is_none());
+}
+
+/// A stored button of one of a few: two outputs of one card, with ports.
+fn few_definition() -> MacroDefinition {
+    MacroRegistry::from_toml(
+        "[[macros]]\nid = \"outputs\"\nlabel = \"Sound\"\ngroup = \"Sound\"\nkind = \"few\"\n\n[macros.few]\noutputs = [\n\
+         { name = \"alsa_output.card\", port = \"analog-output-speaker\", label = \"Speakers\", icon = \":speaker-high\" },\n\
+         { name = \"alsa_output.card\", port = \"analog-output-headphones\", label = \"Headphones\", icon = \":headphones\" },\n\
+         ]\n",
+    )
+    .expect("valid few")
+    .macros()[0]
+        .clone()
+}
+
+#[test]
+fn a_stored_one_of_a_few_keeps_its_outputs_through_every_change_made_in_the_form() {
+    let stored = few_definition();
+    let mut form = MacroForm::from_definition(&stored);
+    assert_eq!(form.kind, MacroKind::Few);
+    assert!(form.validate(&[]).is_empty(), "{:?}", form.validate(&[]));
+
+    form.label = "Output".to_string();
+    form.colour = "#52CDEB".to_string();
+    form.description = "Speakers or headphones".to_string();
+    form.group = "Desk".to_string();
+    form.icon = ":speaker-high".to_string();
+    assert!(form.validate(&[]).is_empty(), "{:?}", form.validate(&[]));
+    let changed = form.to_definition(std::slice::from_ref(&stored.id));
+    assert_eq!(changed.kind, MacroKind::Few);
+    assert_eq!(changed.few, stored.few);
+    assert_eq!(changed.label, "Output");
+
+    let registry = MacroRegistry::from_definitions(vec![changed]).expect("still valid");
+    let again = MacroRegistry::from_toml(&registry.to_toml()).expect("written file loads");
+    assert_eq!(again.get("outputs").and_then(|d| d.few.clone()), stored.few);
 }

@@ -464,6 +464,7 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
                         color: "#5EEAD4".into(),
                         confirm: false,
                         icon_hash: "0123456789abcdef".into(),
+                        ..Macro::default()
                     },
                     Macro {
                         id: "restart".into(),
@@ -473,7 +474,7 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
                         icon: "R".into(),
                         color: "#F87171".into(),
                         confirm: true,
-                        icon_hash: String::new(),
+                        ..Macro::default()
                     },
                 ],
                 runs: vec![MacroRun {
@@ -486,7 +487,110 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
                     finished_at_ms: 2000,
                     output_tail: "[stdout]\nok".into(),
                     error: String::new(),
+                    stopped: false,
                 }],
+                states: Vec::new(),
+            })),
+        ),
+        (
+            "request-stop-macro",
+            request(
+                40,
+                request::Body::StopMacro(StopMacroRequest {
+                    macro_id: "backup".into(),
+                }),
+            ),
+        ),
+        (
+            "request-hold-keys",
+            request(
+                41,
+                request::Body::HoldKeys(HoldKeysRequest {
+                    macro_id: "talk".into(),
+                    again: true,
+                }),
+            ),
+        ),
+        (
+            "request-release-keys",
+            request(
+                42,
+                request::Body::ReleaseKeys(ReleaseKeysRequest {
+                    macro_id: "talk".into(),
+                }),
+            ),
+        ),
+        (
+            "event-macro-stop-and-hold",
+            event(event::Body::MacroList(MacroList {
+                macros: vec![
+                    Macro {
+                        id: "talk".into(),
+                        label: "Talk".into(),
+                        holds_keys: true,
+                        ..Macro::default()
+                    },
+                    Macro {
+                        id: "backup".into(),
+                        label: "Back up".into(),
+                        stoppable: true,
+                        ..Macro::default()
+                    },
+                ],
+                runs: vec![MacroRun {
+                    run_id: "run-2".into(),
+                    macro_id: "backup".into(),
+                    state: MacroRunState::Failed as i32,
+                    started_at_ms: 1000,
+                    finished_at_ms: 2000,
+                    error: "Stopped".into(),
+                    stopped: true,
+                    ..MacroRun::default()
+                }],
+                states: Vec::new(),
+            })),
+        ),
+        (
+            "event-macro-states",
+            event(event::Body::MacroList(MacroList {
+                macros: vec![Macro {
+                    id: "mic".into(),
+                    label: "Mic".into(),
+                    icon: ":microphone".into(),
+                    color: "#4FD69A".into(),
+                    is_switch: true,
+                    on_word: "On".into(),
+                    off_word: "Muted".into(),
+                    warn_when_off: true,
+                    ..Macro::default()
+                }],
+                runs: Vec::new(),
+                states: vec![
+                    MacroState {
+                        macro_id: "mic".into(),
+                        state: SwitchState::Off as i32,
+                        since_ms: 1_800_000_000_000,
+                        closed_at_ms: 0,
+                        opening: false,
+                        value: None,
+                        chosen: None,
+                        gone: Vec::new(),
+                    },
+                    MacroState {
+                        macro_id: "browser".into(),
+                        state: SwitchState::Off as i32,
+                        since_ms: 1_800_000_060_000,
+                        closed_at_ms: 1_800_000_060_000,
+                        opening: false,
+                        value: None,
+                        chosen: None,
+                        gone: Vec::new(),
+                    },
+                    MacroState {
+                        macro_id: "notes".into(),
+                        ..MacroState::default()
+                    },
+                ],
             })),
         ),
         (

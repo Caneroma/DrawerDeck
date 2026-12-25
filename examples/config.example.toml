@@ -1,4 +1,4 @@
-# Open Deck configuration example.
+# DrawerDeck configuration example.
 # Copy to the host config path and edit values as needed:
 #   Windows: %LOCALAPPDATA%\deck\config.toml
 #   Linux:   ~/.local/share/deck/config.toml
@@ -6,7 +6,7 @@
 
 [host]
 # Display name for this PC. Leave this line out to use the computer's own name.
-name = "Open Deck"
+name = "DrawerDeck"
 bind = "0.0.0.0:47653"
 advertised_addrs = []
 pairing_ttl_secs = 300
@@ -49,6 +49,6 @@ sample_interval_ms = 1000
 enabled = true
 
 [update]
-# Check GitHub for a newer Open Deck about once a day. Set to false to never
+# Check GitHub for a newer DrawerDeck about once a day. Set to false to never
 # check. Nothing is installed without a click either way.
 check = true

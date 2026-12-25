@@ -1,7 +1,9 @@
 // The mock store: the same interface as store.js, fed by scripted data. UI tests and the
 // screenshot harness use it. It never opens a socket and never touches storage.
 //
-// Extra helpers for tests: setMockState(patch), sentInputs(), mediaCommands().
+// Extra helpers for tests: setMockState(patch), sentInputs(), mediaCommands(), pairSent(), setPairOutcome(word).
+// A pairing waits `pairMs` and then ends with the outcome set by setPairOutcome: null for ready (the default), or a
+// reason word (see core/connection.js) for a failure.
 
 import { DEFAULT_LAYOUT } from "./layout.js";
 import { requestErrorText, parsePairingInput } from "./messages.js";
@@ -10,6 +12,7 @@ import { initialState } from "./state-shape.js";
 import { createStateBox } from "./state-box.js";
 
 const PROVIDER_COOLDOWN_MS = 60000;
+const PAIR_MS = 900;   // how long the PC takes to answer a pairing in the mock
 
 const SAMPLE_FOR_STREAM = {
   usage: sampleUsage,
@@ -28,7 +31,7 @@ function clamp(value, min, max) {
  * request, default none), `now` (clock, for tests).
  */
 export function createMockStore(options = {}) {
-  const { runMs = 1200, artwork = null, now = () => Date.now() } = options;
+  const { runMs = 1200, artwork = null, now = () => Date.now(), levelMs = 40 } = options;
   const box = createStateBox({ ...initialState(), ...sampleState(now()), ...(options.state ?? {}) });
   const state = () => box.get();
   const set = (patch) => box.set(patch);
@@ -36,6 +39,10 @@ export function createMockStore(options = {}) {
   const inputs = [];
   const mediaLog = [];
   let runCounter = 0;
+  const pairLog = [];
+  let pairOutcome = null;
+  let pairTimer = null;
+  let lastToken = null;
 
   function fillStream(key) {
     queueMicrotask(() => {
@@ -112,8 +119,9 @@ export function createMockStore(options = {}) {
     return applied ? { ok: true, message: null } : { ok: false, message: "This media action is not supported on this PC." };
   }
 
+  // the same answer shape as the real store: a code with the refusal, so that a PC that is gone is told apart from a refusal
   async function systemPower() {
-    return { ok: false, message: requestErrorText("NOT_CONNECTED") };
+    return { ok: false, message: requestErrorText("NOT_CONNECTED"), code: "NOT_CONNECTED" };
   }
 
   async function runMacro(macroId, confirmAcknowledged = false) {
@@ -126,8 +134,9 @@ export function createMockStore(options = {}) {
     const runId = `mock-run-${runCounter}`;
     const startedAtMs = now();
     const update = (runState, finishedAtMs) => {
+      if (!state().macros) return;   // the stream went off (the Deck is hidden): nothing to change
       const runs = state().macros.runs.map((run) =>
-        run.runId === runId ? { ...run, state: runState, finishedAtMs } : run,
+        run.runId === runId && !run.stopped ? { ...run, state: runState, finishedAtMs } : run,
       );
       set({ macros: { ...state().macros, runs } });
     };
@@ -145,6 +154,73 @@ export function createMockStore(options = {}) {
     set({ macros: { ...state().macros, runs: [run, ...state().macros.runs].slice(0, 20) } });
     setTimeout(() => update("MACRO_RUN_STATE_SUCCEEDED", now()), runMs);
     return { ok: true, message: null, runId };
+  }
+
+  // the pretended PC ends the run at once, and holds nothing
+  async function stopMacro(macroId) {
+    if (!state().macros) return { ok: true, code: null };
+    const runs = state().macros.runs.map((run) => (run.macroId === macroId && run.state === "MACRO_RUN_STATE_RUNNING"
+      ? { ...run, state: "MACRO_RUN_STATE_FAILED", stopped: true, finishedAtMs: now() } : run));
+    set({ macros: { ...state().macros, runs } });
+    return { ok: true, code: null };
+  }
+  const holdKeys = async () => ({ ok: true, code: null });
+  const releaseKeys = async () => ({ ok: true, code: null });
+
+  // Levels: the pretended PC keeps a wheel's or a slider's value in its state and answers after `levelMs`, as a PC does.
+  // A level with no state is "not here", one that is off is "not playing"; the same codes as the real PC.
+  const levelLog = [];
+  const answerLater = (result) => new Promise((resolve) => setTimeout(() => resolve(result), levelMs));
+  const macroOf = (id) => state().macros?.macros.find((item) => item.id === id);
+  const stateOf = (id) => state().macros?.states.find((item) => item.macroId === id);
+  const setStateOf = (id, patch) => {
+    const states = state().macros.states.map((item) => (item.macroId === id ? { ...item, ...patch } : item));
+    set({ macros: { ...state().macros, states } });
+  };
+  async function setLevel(macroId, value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return { ok: false, code: "INTERNAL" };
+    const macro = macroOf(macroId);
+    if (!macro || !state().macros || (macro.control !== "CONTROL_WHEEL" && macro.control !== "CONTROL_SLIDER")) return { ok: false, code: "NOT_FOUND" };
+    levelLog.push({ kind: "setLevel", macroId, value: clamp(number, 0, 1) });
+    const known = stateOf(macroId);
+    if (!known || known.state === "SWITCH_STATE_UNKNOWN") return answerLater({ ok: false, code: "NOT_THERE" });
+    if (known.state === "SWITCH_STATE_OFF") return answerLater({ ok: false, code: "NOT_PLAYING" });
+    // the answer first, then the PC's list with the new number, as a PC that answers and then tells the state
+    const answer = answerLater({ ok: true, code: null });
+    setTimeout(() => setStateOf(macroId, { value: clamp(number, 0, 1) }), levelMs + 1);
+    return answer;
+  }
+  async function turnKeys(macroId, steps) {
+    const number = Math.trunc(Number(steps));
+    if (!Number.isFinite(number)) return { ok: false, code: "INTERNAL" };
+    levelLog.push({ kind: "turnKeys", macroId, steps: clamp(number, -20, 20) });
+    return answerLater({ ok: true, code: null });
+  }
+  async function choose(macroId, choice) {
+    const macro = macroOf(macroId);
+    if (!macro || !state().macros) return { ok: false, code: "NOT_FOUND" };
+    if (!macro.choices.some((item) => item.id === Number(choice))) return { ok: false, code: "INVALID" };
+    levelLog.push({ kind: "choose", macroId, choice: Number(choice) });
+    setStateOf(macroId, { state: "SWITCH_STATE_ON", chosen: Number(choice) });
+    return answerLater({ ok: true, code: null });
+  }
+
+  function startPairing(token) {
+    lastToken = token;
+    pairLog.push(token);
+    set({ pairing: true, pairName: "Browser on Android (Pixel 9)", connectWord: null, connection: "pending", error: null });
+    clearTimeout(pairTimer);
+    pairTimer = setTimeout(() => {
+      pairTimer = null;
+      if (pairOutcome === null) {
+        set({ ...sampleState(now()), layout: DEFAULT_LAYOUT, pairing: false, connectWord: null });
+      } else {
+        // a known PC is looked for again, and the word stays until it answers
+        set({ connection: state().deviceId ? "connecting" : "failed", error: null, connectWord: pairOutcome, pairing: false });
+      }
+    }, PAIR_MS);
+    return { ok: true, message: null };
   }
 
   async function refreshUsage(providerIds = []) {
@@ -167,10 +243,25 @@ export function createMockStore(options = {}) {
     async pairFromLink(input) {
       const token = parsePairingInput(input);
       if (!token) {
-        set({ connection: "failed", error: "That does not look like an Open Deck pairing link." });
-        return { ok: false, message: "That does not look like an Open Deck pairing link." };
+        set({ connection: state().deviceId ? "connecting" : "failed", error: "That does not look like a DrawerDeck pairing link.", connectWord: "bad-link", pairing: false });
+        return { ok: false, message: "That does not look like a DrawerDeck pairing link." };
       }
-      set({ ...sampleState(now()), layout: DEFAULT_LAYOUT });
+      return startPairing(token);
+    },
+    /** Sends the code of the last link once more. */
+    async askAgain() {
+      if (!lastToken) return { ok: false, message: null };
+      return startPairing(lastToken);
+    },
+    dropConnectWord() {
+      set({ connectWord: null });
+    },
+    /** Ends the pairing that waits; a known PC is looked for again, as in the real store. */
+    cancelPairing() {
+      clearTimeout(pairTimer);
+      pairTimer = null;
+      lastToken = null;
+      set({ pairing: false, connectWord: null, connection: state().deviceId ? "connecting" : "idle" });
       return { ok: true, message: null };
     },
     async connect() {
@@ -200,6 +291,12 @@ export function createMockStore(options = {}) {
     },
     refreshUsage,
     runMacro,
+    stopMacro,
+    holdKeys,
+    releaseKeys,
+    setLevel,
+    turnKeys,
+    choose,
     systemPower,
     mediaControl,
     setVolume(percent) {
@@ -228,8 +325,15 @@ export function createMockStore(options = {}) {
     sentInputs: () => [...inputs],
     /** Test helper: every media control the UI sent, oldest first. */
     mediaCommands: () => [...mediaLog],
+    /** Test helper: every level request the UI sent (setLevel, turnKeys, choose), oldest first. */
+    levelCommands: () => [...levelLog],
+    /** Test helper: every code sent with a link or ask again, oldest first. */
+    pairSent: () => [...pairLog],
+    /** Test helper: how the next pairing ends: null for ready, or a reason word. */
+    setPairOutcome(word) {
+      pairOutcome = word;
+    },
   };
 }
 
 /** A ready mock store with sample data, for UI work that needs one shared instance. */
-export const mockStore = createMockStore();

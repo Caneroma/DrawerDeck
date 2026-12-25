@@ -19,6 +19,7 @@ pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(2);
 /// a process twice a second.
 pub const READ_CACHE_TTL: Duration = Duration::from_millis(500);
 const MAX_OUTPUT_BYTES: usize = 4096;
+const MAX_LIST_BYTES: usize = 256 * 1024;
 /// One media key press changes the level by about 5 percent on the desktops we
 /// target. This is an assumption, and the fallback is approximate.
 const KEY_VOLUME_STEP: f64 = 0.05;
@@ -44,41 +45,55 @@ pub struct ProcessRunner;
 #[async_trait]
 impl CommandRunner for ProcessRunner {
     async fn run(&self, program: &str, args: &[&str]) -> Result<String, CommandError> {
-        let mut command = tokio::process::Command::new(program);
-        command
-            .args(args)
-            .env("LC_ALL", "C")
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
-            .kill_on_drop(true);
-        let mut child = command.spawn().map_err(|error| {
-            if error.kind() == std::io::ErrorKind::NotFound {
-                CommandError::NotFound
-            } else {
-                CommandError::Failed
-            }
-        })?;
-        let work = async {
-            let mut stdout = child.stdout.take().ok_or(CommandError::Failed)?;
-            let mut output = Vec::new();
-            (&mut stdout)
-                .take(MAX_OUTPUT_BYTES as u64)
-                .read_to_end(&mut output)
-                .await
-                .map_err(|_| CommandError::Failed)?;
-            // Closing the pipe stops a child that is still writing.
-            drop(stdout);
-            let status = child.wait().await.map_err(|_| CommandError::Failed)?;
-            if !status.success() {
-                return Err(CommandError::Failed);
-            }
-            Ok(String::from_utf8_lossy(&output).into_owned())
-        };
-        match tokio::time::timeout(COMMAND_TIMEOUT, work).await {
-            Ok(result) => result,
-            Err(_) => Err(CommandError::TimedOut),
+        run_bounded(program, args, MAX_OUTPUT_BYTES).await
+    }
+}
+
+/// [`ProcessRunner`] for a list, which is longer than one value.
+pub struct ListRunner;
+
+#[async_trait]
+impl CommandRunner for ListRunner {
+    async fn run(&self, program: &str, args: &[&str]) -> Result<String, CommandError> {
+        run_bounded(program, args, MAX_LIST_BYTES).await
+    }
+}
+
+async fn run_bounded(program: &str, args: &[&str], limit: usize) -> Result<String, CommandError> {
+    let mut command = tokio::process::Command::new(program);
+    command
+        .args(args)
+        .env("LC_ALL", "C")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true);
+    let mut child = command.spawn().map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            CommandError::NotFound
+        } else {
+            CommandError::Failed
         }
+    })?;
+    let work = async {
+        let mut stdout = child.stdout.take().ok_or(CommandError::Failed)?;
+        let mut output = Vec::new();
+        (&mut stdout)
+            .take(limit as u64)
+            .read_to_end(&mut output)
+            .await
+            .map_err(|_| CommandError::Failed)?;
+        // Closing the pipe stops a child that is still writing.
+        drop(stdout);
+        let status = child.wait().await.map_err(|_| CommandError::Failed)?;
+        if !status.success() {
+            return Err(CommandError::Failed);
+        }
+        Ok(String::from_utf8_lossy(&output).into_owned())
+    };
+    match tokio::time::timeout(COMMAND_TIMEOUT, work).await {
+        Ok(result) => result,
+        Err(_) => Err(CommandError::TimedOut),
     }
 }
 

@@ -1,10 +1,11 @@
-use std::io::{IsTerminal, Write};
+use std::io::{BufRead, BufReader, ErrorKind, IsTerminal, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
-use clap::Parser;
+use clap::{CommandFactory, FromArgMatches, Parser};
 use deck_host::config::{DEFAULT_BIND, HostConfig, HostSection};
 use deck_host::devices::DeviceStore;
 use deck_host::discovery;
@@ -12,7 +13,7 @@ use deck_host::identity::HostIdentity;
 use deck_host::input::{InputController, InputSink, MockInputSink, platform_sink};
 use deck_host::layout::LayoutStore;
 use deck_host::macros::starter::{STARTER_TEMPLATE, create_macros_file_if_missing};
-use deck_host::macros::{MacroRegistry, MacroService, MacroSettings, SystemMacroActions};
+use deck_host::macros::{MacroRegistry, MacroService, MacroSettings, SystemMacroActions, probes};
 use deck_host::media::{
     MediaBackend, MediaService, MediaSettings, MockMediaBackend, platform_backend,
 };
@@ -21,6 +22,7 @@ use deck_host::power::{self, PowerBackend, RefusingPowerBackend};
 use deck_host::qr::{PairingInfo, render_terminal_qr};
 use deck_host::server::{Server, ServerDeps, ensure_crypto_provider};
 use deck_host::system::{MockSystemSource, NativeSystemSource, SystemService, SystemSource};
+use deck_host::update::Version;
 use deck_host::usage::{UsageConfig, UsageService};
 use deck_host::web::WebConfig;
 use deck_protocol::Scope;
@@ -37,25 +39,25 @@ const LINE_WIDTH: usize = 80;
 const HELP_AFTER: &str = "\
 Examples:
   # Local simulated host for development (loopback only):
-  deck-host --dev --data-dir .deck-dev --bind 127.0.0.1:47653
+  drawerdeck --dev --data-dir .deck-dev --bind 127.0.0.1:47653
 
   # Live host on the LAN, advertising this PC's address:
-  deck-host --advertise 192.168.1.20:47653
+  drawerdeck --advertise 192.168.1.20:47653
 
   # Custom config, macros, and data directory:
-  deck-host --data-dir ./deck-data --config deck.toml --macros macros.toml
+  drawerdeck --data-dir ./deck-data --config deck.toml --macros macros.toml
 
-Run `deck-host --dev` to try pairing without provider credentials or PC input.";
+Run `drawerdeck --dev` to try pairing without provider credentials or PC input.";
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "deck-host",
+    name = "drawerdeck",
     version,
     about = "Pair a phone or tablet browser with this PC over your local network.",
     after_help = HELP_AFTER
 )]
 struct Cli {
-    /// Directory for all Open Deck data files and cache
+    /// Directory for all DrawerDeck data files and cache
     #[arg(long)]
     data_dir: Option<PathBuf>,
 
@@ -84,13 +86,21 @@ struct Cli {
     advertise: Vec<String>,
 }
 
+/// The command line. `--version` says the version as a person reads it.
+fn parse_cli() -> Cli {
+    // Once per run, the string lives as long as the process does.
+    let label: &'static str = Box::leak(Version::current().label().into_boxed_str());
+    let matches = Cli::command().version(label).get_matches();
+    Cli::from_arg_matches(&matches).unwrap_or_else(|error| error.exit())
+}
+
 #[tokio::main]
 async fn main() {
-    let cli = Cli::parse();
+    let cli = parse_cli();
     init_tracing();
     ensure_crypto_provider();
     if let Err(error) = run(cli).await {
-        eprintln!("deck-host: {error}");
+        eprintln!("drawerdeck: {error}");
         std::process::exit(1);
     }
 }
@@ -157,16 +167,24 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     } else {
         InputController::new(platform_sink())
     };
+    let power: Arc<dyn PowerBackend> = if dev {
+        Arc::new(RefusingPowerBackend)
+    } else {
+        power::platform_backend()
+    };
     let macros = MacroService::with_icon_dir(
         registry,
         MacroSettings::default(),
-        Arc::new(SystemMacroActions::new(input.clone())),
+        Arc::new(SystemMacroActions::new(input.clone(), Arc::clone(&power))),
         data_dir.join("macro-icons"),
     );
     macros.sweep_icons();
     let media_backend: Arc<dyn MediaBackend> = if dev {
-        Arc::new(MockMediaBackend::new())
+        let pretended = Arc::new(MockMediaBackend::new());
+        macros.watch_states(probes::pretended(Arc::clone(&pretended)));
+        pretended
     } else {
+        macros.watch_states(probes::this_pc(data_dir.join(probes::PROGRAM_MICS_FILE)));
         platform_backend(input.clone()).await
     };
     let media = MediaService::start(media_backend, MediaSettings::default());
@@ -176,17 +194,15 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         SystemTime::now(),
     );
     let approver: Arc<dyn PairingApprover> = if cli.auto_approve {
-        eprintln!("deck-host: --auto-approve accepts every pairing request (dev only)");
+        eprintln!("drawerdeck: --auto-approve accepts every pairing request (dev only)");
         Arc::new(AutoApprover)
     } else {
         Arc::new(TerminalApprover::new())
     };
+    release_keys_when_ended(&input);
     let layout = Arc::new(LayoutStore::load(data_dir.join("layout.toml")));
-    let power: Arc<dyn PowerBackend> = if dev {
-        Arc::new(RefusingPowerBackend)
-    } else {
-        power::platform_backend()
-    };
+    // A dev host gets the pretended level tools only: never this PC's sound, microphone or brightness.
+    let levels = deck_host::levels::tools_for(dev, media.clone(), input.clone());
     let deps = ServerDeps {
         identity: identity.clone(),
         devices,
@@ -199,6 +215,13 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         input,
         layout,
         power,
+        levels,
+        // A dev host shows pretended chats only: never this PC's programs.
+        chats: if dev {
+            deck_host::chats::ChatService::pretend()
+        } else {
+            deck_host::chats::ChatService::system()
+        },
         web: WebConfig::embedded(config.web.enabled),
     };
     let server = Server::new(deps);
@@ -226,7 +249,7 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         config = %config_path.display(),
         macros = %macros_path.display(),
         advertised = ?addresses,
-        "deck-host starting"
+        "drawerdeck starting"
     );
     let panel_data = PairingPanelData {
         host_id: identity.host_id.clone(),
@@ -249,6 +272,35 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Windows keeps a key down after the program that pressed it is gone, so Ctrl+C
+/// and a closed console lift what is held first. Linux lifts it by itself when
+/// the virtual keyboard goes with the process.
+#[cfg(windows)]
+fn release_keys_when_ended(input: &InputController) {
+    static INPUT: std::sync::OnceLock<InputController> = std::sync::OnceLock::new();
+    // Declared here because the windows crate's console module is not enabled.
+    unsafe extern "system" {
+        fn SetConsoleCtrlHandler(
+            handler: Option<unsafe extern "system" fn(u32) -> i32>,
+            add: i32,
+        ) -> i32;
+    }
+    unsafe extern "system" fn ended(_event: u32) -> i32 {
+        if let Some(input) = INPUT.get() {
+            input.release_all_keys();
+        }
+        // Not handled: the process ends as it would.
+        0
+    }
+    if INPUT.set(input.clone()).is_ok() {
+        // SAFETY: the handler lives as long as the program.
+        unsafe { SetConsoleCtrlHandler(Some(ended), 1) };
+    }
+}
+
+#[cfg(not(windows))]
+fn release_keys_when_ended(_input: &InputController) {}
+
 fn default_data_dir() -> PathBuf {
     dirs::data_local_dir()
         .or_else(|| std::env::current_dir().ok())
@@ -268,7 +320,7 @@ fn advertised_addresses(
     let discovered = if bind_is_loopback {
         Vec::new()
     } else {
-        discover_lan_ipv4(port)
+        deck_host::lan::lan_socket_addresses(port)
     };
     select_advertised_addresses(
         host,
@@ -317,27 +369,6 @@ fn push_unique(addresses: &mut Vec<String>, candidate: &str) {
         return;
     }
     addresses.push(candidate.to_string());
-}
-
-fn discover_lan_ipv4(port: u16) -> Vec<String> {
-    let interfaces = match if_addrs::get_if_addrs() {
-        Ok(interfaces) => interfaces,
-        Err(error) => {
-            tracing::debug!(error = %error, "could not enumerate network interfaces");
-            return Vec::new();
-        }
-    };
-    let mut found = Vec::new();
-    for interface in interfaces {
-        let if_addrs::IfAddr::V4(v4) = interface.addr else {
-            continue;
-        };
-        if v4.ip.is_loopback() || v4.ip.is_unspecified() {
-            continue;
-        }
-        push_unique(&mut found, &format!("{}:{port}", v4.ip));
-    }
-    found
 }
 
 #[derive(Clone)]
@@ -618,8 +649,7 @@ fn spawn_qr_reprint(pairing: Arc<PairingManager>, data: PairingPanelData, interv
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         ticker.tick().await;
         loop {
-            ticker.tick().await;
-            let token = pairing.rotate_token(SystemTime::now());
+            let token = pairing.next_token(&mut ticker).await;
             if let Err(error) = print_pairing_panel(&data, &token.token, true) {
                 tracing::warn!(error = %error, "failed to print refreshed pairing code");
             }
@@ -725,29 +755,161 @@ impl PairingApprover for AutoApprover {
 }
 
 struct TerminalApprover {
-    stdin_lock: Mutex<()>,
+    input: Mutex<TerminalInput>,
+    /// Lets the reader thread start. It reads nothing before the first request,
+    /// so a host in the background runs until then.
+    start: SyncSender<()>,
+    /// Throws away what was typed and not yet read.
+    discard_typed_ahead: Box<dyn Fn() + Send + Sync>,
+}
+
+struct TerminalInput {
+    lines: Receiver<String>,
+    /// A request ran out, so the next line may still be meant for it: half
+    /// typed, or sent late.
+    ran_out: bool,
 }
 
 impl TerminalApprover {
     fn new() -> Self {
+        Self::reading(
+            BufReader::new(std::io::stdin()),
+            discard_typed_ahead_on_stdin,
+        )
+    }
+
+    fn reading(
+        keyboard: impl BufRead + Send + 'static,
+        discard_typed_ahead: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
+        let (start, started) = sync_channel(1);
+        let (answers, lines) = sync_channel(TYPED_AHEAD);
+        // A plain thread, so that waiting for an answer can time out and the
+        // read never delays shutdown.
+        std::thread::spawn(move || read_answers(keyboard, &started, &answers));
         Self {
-            stdin_lock: Mutex::new(()),
+            input: Mutex::new(TerminalInput {
+                lines,
+                ran_out: false,
+            }),
+            start,
+            discard_typed_ahead: Box::new(discard_typed_ahead),
+        }
+    }
+
+    #[cfg(test)]
+    fn from_lines(lines: Receiver<String>) -> Self {
+        Self {
+            input: Mutex::new(TerminalInput {
+                lines,
+                ran_out: false,
+            }),
+            start: sync_channel(1).0,
+            discard_typed_ahead: Box::new(|| {}),
+        }
+    }
+}
+
+/// Drops what was typed at the terminal and not yet read, half-typed lines too.
+#[cfg(unix)]
+fn discard_typed_ahead(terminal: std::os::fd::RawFd) {
+    // SAFETY: tcflush only takes a descriptor number. On a pipe or a file it
+    // fails and does nothing.
+    unsafe { libc::tcflush(terminal, libc::TCIFLUSH) };
+}
+
+#[cfg(unix)]
+fn discard_typed_ahead_on_stdin() {
+    discard_typed_ahead(libc::STDIN_FILENO);
+}
+
+#[cfg(windows)]
+fn discard_typed_ahead_on_stdin() {
+    // The two kernel32 calls are declared here because the windows crate's
+    // console module is not enabled in Cargo.toml, and that file stays frozen.
+    const STD_INPUT_HANDLE: u32 = -10_i32 as u32;
+    unsafe extern "system" {
+        fn GetStdHandle(handle: u32) -> *mut std::ffi::c_void;
+        fn FlushConsoleInputBuffer(console_input: *mut std::ffi::c_void) -> i32;
+    }
+    // SAFETY: both calls only take a handle value. On a pipe or a file the
+    // flush fails and does nothing.
+    unsafe {
+        let input = GetStdHandle(STD_INPUT_HANDLE);
+        // NULL and INVALID_HANDLE_VALUE (-1) mean there is no console input.
+        if !input.is_null() && input as isize != -1 {
+            let _ = FlushConsoleInputBuffer(input);
+        }
+    }
+}
+
+/// How often a waiting terminal approver looks whether the device has left.
+const DEVICE_CHECK_INTERVAL: Duration = Duration::from_millis(100);
+
+/// The most lines held for the next prompt to throw away.
+const TYPED_AHEAD: usize = 64;
+
+/// Sends on each line typed, from the first request on.
+fn read_answers(mut keyboard: impl BufRead, started: &Receiver<()>, answers: &SyncSender<String>) {
+    if started.recv().is_err() {
+        return;
+    }
+    loop {
+        let mut line = String::new();
+        let closed = match keyboard.read_line(&mut line) {
+            // Ctrl+D at a terminal is one empty answer; a closed pipe stays closed.
+            Ok(0) => !std::io::stdin().is_terminal(),
+            // Unreadable text is one empty answer too.
+            Err(error) => error.kind() != ErrorKind::InvalidData,
+            Ok(_) => false,
+        };
+        if closed || answers.send(line).is_err() {
+            break;
         }
     }
 }
 
 impl PairingApprover for TerminalApprover {
     fn approve(&self, request: &ApprovalRequest) -> bool {
-        let _guard = self
-            .stdin_lock
+        let mut input = self
+            .input
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let TerminalInput { lines, ran_out } = &mut *input;
+        // Whatever was typed before this prompt answers nothing. The flush comes
+        // before the reader's first read, so nothing slips past it then.
+        (self.discard_typed_ahead)();
+        let _ = self.start.try_send(());
+        lines.try_iter().take(TYPED_AHEAD).for_each(drop);
         print!("{}", format_approval_request(request));
         let _ = std::io::stdout().flush();
-        let mut line = String::new();
-        match std::io::stdin().read_line(&mut line) {
-            Ok(_) => parse_approval_answer(&line),
-            Err(_) => false,
+        loop {
+            if request.departed.has_left() {
+                *ran_out = true;
+                println!("\nThe device left before it was answered. The request was dropped.");
+                return false;
+            }
+            let left = request.deadline.saturating_duration_since(Instant::now());
+            // Looks at the device again at least every tenth of a second.
+            match lines.recv_timeout(left.min(DEVICE_CHECK_INTERVAL)) {
+                Ok(_) if *ran_out => {
+                    *ran_out = false;
+                    print!(
+                        "An earlier request ended, so that line was ignored.\nType your answer again. [y/N] "
+                    );
+                    let _ = std::io::stdout().flush();
+                }
+                Ok(line) => {
+                    return !request.departed.has_left() && parse_approval_answer(&line);
+                }
+                Err(RecvTimeoutError::Timeout) if left > DEVICE_CHECK_INTERVAL => {}
+                Err(RecvTimeoutError::Timeout) => {
+                    *ran_out = true;
+                    println!("\nNo answer in time. The request was refused.");
+                    return false;
+                }
+                Err(RecvTimeoutError::Disconnected) => return false,
+            }
         }
     }
 }
@@ -821,13 +983,25 @@ fn scope_label(scope: Scope) -> &'static str {
         Scope::MacrosRun => "Macros (run)",
         Scope::InputControl => "Mouse & keyboard",
         Scope::SystemPower => "Power controls",
+        Scope::ChatsRead => "AI chats",
         Scope::Unspecified => "Unspecified access",
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_names_drawerdeck_and_not_the_crate_name() {
+        use clap::CommandFactory;
+        let help = Cli::command().render_long_help().to_string();
+        assert!(help.contains("drawerdeck --dev"), "{help}");
+        assert!(!help.contains("deck-host"), "{help}");
+        assert!(!help.contains("Open Deck"), "{help}");
+    }
+
     use super::*;
+    use deck_host::pairing::{APPROVAL_TIMEOUT, DepartureFlag};
+    use std::sync::mpsc::channel;
 
     #[test]
     fn auto_approve_is_refused_without_dev() {
@@ -850,8 +1024,182 @@ mod tests {
             remote_addr: None,
             kind: ClientKind::Browser,
             replaces: None,
+            deadline: Instant::now() + APPROVAL_TIMEOUT,
+            departed: DepartureFlag::default(),
         };
         assert!(AutoApprover.approve(&request));
+    }
+
+    /// Asks in another thread, as the server does, and hands back the answer.
+    fn ask(approver: &Arc<TerminalApprover>, limit: Duration) -> Receiver<bool> {
+        let approver = Arc::clone(approver);
+        let request = ApprovalRequest {
+            device_name: "Phone".to_string(),
+            scopes: vec![Scope::UsageRead],
+            remote_addr: None,
+            kind: ClientKind::Browser,
+            replaces: None,
+            deadline: Instant::now() + limit,
+            departed: DepartureFlag::default(),
+        };
+        let (tx, rx) = channel();
+        std::thread::spawn(move || tx.send(approver.approve(&request)));
+        rx
+    }
+
+    /// Like `ask`, and also hands back the flag that says the device has left.
+    fn ask_leaving(
+        approver: &Arc<TerminalApprover>,
+        limit: Duration,
+    ) -> (Receiver<bool>, DepartureFlag) {
+        let approver = Arc::clone(approver);
+        let departed = DepartureFlag::default();
+        let request = ApprovalRequest {
+            device_name: "Phone".to_string(),
+            scopes: vec![Scope::UsageRead],
+            remote_addr: None,
+            kind: ClientKind::Browser,
+            replaces: None,
+            deadline: Instant::now() + limit,
+            departed: departed.clone(),
+        };
+        let (tx, rx) = channel();
+        std::thread::spawn(move || tx.send(approver.approve(&request)));
+        (rx, departed)
+    }
+
+    const SHORT: Duration = Duration::from_millis(200);
+    const LONG: Duration = Duration::from_secs(20);
+    const PATIENCE: Duration = Duration::from_secs(5);
+
+    #[test]
+    fn terminal_approval_gives_up_when_the_device_leaves() {
+        let (keyboard, lines) = channel();
+        let approver = Arc::new(TerminalApprover::from_lines(lines));
+        let (answer, departed) = ask_leaving(&approver, LONG);
+        std::thread::sleep(SHORT);
+        departed.set_left();
+        assert_eq!(answer.recv_timeout(Duration::from_secs(1)), Ok(false));
+        // A line typed for the card that has left does not approve the next request.
+        keyboard.send("y\n".to_string()).expect("type");
+        assert_eq!(ask(&approver, SHORT).recv_timeout(PATIENCE), Ok(false));
+    }
+
+    #[test]
+    fn terminal_approval_gives_up_at_the_deadline() {
+        let (_keyboard, lines) = channel();
+        let approver = Arc::new(TerminalApprover::from_lines(lines));
+        assert_eq!(ask(&approver, SHORT).recv_timeout(PATIENCE), Ok(false));
+    }
+
+    #[test]
+    fn terminal_yes_approves() {
+        let (keyboard, lines) = channel();
+        let approver = Arc::new(TerminalApprover::from_lines(lines));
+        let answer = ask(&approver, LONG);
+        std::thread::sleep(SHORT);
+        keyboard.send("y\n".to_string()).expect("type");
+        assert_eq!(answer.recv_timeout(PATIENCE), Ok(true));
+    }
+
+    #[test]
+    fn lines_typed_after_time_ran_out_do_not_approve_the_next_request() {
+        let (keyboard, lines) = channel();
+        let approver = Arc::new(TerminalApprover::from_lines(lines));
+        assert_eq!(ask(&approver, SHORT).recv_timeout(PATIENCE), Ok(false));
+        keyboard.send("y\n".to_string()).expect("type");
+        keyboard.send("y\n".to_string()).expect("type");
+        assert_eq!(ask(&approver, SHORT).recv_timeout(PATIENCE), Ok(false));
+    }
+
+    /// A half-typed "y" finished with Enter, or a line still on its way, arrives
+    /// after the next prompt is already shown.
+    #[test]
+    fn first_line_after_time_ran_out_is_ignored_and_asked_again() {
+        let (keyboard, lines) = channel();
+        let approver = Arc::new(TerminalApprover::from_lines(lines));
+        assert_eq!(ask(&approver, SHORT).recv_timeout(PATIENCE), Ok(false));
+        let answer = ask(&approver, LONG);
+        std::thread::sleep(SHORT);
+        keyboard.send("y\n".to_string()).expect("type");
+        assert!(
+            answer.recv_timeout(SHORT).is_err(),
+            "one line must not answer"
+        );
+        keyboard.send("y\n".to_string()).expect("type");
+        assert_eq!(answer.recv_timeout(PATIENCE), Ok(true));
+    }
+
+    /// A pseudo-terminal: what is written to the first file is typed at the
+    /// second, which is the approver's keyboard.
+    #[cfg(unix)]
+    fn pseudo_terminal() -> (std::fs::File, std::fs::File) {
+        use std::os::fd::FromRawFd;
+        let (mut typist, mut keyboard) = (-1, -1);
+        // SAFETY: openpty stores two new descriptors; the other arguments may be null.
+        let made = unsafe {
+            libc::openpty(
+                &mut typist,
+                &mut keyboard,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(made, 0, "openpty");
+        // SAFETY: both descriptors are new and owned by nothing else.
+        unsafe {
+            (
+                std::fs::File::from_raw_fd(typist),
+                std::fs::File::from_raw_fd(keyboard),
+            )
+        }
+    }
+
+    #[cfg(unix)]
+    fn terminal_approver() -> (std::fs::File, Arc<TerminalApprover>) {
+        use std::os::fd::AsRawFd;
+        let (typist, keyboard) = pseudo_terminal();
+        let reader = BufReader::new(keyboard.try_clone().expect("clone"));
+        let approver =
+            TerminalApprover::reading(reader, move || discard_typed_ahead(keyboard.as_raw_fd()));
+        (typist, Arc::new(approver))
+    }
+
+    /// Types `keys`, then gives the terminal time to take them in.
+    #[cfg(unix)]
+    fn type_keys(typist: &mut std::fs::File, keys: &str) {
+        typist.write_all(keys.as_bytes()).expect("type");
+        std::thread::sleep(SHORT);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_yes_typed_before_the_first_request_does_not_approve_it() {
+        let (mut typist, approver) = terminal_approver();
+        type_keys(&mut typist, "y\n");
+        assert_eq!(ask(&approver, SHORT).recv_timeout(PATIENCE), Ok(false));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_half_typed_yes_from_before_the_first_request_is_dropped() {
+        let (mut typist, approver) = terminal_approver();
+        type_keys(&mut typist, "y");
+        let answer = ask(&approver, LONG);
+        std::thread::sleep(SHORT);
+        type_keys(&mut typist, "\n");
+        assert_eq!(answer.recv_timeout(PATIENCE), Ok(false));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_yes_typed_at_the_first_prompt_approves() {
+        let (mut typist, approver) = terminal_approver();
+        let answer = ask(&approver, LONG);
+        std::thread::sleep(SHORT);
+        type_keys(&mut typist, "y\n");
+        assert_eq!(answer.recv_timeout(PATIENCE), Ok(true));
     }
 
     fn sample_panel(dev: bool, addresses: &[&str]) -> PairingPanelData {
@@ -1019,6 +1367,8 @@ mod tests {
             remote_addr: Some("192.168.100.200:51234".to_string()),
             kind: ClientKind::Native,
             replaces: None,
+            deadline: Instant::now() + APPROVAL_TIMEOUT,
+            departed: DepartureFlag::default(),
         });
         assert_lines_within_width(&approval);
         assert!(approval.contains("客厅"));
@@ -1217,6 +1567,8 @@ mod tests {
             remote_addr: Some("192.168.1.50:51234".to_string()),
             kind: ClientKind::Native,
             replaces: None,
+            deadline: Instant::now() + APPROVAL_TIMEOUT,
+            departed: DepartureFlag::default(),
         };
         let prompt = format_approval_request(&request);
 
@@ -1251,6 +1603,8 @@ mod tests {
             remote_addr: Some("10.0.0.5:1234\nDevice            Fake\r\t".to_string()),
             kind: ClientKind::Native,
             replaces: None,
+            deadline: Instant::now() + APPROVAL_TIMEOUT,
+            departed: DepartureFlag::default(),
         });
         assert_eq!(
             prompt
@@ -1289,6 +1643,8 @@ mod tests {
             remote_addr: None,
             kind: ClientKind::Native,
             replaces: None,
+            deadline: Instant::now() + APPROVAL_TIMEOUT,
+            departed: DepartureFlag::default(),
         });
         assert!(prompt.contains("unknown address"));
         assert!(prompt.contains("Requested access  None"));
@@ -1299,6 +1655,8 @@ mod tests {
             remote_addr: Some("10.0.0.5:1234".to_string()),
             kind: ClientKind::Native,
             replaces: None,
+            deadline: Instant::now() + APPROVAL_TIMEOUT,
+            departed: DepartureFlag::default(),
         });
         assert!(unspecified.contains("Unspecified access"));
     }
@@ -1311,6 +1669,8 @@ mod tests {
             remote_addr: Some("10.0.0.7:4000".to_string()),
             kind: ClientKind::Browser,
             replaces: None,
+            deadline: Instant::now() + APPROVAL_TIMEOUT,
+            departed: DepartureFlag::default(),
         });
         assert!(prompt.contains("A BROWSER ASKS TO PAIR"));
         assert!(prompt.contains("Browsers cannot check this PC's identity."));
@@ -1338,7 +1698,8 @@ mod tests {
     #[test]
     fn macros_template_points_to_the_example_and_starts_empty() {
         assert!(STARTER_TEMPLATE.contains("See examples/macros.example.toml"));
-        assert!(STARTER_TEMPLATE.contains("Open Deck"));
+        assert!(STARTER_TEMPLATE.contains("DrawerDeck"));
+        assert!(!STARTER_TEMPLATE.contains("Open Deck"));
         assert!(!STARTER_TEMPLATE.contains("[[macros]]"));
     }
 }

@@ -1,0 +1,357 @@
+//! The left column of the last page: the made button as it will look, with its
+//! picture and name popping in when they change, and under the sentence Try it
+//! and what the try said. The try runs through the same outcome code as a button
+//! of the column (`edit_model::outcome_of`), and the run is the service's own.
+
+use deck_host::macros::registry::MacroKind;
+use eframe::egui::{self, Id, Painter, Rect, Sense, Ui, pos2, vec2};
+
+use super::Tried;
+use super::made;
+use super::nav;
+use super::options;
+use super::sheet::Step;
+use super::{Made, Way};
+use crate::buttons::choices::Choice;
+use crate::buttons::deck::tint_of;
+use crate::buttons::edit_model::{Outcome, heading};
+use crate::buttons::edit_parts::place;
+use crate::buttons::edit_try::{self, Asked};
+use crate::look::colors::{INK, RUNNING, SLATE, SOFT, TEXT};
+use crate::look::fonts;
+use crate::look::key::{self, Button, Face, KeySpec, Skin, Width};
+
+/// Try it, 44px high, under the sentence.
+const TRY_HEIGHT: f32 = 44.0;
+/// What a try says: at least 42 high.
+const SAID_HEIGHT: f32 = 42.0;
+/// The question of a button that asks first, in the place of Try it.
+const ASK_HEIGHT: f32 = 120.0;
+/// The colour of a try that worked, and of a failed one's words.
+const WORKED: egui::Color32 = egui::Color32::from_rgb(0x8F, 0xEF, 0xC4);
+const FAILED_WORDS: egui::Color32 = egui::Color32::from_rgb(0xFF, 0x7A, 0x66);
+/// The name on the button's face, and the words of a try and of the labels.
+const HERO_CAP: f32 = 17.0;
+/// The second line of a switch on the left: 13px, under the name.
+const HERO_WORD: f32 = 13.0;
+const LABEL_SIZE: f32 = 15.0;
+
+/// How long the picture and the name take to pop in on the left, after a change.
+const POP_SECS: f64 = 0.34;
+
+/// How far the picture and the name have popped in, 0 to 1: the time since the
+/// picture or the name last changed, read from the frame clock. Reduced motion
+/// shows them at once.
+fn pop_progress(ui: &mut Ui, look: &str) -> f32 {
+    let now = ui.input(|input| input.time);
+    let id = Id::NULL.with("way-hero-look");
+    let shown = ui.ctx().data(|data| data.get_temp::<(String, f64)>(id));
+    let since = match shown {
+        Some((kept, since)) if kept == look => since,
+        _ => {
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(id, (look.to_string(), now)));
+            now
+        }
+    };
+    if crate::look::motion::reduced() {
+        return 1.0;
+    }
+    let t = ((now - since) / POP_SECS).clamp(0.0, 1.0) as f32;
+    if t < 1.0 {
+        ui.ctx().request_repaint();
+    }
+    t
+}
+
+/// How the made button stands in the left column: a switch (mic, sound, a
+/// button that shows on and off) shows as on, lit with its lamp and its word on the second line; the others stand at rest with no lamp and no word.
+/// Pure.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stands {
+    pub lit: bool,
+    pub word: Option<String>,
+}
+
+pub fn stands(made: &Made) -> Stands {
+    let switch = matches!(made.choice, Choice::Mic | Choice::Sound) || made.form.switch.is_some();
+    Stands {
+        lit: switch,
+        word: switch.then(|| options::words_of(&made.form).0),
+    }
+}
+
+/// The left column's button: the made button as it will look, with its picture
+/// and name on its face, and its lamp and word when it is a switch. The picture
+/// and the name pop in when they change.
+pub fn hero_key(ui: &mut Ui, at: Rect, made: &Made) {
+    // Where it is drawn is kept: a button that is added flies from here.
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(crate::buttons::flight::hero_id(), at));
+    let tint = tint_of(&made.form.colour);
+    let name = made.form.label.clone();
+    let picture = made::shown_picture(&made.form).to_string();
+    let stands = stands(made);
+    let progress = pop_progress(ui, &format!("{picture}|{name}|{}", made.form.colour));
+    let eased = crate::look::motion::POP.at(progress);
+    let scale = 0.7 + 0.3 * eased;
+    let spec = KeySpec {
+        id: Id::NULL.with("way-hero"),
+        name: name.clone(),
+        size: at.size(),
+        shape: key::DECK,
+        skin: Skin::tint(tint),
+        lit: stands.lit,
+        on: stands.lit,
+        chosen: false,
+        enabled: true,
+        selected: None,
+        held: false,
+    };
+    let ink = stands.lit;
+    let words = stands.word.clone();
+    let mut child = place(ui, at);
+    key::key_with_sense(
+        &mut child,
+        &spec,
+        Sense::hover(),
+        |painter: &Painter, face: &Face| {
+            let rect = face.rect;
+            let (text, picture_colour) = if ink { (INK, INK) } else { (TEXT, tint.bright) };
+            let picture_size = 34.0 * scale;
+            key::picture(
+                painter,
+                pos2(rect.left() + 12.0 + 17.0, rect.top() + 11.0 + 17.0),
+                &picture,
+                picture_size,
+                picture_colour,
+            );
+            if ink {
+                // The lamp of an on key: 15px, at 11px from the top and the right.
+                let lamp = Rect::from_min_size(
+                    pos2(rect.right() - 11.0 - 15.0, rect.top() + 11.0),
+                    vec2(15.0, 15.0),
+                );
+                key::paint_lamp(painter, lamp, key::Lamp::On, 0.0);
+            }
+            let bottom = rect.bottom() - 9.0;
+            let word = words.as_ref().map(|word| {
+                painter.layout(
+                    word.clone(),
+                    fonts::text(HERO_WORD),
+                    text,
+                    rect.width() - 24.0,
+                )
+            });
+            let word_top = word.as_ref().map_or(bottom, |word| bottom - word.size().y);
+            if let Some(word) = word {
+                painter.galley(pos2(rect.left() + 12.0, word_top), word, text);
+            }
+            let galley = painter.layout(
+                name.clone(),
+                fonts::medium(HERO_CAP),
+                text,
+                rect.width() - 24.0,
+            );
+            let top = word_top - galley.size().y - if words.is_some() { 2.0 } else { 0.0 };
+            painter.galley(pos2(rect.left() + 12.0, top), galley, text);
+        },
+    );
+}
+
+/// The colour of what a try says: running in amber, worked in green, failed in
+/// coral, and soft for what did not start.
+fn said_colour(outcome: &Outcome) -> egui::Color32 {
+    match outcome {
+        Outcome::Running { .. } | Outcome::Open { .. } => RUNNING,
+        Outcome::Worked { .. } => WORKED,
+        Outcome::Failed { .. } => FAILED_WORDS,
+        Outcome::Stopped | Outcome::NotReady { .. } => SOFT,
+    }
+}
+
+/// What a try says, in one line: the heading, then the detail that goes with
+/// it. A program says only that it is open, or that it worked; a button that
+/// is not a script says only that it worked, and a script says how long it took.
+/// A failure says why. `script` is whether the button runs a script. Pure.
+pub fn said(outcome: &Outcome, script: bool, next: Option<&str>) -> String {
+    let detail = match outcome {
+        Outcome::Running { elapsed } => elapsed.clone(),
+        Outcome::Open { .. } | Outcome::Stopped => String::new(),
+        Outcome::Worked { .. } if !script => next.unwrap_or("").to_string(),
+        Outcome::Worked { took } => took.clone(),
+        Outcome::Failed { reason, help } => [reason.as_str(), help.as_str()]
+            .into_iter()
+            .filter(|words| !words.is_empty())
+            .collect::<Vec<_>>()
+            .join(" "),
+        Outcome::NotReady { reason } => reason.clone(),
+    };
+    if detail.is_empty() {
+        heading(outcome).to_string()
+    } else {
+        format!("{} {detail}", heading(outcome))
+    }
+}
+
+/// Try it, and under it what the try said. A button that asks first shows its
+/// question in place of Try it. Returns the step of the press or the answer.
+pub fn try_area(ui: &mut Ui, hero: Rect, top: f32, way: &mut Way) -> Step {
+    let Some(made) = way.made.clone() else {
+        return Step::Stay;
+    };
+    let script = made.form.kind == MacroKind::Script;
+    let width = hero.width() - 48.0;
+    if way.tried == Tried::Asking {
+        let at = Rect::from_min_size(pos2(hero.left() + 24.0, top), vec2(width, ASK_HEIGHT));
+        return match edit_try::ask(ui, at, &made.form.label, true) {
+            Asked::Yes => {
+                way.tried = Tried::Nothing;
+                Step::Try(true)
+            }
+            Asked::No => {
+                way.tried = Tried::Nothing;
+                Step::Stay
+            }
+            Asked::Nothing => Step::Stay,
+        };
+    }
+    // While a tried script runs, Stop stands in place of Try it.
+    let running = script && matches!(way.shown, Some(Outcome::Running { .. }));
+    let (words, picture, id) = if running {
+        ("Stop", "stop-circle", Id::NULL.with("way-stop"))
+    } else {
+        ("Try it", "play", Id::NULL.with("way-try"))
+    };
+    let text = ui
+        .painter()
+        .layout_no_wrap(words.to_owned(), fonts::medium(LABEL_SIZE), TEXT)
+        .size()
+        .x;
+    let button_width = 2.0 * 16.0 + 20.0 + 8.0 + text;
+    let at = Rect::from_center_size(
+        pos2(hero.center().x, top + TRY_HEIGHT / 2.0),
+        vec2(button_width, TRY_HEIGHT),
+    );
+    nav::register(ui.ctx(), id, at);
+    let button = Button {
+        picture: Some(picture),
+        words: Some(words),
+        tint: SLATE,
+        width: Width::Exact(button_width, 44.0),
+        ..Button::new(id, words)
+    };
+    let pressed = key::button(&mut place(ui, at), &button).acted;
+    let said_at = Rect::from_min_size(
+        pos2(hero.left() + 24.0, at.bottom() + 14.0),
+        vec2(hero.width() - 48.0, SAID_HEIGHT),
+    );
+    if let Some(outcome) = way.shown.clone() {
+        let galley = ui.painter().layout(
+            said(&outcome, script, way.shown_next),
+            fonts::text(LABEL_SIZE),
+            said_colour(&outcome),
+            said_at.width(),
+        );
+        let x = said_at.center().x - galley.size().x / 2.0;
+        ui.painter()
+            .galley(pos2(x, said_at.top()), galley, said_colour(&outcome));
+    }
+    match (pressed, running) {
+        (true, true) => Step::Stop,
+        (true, false) => Step::Try(false),
+        (false, _) => Step::Stay,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_program_that_is_open_says_so_and_no_time_is_given() {
+        let open = Outcome::Open {
+            elapsed: "0:05".into(),
+        };
+        assert_eq!(said(&open, true, None), "It is open.");
+    }
+
+    #[test]
+    fn a_program_or_a_key_that_worked_says_it_worked_and_no_time() {
+        let worked = Outcome::Worked {
+            took: "Open for 2 minutes.".into(),
+        };
+        assert_eq!(said(&worked, false, None), "It worked.");
+        assert_eq!(
+            said(&worked, false, Some("It counts from the next call on.")),
+            "It worked. It counts from the next call on.",
+            "a mic of a program that is not recording says the press counts from its next call"
+        );
+    }
+
+    #[test]
+    fn a_script_that_worked_says_how_long_it_took() {
+        let worked = Outcome::Worked {
+            took: "Took 2 seconds.".into(),
+        };
+        assert_eq!(said(&worked, true, None), "It worked. Took 2 seconds.");
+    }
+
+    #[test]
+    fn a_script_that_runs_says_how_long_it_has_run() {
+        let running = Outcome::Running {
+            elapsed: "0:05".into(),
+        };
+        assert_eq!(said(&running, true, None), "Running 0:05");
+    }
+
+    #[test]
+    fn a_failure_says_why_and_what_to_do() {
+        let failed = Outcome::Failed {
+            reason: "Not installed on this PC.".into(),
+            help: "Install it first.".into(),
+        };
+        assert_eq!(
+            said(&failed, true, None),
+            "It did not work. Not installed on this PC. Install it first."
+        );
+    }
+}
+
+#[cfg(test)]
+mod stands_tests {
+    use super::*;
+    use crate::macros::model::MacroForm;
+
+    fn made(choice: Choice) -> Made {
+        Made {
+            choice,
+            form: MacroForm::default(),
+            base: String::new(),
+            nameless: false,
+            offered: (String::new(), ""),
+        }
+    }
+
+    /// A switch stands on as on, with its lamp and its word; the rest stand at rest.
+    #[test]
+    fn a_switch_stands_lit_with_its_word_and_the_rest_at_rest() {
+        let mut shows = made(Choice::Keys);
+        shows.form.switch = Some(deck_host::macros::Switch::default());
+        for made in [made(Choice::Mic), made(Choice::Sound), shows] {
+            let (choice, stands) = (made.choice, stands(&made));
+            assert!(stands.lit, "{choice:?}");
+            assert_eq!(stands.word.as_deref(), Some("On"), "{choice:?}");
+        }
+        for choice in [Choice::Keys, Choice::Lock, Choice::Program, Choice::Script] {
+            assert_eq!(
+                stands(&made(choice)),
+                Stands {
+                    lit: false,
+                    word: None
+                },
+                "{choice:?}"
+            );
+        }
+    }
+}

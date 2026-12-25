@@ -30,3 +30,6 @@ dist/
 *.keystore
 *.p12
 !crates/host/src/update_key.pem
+
+# Python
+__pycache__/

@@ -1,61 +1,8 @@
-/* Design tokens for the web client. Colours live in themes.css (generated from scripts/data/palettes.json);
-   this file holds the fonts, the scale and the motion values. Keep names in step with the
-   desktop design (docs/ui-review.md). */
+/* Design tokens for the web client: the scale and the motion values. The colours and the font names are
+   in bridge.css (the old names in the new colours); the look itself is in look.css. */
 
-@font-face {
-  font-family: "Funnel Sans";
-  src: url("../fonts/funnel-sans-400.woff") format("woff");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Funnel Sans";
-  src: url("../fonts/funnel-sans-500.woff") format("woff");
-  font-weight: 500;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Funnel Sans";
-  src: url("../fonts/funnel-sans-600.woff") format("woff");
-  font-weight: 600;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Funnel Display";
-  src: url("../fonts/funnel-display-500.woff") format("woff");
-  font-weight: 500;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Funnel Display";
-  src: url("../fonts/funnel-display-600.woff") format("woff");
-  font-weight: 600;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Martian Mono";
-  src: url("../fonts/martian-mono-400.woff") format("woff");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Martian Mono";
-  src: url("../fonts/martian-mono-500.woff") format("woff");
-  font-weight: 500;
-  font-style: normal;
-  font-display: swap;
-}
 
 :root {
-  --font-sans: "Funnel Sans", system-ui, sans-serif;
-  --font-display: "Funnel Display", "Funnel Sans", system-ui, sans-serif;
-  --font-mono: "Martian Mono", ui-monospace, monospace;
 
   /* Radii: the family is 8, 12, 16 and 20. */
   --r-8: 8px;

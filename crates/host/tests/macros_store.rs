@@ -389,29 +389,30 @@ async fn watchers_receive_the_new_catalog_and_keep_runs() {
 #[tokio::test]
 async fn freshly_added_macro_runs() {
     let fixture = fixture(STARTER_PAIR);
+    // A program's output is not read: what it did shows in a file.
+    let made = fixture.path.with_file_name("fresh-ran");
+    let text = format!("x > {}", made.display());
     fixture
         .store
-        .upsert(echo_macro("fresh", "Fresh", "fresh-output"))
+        .upsert(echo_macro("fresh", "Fresh", &text))
         .expect("save");
     let mut rx = fixture.service.subscribe();
     let ack = fixture.service.run("fresh", false).expect("run accepted");
     let run = wait_terminal(&mut rx, &ack.run_id).await;
     assert_eq!(run.state, MacroRunState::Succeeded as i32);
-    assert!(
-        run.output_tail.contains("fresh-output"),
-        "{}",
-        run.output_tail
-    );
+    assert_eq!(std::fs::read_to_string(made).expect("it ran"), "x");
 }
 
 #[tokio::test]
 async fn removed_macro_keeps_running_to_its_end() {
     let fixture = fixture(STARTER_PAIR);
+    let made = fixture.path.with_file_name("slow-ran");
     fixture
         .store
-        .upsert(definition(
-            "id = \"slow\"\nlabel = \"Slow\"\ncommand = \"sh\"\nargs = [\"-c\", \"sleep 0.3; printf done\"]",
-        ))
+        .upsert(definition(&format!(
+            "id = \"slow\"\nlabel = \"Slow\"\ncommand = \"sh\"\nargs = [\"-c\", \"sleep 0.3; printf done > {}\"]",
+            made.display()
+        )))
         .expect("save");
     let mut rx = fixture.service.subscribe();
     let ack = fixture.service.run("slow", false).expect("run accepted");
@@ -420,7 +421,7 @@ async fn removed_macro_keeps_running_to_its_end() {
 
     let run = wait_terminal(&mut rx, &ack.run_id).await;
     assert_eq!(run.state, MacroRunState::Succeeded as i32);
-    assert!(run.output_tail.contains("done"), "{}", run.output_tail);
+    assert_eq!(std::fs::read_to_string(made).expect("it ran"), "done");
 }
 
 #[test]
@@ -462,4 +463,218 @@ fn reload_publishes_hand_edits_and_refuses_broken_ones() {
         Err(MacroError::InvalidConfig(_))
     ));
     assert_eq!(ids(&fixture.store.list()), vec!["hand"]);
+}
+
+const PAGED: &str = r#"
+[[macros]]
+id = "a1"
+label = "A1"
+group = "Work"
+command = "sh"
+args = ["-c", "true"]
+
+[[macros]]
+id = "b1"
+label = "B1"
+group = "Games"
+command = "sh"
+args = ["-c", "true"]
+
+[[macros]]
+id = "a2"
+label = "A2"
+group = "Work"
+command = "sh"
+args = ["-c", "true"]
+
+[[macros]]
+id = "loose"
+label = "Loose"
+command = "sh"
+args = ["-c", "true"]
+"#;
+
+fn groups(definitions: &[MacroDefinition]) -> Vec<&str> {
+    definitions.iter().map(|d| d.group.as_str()).collect()
+}
+
+#[test]
+fn rename_group_gives_every_button_of_the_group_the_new_name() {
+    let fixture = fixture(PAGED);
+    fixture
+        .store
+        .rename_group("Work", "Office")
+        .expect("rename");
+    assert_eq!(
+        groups(&fixture.store.list()),
+        ["Office", "Games", "Office", ""]
+    );
+    let on_disk = MacroRegistry::load(&fixture.path).expect("disk file loads");
+    assert_eq!(groups(on_disk.macros()), ["Office", "Games", "Office", ""]);
+    // one write: the backup is the file as it was before this change
+    assert_eq!(
+        std::fs::read_to_string(sibling(&fixture.path, ".bak")).expect("backup"),
+        PAGED
+    );
+}
+
+#[test]
+fn rename_group_refuses_an_unknown_group_and_leaves_the_file_alone() {
+    let fixture = fixture(PAGED);
+    assert_eq!(
+        fixture.store.rename_group("Nope", "Office"),
+        Err(MacroError::NotFound("Nope".into()))
+    );
+    assert_eq!(std::fs::read_to_string(&fixture.path).expect("file"), PAGED);
+    assert!(!sibling(&fixture.path, ".bak").exists());
+}
+
+#[test]
+fn rename_group_to_the_same_name_changes_nothing() {
+    let fixture = fixture(PAGED);
+    fixture
+        .store
+        .rename_group("Work", "Work")
+        .expect("same name");
+    assert_eq!(std::fs::read_to_string(&fixture.path).expect("file"), PAGED);
+    assert!(!sibling(&fixture.path, ".bak").exists());
+}
+
+#[test]
+fn move_group_before_moves_its_buttons_together_in_front_of_another_group() {
+    let fixture = fixture(PAGED);
+    fixture
+        .store
+        .move_group_before("Games", Some("Work"))
+        .expect("move");
+    assert_eq!(ids(&fixture.store.list()), ["b1", "a1", "a2", "loose"]);
+    assert_eq!(disk_ids(&fixture.path), ["b1", "a1", "a2", "loose"]);
+}
+
+#[test]
+fn move_group_before_none_moves_the_group_to_the_end() {
+    let fixture = fixture(PAGED);
+    fixture
+        .store
+        .move_group_before("Work", None)
+        .expect("move to end");
+    assert_eq!(ids(&fixture.store.list()), ["b1", "loose", "a1", "a2"]);
+}
+
+#[test]
+fn move_group_before_refuses_unknown_groups_and_moving_before_itself_is_a_no_op() {
+    let fixture = fixture(PAGED);
+    assert_eq!(
+        fixture.store.move_group_before("Nope", None),
+        Err(MacroError::NotFound("Nope".into()))
+    );
+    assert_eq!(
+        fixture.store.move_group_before("Work", Some("Nope")),
+        Err(MacroError::NotFound("Nope".into()))
+    );
+    fixture
+        .store
+        .move_group_before("Work", Some("Work"))
+        .expect("same group");
+    assert_eq!(ids(&fixture.store.list()), ["a1", "b1", "a2", "loose"]);
+    assert_eq!(std::fs::read_to_string(&fixture.path).expect("file"), PAGED);
+}
+
+#[test]
+fn restore_puts_deleted_buttons_back_at_their_old_places_in_one_write() {
+    let fixture = fixture(PAGED);
+    let before = fixture.store.list();
+    fixture.store.remove("a1").expect("remove first");
+    fixture.store.remove("a2").expect("remove third");
+    assert_eq!(ids(&fixture.store.list()), ["b1", "loose"]);
+
+    fixture
+        .store
+        .restore(vec![(2, before[2].clone()), (0, before[0].clone())])
+        .expect("restore");
+    assert_eq!(ids(&fixture.store.list()), ["a1", "b1", "a2", "loose"]);
+    assert_eq!(disk_ids(&fixture.path), ["a1", "b1", "a2", "loose"]);
+    // one write for both buttons: the backup is the file before the restore
+    assert_eq!(disk_ids(&sibling(&fixture.path, ".bak")), ["b1", "loose"]);
+}
+
+#[test]
+fn restore_refuses_a_button_whose_id_is_in_use_and_keeps_the_file() {
+    let fixture = fixture(PAGED);
+    let before = fixture.store.list();
+    let result = fixture.store.restore(vec![(0, before[1].clone())]);
+    assert!(matches!(result, Err(MacroError::InvalidConfig(_))));
+    assert_eq!(ids(&fixture.store.list()), ["a1", "b1", "a2", "loose"]);
+    assert_eq!(std::fs::read_to_string(&fixture.path).expect("file"), PAGED);
+}
+
+#[test]
+fn remove_many_deletes_every_listed_button_in_one_write() {
+    let fixture = fixture(PAGED);
+    fixture
+        .store
+        .remove_many(&["a1", "a2"])
+        .expect("removed together");
+    assert_eq!(ids(&fixture.store.list()), ["b1", "loose"]);
+    assert_eq!(disk_ids(&fixture.path), ["b1", "loose"]);
+    // one write: the backup is the file as it was before the removal
+    assert_eq!(
+        std::fs::read_to_string(sibling(&fixture.path, ".bak")).expect("backup"),
+        PAGED
+    );
+}
+
+#[test]
+fn remove_many_with_an_unknown_id_changes_nothing() {
+    let fixture = fixture(PAGED);
+    let result = fixture.store.remove_many(&["a1", "nope"]);
+    assert!(matches!(result, Err(MacroError::NotFound(_))));
+    assert_eq!(ids(&fixture.store.list()), ["a1", "b1", "a2", "loose"]);
+    assert_eq!(std::fs::read_to_string(&fixture.path).expect("file"), PAGED);
+}
+
+#[test]
+fn remove_many_of_nothing_writes_nothing() {
+    let fixture = fixture(PAGED);
+    fixture.store.remove_many(&[]).expect("nothing to remove");
+    assert_eq!(std::fs::read_to_string(&fixture.path).expect("file"), PAGED);
+    assert!(!sibling(&fixture.path, ".bak").exists());
+}
+
+#[test]
+fn remove_many_publishes_the_new_catalog_once_for_the_devices() {
+    let fixture = fixture(PAGED);
+    let mut rx = fixture.service.subscribe();
+    rx.borrow_and_update();
+    fixture
+        .store
+        .remove_many(&["a1", "b1"])
+        .expect("removed together");
+    assert!(rx.has_changed().expect("channel open"), "devices are told");
+    let published: Vec<String> = rx
+        .borrow_and_update()
+        .macros
+        .iter()
+        .map(|m| m.id.clone())
+        .collect();
+    assert_eq!(published, ["a2", "loose"]);
+    assert!(
+        !rx.has_changed().expect("channel open"),
+        "told once, not per button"
+    );
+}
+
+#[test]
+fn remove_many_that_cannot_be_written_changes_neither_the_file_nor_the_catalog() {
+    let fixture = fixture(PAGED);
+    // A directory where the temporary file goes makes the write fail.
+    std::fs::create_dir(sibling(&fixture.path, ".tmp")).expect("block temp file");
+    let before = fixture.service.definitions();
+    let result = fixture.store.remove_many(&["a1", "b1"]);
+    assert!(
+        matches!(result, Err(MacroError::InvalidConfig(_))),
+        "{result:?}"
+    );
+    assert_eq!(std::fs::read_to_string(&fixture.path).expect("file"), PAGED);
+    assert_eq!(fixture.service.definitions(), before);
 }

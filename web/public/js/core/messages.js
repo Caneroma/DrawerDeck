@@ -50,26 +50,46 @@ export function androidModel(userAgent = "") {
   return model.slice(0, MAX_MODEL_LENGTH).trim();
 }
 
+const SUFFIX = / \([0-9a-f]{4}\)$/;
+const NAME_MAX = 64;
+
+/** The name without its " (xxxx)" suffix: what a device shows about itself on its own screens. */
+export function withoutSuffix(name = "") {
+  return String(name).replace(SUFFIX, "");
+}
+
 /**
- * A short name for this browser, shown to the person approving the pairing on the PC. Two Android
- * devices get different names from their model; an Android browser that hides its model uses the
- * short `suffix` (stored per browser), so two such devices still differ. Other platforms keep
- * their plain names, because the host replaces a paired device that has the same name.
+ * What this device is, in a word: the model the browser gives or the user agent names, else the kind of device.
+ * `touchPoints` and `coarse` (the main pointer is a finger) tell an iPad or an Android tablet that hides itself.
  */
-export function browserDeviceName(userAgent = "", suffix = "") {
-  const agent = String(userAgent);
-  let platform = "Web browser";
-  if (/iPhone/.test(agent)) platform = "Browser on iPhone";
-  else if (/iPad/.test(agent)) platform = "Browser on iPad";
-  else if (/Android/.test(agent)) {
-    const model = androidModel(agent);
-    const label = model || suffix;
-    platform = label ? `Browser on Android (${label})` : "Browser on Android";
-  } else if (/Windows/.test(agent)) platform = "Browser on Windows";
-  else if (/Macintosh|Mac OS X/.test(agent)) platform = "Browser on Mac";
-  else if (/CrOS/.test(agent)) platform = "Browser on Chromebook";
-  else if (/Linux/.test(agent)) platform = "Browser on Linux";
-  return platform.slice(0, 64);
+function deviceWhat(agent, { model = "", touchPoints = 0, coarse = false } = {}) {
+  const given = String(model || "").trim().slice(0, MAX_MODEL_LENGTH).trim();
+  if (given) return given;
+  if (/iPhone/.test(agent)) return "iPhone";
+  if (/iPad/.test(agent) || (/Macintosh/.test(agent) && touchPoints > 1)) return "iPad";
+  if (/Android/.test(agent)) {
+    const fromAgent = androidModel(agent);
+    if (fromAgent) return fromAgent;
+    return /Mobile/.test(agent) ? "Android phone" : "Android tablet";
+  }
+  // an Android tablet on the desktop site says Linux, with touch points and a finger as the main pointer
+  if (/X11; Linux/.test(agent) && touchPoints > 1 && coarse) return "Android tablet";
+  if (/Windows/.test(agent)) return "Windows PC";
+  if (/Macintosh|Mac OS X/.test(agent)) return "Mac";
+  if (/CrOS/.test(agent)) return "Chromebook";
+  if (/Linux/.test(agent)) return "Linux PC";
+  return "Device";
+}
+
+/**
+ * A short name for this browser, shown to the person approving the pairing on the PC: what the device is, then the
+ * short `suffix` the browser keeps for itself, as " (xxxx)". The PC replaces a paired device of the same suffix, so
+ * two iPhones stay two devices. The suffix is never cut off; the name in front of it is, to 64 characters.
+ */
+export function browserDeviceName(userAgent = "", suffix = "", options = {}) {
+  const what = deviceWhat(String(userAgent), options);
+  const tail = /^[0-9a-f]{4}$/.test(suffix) ? ` (${suffix})` : "";
+  return what.slice(0, NAME_MAX - tail.length) + tail;
 }
 
 /** The text shown when the socket closes. `opened` is false when the socket never connected. */
@@ -96,6 +116,19 @@ export function closeReasonText(code, opened = true) {
     default:
       return "Connection lost.";
   }
+}
+
+// The PC's reasons for a refused pairing, as one short word. The screens read only this word, never the PC's sentence,
+// so the words of the page stay ours. A reason not listed here is a plain refusal.
+const PAIR_REFUSAL_WORDS = {
+  "Pairing code invalid or expired": "used",
+  "No answer on the PC. Try again.": "no-answer",
+  "Pairing failed": "storage",
+};
+
+/** The word for a refused pairing: used, no-answer, storage or refused. */
+export function pairRefusalWord(reason) {
+  return PAIR_REFUSAL_WORDS[reason] ?? "refused";
 }
 
 const REQUEST_ERROR_TEXT = {

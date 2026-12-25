@@ -5,35 +5,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use deck_host::config::HostSection;
-use deck_host::devices::DeviceStore;
-use deck_protocol::Scope;
+use deck_host::devices::{DeviceStore, same_device_name, shown_device_name};
 use qrcode::{Color, EcLevel, QrCode};
 
 /// Maximum characters shown for an untrusted device name in the approval card.
 pub const APPROVAL_DEVICE_MAX_CHARS: usize = 64;
-/// Maximum characters shown for an untrusted remote address in the approval card.
-pub const APPROVAL_ADDRESS_MAX_CHARS: usize = 96;
-
-/// Human-readable label for a requested scope, matching the CLI panel wording.
-pub fn scope_label(scope: Scope) -> &'static str {
-    match scope {
-        Scope::UsageRead => "Usage limits",
-        Scope::SystemRead => "PC metrics",
-        Scope::MacrosRead => "Macros (view)",
-        Scope::MacrosRun => "Macros (run)",
-        Scope::InputControl => "Mouse & keyboard",
-        Scope::SystemPower => "Power controls",
-        Scope::Unspecified => "Unspecified access",
-    }
-}
-
-/// Human-readable access list shown on the pairing request card.
-pub fn access_labels(scopes: &[Scope]) -> Vec<&'static str> {
-    if scopes.is_empty() {
-        return vec!["No access requested"];
-    }
-    scopes.iter().map(|scope| scope_label(*scope)).collect()
-}
 
 fn is_invisible_format(ch: char) -> bool {
     matches!(
@@ -88,31 +64,19 @@ pub fn display_device_name(raw: &str) -> String {
     }
 }
 
-/// Display address for the pairing request card (never empty).
-pub fn display_address(raw: Option<&str>) -> String {
-    let cleaned = raw
-        .map(|address| sanitize_display(address, APPROVAL_ADDRESS_MAX_CHARS))
-        .unwrap_or_default();
-    if cleaned.is_empty() {
-        "unknown address".to_string()
-    } else {
-        cleaned
-    }
-}
-
 /// Warning under a phone's pairing request.
 pub const PHONE_APPROVAL_WARNING: &str =
-    "Only approve if you just scanned or pasted a pairing code from this PC.";
+    "Only allow if you just scanned or pasted a pairing code from this PC.";
 /// Warning under a browser's pairing request. Browsers cannot prove the PC's identity.
-pub const BROWSER_APPROVAL_WARNING: &str =
-    "Browsers cannot check this PC's identity. Approve only if you opened this link yourself.";
+pub const BROWSER_APPROVAL_WARNING: &str = "Only allow it if this is you.";
 
-/// Title and warning for a pairing request card, by kind of client.
-pub fn approval_wording(browser: bool) -> (&'static str, &'static str) {
+/// Title and warning for a pairing request card, by kind of client. The title names the device, as shown.
+pub fn approval_wording(shown_name: &str, browser: bool) -> (String, &'static str) {
+    let title = format!("{shown_name} wants to connect");
     if browser {
-        ("A browser asks to pair", BROWSER_APPROVAL_WARNING)
+        (title, BROWSER_APPROVAL_WARNING)
     } else {
-        ("Pairing request", PHONE_APPROVAL_WARNING)
+        (title, PHONE_APPROVAL_WARNING)
     }
 }
 
@@ -264,6 +228,8 @@ impl QrMatrix {
 pub struct PairedDevice {
     pub id: String,
     pub name: String,
+    /// The name the window shows: without the browser's suffix unless another device has the same name in front.
+    pub shown: String,
     pub paired_at_ms: u64,
     /// `None` until the phone has connected since sightings were recorded.
     pub last_seen_ms: Option<u64>,
@@ -274,17 +240,37 @@ pub struct PairedDevice {
 /// Read paired device names from `devices.json` under `data_dir`.
 pub fn load_paired_devices(data_dir: &Path) -> Result<Vec<PairedDevice>, String> {
     let store = DeviceStore::load(data_dir).map_err(|error| error.to_string())?;
-    Ok(store
+    let mut devices: Vec<PairedDevice> = store
         .list()
         .into_iter()
         .map(|record| PairedDevice {
             id: record.device_id,
             name: sanitize_display(&record.name, 80),
+            shown: String::new(),
             paired_at_ms: record.paired_at_ms,
             last_seen_ms: record.last_seen_ms,
             scope_numbers: record.scope_numbers,
         })
-        .collect())
+        .collect();
+    let names: Vec<String> = devices.iter().map(|device| device.name.clone()).collect();
+    let all: Vec<&str> = names.iter().map(String::as_str).collect();
+    for device in &mut devices {
+        device.shown = shown_device_name(&device.name, &all);
+    }
+    Ok(devices)
+}
+
+/// The name of a pairing request as the window shows it: a device it replaces is not another device, and the
+/// request itself counts once, so a suffix is shown only when a paired device has the same name in front.
+pub fn shown_request_name(name: &str, paired: &[PairedDevice]) -> String {
+    let mut all: Vec<&str> = vec![name];
+    all.extend(
+        paired
+            .iter()
+            .filter(|device| !same_device_name(&device.name, name))
+            .map(|device| device.name.as_str()),
+    );
+    shown_device_name(name, &all)
 }
 
 #[cfg(test)]
@@ -293,19 +279,19 @@ mod tests {
     use deck_host::qr::PairingInfo;
 
     #[test]
-    fn approval_wording_names_browsers_and_keeps_phone_copy() {
+    fn approval_wording_names_the_device_and_says_allow() {
         assert_eq!(
-            approval_wording(true),
+            approval_wording("Chrome on Pixel", true),
             (
-                "A browser asks to pair",
-                "Browsers cannot check this PC's identity. Approve only if you opened this link yourself."
+                "Chrome on Pixel wants to connect".to_string(),
+                "Only allow it if this is you."
             )
         );
         assert_eq!(
-            approval_wording(false),
+            approval_wording("Pixel 9", false),
             (
-                "Pairing request",
-                "Only approve if you just scanned or pasted a pairing code from this PC."
+                "Pixel 9 wants to connect".to_string(),
+                "Only allow if you just scanned or pasted a pairing code from this PC."
             )
         );
     }
@@ -342,38 +328,6 @@ mod tests {
     }
 
     #[test]
-    fn scope_labels_match_cli_wording() {
-        assert_eq!(scope_label(Scope::UsageRead), "Usage limits");
-        assert_eq!(scope_label(Scope::SystemRead), "PC metrics");
-        assert_eq!(scope_label(Scope::MacrosRead), "Macros (view)");
-        assert_eq!(scope_label(Scope::MacrosRun), "Macros (run)");
-        assert_eq!(scope_label(Scope::InputControl), "Mouse & keyboard");
-        assert_eq!(scope_label(Scope::SystemPower), "Power controls");
-        assert_eq!(scope_label(Scope::Unspecified), "Unspecified access");
-        assert_eq!(
-            access_labels(&[
-                Scope::UsageRead,
-                Scope::SystemRead,
-                Scope::MacrosRead,
-                Scope::MacrosRun,
-                Scope::InputControl,
-            ]),
-            vec![
-                "Usage limits",
-                "PC metrics",
-                "Macros (view)",
-                "Macros (run)",
-                "Mouse & keyboard",
-            ]
-        );
-        assert_eq!(
-            access_labels(&[Scope::Unspecified]),
-            vec!["Unspecified access"]
-        );
-        assert_eq!(access_labels(&[]), vec!["No access requested"]);
-    }
-
-    #[test]
     fn sanitize_display_removes_control_chars_and_collapses_whitespace() {
         assert_eq!(sanitize_display("  Pixel\n\t9  Pro  ", 64), "Pixel 9 Pro");
         assert_eq!(
@@ -401,27 +355,6 @@ mod tests {
         let bounded = sanitize_display(&unicode, 20);
         assert_eq!(bounded.chars().count(), 20);
         assert!(bounded.ends_with("..."));
-    }
-
-    #[test]
-    fn approval_display_fields_have_safe_fallbacks() {
-        assert_eq!(display_device_name("  Pixel\n9  "), "Pixel 9");
-        assert_eq!(display_device_name("\u{1b}\r\n"), "(unnamed device)");
-        let long = format!("Pixel\nApprove {}", "A".repeat(200));
-        let name = display_device_name(&long);
-        assert!(name.chars().count() <= APPROVAL_DEVICE_MAX_CHARS);
-        assert!(name.ends_with("..."));
-        assert!(!name.contains('\n'));
-
-        assert_eq!(
-            display_address(Some("192.168.1.50:51234")),
-            "192.168.1.50:51234"
-        );
-        assert_eq!(display_address(None), "unknown address");
-        assert_eq!(display_address(Some(" \t\n")), "unknown address");
-        let address = display_address(Some(&"1".repeat(200)));
-        assert_eq!(address.chars().count(), APPROVAL_ADDRESS_MAX_CHARS);
-        assert!(address.ends_with("..."));
     }
 
     #[test]
@@ -645,6 +578,28 @@ mod tests {
         let dir = default_data_dir();
         assert_eq!(dir.file_name().and_then(|name| name.to_str()), Some("deck"));
         assert!(dir.is_absolute() || dir.starts_with("."));
+    }
+
+    #[test]
+    fn a_pairing_request_shows_its_suffix_only_next_to_a_device_with_the_same_name() {
+        let paired = |name: &str| PairedDevice {
+            id: name.to_string(),
+            name: name.to_string(),
+            shown: name.to_string(),
+            paired_at_ms: 1,
+            last_seen_ms: None,
+            scope_numbers: Vec::new(),
+        };
+        let iphone = [paired("iPhone (3fa9)")];
+        assert_eq!(
+            shown_request_name("iPhone (71c0)", &iphone),
+            "iPhone (71c0)"
+        );
+        assert_eq!(shown_request_name("Pixel 9 (71c0)", &iphone), "Pixel 9");
+        // a request that replaces the phone it is listed with is one device, shown without the suffix
+        let same = [paired("iPhone (71c0)")];
+        assert_eq!(shown_request_name("iPhone (71c0)", &same), "iPhone");
+        assert_eq!(shown_request_name("Pixel 9", &[]), "Pixel 9");
     }
 
     #[test]

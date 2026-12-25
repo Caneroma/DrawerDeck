@@ -2,20 +2,30 @@
 // Runs inside the Docker image made by scripts/verify-web.sh (Node 22, built-ins only).
 // Nothing here is part of the repository's npm or test tooling.
 //
-// Env: CDP_PORT, APP_URL (https://127.0.0.1:<port>/), PAIR_URL (phase "pair" only),
-//      PHASE ("pair" or "layout"), SHOT_DIR, SIZES ("390x844 ..."), ROUTES ("usage ...").
-// Output: one line per check, "CHECK pass|fail <name>: <detail>". Exit 1 on any failure.
+// Env: CDP_PORT, APP_URL (https://127.0.0.1:<port>), PAIR_URL (the pairing link), USED_LINK (the same link, used
+//      up by then), SHOT_DIR, SIZES ("412x785 ..."), CONTROL_DIR (files the script writes to ask the host runner
+//      to stop or start deck-host, and the files it writes back).
+// One browser session runs all the stages, because the page is served by the host: it is open while the host
+// stops, so the box that says the PC does not answer can show.
+//   pair: pairs this browser, presses a button, turns the volume by the keys, reads the PC page, then opens every
+//         page at every size and takes a picture of each.
+//   away: asks for the host to stop and waits for the box that says the PC does not answer.
+//   back: asks for the host to start, waits for the page to come back, then Disconnect (the connect page), a used
+//         link, and Scan code (its page with no camera).
+// Output: one line per check, "CHECK pass|fail <name>: <detail>", then SUMMARY. Exit 1 on any failure.
+// Page errors, console errors and answers of 400 or more are collected from the browser's events; each stage
+// ends with a check on them.
 
-import { writeFile } from 'node:fs/promises';
+import { access, writeFile } from 'node:fs/promises';
 
 const env = process.env;
 const CDP = `http://127.0.0.1:${env.CDP_PORT}`;
 const APP = env.APP_URL;
-const PHASE = env.PHASE;
 const SHOT_DIR = env.SHOT_DIR;
-const SIZES = (env.SIZES || '390x844').split(/\s+/);
-const ROUTES = (env.ROUTES || 'usage').split(/\s+/);
+const CONTROL = env.CONTROL_DIR;
+const SIZES = (env.SIZES || '412x785').split(/\s+/);
 const results = [];
+const problems = [];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function connect() {
@@ -24,12 +34,12 @@ async function connect() {
       const targets = await (await fetch(`${CDP}/json/list`)).json();
       const page = targets.find((target) => target.type === 'page');
       if (page) {
-        const ws = new WebSocket(page.webSocketDebuggerUrl);
+        const socket = new WebSocket(page.webSocketDebuggerUrl);
         await new Promise((resolve, reject) => {
-          ws.onopen = resolve;
-          ws.onerror = () => reject(new Error('websocket failed'));
+          socket.onopen = resolve;
+          socket.onerror = () => reject(new Error('websocket failed'));
         });
-        return ws;
+        return socket;
       }
     } catch {
       // Chromium is still starting.
@@ -42,8 +52,30 @@ async function connect() {
 const ws = await connect();
 let nextId = 1;
 const pending = new Map();
+
+// While the PC is stopped (from the stop request until the page is back) the browser logs each refused
+// reconnect; that is the expected result of stopping the PC, so those log lines are not counted.
+let pcStopped = false;
+const REFUSED_RECONNECT = /WebSocket connection to .* failed/;
+
+// Keeps what the browser reports as a problem; the text is cut short.
+function record(method, params) {
+  const short = (text) => String(text ?? '').slice(0, 160);
+  if (method === 'Runtime.exceptionThrown') {
+    const details = params.exceptionDetails;
+    problems.push(`page error: ${short(details.exception?.description ?? details.text)}`);
+  } else if (method === 'Runtime.consoleAPICalled' && (params.type === 'error' || params.type === 'assert')) {
+    problems.push(`console ${params.type}`);
+  } else if (method === 'Log.entryAdded' && params.entry.level === 'error') {
+    if (!(pcStopped && REFUSED_RECONNECT.test(params.entry.text))) problems.push(`console: ${short(params.entry.text)}`);
+  } else if (method === 'Network.responseReceived' && params.response.status >= 400) {
+    problems.push(`HTTP ${params.response.status} ${short(params.response.url)}`);
+  }
+}
+
 ws.onmessage = (message) => {
   const msg = JSON.parse(message.data);
+  if (msg.method) return record(msg.method, msg.params);
   if (!msg.id) return;
   const waiter = pending.get(msg.id);
   pending.delete(msg.id);
@@ -76,58 +108,64 @@ async function waitFor(expression, timeoutMs = 20000) {
   return false;
 }
 
-const sentFrames = () => evaluate('(window.__sent || []).length');
-const inputFrames = () => evaluate('(window.__input || []).length');
-
-async function viewport(size) {
-  const [width, height] = size.split('x').map(Number);
-  await send('Emulation.setDeviceMetricsOverride', {
-    width, height, deviceScaleFactor: 1, mobile: width < 700,
-  });
+const exists = (name) => access(`${CONTROL}/${name}`).then(() => true, () => false);
+async function waitForFile(name, timeoutMs) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    if (await exists(name)) return true;
+    await sleep(150);
+  }
+  return false;
 }
 
-async function go(hash) {
-  await send('Page.navigate', { url: `${APP}${hash}` });
-  await waitFor('document.readyState === "complete"', 10000);
-  await sleep(600);
-}
+const expect = (condition, message) => {
+  if (!condition) throw new Error(message);
+};
 
-async function centreOf(selector) {
-  return evaluate(`(() => {
-    const node = document.querySelector(${JSON.stringify(selector)});
-    if (!node) return null;
-    node.scrollIntoView({ block: 'center', inline: 'center' });
-    const r = node.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
-}
+// The element is on screen (a hidden page or sheet has no boxes).
+const visible = (selector) =>
+  `(() => { const n = document.querySelector(${JSON.stringify(selector)}); return !!n && n.getClientRects().length > 0; })()`;
+const headingIs = (text) =>
+  `[...document.querySelectorAll('.join h1')].some((h) => h.textContent === ${JSON.stringify(text)} && h.getClientRects().length > 0)`;
+const textOf = (selector) => evaluate(`(document.querySelector(${JSON.stringify(selector)}) || {}).textContent || ''`);
 
-async function click(selector) {
-  const point = await centreOf(selector);
-  if (!point) throw new Error(`no element ${selector}`);
+// The centre of the first shown element that matches (and has the text, when one is given), scrolled into view.
+// Elements in an inert panel (a page of buttons that is not open) are skipped.
+const pointOf = (selector, text = null) => evaluate(`(() => {
+  const want = ${JSON.stringify(text)};
+  const node = [...document.querySelectorAll(${JSON.stringify(selector)})].find((n) =>
+    n.getClientRects().length > 0 && !n.closest('[inert]') && (want === null || n.textContent.trim() === want));
+  if (!node) return null;
+  node.scrollIntoView({ block: 'center', inline: 'center' });
+  const r = node.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+})()`);
+
+async function click(selector, text = null) {
+  const point = await pointOf(selector, text);
+  if (!point) throw new Error(`nothing shown for ${selector}${text ? ` "${text}"` : ''}`);
   for (const type of ['mousePressed', 'mouseReleased']) {
     await send('Input.dispatchMouseEvent', { type, x: point.x, y: point.y, button: 'left', clickCount: 1 });
   }
 }
 
-async function rectOf(selector) {
-  return evaluate(`(() => {
-    const node = document.querySelector(${JSON.stringify(selector)});
-    if (!node) return null;
-    node.scrollIntoView({ block: 'center', inline: 'center' });
-    const r = node.getBoundingClientRect();
-    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
-  })()`);
+async function key(name) {
+  const code = { ArrowUp: 38, ArrowDown: 40 }[name];
+  const params = { key: name, code: name, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code };
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', ...params });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', ...params });
 }
 
-// A touch-typed pointer stream, the shape a phone's finger produces (pointerType touch).
-async function touch(type, points) {
-  await send('Input.dispatchTouchEvent', { type, touchPoints: points });
+let size = '';
+async function viewport(next) {
+  const [width, height] = next.split('x').map(Number);
+  size = next;
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 700 });
 }
 
-async function shot(route, size) {
+async function shot(name) {
   const data = await send('Page.captureScreenshot', { format: 'png' });
-  await writeFile(`${SHOT_DIR}/web-${route}-${size}.png`, Buffer.from(data.data, 'base64'));
+  await writeFile(`${SHOT_DIR}/web-${name}-${size}.png`, Buffer.from(data.data, 'base64'));
 }
 
 async function check(name, fn) {
@@ -141,282 +179,172 @@ async function check(name, fn) {
   }
 }
 
-const expect = (condition, message) => {
-  if (!condition) throw new Error(message);
-};
-
-// Records what the page sends over its WebSocket, so input checks can see frames leave.
-// An InputEvent is the Envelope oneof field 19 (wire 2), so its tag byte 0x9a (154) only appears
-// in an input frame; counting it lets input checks ignore the periodic ping/watch traffic.
-const RECORD_SENDS = `(() => {
-  window.__sent = [];
-  window.__input = [];
-  const send = WebSocket.prototype.send;
-  WebSocket.prototype.send = function (data) {
-    let bytes = null;
-    if (data && typeof data.byteLength === 'number') bytes = new Uint8Array(data);
-    else if (typeof data === 'string') bytes = new TextEncoder().encode(data);
-    if (bytes) {
-      window.__sent.push(bytes.length);
-      if (bytes.includes(154)) window.__input.push(Array.from(bytes));
-    }
-    return send.call(this, data);
-  };
-})();`;
-
-await send('Page.enable');
-await send('Runtime.enable');
-await send('Page.addScriptToEvaluateOnNewDocument', { source: RECORD_SENDS });
-await viewport('390x844');
-
-if (PHASE === 'pair') {
-  await check('pairing completes with the browser link', async () => {
-    await send('Page.navigate', { url: env.PAIR_URL });
-    expect(await waitFor('!!document.querySelector(".home-page")', 25000), 'no home after pairing');
-    return 'home shown';
+async function checkProblems(name) {
+  await check(name, async () => {
+    expect(problems.length === 0, `${problems.length} problem(s): ${problems.slice(0, 4).join(' | ')}`);
+    return 'none';
   });
+}
 
-  await check('usage renders data', async () => {
-    await go('/#/usage');
-    expect(await waitFor('/\\d+\\s?%/.test(document.body.innerText)', 15000), 'no percentage on usage');
-    return 'percentages shown';
-  });
+// The pages, each opened by its hash. On a tablet both touch views show at once and there is no segment row.
+const PAGES = [
+  { name: 'deck', hash: '#/', ready: '.p-deck', shown: '.p-deck' },
+  { name: 'music', hash: '#/music', ready: '.p-music', shown: '.p-music' },
+  { name: 'touchpad', hash: '#/touch', ready: '.p-touch', segment: 'Touchpad', shown: '.pad' },
+  { name: 'keyboard', hash: '#/touch', ready: '.p-touch', segment: 'Keyboard', shown: '.kb' },
+  { name: 'pc', hash: '#/pc', ready: '.p-pc', shown: '.p-pc' },
+  { name: 'settings', hash: '#/settings', ready: '.sheet[aria-label="Settings"]', shown: '.sheet[aria-label="Settings"]' },
+];
 
-  await check('system renders data', async () => {
-    await go('/#/system');
-    expect(await waitFor('/\\d+(\\.\\d+)?\\s?(%|°|GB|MHz|GHz|W)/.test(document.body.innerText)', 15000), 'no PC readings');
-    return 'readings shown';
-  });
-
-  await check('a macro runs', async () => {
-    await go('/#/macros');
-    expect(await waitFor('document.querySelectorAll(".macro-key").length > 0', 15000), 'no macro keys');
-    const before = await sentFrames();
-    await click('.macro-key');
-    expect(await waitFor(`(window.__sent || []).length > ${before}`, 5000), 'run request not sent');
-    return 'run request sent';
-  });
-
-  await check('media shows simulated data and the wheel changes volume', async () => {
-    await go('/#/media');
-    // Wait for live media data, not just the readout element: a real percentage means the
-    // page is laid out and the wheel is enabled before the drag starts.
-    expect(await waitFor('/\\d+%/.test(document.querySelector(".media-volume-value")?.textContent ?? "")', 15000), 'no volume readout');
-    await sleep(150);
-    const title = await evaluate('(document.querySelector(".media-title") || {}).textContent || ""');
-    expect(title.trim().length > 0, 'no simulated track title');
-    const volumeBefore = await evaluate('document.querySelector(".media-volume-value").textContent');
-    // Read fresh coordinates from the wheel itself, after the page has settled, so the
-    // pointerdown lands on the drag surface.
-    const point = await centreOf('.wheel');
-    expect(point, 'no volume wheel');
-    // A toast from an earlier macro run sits at the foot of the screen, where the wheel is on a phone,
-    // and takes pointer events for up to 6 s. Wait until the wheel itself is under the drag start.
-    const hitsWheel = `(() => {
-      const wheel = document.querySelector('.wheel');
-      const hit = document.elementFromPoint(${point.x}, ${point.y});
-      return !!hit && wheel.contains(hit);
-    })()`;
-    const hitsWheelNow = await waitFor(hitsWheel, 12000);
-    const coveredBy = await evaluate(`(document.elementFromPoint(${point.x}, ${point.y}) || {}).className || 'nothing'`);
-    expect(hitsWheelNow, `drag start covered by ${coveredBy}`);
-    // The wheel is a horizontal drag surface, so drag it across.
-    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', buttons: 1, clickCount: 1 });
-    for (let step = 1; step <= 16; step++) {
-      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x + step * 16, y: point.y, button: 'left', buttons: 1 });
-      await sleep(40);
-    }
-    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x + 256, y: point.y, button: 'left', buttons: 0, clickCount: 1 });
-    const moved = await waitFor(`document.querySelector(".media-volume-value").textContent !== ${JSON.stringify(volumeBefore)}`, 8000);
-    expect(moved, `volume stayed at ${volumeBefore}`);
-    return `volume ${volumeBefore} then ${await evaluate('document.querySelector(".media-volume-value").textContent')}`;
-  });
-
-  await check('keyboard sends text', async () => {
-    await go('/#/keyboard');
-    expect(await waitFor('!!document.querySelector(".keyboard-text")', 15000), 'no text field');
-    const before = await sentFrames();
-    await click('.keyboard-text');
-    await send('Input.insertText', { text: 'hi' });
-    await click('.keyboard-send');
-    expect(await waitFor(`(window.__sent || []).length > ${before}`, 5000), 'no input frame sent');
-    return 'input frame sent';
-  });
-
-  await check('touchpad sends pointer events', async () => {
-    await go('/#/touchpad');
-    expect(await waitFor('!!document.querySelector(".touchpad-pad")', 15000), 'no touchpad');
-    const before = await inputFrames();
-    const point = await centreOf('.touchpad-pad');
-    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount: 1 });
-    for (let step = 1; step <= 5; step++) {
-      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x + step * 12, y: point.y + step * 4, button: 'left' });
-      await sleep(30);
-    }
-    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x + 60, y: point.y + 20, button: 'left', clickCount: 1 });
-    expect(await waitFor(`(window.__input || []).length > ${before}`, 5000), 'no pointer frame sent');
-    return 'pointer frames sent';
-  });
-
-  await check('touchpad drag that leaves the pad still sends (capture holds)', async () => {
-    await go('/#/touchpad');
-    expect(await waitFor('!!document.querySelector(".touchpad-pad")', 15000), 'no touchpad');
-    const before = await inputFrames();
-    const point = await centreOf('.touchpad-pad');
-    const rect = await rectOf('.touchpad-pad');
-    // Press inside the pad, drag well outside its bounds, then release outside: with pointer
-    // capture the moves must still reach the pad and leave as pointer frames.
-    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', buttons: 1, clickCount: 1 });
-    const outside = { x: rect.right + 80, y: rect.bottom + 80 };
-    for (let step = 1; step <= 6; step++) {
-      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: outside.x + step * 8, y: outside.y + step * 8, button: 'left', buttons: 1 });
-      await sleep(30);
-    }
-    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: outside.x + 48, y: outside.y + 48, button: 'left', buttons: 0, clickCount: 1 });
-    expect(await waitFor(`(window.__input || []).length > ${before}`, 5000), 'no pointer frame sent while outside the pad');
-    return 'frames sent while dragging outside the pad';
-  });
-
-  await check('touchpad touch stream sends pointer frames', async () => {
-    await go('/#/touchpad');
-    expect(await waitFor('!!document.querySelector(".touchpad-pad")', 15000), 'no touchpad');
-    const before = await inputFrames();
-    const point = await centreOf('.touchpad-pad');
-    await touch('touchStart', [{ x: point.x, y: point.y, id: 1, radiusX: 6, radiusY: 6, force: 1 }]);
-    for (let step = 1; step <= 5; step++) {
-      await touch('touchMove', [{ x: point.x + step * 10, y: point.y + step * 5, id: 1, radiusX: 6, radiusY: 6, force: 1 }]);
-      await sleep(30);
-    }
-    await touch('touchEnd', []);
-    expect(await waitFor(`(window.__input || []).length > ${before}`, 5000), 'no pointer frame sent from the touch stream');
-    return 'touch frames sent';
-  });
-
-  await check('touchpad touch with a finger-sized contact sends pointer frames', async () => {
-    await go('/#/touchpad');
-    expect(await waitFor('!!document.querySelector(".touchpad-pad")', 15000), 'no touchpad');
-    // Record the contact geometry Chrome reports for the finger so the check can show it.
-    await evaluate(`(() => { window.__down = []; document.addEventListener('pointerdown', (e) => window.__down.push({ type: e.pointerType, width: e.width, height: e.height }), { once: false, capture: true }); })()`);
-    const before = await inputFrames();
-    const point = await centreOf('.touchpad-pad');
-    // A finger reports a contact radius around 20 px (width/height ~40), the size Chrome gives a
-    // real finger on a phone, not the 6 px the synthetic stream above used.
-    await touch('touchStart', [{ x: point.x, y: point.y, id: 1, radiusX: 20, radiusY: 20, force: 1 }]);
-    for (let step = 1; step <= 5; step++) {
-      await touch('touchMove', [{ x: point.x + step * 10, y: point.y + step * 5, id: 1, radiusX: 20, radiusY: 20, force: 1 }]);
-      await sleep(30);
-    }
-    await touch('touchEnd', []);
-    const reported = await evaluate('(window.__down || [])');
-    expect(await waitFor(`(window.__input || []).length > ${before}`, 5000), `no pointer frame sent from a finger-sized contact (down reported ${JSON.stringify(reported)})`);
-    return `finger reported ${JSON.stringify(reported)} and frames were sent`;
-  });
-
-  await check('home shows the grouped cards and the settings row', async () => {
-    await go('/#/');
-    expect(await waitFor('document.querySelectorAll(".home-card").length === 4', 15000), 'not four home cards');
-    const titles = await evaluate('[...document.querySelectorAll(".home-card-title")].map((node) => node.textContent).join(",")');
-    expect(titles === 'Monitor,Buttons,Media,Input', `home cards are "${titles}"`);
-    const href = await evaluate('document.querySelector(".home-settings-row")?.getAttribute("href")');
-    expect(href === '#/settings', `settings row href is "${href}"`);
-    const header = await evaluate('!!document.querySelector(".home-header .home-pc")');
-    expect(header, 'no PC name in the home header');
-    return 'Monitor, Buttons, Media, Input and the settings row';
-  });
-
-  await check('group header shows the selected segment and back link', async () => {
-    for (const [route, label] of [['keyboard', 'Keyboard'], ['touchpad', 'Touchpad']]) {
-      await go(`/#/${route}`);
-      expect(await waitFor('!!document.querySelector(".group-header .group-segment[aria-current=\\"page\\"]")', 10000), `no selected segment on ${route}`);
-      const state = await evaluate(`(() => {
-        const header = document.querySelector('.group-header');
-        const back = header && header.querySelector('.group-back');
-        const current = header && header.querySelector('.group-segment[aria-current="page"]');
-        if (!header || !back || !current) return null;
-        const r = header.getBoundingClientRect();
-        const c = current.getBoundingClientRect();
-        return {
-          title: (header.querySelector('.group-title') || {}).textContent || '',
-          backHref: back.getAttribute('href'),
-          backLabel: back.getAttribute('aria-label'),
-          current: current.textContent,
-          inView: c.left >= r.left - 1 && c.right <= r.right + 1,
-        };
-      })()`);
-      expect(state, `no group header on ${route}`);
-      expect(state.title === 'Input', `${route} group title is "${state.title}"`);
-      expect(state.backHref === '#/', `${route} back link is "${state.backHref}"`);
-      expect(state.backLabel === 'Back', `${route} back label is "${state.backLabel}"`);
-      expect(state.current === label, `${route} selected segment is "${state.current}"`);
-      expect(state.inView, `${route} segment is out of view`);
-    }
-    return 'Keyboard and Touchpad segments selected with a Back link';
-  });
-
-  await check('theme switch applies', async () => {
-    await go('/#/settings');
-    expect(await waitFor('!!document.querySelector(".dropdown-trigger")', 15000), 'no theme menu');
-    const before = await evaluate('document.documentElement.dataset.theme');
-    await click('.dropdown-trigger');
-    expect(await waitFor('document.querySelectorAll(".menu-item").length > 1', 5000), 'theme menu did not open');
-    await click('.menu-item:nth-child(2)');
-    expect(await waitFor(`document.documentElement.dataset.theme !== ${JSON.stringify(before)}`, 5000), 'theme did not change');
-    const changed = await evaluate('document.documentElement.dataset.theme');
-    // Put the first theme back so the screenshots below show the default palette.
-    await go('/#/settings');
-    await click('.dropdown-trigger');
-    expect(await waitFor('document.querySelectorAll(".menu-item").length > 1', 5000), 'theme menu did not reopen');
-    await click('.menu-item:nth-child(1)');
-    expect(await waitFor(`document.documentElement.dataset.theme === ${JSON.stringify(before)}`, 5000), 'default theme not restored');
-    return `theme ${before} then ${changed}, restored`;
-  });
-
-  await check('full screen button toggles', async () => {
-    await go('/#/');
-    expect(await waitFor('!!document.querySelector("#fullscreen-toggle") && !document.querySelector("#fullscreen-toggle").hidden', 10000), 'full screen button hidden');
-    await click('#fullscreen-toggle');
-    expect(await waitFor('!!document.fullscreenElement', 5000), 'did not enter full screen');
-    await click('#fullscreen-toggle');
-    expect(await waitFor('!document.fullscreenElement', 5000), 'did not leave full screen');
-    return 'entered and left';
-  });
-
-  await check('reload keeps the pairing', async () => {
-    await send('Page.reload');
-    expect(await waitFor('!!document.querySelector(".home-page")', 15000), 'pairing screen after reload');
-    expect(!(await evaluate('!!document.querySelector("#pair-link")')), 'pairing link shown after reload');
-    return 'still paired';
-  });
-
-  for (const size of SIZES) {
-    await viewport(size);
-    for (const route of ROUTES) {
-      await go(route === 'home' ? '/#/' : `/#/${route}`);
-      await sleep(400);
-      await shot(route, size);
-    }
+async function openPage(page) {
+  await evaluate(`location.hash = ${JSON.stringify(page.hash)}`);
+  expect(await waitFor(visible(page.ready), 10000), `${page.name} not shown`);
+  if (page.segment && (await pointOf('.segrow button', page.segment))) await click('.segrow button', page.segment);
+  expect(await waitFor(visible(page.shown), 10000), `${page.name} content not shown`);
+  // a sheet from the page before (Settings) may still be on its way out: the picture waits for it
+  if (page.name !== 'settings') {
+    expect(await waitFor(`!${visible('.sheet')}`, 5000), `a sheet is still shown over ${page.name}`);
   }
 }
 
-if (PHASE === 'layout') {
-  await check('the page list follows the PC layout after reconnect', async () => {
-    await go('/#/');
-    expect(await waitFor('!!document.querySelector(".home-page")', 20000), 'no home after reconnect');
-    const hasMedia = await evaluate('!!document.querySelector(\'.home-card[data-group="media"]\')');
-    expect(!hasMedia, 'media card still shown after the PC turned it off');
-    return 'media removed from the home';
-  });
+await send('Page.enable');
+await send('Runtime.enable');
+await send('Log.enable');
+await send('Network.enable');
+await viewport(SIZES[0]);
 
-  await check('forget clears the pairing in this browser', async () => {
-    await go('/#/settings');
-    expect(await waitFor('!!document.querySelector(".forget button, .forget .button, .forget")', 15000), 'no forget control');
-    await evaluate(`(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Forget this PC'); b.click(); })()`);
-    expect(await waitFor('[...document.querySelectorAll("button")].some((x) => x.textContent.trim() === "Forget")', 5000), 'no confirmation');
-    await evaluate(`(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Forget'); b.click(); })()`);
-    expect(await waitFor('!!document.querySelector("#pair-link")', 10000), 'pairing screen not shown');
-    return 'back to the pairing screen';
+// ---- pair
+await check('pairing completes with the browser link', async () => {
+  await send('Page.navigate', { url: env.PAIR_URL });
+  expect(await waitFor(visible('.p-deck'), 25000), 'no Deck after pairing');
+  return 'Deck shown';
+});
+
+await check('the Deck has buttons, and a press says Done', async () => {
+  expect(await waitFor(`document.querySelectorAll('.grid .key').length > 0`, 15000), 'no buttons on the Deck');
+  // the button the verify script writes to the data dir: it runs for about a second, because a run that ends
+  // sooner shows "Sent" on the Deck, not "Done"
+  const echo = `[...document.querySelectorAll('.grid .key')].find((k) => k.textContent.includes('Wait One Second') && !k.closest('[inert]'))`;
+  expect(await waitFor(`!!${echo}`, 5000), 'no Wait One Second button');
+  const point = await evaluate(`(() => { const k = ${echo}; k.scrollIntoView({ block: 'center', inline: 'center' }); const r = k.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  for (const type of ['mousePressed', 'mouseReleased']) {
+    await send('Input.dispatchMouseEvent', { type, x: point.x, y: point.y, button: 'left', clickCount: 1 });
+  }
+  const done = `[...document.querySelectorAll('.grid .key')].some((k) => k.textContent.includes('Done'))`;
+  if (!(await waitFor(done, 8000))) {
+    const info = await evaluate(`(() => { const k = ${echo}; const hit = document.elementFromPoint(${point.x}, ${point.y});
+      return JSON.stringify({ key: k.className, text: k.textContent.trim(), hit: hit ? hit.className || hit.tagName : null,
+        inKey: !!hit && k.contains(hit), say: (document.querySelector('.say') || {}).textContent || '' }); })()`);
+    throw new Error(`no Done after the press: ${info.slice(0, 300)}`);
+  }
+  return 'Done shown';
+});
+
+await check('the volume wheel turns by the keys', async () => {
+  await openPage(PAGES[1]);
+  const ready = `document.querySelector('.wheel') && document.querySelector('.wheel').getAttribute('aria-disabled') !== 'true'
+    && /%/.test(document.querySelector('.vol .val')?.textContent ?? '')`;
+  expect(await waitFor(ready, 15000), 'volume not ready');
+  const before = await textOf('.vol .val');
+  await evaluate(`document.querySelector('.wheel').focus()`);
+  await key('ArrowUp');
+  expect(await waitFor(`document.querySelector('.vol .val').textContent !== ${JSON.stringify(before)}`, 8000), `volume stayed at ${before}`);
+  return `volume ${before} then ${await textOf('.vol .val')}`;
+});
+
+await check('the music bar opens and shuts by its tab, and a shut bar is remembered after a reload', async () => {
+  await openPage(PAGES[0]);
+  expect(await waitFor(visible('.lip'), 10000), 'no music tab on the Deck');
+  // the bar is at rest when its --shut is exactly 0 (open) or 1 (shut); the spring sets those last
+  const shutAt = `document.querySelector('.dock').style.getPropertyValue('--shut') === '1'`;
+  const openAt = `document.querySelector('.dock').style.getPropertyValue('--shut') === '0'`;
+  expect(await waitFor(openAt, 3000), 'the bar is not open at first');
+  await click('.lip');
+  expect(await waitFor(shutAt, 4000), 'the bar did not shut');
+  await click('.lip');
+  expect(await waitFor(openAt, 4000), 'the bar did not open again');
+  await click('.lip');
+  expect(await waitFor(shutAt, 4000), 'the bar did not shut before the reload');
+  await send('Page.reload');
+  expect(await waitFor(visible('.p-deck'), 25000), 'no Deck after the reload');
+  expect(await waitFor(`${shutAt} && document.querySelector('.lip') !== null`, 8000), 'a shut bar was not remembered after the reload');
+  await click('.lip');
+  expect(await waitFor(openAt, 4000), 'the bar did not open after the reload');
+  return 'open, shut, open, shut kept across a reload, open again';
+});
+
+await check('the PC page shows readings', async () => {
+  await openPage(PAGES[4]);
+  const readings = `/\\d+(\\.\\d+)?\\s?(%|°|GB|MHz|GHz|W)/.test(document.querySelector('.p-pc').innerText)`;
+  expect(await waitFor(readings, 15000), 'no PC readings');
+  return 'readings shown';
+});
+
+for (const next of SIZES) {
+  await check(`every page opens at ${next}`, async () => {
+    await viewport(next);
+    for (const page of PAGES) {
+      await openPage(page);
+      await shot(page.name);
+    }
+    return PAGES.map((page) => page.name).join(', ');
   });
 }
+await checkProblems('no page error, console error or HTTP 400+ while pairing and opening pages');
+
+// ---- away
+await viewport(SIZES[0]);
+await openPage(PAGES[0]);
+await check('the box says the PC does not answer once the host is stopped', async () => {
+  pcStopped = true;
+  await writeFile(`${CONTROL}/stop`, '');
+  expect(await waitForFile('stopped', 15000), 'the host did not stop');
+  const box = `[...document.querySelectorAll('.gone')].some((g) => g.getClientRects().length > 0 && g.textContent.includes('Your PC does not answer'))`;
+  expect(await waitFor(box, 35000), 'no box after the PC stopped');
+  await shot('away');
+  return 'box shown';
+});
+await checkProblems('no page error, console error or HTTP 400+ while the PC is away');
+
+// ---- back
+await check('the page comes back when the host starts again', async () => {
+  await writeFile(`${CONTROL}/restart`, '');
+  expect(await waitForFile('started', 20000), 'the host did not start');
+  const back = `${visible('.p-deck')} && !(document.querySelector('.gone') && document.querySelector('.gone').getClientRects().length)
+    && !!document.querySelector('.link .dot') && !document.querySelector('.link .dot').classList.contains('off')`;
+  expect(await waitFor(back, 30000), 'the Deck did not come back');
+  pcStopped = false;
+  return 'Deck shown, box gone';
+});
+
+await check('Disconnect returns to the connect page', async () => {
+  await evaluate(`location.hash = '#/settings'`);
+  expect(await waitFor(visible('.sheet .disc'), 10000), 'no Disconnect in Settings');
+  await click('.sheet .disc');
+  expect(await waitFor(`[...document.querySelectorAll('.sheet')].some((s) => s.textContent.includes('Disconnect from'))`, 5000), 'no question');
+  await click('.sheet button:not(.disc)', 'Disconnect');
+  expect(await waitFor(headingIs('Connect to your PC'), 10000), 'no connect page');
+  await shot('connect');
+  return 'connect page shown';
+});
+
+await check('a used link says so', async () => {
+  await click('.join .field');
+  await send('Input.insertText', { text: env.USED_LINK });
+  await click('.join button', 'Connect');
+  expect(await waitFor(headingIs('This code no longer works'), 10000), 'no used-link words');
+  return 'This code no longer works';
+});
+
+await check('Scan code shows its page', async () => {
+  await click('.join button', 'Scan code');
+  const scanPages = ['Scan the code', 'The camera is not allowed', 'No camera found.'];
+  const shownHeading = `([...document.querySelectorAll('.join h1')].find((h) => h.getClientRects().length > 0) || {}).textContent || ''`;
+  expect(await waitFor(`${JSON.stringify(scanPages)}.includes(${shownHeading})`, 10000), 'no scan page');
+  await shot('scan');
+  return `${await evaluate(shownHeading)}`;
+});
+await checkProblems('no page error, console error or HTTP 400+ after the PC came back');
 
 ws.close();
 const failed = results.filter((result) => !result.ok).length;

@@ -205,7 +205,7 @@ pub fn release_json(tag: &str, body: &str, asset_base: &str, assets: &[(&str, u6
         "tag_name": tag,
         "name": tag,
         "body": body,
-        "html_url": "https://github.com/Caneroma/deck/releases/tag/x",
+        "html_url": "https://github.com/Caneroma/DrawerDeck/releases/tag/x",
         "draft": false,
         "prerelease": false,
         "assets": assets,

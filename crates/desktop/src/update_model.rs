@@ -1,5 +1,6 @@
-//! Update state for the banner, the sidebar dot and the Updates section. Pure:
-//! no egui types and no I/O. The window feeds it results and reads it back to draw.
+//! Update state for the notice bar, the Settings row and the side menu dot. Pure:
+//! no egui types and no I/O. The window feeds it results and reads it back to draw;
+//! the words are in `update_words.rs`.
 
 use std::path::PathBuf;
 
@@ -10,8 +11,6 @@ use deck_host::update::{
 /// Where a release page may point. Only GitHub release pages are opened.
 pub const RELEASE_PAGE_PREFIX: &str = "https://github.com/";
 const RELEASE_PAGE_MAX_LEN: usize = 300;
-/// Lines of release notes the Updates section shows.
-pub const NOTES_LINES: usize = 20;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Status {
@@ -21,6 +20,8 @@ pub enum Status {
     Idle,
     Checking,
     UpToDate,
+    /// A manual check could not reach the update server.
+    CheckFailed,
     /// A newer release is in `UpdateModel::latest`.
     Available,
     Downloading(DownloadProgress),
@@ -32,16 +33,10 @@ pub enum Status {
     ReadyToRun,
     /// Linux package or tarball: the file is saved here for the person to install.
     Saved(PathBuf),
+    /// A download or an install went wrong; the message is plain.
     Failed(String),
-}
-
-/// What "Download" does for the release on this install.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UpdateAction {
-    /// Download the verified file for this install.
-    Download,
-    /// Open the release page in the browser.
-    OpenReleasePage,
+    /// The release page could not be opened in the browser.
+    OpenFailed(String),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -49,12 +44,8 @@ pub struct UpdateModel {
     pub status: Status,
     /// The newest release seen. Kept until a check says otherwise.
     pub latest: Option<UpdateInfo>,
-    /// "Later" hides the banner until the next launch.
-    pub dismissed: bool,
     /// The Windows installer's confirm line is showing.
     pub confirm_install: bool,
-    /// When the last check ran (Unix seconds).
-    pub last_checked_unix: Option<u64>,
     /// The version being downloaded or installed.
     pub target_version: Option<String>,
     /// The verified download waiting for its install step.
@@ -66,15 +57,7 @@ impl UpdateModel {
         Self::default()
     }
 
-    /// The banner's release: only while an offer is waiting and not dismissed.
-    pub fn banner(&self) -> Option<&UpdateInfo> {
-        if self.dismissed || self.status != Status::Available {
-            return None;
-        }
-        self.latest.as_ref()
-    }
-
-    /// The sidebar dot: a newer release with its signed checksum list is known.
+    /// The side menu's dot: a newer release with its signed checksum list is known.
     pub fn update_dot(&self) -> bool {
         self.status != Status::NotConfigured
             && self
@@ -83,16 +66,8 @@ impl UpdateModel {
                 .is_some_and(UpdateInfo::has_signed_checksums)
     }
 
-    pub fn dismiss_banner(&mut self) {
-        self.dismissed = true;
-    }
-
     pub fn set_not_configured(&mut self) {
         self.status = Status::NotConfigured;
-    }
-
-    pub fn set_last_checked(&mut self, unix: Option<u64>) {
-        self.last_checked_unix = unix;
     }
 
     /// Whether a check is running or a download or install is in progress.
@@ -113,7 +88,7 @@ impl UpdateModel {
     }
 
     /// Applies a check result. Automatic checks stay quiet on failure; manual
-    /// ones show the plain error sentence.
+    /// ones show that the check failed.
     pub fn apply_check(&mut self, manual: bool, result: Result<CheckOutcome, UpdateError>) {
         if self.status == Status::NotConfigured {
             return;
@@ -137,9 +112,9 @@ impl UpdateModel {
                 }
             }
             Err(UpdateError::NotConfigured) => self.status = Status::NotConfigured,
-            Err(error) => {
+            Err(_) => {
                 if manual {
-                    self.status = Status::Failed(error.to_string());
+                    self.status = Status::CheckFailed;
                 } else if self.status == Status::Checking {
                     self.status = Status::Idle;
                 }
@@ -156,27 +131,8 @@ impl UpdateModel {
                 | Status::Checking
                 | Status::UpToDate
                 | Status::Available
-                | Status::Failed(_)
+                | Status::CheckFailed
         )
-    }
-
-    /// What the main button does: download when the release lists this
-    /// install's file, otherwise open the release page.
-    pub fn primary_action(has_file: bool) -> UpdateAction {
-        if has_file {
-            UpdateAction::Download
-        } else {
-            UpdateAction::OpenReleasePage
-        }
-    }
-
-    /// The main button's words. A saved file is not installed by the window.
-    pub fn primary_label(install: &Install, has_file: bool) -> &'static str {
-        match (install, has_file) {
-            (_, false) => "Download from GitHub",
-            (Install::SaveOnly, true) => "Download",
-            (_, true) => "Download and install",
-        }
     }
 
     /// Starts a download of the offered release. Returns false when none is
@@ -243,67 +199,6 @@ impl UpdateModel {
     pub fn cancel_install(&mut self) {
         self.confirm_install = false;
     }
-
-    /// The plain line under the check button, or `None` before any check.
-    pub fn result_line(&self) -> Option<String> {
-        let version = self.target_version.as_deref().unwrap_or_default();
-        let offered = self.latest.as_ref().map(|info| info.version.as_str());
-        match &self.status {
-            Status::NotConfigured => Some(NOT_CONFIGURED_LINE.to_string()),
-            Status::Idle => None,
-            Status::Checking => Some("Checking for updates...".to_string()),
-            Status::UpToDate => Some("You're up to date".to_string()),
-            Status::Available => offered.map(|v| format!("Version {v} is available")),
-            Status::Downloading(_) => Some(format!("Downloading version {version}...")),
-            Status::Installing => Some(format!("Installing version {version}...")),
-            Status::ReadyToRestart => Some(format!(
-                "Version {version} is installed. Restart Open Deck to use it."
-            )),
-            Status::ReadyToRun => Some(format!(
-                "Version {version} is downloaded. Install it when you are ready."
-            )),
-            Status::Saved(path) => Some(format!(
-                "Version {version} was saved to {}. Install it from there, then restart Open Deck.",
-                path.display()
-            )),
-            Status::Failed(message) => Some(message.clone()),
-        }
-    }
-}
-
-pub const NOT_CONFIGURED_LINE: &str = "Updates are not set up in this build yet.";
-
-/// The banner's sentence for a release.
-pub fn banner_title(info: &UpdateInfo) -> String {
-    format!("Open Deck {} is available", info.version)
-}
-
-/// The first lines of the release notes, with trailing blank lines dropped.
-pub fn notes_preview(notes: &str) -> String {
-    let lines: Vec<&str> = notes.lines().take(NOTES_LINES).collect();
-    lines.join("\n").trim_end().to_string()
-}
-
-/// "Last checked" for the Updates section, from a Unix time and the current one.
-pub fn checked_line(last: Option<u64>, now: u64) -> String {
-    let Some(last) = last else {
-        return "Last checked: never".to_string();
-    };
-    let minutes = now.saturating_sub(last) / 60;
-    let when = match minutes {
-        0 => "just now".to_string(),
-        1 => "1 minute ago".to_string(),
-        2..=59 => format!("{minutes} minutes ago"),
-        _ => match minutes / 60 {
-            1 => "1 hour ago".to_string(),
-            hours @ 2..=23 => format!("{hours} hours ago"),
-            _ => match minutes / (60 * 24) {
-                1 => "1 day ago".to_string(),
-                days => format!("{days} days ago"),
-            },
-        },
-    };
-    format!("Last checked: {when}")
 }
 
 /// Download share in 0.0 to 1.0. Unknown totals show empty.
@@ -326,7 +221,7 @@ pub fn is_release_page(url: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || b"/-._~:?=%+#".contains(&byte))
 }
 
-/// Automatic checks run only when the config file and the window setting both allow them.
+/// Automatic checks run only when the config file and the stored setting both allow them.
 pub fn auto_checks_on(config_allows: bool, setting: bool) -> bool {
     config_allows && setting
 }
@@ -339,7 +234,7 @@ mod tests {
         UpdateInfo {
             version: version.to_string(),
             notes: "Fixes and a few tweaks.".to_string(),
-            html_url: format!("https://github.com/Caneroma/deck/releases/tag/v{version}"),
+            html_url: format!("https://github.com/Caneroma/DrawerDeck/releases/tag/v{version}"),
             assets: Vec::new(),
         }
     }
@@ -357,33 +252,27 @@ mod tests {
 
     fn appimage() -> Install {
         Install::ReplaceAppImage {
-            path: PathBuf::from("/opt/DeckHost.AppImage"),
+            path: PathBuf::from("/opt/DrawerDeck.AppImage"),
         }
     }
 
     #[test]
-    fn a_new_model_is_idle_with_no_banner_and_no_dot() {
+    fn a_new_model_is_idle_with_no_offer_and_no_dot() {
         let model = UpdateModel::new();
         assert_eq!(model.status, Status::Idle);
-        assert!(model.banner().is_none());
+        assert!(model.latest.is_none());
         assert!(!model.update_dot());
-        assert!(model.result_line().is_none());
     }
 
     #[test]
-    fn an_available_release_shows_the_banner() {
+    fn an_available_release_is_offered_with_its_dot() {
         let mut model = UpdateModel::new();
         assert!(model.begin_check());
         model.apply_check(true, available("1.2.0"));
         assert_eq!(model.status, Status::Available);
-        assert_eq!(model.banner().map(|i| i.version.as_str()), Some("1.2.0"));
         assert_eq!(
-            model.result_line().as_deref(),
-            Some("Version 1.2.0 is available")
-        );
-        assert_eq!(
-            banner_title(model.banner().expect("banner")),
-            "Open Deck 1.2.0 is available"
+            model.latest.as_ref().map(|i| i.version.as_str()),
+            Some("1.2.0")
         );
     }
 
@@ -402,35 +291,20 @@ mod tests {
         model.apply_check(false, available("1.2.0"));
         model.apply_check(true, Ok(CheckOutcome::UpToDate));
         assert_eq!(model.status, Status::UpToDate);
-        assert!(model.banner().is_none());
         assert!(model.latest.is_none());
-        assert_eq!(model.result_line().as_deref(), Some("You're up to date"));
+        assert!(!model.update_dot());
     }
 
     #[test]
-    fn later_hides_the_banner_and_keeps_the_offer() {
-        let mut model = UpdateModel::new();
-        model.apply_check(false, available("1.2.0"));
-        model.dismiss_banner();
-        assert!(model.banner().is_none());
-        assert_eq!(model.status, Status::Available);
-        assert!(model.latest.is_some());
-    }
-
-    #[test]
-    fn manual_failure_shows_the_plain_sentence_and_auto_failure_stays_quiet() {
+    fn a_manual_failure_is_a_failed_check_and_an_automatic_one_stays_quiet() {
         let mut model = UpdateModel::new();
         assert!(model.begin_check());
         model.apply_check(true, Err(UpdateError::Network));
-        assert_eq!(
-            model.result_line().as_deref(),
-            Some("Couldn't reach the update server. Check the connection and try again.")
-        );
+        assert_eq!(model.status, Status::CheckFailed);
 
         let mut quiet = UpdateModel::new();
         quiet.apply_check(false, Err(UpdateError::Network));
         assert_eq!(quiet.status, Status::Idle);
-        assert!(quiet.result_line().is_none());
     }
 
     #[test]
@@ -444,21 +318,15 @@ mod tests {
     }
 
     #[test]
-    fn not_configured_is_calm_text_with_no_banner_and_no_check() {
+    fn not_configured_has_no_check_and_no_offer() {
         let mut model = UpdateModel::new();
         model.apply_check(false, available("1.2.0"));
         model.apply_check(true, Err(UpdateError::NotConfigured));
         assert_eq!(model.status, Status::NotConfigured);
-        assert!(model.banner().is_none());
         assert!(!model.update_dot());
-        assert_eq!(
-            model.result_line().as_deref(),
-            Some("Updates are not set up in this build yet.")
-        );
         assert!(!model.begin_check());
         model.apply_check(true, available("1.3.0"));
         assert_eq!(model.status, Status::NotConfigured);
-        assert!(model.banner().is_none());
     }
 
     #[test]
@@ -486,20 +354,12 @@ mod tests {
                 total: 200
             })
         );
-        model.on_download(&appimage(), Ok(verified("DeckHost-x86_64.AppImage")));
+        model.on_download(&appimage(), Ok(verified("DrawerDeck-x86_64.AppImage")));
         assert_eq!(model.status, Status::Installing);
         assert!(model.is_busy());
-        assert_eq!(
-            model.result_line().as_deref(),
-            Some("Installing version 1.2.0...")
-        );
-        model.on_installed(Ok(PathBuf::from("/opt/DeckHost.AppImage.previous")));
+        model.on_installed(Ok(PathBuf::from("/opt/DrawerDeck.AppImage.previous")));
         assert_eq!(model.status, Status::ReadyToRestart);
         assert!(model.verified.is_none());
-        assert_eq!(
-            model.result_line().as_deref(),
-            Some("Version 1.2.0 is installed. Restart Open Deck to use it.")
-        );
     }
 
     #[test]
@@ -507,11 +367,11 @@ mod tests {
         let mut model = UpdateModel::new();
         model.apply_check(false, Ok(CheckOutcome::Available(info("1.2.0"))));
         model.begin_download();
-        model.on_download(&appimage(), Ok(verified("DeckHost-x86_64.AppImage")));
+        model.on_download(&appimage(), Ok(verified("DrawerDeck-x86_64.AppImage")));
         model.on_installed(Err(UpdateError::Replace));
         assert_eq!(
-            model.result_line().as_deref(),
-            Some("The new version could not be put in place, so the current version was kept.")
+            model.status,
+            Status::Failed(UpdateError::Replace.to_string())
         );
     }
 
@@ -520,7 +380,7 @@ mod tests {
         let mut model = UpdateModel::new();
         model.apply_check(false, Ok(CheckOutcome::Available(info("1.2.0"))));
         model.begin_download();
-        model.on_download(&Install::RunInstaller, Ok(verified("DeckHost-Setup.exe")));
+        model.on_download(&Install::RunInstaller, Ok(verified("DrawerDeck-Setup.exe")));
         assert_eq!(model.status, Status::ReadyToRun);
         assert!(!model.confirm_install);
         model.ask_install();
@@ -530,25 +390,19 @@ mod tests {
     }
 
     #[test]
-    fn a_package_or_tarball_is_saved_with_a_line_saying_where() {
+    fn a_package_or_tarball_is_saved_where_the_file_is() {
         let mut model = UpdateModel::new();
         model.apply_check(false, Ok(CheckOutcome::Available(info("1.2.0"))));
         model.begin_download();
         model.on_download(
             &Install::SaveOnly,
-            Ok(verified("deck-host-1.2.0-linux-x86_64.tar.gz")),
+            Ok(verified("drawerdeck-1.2.0-linux-x86_64.tar.gz")),
         );
         assert_eq!(
             model.status,
             Status::Saved(PathBuf::from(
-                "/data/updates/deck-host-1.2.0-linux-x86_64.tar.gz"
+                "/data/updates/drawerdeck-1.2.0-linux-x86_64.tar.gz"
             ))
-        );
-        assert_eq!(
-            model.result_line().as_deref(),
-            Some(
-                "Version 1.2.0 was saved to /data/updates/deck-host-1.2.0-linux-x86_64.tar.gz. Install it from there, then restart Open Deck."
-            )
         );
     }
 
@@ -568,8 +422,8 @@ mod tests {
         model.on_download(&appimage(), Err(UpdateError::ChecksumMismatch));
         assert!(model.verified.is_none());
         assert_eq!(
-            model.result_line().as_deref(),
-            Some("The download does not match the signed checksum, so nothing was installed.")
+            model.status,
+            Status::Failed(UpdateError::ChecksumMismatch.to_string())
         );
     }
 
@@ -587,74 +441,6 @@ mod tests {
         model.on_download(&appimage(), Err(UpdateError::DownloadUnavailable));
         assert!(model.begin_download());
         assert!(model.is_busy());
-    }
-
-    #[test]
-    fn primary_action_and_label_depend_on_the_file_and_the_install() {
-        assert_eq!(UpdateModel::primary_action(true), UpdateAction::Download);
-        assert_eq!(
-            UpdateModel::primary_action(false),
-            UpdateAction::OpenReleasePage
-        );
-        assert_eq!(
-            UpdateModel::primary_label(&appimage(), true),
-            "Download and install"
-        );
-        assert_eq!(
-            UpdateModel::primary_label(&Install::RunInstaller, true),
-            "Download and install"
-        );
-        assert_eq!(
-            UpdateModel::primary_label(&Install::SaveOnly, true),
-            "Download"
-        );
-        assert_eq!(
-            UpdateModel::primary_label(&Install::SaveOnly, false),
-            "Download from GitHub"
-        );
-    }
-
-    #[test]
-    fn notes_preview_keeps_twenty_lines() {
-        let notes: String = (1..=30).map(|n| format!("line {n}\n")).collect();
-        let preview = notes_preview(&notes);
-        assert_eq!(preview.lines().count(), NOTES_LINES);
-        assert!(preview.starts_with("line 1\n"));
-        assert!(preview.ends_with("line 20"));
-        assert_eq!(notes_preview("one\n\n\n"), "one");
-        assert_eq!(notes_preview(""), "");
-    }
-
-    #[test]
-    fn checked_line_reads_plainly() {
-        let now = 1_000_000;
-        assert_eq!(checked_line(None, now), "Last checked: never");
-        assert_eq!(checked_line(Some(now), now), "Last checked: just now");
-        assert_eq!(checked_line(Some(now + 90), now), "Last checked: just now");
-        assert_eq!(
-            checked_line(Some(now - 60), now),
-            "Last checked: 1 minute ago"
-        );
-        assert_eq!(
-            checked_line(Some(now - 5 * 60), now),
-            "Last checked: 5 minutes ago"
-        );
-        assert_eq!(
-            checked_line(Some(now - 3600), now),
-            "Last checked: 1 hour ago"
-        );
-        assert_eq!(
-            checked_line(Some(now - 5 * 3600), now),
-            "Last checked: 5 hours ago"
-        );
-        assert_eq!(
-            checked_line(Some(now - 86400), now),
-            "Last checked: 1 day ago"
-        );
-        assert_eq!(
-            checked_line(Some(now - 3 * 86400), now),
-            "Last checked: 3 days ago"
-        );
     }
 
     #[test]
@@ -685,10 +471,10 @@ mod tests {
     #[test]
     fn only_github_release_pages_open() {
         assert!(is_release_page(
-            "https://github.com/Caneroma/deck/releases/tag/v1.2.0"
+            "https://github.com/Caneroma/DrawerDeck/releases/tag/v1.2.0"
         ));
-        assert!(!is_release_page("http://github.com/Caneroma/deck"));
-        assert!(!is_release_page("https://example.com/Caneroma/deck"));
+        assert!(!is_release_page("http://github.com/Caneroma/DrawerDeck"));
+        assert!(!is_release_page("https://example.com/Caneroma/DrawerDeck"));
         assert!(!is_release_page("https://github.com.evil.example/x"));
         assert!(!is_release_page("https://github.com/"));
         assert!(!is_release_page("https://github.com/a b"));

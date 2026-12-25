@@ -116,6 +116,12 @@ pub struct Capabilities {
     pub can_seek: bool,
     pub can_next: bool,
     pub can_previous: bool,
+    /// The player publishes `Shuffle` (optional in MPRIS), so it can be set.
+    pub can_shuffle: bool,
+    /// The player publishes `LoopStatus` (optional in MPRIS), so it can be set.
+    pub can_repeat: bool,
+    /// The root interface says the player can raise its window (`CanRaise`).
+    pub can_raise: bool,
 }
 
 /// One player as read from its MPRIS properties. `Position` is not here: it is
@@ -162,6 +168,7 @@ pub fn parse_player(bus_name: &str, root: &PropMap, player: &PropMap) -> PlayerI
         .and_then(PropValue::as_i64)
         .unwrap_or(0);
 
+    let can_control = prop_bool(player, "CanControl");
     PlayerInfo {
         bus_name: bus_name.to_string(),
         name: display_name(bus_name, root),
@@ -184,12 +191,15 @@ pub fn parse_player(bus_name: &str, root: &PropMap, player: &PropMap) -> PlayerI
         track_id,
         duration_ms: duration_ms_from_us(length_us),
         caps: Capabilities {
-            can_control: prop_bool(player, "CanControl"),
+            can_control,
             can_play: prop_bool(player, "CanPlay"),
             can_pause: prop_bool(player, "CanPause"),
             can_seek: prop_bool(player, "CanSeek"),
             can_next: prop_bool(player, "CanGoNext"),
             can_previous: prop_bool(player, "CanGoPrevious"),
+            can_shuffle: can_control && player.contains_key("Shuffle"),
+            can_repeat: can_control && player.contains_key("LoopStatus"),
+            can_raise: prop_bool(root, "CanRaise"),
         },
         shuffle: prop_bool(player, "Shuffle"),
         repeat: repeat_from_loop(prop_str(player, "LoopStatus").unwrap_or("None")),
@@ -255,7 +265,7 @@ const BROWSER_APPS: [&str; 8] = [
     "plasma-browser-integration",
 ];
 
-fn is_browser_bus_name(bus_name: &str) -> bool {
+pub fn is_browser_bus_name(bus_name: &str) -> bool {
     let app = app_segment(bus_name);
     BROWSER_APPS
         .iter()
@@ -326,7 +336,7 @@ pub fn site_name(url: &str) -> Option<String> {
 
 /// Title used to recognise one tab reported by two players: no notification
 /// counter, no " - YouTube" suffix, case and surrounding space ignored.
-fn tab_title(title: &str) -> String {
+pub fn tab_title(title: &str) -> String {
     let lower = strip_notification_counter(title)
         .trim()
         .to_ascii_lowercase();
@@ -438,6 +448,11 @@ fn combine_group(mut members: Vec<PlayerInfo>) -> PlayerInfo {
     primary
 }
 
+/// The player and then its alternates, in the order a control tries them.
+fn members(player: &PlayerInfo) -> impl Iterator<Item = &PlayerInfo> {
+    std::iter::once(player).chain(player.alternates.iter())
+}
+
 /// The members to try for a control, primary first. Returns the first member
 /// whose capabilities allow the command, or the primary's refusal.
 pub fn plan_on_group<'a>(
@@ -445,7 +460,7 @@ pub fn plan_on_group<'a>(
     player: &'a PlayerInfo,
 ) -> Result<(&'a PlayerInfo, PlayerCall), MediaError> {
     let mut first_error = None;
-    for candidate in std::iter::once(player).chain(player.alternates.iter()) {
+    for candidate in members(player) {
         match plan_player_call(command, candidate) {
             Ok(call) => return Ok((candidate, call)),
             Err(error) => {
@@ -665,14 +680,14 @@ pub fn plan_player_call(
             })
         }
         MediaCommand::SetShuffle(on) => {
-            allowed(caps.can_control)?;
+            allowed(caps.can_shuffle)?;
             Ok(PlayerCall::SetProperty {
                 name: "Shuffle",
                 value: PropValue::Bool(*on),
             })
         }
         MediaCommand::SetRepeat(mode) => {
-            allowed(caps.can_control)?;
+            allowed(caps.can_repeat)?;
             Ok(PlayerCall::SetProperty {
                 name: "LoopStatus",
                 value: PropValue::String(loop_status(*mode).to_string()),
@@ -734,13 +749,22 @@ pub fn build_snapshot(input: SnapshotInput<'_>) -> MediaSnapshotData {
     } else {
         position_ms
     };
-    data.can_control = player.caps.can_control;
-    data.can_seek = player.caps.can_seek;
-    data.can_next = player.caps.can_next;
-    data.can_previous = player.caps.can_previous;
-    data.can_shuffle = player.caps.can_control;
-    data.can_repeat = player.caps.can_control;
-    data.shuffle = player.shuffle;
-    data.repeat = player.repeat;
+    // A control falls back to the alternates, so a capability counts when any member has it.
+    let any = |has: fn(&Capabilities) -> bool| members(player).any(|member| has(&member.caps));
+    data.can_control = any(|caps| caps.can_control);
+    data.can_seek = any(|caps| caps.can_seek);
+    data.can_next = any(|caps| caps.can_next);
+    data.can_previous = any(|caps| caps.can_previous);
+    data.can_shuffle = any(|caps| caps.can_shuffle);
+    data.can_repeat = any(|caps| caps.can_repeat);
+    // The state is read from the member that setting it would use.
+    data.shuffle = members(player)
+        .find(|member| member.caps.can_shuffle)
+        .unwrap_or(player)
+        .shuffle;
+    data.repeat = members(player)
+        .find(|member| member.caps.can_repeat)
+        .unwrap_or(player)
+        .repeat;
     data
 }

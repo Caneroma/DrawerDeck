@@ -7,12 +7,13 @@ use std::time::{Duration, SystemTime};
 
 use deck_host::devices::DeviceStore;
 use deck_host::identity::HostIdentity;
-use deck_host::input::{InputController, MockInputSink};
+use deck_host::input::{HoldTimes, InputController, MockInputSink};
 use deck_host::layout::LayoutStore;
 use deck_host::macros::{MacroRegistry, MacroService, MacroSettings, SystemMacroActions};
 use deck_host::media::{MediaBackend, MediaService, MediaSettings, MockMediaBackend};
 use deck_host::pairing::{
-    ApprovalRequest, PairingApprover, PairingManager, auth_signing_bytes, pairing_signing_bytes,
+    APPROVAL_TIMEOUT, ApprovalRequest, PairingApprover, PairingManager, auth_signing_bytes,
+    pairing_signing_bytes,
 };
 use deck_host::power::{PowerBackend, RefusingPowerBackend};
 use deck_host::server::{Server, ServerDeps, ensure_crypto_provider};
@@ -21,8 +22,8 @@ use deck_host::usage::{MockUsageAdapter, UsageAdapter, UsageService, UsageSettin
 use deck_host::web::WebConfig;
 use deck_protocol::{
     AuthResult, ClientAuth, Envelope, Event, InputEvent, PairDecision, PairPending, PairRequest,
-    Request, Response, Scope, ServerHello, UsageGroup, UsageWindow, WindowKind, WindowStatus,
-    envelope, input_event, request,
+    PingRequest, Request, Response, Scope, ServerHello, UsageGroup, UsageWindow, WindowKind,
+    WindowStatus, envelope, input_event, request,
 };
 use futures_util::{SinkExt, StreamExt};
 use p256::ecdsa::signature::Signer;
@@ -34,7 +35,7 @@ use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, Server
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{DigitallySignedStruct, SignatureScheme};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::task::JoinHandle;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
@@ -248,6 +249,9 @@ async fn read_envelope_until(ws: &mut ClientWs, deadline: tokio::time::Instant) 
     }
 }
 
+/// The socket buffers of a narrow host and of a narrow client, in bytes.
+pub const NARROW_BUFFER: u32 = 16 * 1024;
+
 pub struct TestClient {
     ws: ClientWs,
     pub hello: ServerHello,
@@ -276,9 +280,26 @@ impl TestClient {
         cert_der: Vec<u8>,
         origin: Option<String>,
     ) -> Self {
+        let tcp = TcpStream::connect(addr).await.expect("connect TCP");
+        Self::connect_over(tcp, cert_der, origin).await
+    }
+
+    /// Connect with a small receive buffer: what this client does not read soon
+    /// stops the host from writing.
+    pub async fn connect_narrow(addr: SocketAddr, identity: &HostIdentity) -> Self {
+        let cert_der = identity.cert_der().expect("host certificate DER");
+        let socket = TcpSocket::new_v4().expect("client socket");
+        socket
+            .set_recv_buffer_size(NARROW_BUFFER)
+            .expect("narrow receive buffer");
+        let tcp = socket.connect(addr).await.expect("connect TCP");
+        Self::connect_over(tcp, cert_der, None).await
+    }
+
+    async fn connect_over(tcp: TcpStream, cert_der: Vec<u8>, origin: Option<String>) -> Self {
+        let addr = tcp.peer_addr().expect("server address");
         let config = client_tls_config(cert_der);
         let connector = TlsConnector::from(Arc::new(config));
-        let tcp = TcpStream::connect(addr).await.expect("connect TCP");
         let local_addr = tcp.local_addr().expect("client local address");
         let _ = tcp.set_nodelay(true);
         let server_name = ServerName::try_from("deck.test").expect("valid server name");
@@ -342,8 +363,40 @@ impl TestClient {
             .expect("send raw text frame");
     }
 
+    pub async fn send_ping(&mut self) {
+        self.ws
+            .send(Message::Ping(Vec::new().into()))
+            .await
+            .expect("send ping");
+    }
+
+    /// Say goodbye with a Close frame, as a browser does. The socket stays open.
+    pub async fn send_close(&mut self) {
+        self.ws.close(None).await.expect("send close frame");
+    }
+
     pub async fn recv_envelope(&mut self) -> Envelope {
         read_envelope(&mut self.ws).await
+    }
+
+    /// Sends `count` pings and reads no answer. Returns whether all of them went
+    /// out: a host that has stopped reading stops this end from sending too.
+    pub async fn flood(&mut self, count: u64) -> bool {
+        let pings = async {
+            for id in 0..count {
+                let request = Request {
+                    id: 1_000 + id,
+                    body: Some(request::Body::Ping(PingRequest { client_time_ms: 0 })),
+                };
+                let bytes = envelope(envelope::Body::Request(request)).encode_to_vec();
+                self.ws.send(Message::Binary(bytes.into())).await?;
+            }
+            Ok::<(), tokio_tungstenite::tungstenite::Error>(())
+        };
+        matches!(
+            tokio::time::timeout(Duration::from_secs(2), pings).await,
+            Ok(Ok(()))
+        )
     }
 
     pub async fn send_request(&mut self, id: u64, body: request::Body) -> Response {
@@ -390,6 +443,32 @@ impl TestClient {
 
     pub fn clear_pending_events(&mut self) {
         self.pending_events.clear();
+    }
+
+    /// Every chat list that arrives before the connection closes, in order; gives up after `limit`.
+    pub async fn chat_lists_until_closed(
+        &mut self,
+        limit: Duration,
+    ) -> Vec<deck_protocol::ChatList> {
+        let deadline = tokio::time::Instant::now() + limit;
+        let mut lists = Vec::new();
+        loop {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            match tokio::time::timeout(remaining, self.ws.next()).await {
+                Err(_) => panic!("connection stayed open"),
+                Ok(None) | Ok(Some(Err(_))) | Ok(Some(Ok(Message::Close(_)))) => return lists,
+                Ok(Some(Ok(Message::Binary(data)))) => {
+                    let envelope = Envelope::decode(data.as_ref()).expect("an envelope");
+                    if let Some(envelope::Body::Event(Event {
+                        body: Some(deck_protocol::event::Body::ChatList(list)),
+                    })) = envelope.body
+                    {
+                        lists.push(list);
+                    }
+                }
+                Ok(Some(Ok(_))) => continue,
+            }
+        }
     }
 
     pub async fn expect_closed(&mut self) {
@@ -515,6 +594,20 @@ pub struct HostOptions {
     pub power: Option<Arc<dyn PowerBackend>>,
     /// Browser client files and switch. `None` serves the embedded client, enabled.
     pub web: Option<WebConfig>,
+    /// How long the server waits for a pairing answer.
+    pub approval_timeout: Duration,
+    /// When held keys are let go by themselves.
+    pub hold_times: HoldTimes,
+    /// How long a connection that holds a mouse button may say nothing. `None` is the usual time.
+    pub button_silence: Option<Duration>,
+    /// Small socket buffers on the host, so that a device that reads nothing fills them soon.
+    pub narrow: bool,
+    /// How long one message to a device may take. `None` is the usual time.
+    pub write_limit: Option<Duration>,
+    /// Level tools for the test host. `None` uses this PC's tools.
+    pub levels: Option<std::sync::Arc<dyn deck_host::levels::LevelTools>>,
+    /// The AI chats of the test host. `None` uses the pretended programs, never this PC's.
+    pub chats: Option<deck_host::chats::ChatService>,
 }
 
 impl Default for HostOptions {
@@ -535,6 +628,13 @@ impl Default for HostOptions {
             media: None,
             power: None,
             web: None,
+            approval_timeout: APPROVAL_TIMEOUT,
+            hold_times: HoldTimes::default(),
+            button_silence: None,
+            narrow: false,
+            write_limit: None,
+            levels: None,
+            chats: None,
         }
     }
 }
@@ -598,6 +698,22 @@ impl Harness {
             .expect("set power control")
     }
 
+    /// Grant or revoke the AI chats right the way the desktop switch does. Returns
+    /// whether a device with that id existed.
+    pub fn set_chats_read(&self, device_id: &str, enabled: bool) -> bool {
+        self.admin
+            .set_chats_read(device_id, enabled)
+            .expect("set chats read")
+    }
+
+    /// Grant or revoke several rights at once the way the desktop switches do. Returns
+    /// whether a device with that id existed.
+    pub fn set_rights(&self, device_id: &str, rights: &[(Scope, bool)]) -> bool {
+        self.admin
+            .set_rights(device_id, rights)
+            .expect("set rights")
+    }
+
     /// Remove every paired device the way the desktop window does. Returns how
     /// many devices were removed.
     pub fn remove_all_devices(&self) -> usize {
@@ -626,14 +742,18 @@ pub async fn start_harness(options: HostOptions) -> Harness {
         options.usage_settings,
     )
     .await;
+    let power = options
+        .power
+        .unwrap_or_else(|| Arc::new(RefusingPowerBackend));
     let macros = MacroService::with_icon_dir(
         options.macros.unwrap_or_else(MacroRegistry::empty),
         MacroSettings::default(),
-        Arc::new(SystemMacroActions::without_input()),
+        Arc::new(SystemMacroActions::without_input(Arc::clone(&power))),
         data_dir.path().join("macro-icons"),
     );
     let input_sink = Arc::new(MockInputSink::new());
     let input = InputController::new(input_sink.clone());
+    let input_for_levels = input.clone();
     let media_backend = options
         .media
         .unwrap_or_else(|| Arc::new(MockMediaBackend::new()));
@@ -652,16 +772,44 @@ pub async fn start_harness(options: HostOptions) -> Harness {
         media: media.clone(),
         input,
         layout: Arc::clone(&layout),
-        power: options
-            .power
-            .unwrap_or_else(|| Arc::new(RefusingPowerBackend)),
+        power: Arc::clone(&power),
+        // The harness never touches this PC's sound: the pretended tools unless a test gives its own.
+        levels: options.levels.clone().unwrap_or_else(|| {
+            deck_host::levels::tools_for(true, media.clone(), input_for_levels.clone())
+        }),
+        // The pretended chats unless a test gives its own: never this PC's programs.
+        chats: options
+            .chats
+            .unwrap_or_else(deck_host::chats::ChatService::pretend),
         web: options.web.unwrap_or_default(),
-    });
+    })
+    .with_approval_timeout(options.approval_timeout)
+    .with_hold_times(options.hold_times);
+    let server = match options.button_silence {
+        Some(silence) => server.with_button_silence(silence),
+        None => server,
+    };
+    let server = match options.write_limit {
+        Some(limit) => server.with_write_limit(limit),
+        None => server,
+    };
     let pairing = server.pairing();
     let admin = server.device_admin();
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind test server");
+    let listener = if options.narrow {
+        // Accepted connections take their buffer sizes from the listener.
+        let socket = TcpSocket::new_v4().expect("test socket");
+        socket
+            .set_send_buffer_size(NARROW_BUFFER)
+            .expect("narrow send buffer");
+        socket
+            .bind("127.0.0.1:0".parse().expect("loopback address"))
+            .expect("bind test server");
+        socket.listen(16).expect("listen")
+    } else {
+        TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind test server")
+    };
     let addr = listener.local_addr().expect("test server address");
     let task = tokio::spawn(async move {
         let _ = server.serve(listener).await;

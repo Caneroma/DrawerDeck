@@ -1,4 +1,4 @@
-# Releasing Open Deck
+# Releasing DrawerDeck
 
 This is the owner's guide to cutting a release: the one-time key setup, the secrets the
 release workflow needs, what the workflow does, how to roll back a bad release, and what
@@ -7,7 +7,9 @@ when a version tag is pushed, and pushing a tag is the owner's decision.
 
 ## Where the version lives
 
-`VERSION` holds the one version string (`0.1.2` for the current release). `scripts/set-version.sh`
+`VERSION` holds the one version string, for example `0.2.0`. Every version below 1.0.0 is an alpha: the app, the release
+title and the texts say "0.2.0 alpha", and the number itself stays plain, because the update check skips versions with a
+suffix. `scripts/set-version.sh`
 writes it to:
 
 - `crates/protocol/Cargo.toml`, `crates/host/Cargo.toml` and `crates/desktop/Cargo.toml` (package version)
@@ -47,11 +49,12 @@ it on every push, and the release workflow runs it before it builds.
 
 ## Cut a release, step by step
 
-1. Make sure the latest commit on `main` is green in the `CI` workflow.
-2. Set the version: `scripts/set-version.sh 0.1.2`.
+1. Push the release to the `staging` branch first and make sure it is green in the `CI` workflow. `main` then moves to the
+   same commit.
+2. Set the version: `scripts/set-version.sh 0.2.0`.
 3. Refresh the lock file without a full build: `cargo metadata --format-version 1 >/dev/null`.
    Then `scripts/set-version.sh --check` must print `Version check passed`.
-4. In `CHANGELOG.md`, make sure a section `## [0.1.2] - YYYY-MM-DD` exists. The release notes are
+4. In `CHANGELOG.md`, make sure a section `## [0.2.0] - YYYY-MM-DD` exists. The release notes are
    copied from the section whose heading starts with `## [<version>]`, so the version must match
    `VERSION` exactly. The workflow stops if the section is missing.
 5. Commit the changed files with explicit paths, for example:
@@ -60,28 +63,29 @@ it on every push, and the release workflow runs it before it builds.
    git add VERSION Cargo.lock crates/protocol/Cargo.toml crates/host/Cargo.toml \
      crates/desktop/Cargo.toml web/public/js/version.js packaging/windows/deck-host.rc packaging/windows/deck-host.manifest \
      packaging/windows/installer.nsi CHANGELOG.md
-   git commit -m "release: 0.1.2"
+   git commit -m "release: 0.2.0"
    ```
 
 6. Create the tag. It must be `v` followed by `VERSION`:
 
    ```sh
-   git tag v0.1.2
+   git tag v0.2.0
    ```
 
-7. Push the branch and the tag when you are ready: `git push origin main v0.1.2`. The tag must point at
+7. Push the branch and the tag when you are ready: `git push origin main v0.2.0`. The tag must point at
    a commit on `main`, or the workflow stops.
 8. The `Release` workflow runs (see the next section). It pauses at the `release` environment until a
    required reviewer approves it. When it finishes, the release is public.
-9. Check the release page. It must list exactly these seven files:
+9. Check the release page. It must list exactly these ten files:
 
    | Asset | Built by |
    |---|---|
-   | `DeckHost-x86_64.AppImage` | `scripts/build-linux-portable.sh` (Debian 11 container) |
-   | `deck-host_<version>_amd64.deb` | `scripts/build-linux-portable.sh` |
-   | `deck-host-<version>-linux-x86_64.tar.gz` | `scripts/build-linux-portable.sh` |
-   | `DeckHost.exe` | `scripts/build-desktop.sh --windows-only` (mingw cross-build) |
-   | `DeckHost-Setup.exe` | `scripts/build-desktop.sh --windows-only` (Debian 12 container, NSIS) |
+   | `DrawerDeck-x86_64.AppImage` | `scripts/build-linux-portable.sh` (Debian 11 container) |
+   | `drawerdeck_<version>_amd64.deb` | `scripts/build-linux-portable.sh` |
+   | `drawerdeck-<version>-linux-x86_64.tar.gz` | `scripts/build-linux-portable.sh` |
+   | `DrawerDeck.exe` | `scripts/build-desktop.sh --windows-only` (mingw cross-build) |
+   | `DrawerDeck-Setup.exe` | `scripts/build-desktop.sh --windows-only` (Debian 12 container, NSIS) |
+   | `DeckHost-x86_64.AppImage`, `DeckHost-Setup.exe`, `deck-host-<version>-linux-x86_64.tar.gz` | `scripts/sign-release.sh`: copies under the names that 0.1.x looks for |
    | `SHA256SUMS` | `scripts/sign-release.sh` |
    | `SHA256SUMS.sig` | `scripts/sign-release.sh` |
 
@@ -102,19 +106,19 @@ The workflow is `.github/workflows/release.yml`. It has five jobs:
    of these. A manual run skips the tag, branch and key checks, because it uses a throwaway key.
 2. **linux**: runs `scripts/build-linux-portable.sh --no-smoke`, which builds the AppImage, the `.deb`
    and the tarball in a Debian 11 container.
-3. **windows**: runs `scripts/build-desktop.sh --windows-only --no-smoke`, which builds `DeckHost.exe`
-   and, in a Debian 12 container, `DeckHost-Setup.exe`. The container run has a timeout
+3. **windows**: runs `scripts/build-desktop.sh --windows-only --no-smoke`, which builds `DrawerDeck.exe`
+   and, in a Debian 12 container, `DrawerDeck-Setup.exe`. The container run has a timeout
    (`DECK_INSTALLER_TIMEOUT`, default 600 seconds) and its apt steps are retried up to three times.
-4. **sign**: writes `SHA256SUMS` over the five binaries, signs it with `UPDATE_SIGNING_KEY`, and checks
+4. **sign**: copies three files under their 0.1.x names, writes `SHA256SUMS` over the eight files, signs it with `UPDATE_SIGNING_KEY`, and checks
    the signature against `crates/host/src/update_key.pem`. The job fails if the signature does not
-   verify, if the asset set is not exactly the seven names, or if the secret is empty. The key is
+   verify, if the asset set is not exactly the ten names, or if the secret is empty. The key is
    written to a 0600 file under `$RUNNER_TEMP`, never echoed, and shredded when the job ends.
    Only this job reads the secret. On a tag push it runs in the `release` environment, so the secret
    is released only after approval. On a manual run it runs in the `dry-run` environment, which has
    no protection rules and no secrets.
 5. **publish**: creates a **draft** release with the notes copied from `CHANGELOG.md`, marked as a
    pre-release when the version has a suffix. It stops if a release for the tag already exists, and
-   checks that the draft has seven assets. Only when those checks pass does it publish the release.
+   checks that the draft has ten assets. Only when those checks pass does it publish the release.
    It runs in the `release` environment. It is the only job with `contents: write`. The other jobs
    have read access. Every checkout uses `persist-credentials: false`.
 
@@ -196,7 +200,7 @@ newest published release. Users cannot be pushed back to an older version by the
 The code is in `crates/host/src/update.rs` and `crates/host/src/update/`. In short:
 
 - It asks the GitHub Releases API for the latest release of the repository the app was built from
-  (`Caneroma/deck` unless `OPEN_DECK_UPDATE_REPO` was set at build time). GitHub's "latest" excludes
+  (`Caneroma/DrawerDeck` unless `DRAWERDECK_UPDATE_REPO` was set at build time). GitHub's "latest" excludes
   drafts and pre-releases.
 - It reads the version from the tag, compares it with the running version, and ignores anything that
   is not newer.

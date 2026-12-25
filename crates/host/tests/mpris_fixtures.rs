@@ -15,6 +15,9 @@ use serde_json::Value as Json;
 const SPOTIFY: &str = include_str!("fixtures/mpris/spotify.json");
 const FIREFOX: &str = include_str!("fixtures/mpris/firefox_youtube.json");
 const CHROMIUM: &str = include_str!("fixtures/mpris/chromium_netflix.json");
+/// One YouTube tab as KDE's browser integration and Chromium publish it (dummy values).
+const YOUTUBE_PLASMA: &str = include_str!("fixtures/mpris/plasma_youtube.json");
+const YOUTUBE_CHROME: &str = include_str!("fixtures/mpris/chromium_youtube.json");
 
 fn json_to_prop(value: &Json) -> PropValue {
     match value {
@@ -536,6 +539,9 @@ fn with_metadata(
         can_seek: true,
         can_next: true,
         can_previous: true,
+        can_shuffle: true,
+        can_repeat: true,
+        can_raise: false,
     };
     for (key, value) in pairs {
         match *key {
@@ -686,4 +692,189 @@ fn control_falls_back_to_the_alternate_that_accepts_the_command() {
         plan_on_group(&MediaCommand::Pause, &merged[0]).expect("a member accepts pause");
     assert_eq!(member.bus_name, "org.mpris.MediaPlayer2.chromium.instance7");
     assert_eq!(call, PlayerCall::Method("Pause"));
+}
+
+const CHROME_TAB_NAME: &str = "org.mpris.MediaPlayer2.chromium.instance3524";
+
+fn snapshot_of(players: &[PlayerInfo]) -> deck_host::media::MediaSnapshotData {
+    build_snapshot(SnapshotInput {
+        players,
+        active: Some(0),
+        position_us: Some(61_000_000),
+        volume: None,
+        muted: None,
+        now_ms: 1,
+    })
+}
+
+#[test]
+fn plasma_entry_offers_seek_and_repeat_but_not_shuffle_or_next() {
+    let player = parse(YOUTUBE_PLASMA);
+    assert!(player.caps.can_control && player.caps.can_seek);
+    assert!(player.caps.can_play && player.caps.can_pause);
+    assert!(!player.caps.can_next && !player.caps.can_previous);
+    assert!(
+        !player.caps.can_shuffle,
+        "no Shuffle property, so no shuffle"
+    );
+    assert!(player.caps.can_repeat, "LoopStatus is published");
+}
+
+#[test]
+fn chromium_alone_for_the_youtube_tab_has_seek_but_no_shuffle_or_repeat() {
+    let player = parse(YOUTUBE_CHROME);
+    assert!(player.caps.can_control && player.caps.can_seek);
+    assert!(!player.caps.can_next && !player.caps.can_previous);
+    assert!(!player.caps.can_shuffle && !player.caps.can_repeat);
+    let snapshot = snapshot_of(&[player]);
+    assert!(snapshot.can_seek && snapshot.can_control);
+    assert!(!snapshot.can_shuffle && !snapshot.can_repeat);
+}
+
+#[test]
+fn two_entries_of_one_tab_offer_seek_and_repeat_but_not_shuffle_or_next() {
+    let merged = merge_duplicate_sources(vec![parse(YOUTUBE_PLASMA), parse(YOUTUBE_CHROME)]);
+    assert_eq!(merged.len(), 1, "one tab is one source");
+    let snapshot = snapshot_of(&merged);
+    assert!(snapshot.can_control && snapshot.can_seek);
+    assert!(!snapshot.can_next && !snapshot.can_previous);
+    assert!(!snapshot.can_shuffle, "shuffle would do nothing");
+    assert!(snapshot.can_repeat);
+    assert!(!snapshot.shuffle);
+    assert_eq!(snapshot.repeat, RepeatMode::Off);
+}
+
+#[test]
+fn spotify_alone_offers_every_control_in_the_snapshot() {
+    let snapshot = snapshot_of(&[parse(SPOTIFY)]);
+    assert!(snapshot.can_control && snapshot.can_seek);
+    assert!(snapshot.can_next && snapshot.can_previous);
+    assert!(snapshot.can_shuffle && snapshot.can_repeat);
+    assert!(snapshot.shuffle);
+    assert_eq!(snapshot.repeat, RepeatMode::All);
+}
+
+#[test]
+fn next_that_only_an_alternate_can_do_is_offered_and_sent_to_it() {
+    let mut chrome = parse(YOUTUBE_CHROME);
+    chrome.caps.can_next = true;
+    let merged = merge_duplicate_sources(vec![parse(YOUTUBE_PLASMA), chrome]);
+    assert_eq!(merged.len(), 1);
+    assert!(!merged[0].caps.can_next, "the primary still refuses");
+    assert!(snapshot_of(&merged).can_next, "an alternate accepts it");
+    let (member, call) =
+        plan_on_group(&MediaCommand::Next, &merged[0]).expect("an alternate accepts next");
+    assert_eq!(member.bus_name, CHROME_TAB_NAME);
+    assert_eq!(call, PlayerCall::Method("Next"));
+}
+
+#[test]
+fn shuffle_state_comes_from_the_member_that_would_set_it() {
+    // the primary cannot shuffle; the alternate can and is on: that member's state is shown
+    let mut chrome = parse(YOUTUBE_CHROME);
+    chrome.caps.can_shuffle = true;
+    chrome.shuffle = true;
+    let merged = merge_duplicate_sources(vec![parse(YOUTUBE_PLASMA), chrome]);
+    let snapshot = snapshot_of(&merged);
+    assert!(snapshot.can_shuffle);
+    assert!(snapshot.shuffle, "the alternate is the one that shuffles");
+    let (member, _) = plan_on_group(&MediaCommand::SetShuffle(false), &merged[0])
+        .expect("the alternate accepts SetShuffle");
+    assert_eq!(member.bus_name, CHROME_TAB_NAME);
+}
+
+#[test]
+fn shuffle_state_of_the_primary_wins_when_the_primary_can_shuffle() {
+    let mut plasma = parse(YOUTUBE_PLASMA);
+    plasma.caps.can_shuffle = true;
+    plasma.shuffle = false;
+    let mut chrome = parse(YOUTUBE_CHROME);
+    chrome.caps.can_shuffle = true;
+    chrome.shuffle = true;
+    let merged = merge_duplicate_sources(vec![plasma, chrome]);
+    let snapshot = snapshot_of(&merged);
+    assert!(snapshot.can_shuffle);
+    assert!(!snapshot.shuffle, "the primary is the member that is used");
+}
+
+#[test]
+fn repeat_state_comes_from_the_member_that_would_set_it() {
+    // the primary publishes no LoopStatus; the alternate does and is on Track
+    let mut plasma = parse(YOUTUBE_PLASMA);
+    plasma.caps.can_repeat = false;
+    let mut chrome = parse(YOUTUBE_CHROME);
+    chrome.caps.can_repeat = true;
+    chrome.repeat = RepeatMode::Track;
+    let merged = merge_duplicate_sources(vec![plasma, chrome]);
+    let snapshot = snapshot_of(&merged);
+    assert!(snapshot.can_repeat);
+    assert_eq!(snapshot.repeat, RepeatMode::Track);
+}
+
+#[test]
+fn set_shuffle_is_refused_for_a_player_without_shuffle() {
+    let plasma = parse(YOUTUBE_PLASMA);
+    assert_eq!(
+        plan_player_call(&MediaCommand::SetShuffle(true), &plasma),
+        Err(MediaError::Unsupported)
+    );
+    let chrome = parse(YOUTUBE_CHROME);
+    assert_eq!(
+        plan_player_call(&MediaCommand::SetShuffle(true), &chrome),
+        Err(MediaError::Unsupported)
+    );
+    let merged = merge_duplicate_sources(vec![plasma, chrome]);
+    assert_eq!(
+        plan_on_group(&MediaCommand::SetShuffle(true), &merged[0]).map(|(_, call)| call),
+        Err(MediaError::Unsupported)
+    );
+}
+
+#[test]
+fn set_repeat_works_where_loop_status_is_published() {
+    let plasma = parse(YOUTUBE_PLASMA);
+    assert_eq!(
+        plan_player_call(&MediaCommand::SetRepeat(RepeatMode::Track), &plasma),
+        Ok(PlayerCall::SetProperty {
+            name: "LoopStatus",
+            value: PropValue::String("Track".into()),
+        })
+    );
+    let chrome = parse(YOUTUBE_CHROME);
+    assert_eq!(
+        plan_player_call(&MediaCommand::SetRepeat(RepeatMode::Track), &chrome),
+        Err(MediaError::Unsupported)
+    );
+}
+
+#[test]
+fn can_raise_is_read_from_the_root_interface() {
+    // the plasma entry reports CanRaise true; the Chromium entry does too
+    assert!(parse(YOUTUBE_PLASMA).caps.can_raise);
+    assert!(parse(YOUTUBE_CHROME).caps.can_raise);
+}
+
+#[test]
+fn youtube_video_offers_the_window_keys() {
+    use deck_host::media::kwin::offers_window_keys;
+    assert!(offers_window_keys(&parse(YOUTUBE_PLASMA)));
+    let merged = merge_duplicate_sources(vec![parse(YOUTUBE_PLASMA), parse(YOUTUBE_CHROME)]);
+    assert!(
+        offers_window_keys(&merged[0]),
+        "the merged tab is the same video"
+    );
+}
+
+#[test]
+fn shorts_music_and_other_sites_do_not_offer_the_window_keys() {
+    use deck_host::media::kwin::offers_window_keys;
+    for url in [
+        "https://www.youtube.com/shorts/sample",
+        "https://music.youtube.com/watch?v=sample",
+        "https://example.com/watch?v=sample",
+    ] {
+        let mut player = parse(YOUTUBE_PLASMA);
+        player.url = url.to_string();
+        assert!(!offers_window_keys(&player), "{url}");
+    }
 }

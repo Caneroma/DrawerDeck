@@ -1,10 +1,10 @@
-# Open Deck macros example.
+# DrawerDeck macros example.
 # This file shows the format of macros.toml. Make macros in the Macros section
-# of Open Deck on this PC instead of typing them here. Open Deck saves the file
+# of DrawerDeck on this PC instead of typing them here. DrawerDeck saves the file
 # when you save a macro, keeps the previous version as macros.toml.bak, and
 # writes no comments, so hand-written comments are lost on the first save.
 #
-# Hand edits still work. They take effect the next time Open Deck starts, or
+# Hand edits still work. They take effect the next time DrawerDeck starts, or
 # after "Reload from file" in the Macros section. If a reload finds a file that
 # fails validation, it is refused and the macros that are running stay.
 #
@@ -76,3 +76,131 @@ icon = "D"
 color = "#60A5FA"
 kind = "url"
 url = "https://example.com/docs"
+
+# Hold: a hotkey keeps its keys down while a finger is on its button on a phone,
+# and lets them go when the finger lifts. It cannot ask first, and holds for 5 minutes at most.
+# [[macros]]
+# id = "hold_right"
+# label = "Hold Right"
+# kind = "hotkey"
+# keys = ["right"]
+# hold = true
+
+# A script with no time limit: it runs until it ends or a person stops it.
+# [[macros]]
+# id = "tick_forever"
+# label = "Tick"
+# kind = "script"
+# interpreter = "sh"
+# script = "while true; do echo tick; sleep 60; done"
+
+# A script with a time limit that a person chose: it is ended after 20 seconds.
+# [[macros]]
+# id = "tick_limited"
+# label = "Tick Once"
+# kind = "script"
+# interpreter = "sh"
+# script = "echo tick; sleep 5; echo tock"
+# timeout_secs = 20
+
+# A switch that is on after a press and off after the next one. Unknown until
+# the first press. While it is on, its press for off is the one under off_keys.
+# [[macros]]
+# id = "listening"
+# label = "Listening"
+# kind = "hotkey"
+# keys = ["ctrl", "alt", "d"]
+# [macros.switch]
+# when = "last_press"
+# on = "Listening"
+# off = "Paused"
+# off_keys = ["ctrl", "alt", "x"]
+
+# A switch that reads a check of its own: a script that ends well means on, one
+# that ends with an error means off, and one that takes longer than 2 seconds
+# means unknown. It is asked after each press and then every 3 seconds.
+# [[macros]]
+# id = "link_up"
+# label = "Link"
+# kind = "hotkey"
+# keys = ["ctrl", "alt", "l"]
+# [macros.switch]
+# when = "check"
+# interpreter = "sh"
+# script = "test -f \"$HOME/link-is-up\""
+
+# A switch that is on while a program records sound. The name is the program's
+# file name, as the Macros section lists it.
+# [[macros]]
+# id = "dictation"
+# label = "Dictation"
+# kind = "hotkey"
+# keys = ["ctrl", "alt", "space"]
+# [macros.switch]
+# when = "records"
+# program = "dictation-tool"
+
+# Keys for one program: its window comes to the front, takes the keys, and the
+# window from before comes back. Nothing is pressed when it is not open. On
+# Linux this needs KDE.
+# [[macros]]
+# id = "chat_mute"
+# label = "Mute in chat"
+# kind = "hotkey"
+# keys = ["ctrl", "shift", "m"]
+# [macros.to]
+# command = "chat-tool"
+
+# The mic of one program: only what this program records is muted.
+# [[macros]]
+# id = "chat_mic"
+# label = "Chat mic"
+# kind = "mic"
+# [macros.of]
+# command = "chat-tool"
+
+# Level buttons: a wheel or a slider sets a level. `of` says what: "pc" is the
+# PC's sound (the Music page's wheel), "mic" the default microphone, "light" the
+# screen brightness (never below 5 %), "program" one program's sound (with
+# `command` and `args`), and "keys" a wheel that presses `right` for each step
+# forward and `left` for each step back (a wheel only, with no number).
+# Nothing here is muted. The easy way to make one is New button in Your Decks.
+# [[macros]]
+# id = "volume_wheel"
+# label = "Volume"
+# kind = "level"
+# [macros.level]
+# of = "pc"
+# how = "wheel"
+
+# [[macros]]
+# id = "chat_volume"
+# label = "Chat volume"
+# kind = "level"
+# [macros.level]
+# of = "program"
+# how = "slider"
+# command = "chat-tool"
+
+# [[macros]]
+# id = "tracks"
+# label = "Tracks"
+# kind = "level"
+# [macros.level]
+# of = "keys"
+# how = "wheel"
+# right = ["right"]
+# left = ["left"]
+
+# One of a few: two to four sound outputs, one tap makes one the default output.
+# `name` (and `port`) are the sound system's own names; `label` is the word on the
+# button, at most 14 characters and never the same twice.
+# [[macros]]
+# id = "sound_goes_to"
+# label = "Sound goes to"
+# kind = "few"
+# [macros.few]
+# outputs = [
+#   { name = "alsa_output.example-speakers", label = "Speakers", icon = ":speaker-high" },
+#   { name = "bluez_output.example-headset", label = "Headset", icon = ":headphones" },
+# ]

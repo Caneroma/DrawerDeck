@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs inside the container as root, started by scripts/verify-windows-wine.sh.
-# Mounts: /dist (folder holding DeckHost.exe and DeckHost-Setup.exe, read-only),
+# Mounts: /dist (folder holding DrawerDeck.exe and DrawerDeck-Setup.exe, read-only),
 # /verify (read-only), /out (writable).
 # Environment: DECK_WINE_EXE (exe path inside the container), DECK_WINE_SETUP (installer
 # file name inside /dist), DECK_WINE_PORT, DECK_WINE_SLUG, DECK_MATRIX_FAMILY (apt or pacman).
@@ -14,7 +14,7 @@ TESTER=tester
 DISPLAY_NUM=:99
 PORT=${DECK_WINE_PORT:-47781}
 EXE=${DECK_WINE_EXE:?DECK_WINE_EXE is not set}
-SETUP_NAME=${DECK_WINE_SETUP:-DeckHost-Setup.exe}
+SETUP_NAME=${DECK_WINE_SETUP:-DrawerDeck-Setup.exe}
 SLUG=${DECK_WINE_SLUG:-debian-12}
 SHOT=/out/windows-wine-$SLUG.png
 DECK_MATRIX_FAMILY=${DECK_MATRIX_FAMILY:-apt}
@@ -148,11 +148,11 @@ else
     fi
     wid=""
     if [ -z "$exe_reason" ]; then
-        wid=$(wait_window "$DISPLAY_NUM" "Open Deck" 15 || true)
+        wid=$(wait_window "$DISPLAY_NUM" "DrawerDeck" 15 || true)
         if [ -z "$wid" ]; then
-            log "no X11 window titled \"Open Deck\" was found (informational)"
+            log "no X11 window titled \"DrawerDeck\" was found (informational)"
         else
-            log "X11 window titled \"Open Deck\" found: $wid (informational)"
+            log "X11 window titled \"DrawerDeck\" found: $wid (informational)"
         fi
         if ! take_screenshot "$DISPLAY_NUM" "$wid" "$SHOT" || [ ! -s "$SHOT" ]; then
             exe_reason="screenshot was not written to /out"
@@ -182,9 +182,9 @@ installer_run() {
     ins_checks=""
     ins_user_dir="$PREFIX/drive_c/users/$TESTER"
     ins_app_dir="$ins_user_dir/AppData/Local/Programs/Deck Host"
-    ins_app_exe="$ins_app_dir/DeckHost.exe"
+    ins_app_exe="$ins_app_dir/DrawerDeck.exe"
     ins_uninst="$ins_app_dir/Uninstall.exe"
-    ins_lnk="$ins_user_dir/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Open Deck/Open Deck.lnk"
+    ins_lnk="$ins_user_dir/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/DrawerDeck/DrawerDeck.lnk"
     ins_key='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\DeckHost'
     ins_run='HKCU\Software\Microsoft\Windows\CurrentVersion\Run'
     ins_data="$ins_user_dir/AppData/Local/deck"

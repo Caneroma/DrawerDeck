@@ -125,6 +125,7 @@ const KEYBOARD_KEYS: &[KeyCode] = &[
     KeyCode::KEY_NEXTSONG,
     KeyCode::KEY_PREVIOUSSONG,
     KeyCode::KEY_STOPCD,
+    KeyCode::KEY_SYSRQ,
 ];
 
 /// Evdev letter codes are not contiguous in alphabetical order, so map by index.
@@ -248,6 +249,19 @@ impl InputSink for LinuxUinputSink {
         Ok(())
     }
 
+    fn keys(
+        &self,
+        modifiers: &[Modifier],
+        key: Option<&str>,
+        pressed: bool,
+    ) -> Result<(), InputError> {
+        let events = key_events(modifiers, key, pressed)?;
+        if events.is_empty() {
+            return Ok(());
+        }
+        emit_to(&self.keyboard, &events)
+    }
+
     fn text(&self, text: &str) -> Result<(), InputError> {
         validate_text(text)?;
         let actions = encode_ascii_text(text)?;
@@ -354,6 +368,10 @@ fn logical_key_code(key: &str) -> Option<KeyCode> {
         "end" => KeyCode::KEY_END,
         "page_up" => KeyCode::KEY_PAGEUP,
         "page_down" => KeyCode::KEY_PAGEDOWN,
+        "equal" => KeyCode::KEY_EQUAL,
+        "minus" => KeyCode::KEY_MINUS,
+        "bracket_right" => KeyCode::KEY_RIGHTBRACE,
+        "slash" => KeyCode::KEY_SLASH,
         "up" => KeyCode::KEY_UP,
         "down" => KeyCode::KEY_DOWN,
         "left" => KeyCode::KEY_LEFT,
@@ -378,6 +396,7 @@ fn logical_key_code(key: &str) -> Option<KeyCode> {
         "next_track" => KeyCode::KEY_NEXTSONG,
         "prev_track" => KeyCode::KEY_PREVIOUSSONG,
         "stop_media" => KeyCode::KEY_STOPCD,
+        "print_screen" => KeyCode::KEY_SYSRQ,
         _ => return None,
     };
     Some(code)
@@ -442,50 +461,58 @@ fn chord_events(
     modifiers: &[Modifier],
     key: &str,
 ) -> Result<(Vec<InputEvent>, Vec<InputEvent>), InputError> {
+    Ok((
+        key_events(modifiers, Some(key), true)?,
+        key_events(modifiers, Some(key), false)?,
+    ))
+}
+
+/// The events that put these keys of a chord down, modifiers first and then the
+/// key, or that lift them the other way round.
+fn key_events(
+    modifiers: &[Modifier],
+    key: Option<&str>,
+    pressed: bool,
+) -> Result<Vec<InputEvent>, InputError> {
     let mut active = [false; 4];
     for &modifier in modifiers {
-        if modifier_code(modifier).is_none() {
-            return Err(InputError::InvalidKey(
-                "modifier must be specified".to_string(),
-            ));
-        }
         match modifier {
             Modifier::Ctrl => active[0] = true,
             Modifier::Alt => active[1] = true,
             Modifier::Shift => active[2] = true,
             Modifier::Meta => active[3] = true,
-            Modifier::Unspecified => unreachable!("validated above"),
+            Modifier::Unspecified => {
+                return Err(InputError::InvalidKey(
+                    "modifier must be specified".to_string(),
+                ));
+            }
         }
     }
-    if !validate_key(key) {
-        return Err(InputError::InvalidKey(key.to_string()));
-    }
-    let key_code = logical_key_code(key).ok_or_else(|| InputError::InvalidKey(key.to_string()))?;
 
-    let mut modifier_keys = Vec::with_capacity(4);
-    for (pressed, modifier) in [
+    let mut codes = Vec::with_capacity(5);
+    for (on, modifier) in [
         (active[0], Modifier::Ctrl),
         (active[1], Modifier::Alt),
         (active[2], Modifier::Shift),
         (active[3], Modifier::Meta),
     ] {
-        if pressed && let Some(code) = modifier_code(modifier) {
-            modifier_keys.push(code);
+        if on && let Some(code) = modifier_code(modifier) {
+            codes.push(code);
         }
     }
-
-    let mut down = Vec::with_capacity(modifier_keys.len() + 1);
-    for &modifier_key in &modifier_keys {
-        down.push(key_event(modifier_key, true));
+    if let Some(key) = key {
+        if !validate_key(key) {
+            return Err(InputError::InvalidKey(key.to_string()));
+        }
+        codes.push(logical_key_code(key).ok_or_else(|| InputError::InvalidKey(key.to_string()))?);
     }
-    down.push(key_event(key_code, true));
-
-    let mut up = Vec::with_capacity(modifier_keys.len() + 1);
-    up.push(key_event(key_code, false));
-    for &modifier_key in modifier_keys.iter().rev() {
-        up.push(key_event(modifier_key, false));
+    if !pressed {
+        codes.reverse();
     }
-    Ok((down, up))
+    Ok(codes
+        .into_iter()
+        .map(|code| key_event(code, pressed))
+        .collect())
 }
 
 /// Pure US-layout ASCII encoder for uinput text input.
@@ -802,6 +829,7 @@ mod tests {
             ("next_track", KeyCode::KEY_NEXTSONG),
             ("prev_track", KeyCode::KEY_PREVIOUSSONG),
             ("stop_media", KeyCode::KEY_STOPCD),
+            ("print_screen", KeyCode::KEY_SYSRQ),
         ];
         for (name, code) in digits.into_iter().chain(named) {
             assert_eq!(logical_key_code(name), Some(code), "key {name:?}");
@@ -817,7 +845,7 @@ mod tests {
     }
 
     #[test]
-    fn media_keys_are_advertised_by_the_virtual_keyboard() {
+    fn media_keys_and_print_are_advertised_by_the_virtual_keyboard() {
         let media = [
             "volume_up",
             "volume_down",
@@ -826,6 +854,7 @@ mod tests {
             "next_track",
             "prev_track",
             "stop_media",
+            "print_screen",
         ];
         for name in media {
             assert!(validate_key(name), "key {name:?} should be valid");
@@ -845,6 +874,24 @@ mod tests {
         assert_eq!(modifier_code(Modifier::Shift), Some(KeyCode::KEY_LEFTSHIFT));
         assert_eq!(modifier_code(Modifier::Meta), Some(KeyCode::KEY_LEFTMETA));
         assert_eq!(modifier_code(Modifier::Unspecified), None);
+    }
+
+    #[test]
+    fn held_keys_go_down_and_come_up_on_their_own() {
+        let codes = |events: &[InputEvent]| -> Vec<(u16, i32)> {
+            events.iter().map(|e| (e.code(), e.value())).collect()
+        };
+        let down = key_events(&[Modifier::Shift, Modifier::Ctrl], Some("a"), true).unwrap();
+        assert_eq!(
+            codes(&down),
+            [
+                (KeyCode::KEY_LEFTCTRL.0, 1),
+                (KeyCode::KEY_LEFTSHIFT.0, 1),
+                (KeyCode::KEY_A.0, 1)
+            ]
+        );
+        let up = key_events(&[Modifier::Ctrl], None, false).unwrap();
+        assert_eq!(codes(&up), [(KeyCode::KEY_LEFTCTRL.0, 0)]);
     }
 
     #[test]

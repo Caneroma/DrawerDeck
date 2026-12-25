@@ -7,7 +7,7 @@ import { DEFAULT_LAYOUT } from "../../public/js/core/layout.js";
 import { initialState } from "../../public/js/core/state-shape.js";
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
-const HELPERS = ["setMockState", "sentInputs", "mediaCommands"];
+const HELPERS = ["setMockState", "sentInputs", "mediaCommands", "pairSent", "setPairOutcome", "levelCommands"];
 
 test("the mock store has the same actions as the real store", () => {
   const real = Object.keys(createStore({ storage: undefined, keys: {} })).sort();
@@ -96,10 +96,12 @@ test("input events are recorded and report sent", () => {
 });
 
 test("pairing with a bad link fails, and a good one brings the sample state back", async () => {
-  const mock = createMockStore({ state: { connection: "idle", hostName: null } });
+  const mock = createMockStore({ state: { connection: "idle", hostName: null, deviceId: null } });
   assert.equal((await mock.pairFromLink("nope")).ok, false);
   assert.equal(mock.getState().connection, "failed");
   assert.equal((await mock.pairFromLink(`#pair=${"ab".repeat(32)}`)).ok, true);
+  assert.equal(mock.getState().connection, "pending", "the PC is asked first");
+  await new Promise((resolve) => setTimeout(resolve, 1000));
   assert.equal(mock.getState().connection, "ready");
   assert.deepEqual(mock.getState().layout, DEFAULT_LAYOUT);
 });
@@ -115,4 +117,62 @@ test("the mock store is not tied to a socket or storage", async () => {
   await mock.init();
   assert.equal(await mock.getMacroIcon("open-docs"), null);
   assert.equal(await mock.getMediaArtwork("x"), null);
+});
+
+test("a power request the mock refuses gives the same code the real store gives", async () => {
+  const store = createMockStore();
+  const result = await store.systemPower("POWER_ACTION_SUSPEND");
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "NOT_CONNECTED");
+  assert.equal(typeof result.message, "string");
+});
+
+test("after a failed pairing the mock looks for a known PC and keeps the word, like the real store", async () => {
+  const known = createMockStore();
+  known.setPairOutcome("used");
+  await known.pairFromLink("ab".repeat(32));
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  assert.equal(known.getState().connection, "connecting");
+  assert.equal(known.getState().connectWord, "used");
+  await known.pairFromLink("nope");
+  assert.equal(known.getState().connection, "connecting");
+  assert.equal(known.getState().connectWord, "bad-link");
+  known.dropConnectWord();
+  assert.equal(known.getState().connectWord, null);
+});
+
+test("the pretended PC answers levels: a value is kept, a refusal names the state, a turn and a choice are logged", async () => {
+  const macro = (o) => ({ description: "", group: "", iconHash: "", confirm: false, isSwitch: false, onWord: "", offWord: "", warnWhenOff: false, holdsKeys: false, stoppable: false, blind: false, choices: [], color: "#52CDEB", icon: ":x", ...o });
+  const store = createMockStore({
+    levelMs: 0,
+    state: {
+      connection: "ready",
+      macros: {
+        macros: [
+          macro({ id: "game", label: "Game", control: "CONTROL_WHEEL" }),
+          macro({ id: "zoom", label: "Zoom", control: "CONTROL_WHEEL", blind: true }),
+          macro({ id: "out", label: "Speakers", control: "CONTROL_ONE_OF_A_FEW", choices: [{ id: 1, label: "A", icon: ":x" }, { id: 2, label: "B", icon: ":x" }] }),
+        ],
+        states: [
+          { macroId: "game", state: "SWITCH_STATE_ON", sinceMs: 0, closedAtMs: 0, opening: false, value: 0.7 },
+          { macroId: "out", state: "SWITCH_STATE_ON", sinceMs: 0, closedAtMs: 0, opening: false, chosen: 1 },
+        ],
+        runs: [],
+      },
+    },
+  });
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 5));   // the PC tells its state after it answers
+  assert.deepEqual(await store.setLevel("game", 0.25), { ok: true, code: null });
+  await settled();
+  assert.equal(store.getState().macros.states[0].value, 0.25);
+  assert.deepEqual(await store.setLevel("game", 9), { ok: true, code: null });
+  await settled();
+  assert.equal(store.getState().macros.states[0].value, 1, "clamped, as the PC does");
+  assert.deepEqual(await store.setLevel("zoom", 0.5), { ok: false, code: "NOT_THERE" }, "no state for it: the PC does not have it");
+  assert.deepEqual(await store.turnKeys("zoom", -2), { ok: true, code: null });
+  assert.deepEqual(await store.choose("out", 2), { ok: true, code: null });
+  assert.equal(store.getState().macros.states[1].chosen, 2);
+  assert.deepEqual(await store.choose("out", 7), { ok: false, code: "INVALID" }, "no such output");
+  assert.deepEqual(store.levelCommands().map((c) => c.kind), ["setLevel", "setLevel", "setLevel", "turnKeys", "choose"]);
+  assert.deepEqual(store.levelCommands()[3], { kind: "turnKeys", macroId: "zoom", steps: -2 });
 });

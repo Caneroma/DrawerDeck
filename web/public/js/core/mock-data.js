@@ -149,7 +149,7 @@ export function sampleMedia(now = Date.now()) {
     ],
     activePlayerId: "spotify",
     title: "Night Drive",
-    artist: "Open Deck",
+    artist: "DrawerDeck",
     album: "Sample",
     artworkId: "",
     state: "PLAYBACK_STATE_PLAYING",

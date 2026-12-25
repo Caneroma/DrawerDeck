@@ -1,8 +1,7 @@
-# Open Deck security model
+# DrawerDeck security model
 
-This document describes what the prototype protects against, what it deliberately does not,
-and the exact operator procedures for the current code. It complements the contract in
-`docs/superpowers/specs/2026-12-19-deck-prototype.md` sections 5–8.
+This document describes what DrawerDeck protects against, what it deliberately does not,
+and the exact operator procedures for the current code.
 
 ## Threat model
 
@@ -61,14 +60,14 @@ A phone is paired only if **all** of these succeed:
 1. It possesses a currently active QR token (32 random bytes, 64 lower-case hex chars).
 2. The token is unexpired (`host.pairing_ttl_secs`, default 300 s) and not rotated away.
    The host reprints and rotates the token every `max(pairing_ttl_secs - 60, 30)` seconds
-   (default 240 s), immediately invalidating the previous token.
+   (default 240 s), immediately invalidating the previous token. A new token also appears as soon as one has been used.
 3. It supplies a valid SPKI public key, valid non-empty requested scopes (no
    `SCOPE_UNSPECIFIED`), a valid trimmed device name (1..=64 chars), and a valid signature
    over the pairing transcript for this connection's server nonce.
 4. A human at the PC explicitly approves the request: in the CLI, `y` or `yes` at the
    terminal prompt (anything else, or EOF, denies); in the desktop app, an explicit click on
-   **Approve** in the Pairing request card (clicking **Deny**, closing the window, or quitting
-   denies). Nothing is auto-approved.
+   **Allow** in the request card (clicking **Refuse**, closing the window, or quitting
+   denies). No answer within two minutes denies too. Nothing is auto-approved.
 
 Implementation details and prototype limits:
 
@@ -84,16 +83,24 @@ Implementation details and prototype limits:
 - The **first envelope** after `ServerHello` must arrive within 10 seconds or the connection
   closes. TLS accept and the WebSocket HTTP upgrade each time out after 5 seconds, so a
   client that completes TCP/TLS but stalls the upgrade cannot hold a socket or task
-  indefinitely. There is no separate timeout while the approval prompt is waiting for the
-  operator: the pairing gate (and any other pairing request) stays held until the operator
-  enters a line or stdin reaches EOF. Do not leave an approval prompt unattended; close the
-  host terminal/process to cancel a stuck prompt.
+  indefinitely.
+- A request waits at most two minutes (`APPROVAL_TIMEOUT` in `crates/host/src/pairing.rs`) for
+  an answer, counted from when it is shown, not while it waits behind another request. The
+  server enforces this for every approver: from the deadline on the answer is ignored, nothing
+  is stored, the token is not consumed, the gate is released, and the device receives
+  `PairDecision { accepted: false, reason: "No answer on the PC. Try again." }`. The reason says
+  nothing about the credentials, which had already passed.
+- The approver cannot be cancelled, so each one also stops waiting at the deadline. The window
+  drops the request card. The command-line host discards everything typed at the terminal before
+  a prompt, half-typed lines included (answers piped in before the first request are not typed and
+  still count). After a request has run out it also ignores the next line and asks again, so a
+  late "y" cannot approve a later request.
 - The web client bounds each connect/handshake attempt to about 10 seconds, including
   TLS/WebSocket setup (before the socket opens), awaiting `ServerHello`, awaiting the pair
   response, and awaiting `AuthResult`. On expiry it closes/cancels the socket and fails the
   attempt (next candidate, pairing failure, or paired reconnect/backoff). After the host
-  sends `PairPending`, the phone waits without an artificial timeout while the PC user
-  decides the approval prompt.
+  sends `PairPending`, the phone runs no timer of its own: the host answers within two
+  minutes.
 - During pairing, the phone also requires `ServerHello.host_id` to match the QR payload
   `host` binding before sending `PairRequest`; paired authentication keeps its existing
   stored-pin/device-auth checks.
@@ -106,12 +113,14 @@ Implementation details and prototype limits:
   with control/bidi characters removed; the full scope list) over a `std::sync::mpsc` channel
   to the GUI and blocks on a one-shot reply channel inside the server's `spawn_blocking`
   task, so the Tokio runtime and pairing gate are never blocked on a GUI thread. The window
-  shows the card at the top of the content with amber emphasis, the trust cue "Only approve
-  if you just scanned or pasted a pairing code from this PC.", and separate **Approve** /
-  **Deny** buttons. Only an explicit click replies `true`; the server's pairing gate already
+  shows the card at the top of the content with amber emphasis, the trust cue "Only allow
+  if you just scanned or pasted a pairing code from this PC.", and separate **Allow** /
+  **Refuse** buttons. **Allow** stays off for one second after a request takes the card, and each
+  request's buttons are separate controls, so a click aimed at an earlier card cannot approve the
+  next one. Only an explicit click replies `true`; the server's pairing gate already
   serializes requests (additional queued approvals are shown one at a time, defensively
   behind a `VecDeque`). A dropped reply channel (for example closing the window while a card
-  is pending) makes `recv()` fail and returns `false`, denying the phone, and the GUI sends
+  is pending) makes the receive fail and returns `false`, denying the phone, and the GUI sends
   `false` to any pending card during shutdown before joining the host thread. Closing the
   window stops the in-process host and releases its listening port; the same core server,
   identity, certificate, `devices.json`, scopes, and data directory are used as the CLI.
@@ -142,7 +151,7 @@ request and input event; the phone UI is not a security boundary.
 | `SCOPE_MACROS_READ` | 3 | `Watch`/`Unwatch` `STREAM_MACROS` |
 | `SCOPE_MACROS_RUN` | 4 | `RunMacro` |
 | `SCOPE_INPUT_CONTROL` | 5 | `InputEvent` (touchpad, keyboard, text) |
-| `SCOPE_SYSTEM_POWER` | 6 | `SystemPower` (power off, suspend, restart) |
+| `SCOPE_SYSTEM_POWER` | 6 | `SystemPower` (power off, suspend, restart, lock) |
 
 `Ping` requires any authenticated non-unspecified scope. `Watch`/`Unwatch` require the scope
 matching the requested stream; `Unwatch` with a valid stream but missing scope returns
@@ -152,7 +161,7 @@ matching the requested stream; `Unwatch` with a valid stream but missing scope r
 Hotkey macros run under `SCOPE_MACROS_RUN` and do not check `SCOPE_INPUT_CONTROL`. The PC owner
 writes each chord in `macros.toml`, and a phone can only trigger the macros that are defined there.
 A phone with the macro run scope can therefore press any chord that the owner has written, including
-the media keys that the owner added from the presets, but it cannot send a chord that is not in `macros.toml`.
+the media keys that the owner added as Keys buttons, but it cannot send a chord that is not in `macros.toml`.
 See [Macro kinds and the scopes they need](#macro-kinds-and-the-scopes-they-need).
 
 The page layout stream (`STREAM_CONFIG`) needs no scope. Its message holds only page ids and an enabled
@@ -218,11 +227,23 @@ state messages.
   plus first-GPU temp/utilization/memory from local `nvidia-smi`. Input events (pointer, key
   chords, typed text) are processed in memory, are not logged, and invalid events are
   dropped without echoing contents. Macro run state, IDs, exit codes, and stale/timed-out
-  errors are logged; macro stdout/stderr is **not** logged (though up to the last 8 KiB is
-  sent to phones in `MacroRun.output_tail` by design).
+  errors are logged; macro stdout/stderr is **not** logged (the last 8 KiB of it is kept for
+  the PC window only; `MacroRun.output_tail` is always empty on what phones receive).
 - **Macro metadata:** `Macro` sent to phones contains only id, label, description, group,
   icon, color, confirm flag, and the icon hash. Command, args, cwd, and env stay on the host.
-- **Audit logs:** the host logs pairing accept/deny/reject (with device name/id and
+  The label is what stands on the button: the PC window fills it in with a program's, folder's
+  or file's name (never its path) until the owner writes another one.
+- **The list of programs** ("Choose a program") is read by the PC window from the desktop
+  entries (Linux) or the start menu shortcuts (Windows), and the running processes of the same
+  user are looked at to show which are open. The list, the paths, the arguments and what is
+  open stay in the window: they are not sent to any device, written to a file or logged. Only
+  the program that is chosen is stored, as `command` and `args` in `macros.toml`, and it is
+  started with those words, never through a shell. A desktop entry is treated as data that
+  may be hostile: names lose control characters and signs that turn or hide text, files and
+  icons are read with size limits, and only ordinary files are opened.
+- **Folder or file** buttons run `xdg-open` (Windows: `explorer.exe`) with the path as one
+  argument. The path is chosen in the desktop portal's file window or written by the owner.
+- **Audit logs:** the host logs pairing accept/deny/reject/timeout (with device name/id and
   non-secret reject reason categories), auth failures (device id and reason category),
   permission denials (scope), usage refresh rate limiting, and macro starts/finishes/timeouts.
   It does not log tokens, keys, nonces, typed text, provider response bodies, or full macro
@@ -244,7 +265,7 @@ devices.json         paired device records: device_id, name, public_key_der (bas
                      scope_numbers, paired_at_ms (0600 on Unix; atomic temp+rename)
 cache/usage.bin      protobuf usage snapshot cache (normalized data, no secrets)
 desktop.json         desktop window settings: keep_running_on_close, start_at_login,
-                     theme_id, last_section (0600 on Unix)
+                     auto_update_check, power_buttons, last_section (0600 on Unix)
 deck-desktop.log     desktop-app diagnostics only (append-only; no tokens, keys, or text)
 ```
 
@@ -268,11 +289,12 @@ credentials, or typed text.
 
 ## Power control and Wake-on-LAN
 
-Power controls are a separate grant, `SCOPE_SYSTEM_POWER`. Pairing never requests or accepts it.
-The PC owner turns it on per phone in **Paired devices** (the power controls switch), and it is off
-by default. A phone with the grant can power off, suspend or restart the PC through the host's
+Power buttons are a separate grant, `SCOPE_SYSTEM_POWER`. Pairing does not request it. The PC owner turns it on with
+the **Power buttons** switch in Settings: the switch gives the grant to every paired device, takes it from each one
+when it is turned off, and gives it to a device paired while it is on. It is off by default. A phone with the grant can power off, suspend, restart or lock the PC through the host's
 power backend. The host does not run a shell for this: Linux asks logind over the system bus without
-interaction, and Windows calls the shutdown and suspend APIs. Backend failures return fixed plain
+interaction, and Windows calls the shutdown, suspend and lock APIs. Lock covers only the session of the
+user who runs the app. Backend failures return fixed plain
 messages.
 
 Treat the grant as strong. A stolen phone that still holds a valid pairing and the grant can power
@@ -291,7 +313,7 @@ option. Turn wake off there if you do not want the PC woken from the LAN.
 
 ## Lost or stolen phone
 
-The desktop window can remove a paired phone. In **Paired devices**, press **Remove** and then
+The desktop window can remove a paired device. In **Devices**, press **Remove** and then
 **Remove** again to confirm. The window deletes the record from `devices.json` (through the same
 atomic write as pairing), closes that phone's live connection, and refuses its next sign-in with the
 generic `Authentication failed`. Use this first. Removing all phones with **Remove all** closes
@@ -322,13 +344,13 @@ If you suspect the host identity file leaked, stop the host, delete
 `<data-dir>/identity/host.json`, restart (new host_id/certificate/fingerprint), and re-pair
 every phone. Old QR links and old pins stop working. On a phone that was already paired, a
 changed host certificate fails the TLS pin before the socket opens, so the phone keeps
-reconnecting/failing until the user opens the Settings sheet from the gear and taps **Forget this PC**,
+reconnecting/failing until the user opens the Settings sheet from the gear and taps **Disconnect**,
 then pairs with a fresh QR; there is no re-pair flow without Forget.
 
 ## Linux input helper (pkexec)
 
-The desktop Checks card can give the app access to `/dev/uinput`, which the host needs to create
-its virtual mouse and keyboard. The **Fix** button runs this fixed script as root through
+The window's permission notice can give the app access to `/dev/uinput`, which the host needs to create
+its virtual mouse and keyboard. The **Allow** button on the notice runs this fixed script as root through
 `/usr/bin/pkexec`. The window checks that `/usr/bin/pkexec` exists before it starts anything:
 
 ```sh
@@ -352,17 +374,16 @@ What it grants:
   the user who is logged in on the active local seat. Other local users get no access.
 - The modules-load file loads the `uinput` module at boot. The helper does not add a sudoers rule,
   does not start a service, and does not change other devices.
-- The administrator password is requested by polkit, not by Open Deck.
+- The administrator password is requested by polkit, not by DrawerDeck.
 - The same steps can be run by hand with `sudo`. The commands are in [setup.md](setup.md#linux-the-fix-button-input-access).
 
-Limits and what was not tested: the script has never been run through a real polkit prompt in this
-project. The tests check the script text, the argument list and the exit-code messages with a fake
-spawner. The container runs did not click Fix.
+The automated tests check the script text, the argument list and the exit-code messages with a fake
+spawner. The real polkit prompt is part of the [release checklist](smoke-test.md).
 
 To remove the helper, delete `/etc/udev/rules.d/70-deck-uinput.rules` and
 `/etc/modules-load.d/deck-uinput.conf` as an administrator, then run `udevadm control --reload-rules`.
 The access on the existing device node may remain until the device is created again, usually after a
-reboot. This removal path has not been run.
+reboot.
 
 ## Discovery (mDNS)
 
@@ -387,7 +408,7 @@ candidate address for one attempt, until the eight-address cap pushes it out.
 
 ## Media scopes and artwork
 
-The Media page uses the scopes that already exist. No new scope was added, so phones paired before
+The Music tab uses the scopes that already exist. No new scope was added, so phones paired before
 the media work keep their scopes and do not need to pair again.
 
 - `SCOPE_SYSTEM_READ` lets a phone watch the media stream and fetch artwork. Watching shows the
@@ -396,6 +417,12 @@ the media work keep their scopes and do not need to pair again.
 - `SCOPE_INPUT_CONTROL` lets a phone send media controls: play, pause, stop, next, previous, seek,
   shuffle, repeat, volume and mute. Controls are the same kind of input as the keyboard and pointer
   events, and the media keys in the keyboard page already need this scope.
+  On Linux with KDE, previous and next for a YouTube video (not Shorts, not YouTube Music) press a fixed key when the browser reports
+  no previous or next: Alt+Left, and Shift+N (YouTube's next video). The host first looks for the browser
+  window that shows this video, by its title and window class (`org.kde.KWin`), and brings it to the front;
+  without such a window no key is pressed. The phone cannot choose the key or the window, and titles and
+  addresses are not logged. A key goes to the window in front, so a switch to another window in the 200 ms
+  between the two would send it there.
 
 A phone without the scope gets `PERMISSION_DENIED` for the stream, the artwork or a control. Controls
 are also rate limited to 20 per second per connection (a burst of 20, refilled at 20 a second). A control
@@ -428,33 +455,116 @@ not use a provider login for media.
 
 | Kind | Scope to run | What the host does | What the phone and logs see |
 |---|---|---|---|
-| `command` | `SCOPE_MACROS_RUN` | Runs the program in `command` with `args`, `cwd` and `env` from `macros.toml`, using an argument array and no shell. Confirmation, busy and concurrency checks apply. | Name, icon, colour and state only. |
-| `hotkey` | `SCOPE_MACROS_RUN` | Presses the chord in `keys` through the host's input controller. Chords are written by the PC owner. No `SCOPE_INPUT_CONTROL` check is made. | Name, icon, colour and state only. The keys are not sent. |
-| `url` | `SCOPE_MACROS_RUN` | Starts the platform opener (`xdg-open`, `open` or `rundll32 url.dll,FileProtocolHandler`) with the link as one argument. Only `http` and `https` links are accepted. | Name, icon, colour and state only. The link, path and query are not logged. The output tail reads `Opened <host>`. |
-| `script` | `SCOPE_MACROS_RUN` | Writes the script text to a new file in the temp directory and runs it with an explicit interpreter argv (see below). | Name, icon, colour and state only. The script text, the interpreter and the file path are not sent or logged. The output tail is sent, as for the other kinds. |
+| `command` | `SCOPE_MACROS_RUN` | Opens the program in `command` with `args`, `cwd` and `env` from `macros.toml`, using an argument array and no shell. Confirmation and busy checks apply. See [Opened programs](#opened-programs). | Name, icon, colour and state only. |
+| `hotkey` | `SCOPE_MACROS_RUN` | Presses the chord in `keys` through the host's input controller. Chords are written by the PC owner. No `SCOPE_INPUT_CONTROL` check is made. A button with `hold = true` keeps them down (see [Held keys](#held-keys)). | Name, icon, colour, state and that it holds. The keys are not sent. |
+| `url` | `SCOPE_MACROS_RUN` | Starts the platform opener (`xdg-open`, `open` or `rundll32 url.dll,FileProtocolHandler`) with the link as one argument. Only `http` and `https` links are accepted. The opener is on its own, as an [opened program](#opened-programs) is. | Name, icon, colour and state only. The link, path and query are not logged. The output tail reads `Opened <host>`. |
+| `script` | `SCOPE_MACROS_RUN` | Writes the script text to a new file in the temp directory and runs it with an explicit interpreter argv (see below). | Name, icon, colour and state only. The script text, the interpreter and the file path are not sent or logged. What the script printed is not sent. |
 
-## Site icons for web macros
+### Opened programs
 
-When the owner saves a `url` macro or changes its address, the PC contacts that site once, over http or
-https only, and keeps the image it finds under `macro-icons` in the data directory. The request has a
-10 second limit, follows at most 3 redirects, sends no cookies and a plain `OpenDeck` user agent,
-and reads at most 256 KiB of HTML and 64 KiB of image. The image type comes from its bytes; PNG passes
-through and JPEG, GIF, WebP and ICO files are decoded, downscaled to at most 256 px on the long edge and
-re-encoded as PNG. Anything else, an image that fails to decode, or a result over 64 KiB is refused and
-the next candidate is tried. The window, phone and browser therefore only ever receive PNG. Redirects
-and icon links that point at loopback or local-network addresses are refused unless the owner's own URL
-already pointed there. Phones never contact the site: they receive the stored bytes through
-`GetMacroIcon`, which needs `SCOPE_MACROS_READ`.
+A program that a button opens belongs to the PC, not to DrawerDeck, and so does the opener of a website
+button with the browser it may become. Quitting or updating DrawerDeck, or a phone that is lost or removed,
+does not close it.
 
-No third-party icon service is used. Known limit: a public name that resolves to a private address
-is not blocked, because only redirects and icon links are checked against local-network addresses.
+- On Unix it starts in a session of its own, with input and output on `/dev/null`. On Linux 5.11 and newer
+  none of the app's open files or sockets go with it. On Windows it gets its own console and process group.
+  The Windows behaviour has only been type-checked.
+- It gets the environment DrawerDeck has, plus the button's `env`. When DrawerDeck runs as an AppImage, the
+  variables the AppImage added for itself (`APPDIR`, `APPIMAGE`, `ARGV0`, `OWD`) are taken out.
+- A program has no time limit unless `macros.toml` sets `timeout_secs` to another value than 30. Then its
+  process group is killed at the limit, while DrawerDeck runs. A website's opener never has one.
+- One button runs at most once at a time. The limit of four runs at the same time is for scripts, links and
+  keys, and a run counts towards it only in its first 60 seconds: a phone with the Macros (run) scope can open
+  every program button, each once, and can start every script button, four a minute.
+
+### Held keys
+
+A `hotkey` button with `hold = true` keeps its keys down while a finger is on it (`HoldKeys` and
+`ReleaseKeys`, `SCOPE_MACROS_RUN`, as pressing it). The host lets the keys go when the device says so, when
+its connection ends or it is removed, after 5 seconds without a sign from it, after 5 minutes at the latest,
+and when the host ends. A device can only let go of what its own connection holds. A key that would not go up
+is tried again every second. On Linux the kernel also lifts every key when the host's virtual keyboard goes,
+however the process ended. **Windows keeps an injected key down when the process that pressed it is killed**
+(Task Manager, a crash): pressing that key on the PC's own keyboard lifts it. Quitting the app and Ctrl+C on
+the console program lift held keys first. The Windows behaviour has only been type-checked.
+
+### Mic, sound, and what buttons show
+
+| Kind | Scope to run | What the host does | What the phone and logs see |
+|---|---|---|---|
+| `mic`, `sound` | `SCOPE_MACROS_RUN` | Mutes or unmutes with `wpctl`, else `pactl`, as argument lists (Windows: Core Audio). A device name from `macros.toml` that begins with `-` is refused. | Name, icon, colour, the two words and on or off. No device name. |
+| `lock`, `sleep` | `SCOPE_MACROS_RUN` | Locks the session or sleeps the PC through the power backend that `SystemPower` uses (logind on Linux, the lock and suspend APIs on Windows). Restart and turn off are not button kinds. | Name, icon, colour. Nothing else. |
+
+### Lock and sleep buttons
+
+A button of kind `lock` or `sleep` is made by the person at the PC, in the PC window, on purpose: it is one
+more button, like a key press or a program. So any paired device that holds `SCOPE_MACROS_RUN` may press it,
+also when the **Power buttons** switch is off. The switch still guards what a device can ask for on its own:
+the `SystemPower` requests. A lock or sleep button does not let a device restart or turn off the PC.
+Sleep asks first when the window makes the button, and the host checks the acknowledgement for every button
+that asks first. A refused action ends the run as failed with the power backend's plain sentence.
+
+To show that a button is on, muted or running, the host reads the mute of the mic and the sound and the
+list of this user's processes (names, the first argument's file name, arguments and control group). It does
+so only while a device watches the buttons or the window shows them. What is read stays in memory: it is not
+logged or stored, and a device is told only a button's id, on, off or unknown, and two times. The names of
+the programs, processes and audio devices are never sent.
+
+### AI chats
+
+With the switch "AI chats" on, a device sees of each chat of Claude Code, OpenCode and Antigravity: the program, the title
+(at most 80 characters, without control characters and marks that turn text around), its state, and since when. It never
+gets what is written in a chat, a question, a folder or an id of the program, and it cannot answer, stop or start a chat.
+Titles can be private, so the switch is off at first; it holds for all paired devices.
+
+The host asks for a fixed list of columns and fields and keeps nothing on disk. It does not open the files under
+`~/.claude` or OpenCode's `service.json`, which holds a password, and it never starts OpenCode's service. Titles are not
+logged.
+
+### Levels and outputs
+
+A wheel or a slider sets the sound of the PC, of the mic or of one program, or the brightness of the screen; one of a few
+chooses the output. A device can only turn the buttons that the PC's owner made, with `SCOPE_MACROS_RUN`. Names of
+programs, sinks, ports and screens stay on the PC and are not logged. Tools are run with an argument array. The
+brightness never goes below 5 %. Choosing an output changes the PC's default output and nothing else: no stream is moved,
+because the sound server would tie that program to the output for good.
+
+### Keys for one program
+
+A keys button can be for one program. The host brings that program's window to the front, and presses the keys only
+after the desktop has said that a window of this program is in front. If that is not proven within a second, nothing is
+pressed. One press runs at a time, and a held button keeps its turn until it is let go. The window from before comes
+back afterward, unless the person has gone to another window. Between the last look and the key press the focus can
+still change, for a few milliseconds.
+
+On KDE the host asks KWin with short scripts of its own. A script holds only a random word, the host's own bus name and
+window ids that were checked for their form. It lies in the temp directory in an owner-only file, which is removed after
+the question, also after a failure. An answer counts only when it comes from KWin's connection and carries the word of
+the question. Window titles are not read.
+
+### The mic of one program
+
+A mic button can be for one program. Only what this program records is muted, never the mic itself and never another
+program. The sound server remembers a muted recording and would start the program's next one muted. So the host unmutes
+what it muted when it quits, and clears that memory with a recording of the PC's own output that lasts about a quarter
+of a second and is thrown away. The mic is not opened for it. What is still owed is kept in `program-mics.json` in the
+data directory, owner-only: it holds the names under which the sound server knows the program. After a crash it is made
+good at the next start.
+
+## Website icons (not fetched by the app)
+
+The app does not fetch website icons any more. The window and the phones make no request to a website, and a button
+shows its picture from the picture library that DrawerDeck carries. A device gets a picture as a small file from the
+PC (`/pictures/<name>.svg`), made only from the library's own data. The host still has the code that fetches a site icon and converts it to PNG, and
+the `GetMacroIcon` request that serves a stored icon (it needs `SCOPE_MACROS_READ`). No app code calls them now; they
+are kept with the protocol and tested.
 
 ## Script macros
 
 A script macro (`kind = "script"`) is code that the PC owner wrote, so it is treated like a command macro
 with more steps. The points that matter:
 
-- **Who writes scripts.** Only the PC owner, in the Macros section of the desktop window or in `macros.toml`.
+- **Who writes scripts.** Only the PC owner, in Your Decks in the desktop window or in `macros.toml`.
   Phones cannot create, edit or read a script. The `Macro` metadata sent to phones has no script text and no
   interpreter.
 - **Who can run them.** Any paired device with `SCOPE_MACROS_RUN`. A phone with that scope can run every
@@ -468,23 +578,31 @@ with more steps. The points that matter:
   per-user temp directory and relies on that directory's permissions, as the rest of the prototype does. The
   file is removed when the run ends, including after a failed write. If the host process is killed during a
   run, the file can stay in the temp directory until the system clears it.
-- **Limits.** Script runs use the same timeout, process-tree kill and 8 KiB output tail as command macros.
-  No extra environment variables are added. The script text is capped at 16384 bytes.
+- **Limits and stopping.** A script has no time limit unless its button has `timeout_secs`. A person ends a
+  running script with **Stop** in the window or by holding its button on a device that may press it
+  (`StopMacro`, `SCOPE_MACROS_RUN`); a written limit ends it the same way. The script and what it started that
+  has no window of its own get `SIGTERM`, and `SIGKILL` three seconds later (on Windows they are ended at
+  once). On Linux a script runs in a session of its own. Left alone are: everything in another session, and
+  every program connected to the display server (Wayland or X11, asked of the kernel), with what it started.
+  A process whose open files cannot be seen is left alone too. Quitting DrawerDeck ends the script's own
+  process only. A program the script opened may go on printing into the pipe it was given: a `cat` of its own
+  reads it, and ends when nobody prints any more. The
+  last 8 KiB of what it printed is kept. No extra environment variables are added. The script text is capped
+  at 16384 bytes.
 - **Logs.** The host logs the macro id, kind, run id, state and exit code. It does not log the script text, the
-  file path or the output. The output tail, up to 8 KiB, is sent in the run list to every phone that watches
-  the macros stream, as it is for the other kinds. A script that prints a secret sends it to those phones.
-  Scripts should not print secrets.
+  file path or the output. The output tail, up to 8 KiB, stays on the PC for the window's "What it said":
+  the run list that phones receive has it empty.
 - **The desktop Test button.** **Test on this PC** in the editor runs a saved, unchanged script on this PC
   without the phone's confirmation step. Only someone at the PC can press it.
 
-The reason for the hotkey row is the trust boundary. The PC owner decides which chords exist. The
+The reason for the hotkey row is the trust boundary. Only the chords written in `macros.toml` exist. The
 phone can only trigger those macros, so it does not need the input scope to press a chord the owner
 already defined. The owner who writes `macros.toml` should treat each hotkey macro as an action that
 any paired phone with the macro run scope can take.
 
 ## Browser clients
 
-The same port serves the web version of the phone pages (see [setup.md](setup.md#use-open-deck-in-a-browser)).
+The same port serves the browser version of the phone pages (see [setup.md](setup.md#use-drawerdeck-in-a-browser)).
 A browser is a second client kind, with these rules on top of the phone rules:
 
 - **Trust model.** The browser cannot pin the PC's certificate, so it warns once about the
@@ -499,7 +617,7 @@ A browser is a second client kind, with these rules on top of the phone rules:
   affected. A cross-site page cannot open the socket.
 - **Headers.** Static responses send a Content Security Policy that allows only same-origin scripts,
   styles and fonts and WebSocket connections to the same host, `frame-ancestors 'none'`, `no-referrer`,
-  `no-store`, and `nosniff`. The web client has no external requests, no analytics and no CDN.
+  `no-store`, and `nosniff`. The Permissions-Policy allows the camera only for this page (`camera=(self)`, for scanning the pairing code) and no microphone or location. The web client has no external requests, no analytics and no CDN.
 - **`web.enabled`.** The `[web]` section of the config (default on). Turning it off gives browsers
   an "off" page for static files and a 503 for upgrades, before any pairing request is read. Phone
   apps are not affected. The same switch is in Settings on the PC window.
@@ -526,8 +644,8 @@ verified in headless Chromium only (see [smoke-test.md](smoke-test.md)).
   file's SHA-256 must appear in that signed list. Nothing is replaced or run before both checks pass.
 - Size caps: 64 KiB for `SHA256SUMS`, 200 MiB for an asset. The file is written to a temp file in the
   same folder, synced, then renamed over the target; an existing file keeps its mode.
-- Nothing installs without a click. The embedded key is a placeholder until the owner embeds the
-  output of `scripts/gen-update-key.sh`; while it is present, downloads fail closed.
+- Nothing installs without a click. The public key in the app is the project's own; a build that
+  carries the placeholder key instead refuses every download.
 - Besides `SHA256SUMS` and its signature, only the asset this install needs is fetched: the AppImage
   on Linux AppImage, the setup program on Windows, and the tarball on other Linux installs and
   development runs. Nothing is run by the download.
@@ -537,9 +655,9 @@ verified in headless Chromium only (see [smoke-test.md](smoke-test.md)).
   made executable, then renamed over the AppImage in one step. The previous file is kept as
   `<name>.previous`, one backup that the next update overwrites. If any step fails the current file is
   left as it was.
-- Windows: the setup program runs only after the second click (**Run installer**). Open Deck closes
+- Windows: the setup program runs only after the second click (**Run installer**). DrawerDeck closes
   first. The signature was checked at download time; the hash is checked again before the run.
-- Linux packages and tarballs are only saved to `<data folder>/updates`. Open Deck does not install
+- Linux packages and tarballs are only saved to `<data folder>/updates`. DrawerDeck does not install
   them.
 - Update errors are plain sentences with no URLs, paths or tokens. Tokens and full URLs with query
   strings are never logged.
@@ -557,21 +675,19 @@ verified in headless Chromium only (see [smoke-test.md](smoke-test.md)).
   intact.
 - **No per-device scope editing UI** after pairing; scopes are granted at pairing time and
   stored in `devices.json`.
-- **No separate approval timeout.** The pairing gate is held while the CLI waits for `y`/`yes`
-  on stdin or the desktop window waits for Approve/Deny, so a stalled operator blocks other
-  pairing attempts until answered, the window is closed, or the host exits. The host closes
-  connections whose first envelope does not arrive within 10 s, and the web client bounds
-  each connect/handshake attempt to about 10 s (including TLS/WebSocket setup, `ServerHello`,
-  pair response, and auth result), but it waits without an artificial timeout after
-  `PairPending` while the PC user decides. The desktop window queues concurrent requests and
-  shows one card at a time; closing it denies the pending card.
+- **A device that leaves gets no card, or loses its card.** A request waits in line behind the
+  one on the PC, one at a time, and the two minutes start when its card shows; on Linux they do not
+  count time the PC is asleep. While it waits in line or on the card, a device that closes or sends
+  anything but a ping or pong is dropped: its card goes within about half a second, and nothing is
+  stored or used up. A wrong, used or expired code is refused at once, and checked again at the
+  device's turn. A phone whose Wi-Fi dropped without a word still looks open until its request
+  ends.
 - **Windows protection relies on user-profile ACLs.** DPAPI/CNG protection for the host key
-  and Authenticode code signing are future hardening, not present. `dist/windows/DeckHost.exe`
-  and `dist/windows/DeckHost-Setup.exe` are cross-built and unsigned. Neither has been run on
-  Windows.
-- **Linux input helper.** The Fix button in the Checks card grants the active local user access to
+  and Authenticode code signing are future hardening, not present. `dist/windows/DrawerDeck.exe`
+  and `dist/windows/DrawerDeck-Setup.exe` are cross-built and unsigned.
+- **Linux input helper.** The Allow button on the permission notice grants the active local user access to
   `/dev/uinput` through `pkexec`. See [the Linux input helper](#linux-input-helper-pkexec). The
-  tarball installer does not install the udev rule, so tarball users rely on the Fix button or the
+  tarball installer does not install the udev rule, so tarball users rely on the notice's Allow button or the
   manual steps.
 - **Discovery is public on the LAN.** Anyone on the same network can read the advertised host name,
   host id, port and LAN IPv4 addresses. See [Discovery (mDNS)](#discovery-mdns).
@@ -585,13 +701,11 @@ verified in headless Chromium only (see [smoke-test.md](smoke-test.md)).
   Linux text input supports printable ASCII plus newline/tab only (uinput has no Unicode
   codepoint event); non-ASCII text is rejected. There are no anti-cheat or game input
   guarantees.
-- **Touchpad drag-lock release is not guaranteed on disconnect.** Leaving the Touchpad page
-  or switching tabs while still connected sends a left-button-up, but if the connection drops
-  or the app is killed mid-drag, inputs are no longer accepted by the controller/transport and
-  that release cannot be delivered; the host has no release-on-disconnect state. A held left
-  button can remain stuck on the PC. After reconnecting, tap **Left** once (sends left
-  down+up) to clear it. Fixing this (host-side release on disconnect or similar) is a known
-  prototype follow-up.
+- **Held mouse buttons are released when a connection is lost, with limits.** The host releases
+  what a connection pressed when that connection ends, or after 5 seconds with no message from it
+  while a button is held (the page sends a 0,0 `PointerMove` every second). A button that another
+  connection also holds stays down. The command-line host does not handle Ctrl+C or signals, so
+  stopping it that way releases nothing; on Windows the button can stay down until clicked.
 - **LibreHardwareMonitor is an optional user-run local web server.** The host fetches
   `lhm_url` (for example `http://127.0.0.1:8085/data.json`) without authentication; keep it
   bound to localhost. If LHM is not running or fails, LHM sensors are simply absent.
@@ -611,20 +725,10 @@ verified in headless Chromium only (see [smoke-test.md](smoke-test.md)).
 - **Generic errors.** Protocol and auth errors are intentionally non-enumerating and short;
   detailed failure reasons stay in host logs (without secrets). Some diagnostics are
   therefore coarse.
-- **Device and desktop visual checks are partial.** Some phone screens were checked on the owner's
-  phone. The Media page, the usage not-available rows, the discovery label and the desktop Checks card
-  have not been checked on a device or on a real desktop session. The record is in
-  [ui-review.md](ui-review.md).
-- **Hardware verification pending.** The host's Windows GNU target type-check passes with
-  mingw (`x86_64-w64-mingw32-gcc`) and runs in `scripts/check.sh`, but native Windows
-  MSVC compilation/runtime, Windows Firewall, `SendInput`, Windows hardware behavior, real
-  phone and tablet browser behavior (camera scanning, the iPhone home screen hint, real touch input), real
-  provider endpoints, and Windows LHM have not been smoke-tested in this environment. Linux
-  native `/sys/class/hwmon` and `nvidia-smi` parsing are covered by fake-sysfs/fixture tests
-  only; live laptop sensor display is not verified by the automated suite. Linux
-  `/dev/uinput` input is covered by pure mapping/ASCII-encoder unit tests only; live
-  virtual-device injection is not verified by the automated suite. See
-  [smoke-test.md](smoke-test.md).
+- **What the automated tests do not cover.** Windows Firewall, `SendInput`, LHM, real sensors, `/dev/uinput` devices,
+  phone and tablet browsers (camera, touch, home screen) and the providers' real endpoints need real systems. They are
+  checked by hand before a release, with the [release checklist](smoke-test.md). In the automated suite they are
+  replaced by fakes and fixtures.
 
 ## Release and supply chain
 

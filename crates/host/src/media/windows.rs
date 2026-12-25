@@ -15,14 +15,19 @@ use ::windows::Media::Control::{
 use ::windows::Media::MediaPlaybackAutoRepeatMode;
 use ::windows::Storage::Streams::DataReader;
 use ::windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
-use ::windows::Win32::Media::Audio::{IMMDeviceEnumerator, eConsole, eRender};
+use ::windows::Win32::Media::Audio::{
+    AudioSessionStateActive, DEVICE_STATE_ACTIVE, IAudioSessionControl2, IAudioSessionManager2,
+    IMMDeviceEnumerator, ISimpleAudioVolume, eCapture, eConsole, eRender,
+};
 use ::windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
 };
-use ::windows::core::{GUID, HSTRING};
+use ::windows::core::{GUID, HSTRING, Interface};
 use async_trait::async_trait;
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
 use super::MediaError;
+use super::mute::Side;
 use super::volume::ControllerKeys;
 use super::windows_model::{
     MAX_THUMBNAIL_BYTES, OwnedThread, RawControls, RawRepeat, RawSession, RawStatus, SessionApi,
@@ -410,6 +415,216 @@ fn write_mute(state: &mut AudioState, muted: bool) -> Result<(), MediaError> {
         // SAFETY: as in `write_volume`.
         unsafe { endpoint.SetMute(muted, std::ptr::null()) }
     })
+}
+
+/// The mute of a microphone or an output, for the buttons that show it, on a
+/// thread of its own. A device is looked up at every call, so that a changed
+/// default device is the one meant.
+pub struct Mutes {
+    thread: OwnedThread<()>,
+}
+
+/// The volume control of the named device, else of the one the PC uses now.
+fn device_endpoint(
+    side: Side,
+    device: Option<&str>,
+) -> ::windows::core::Result<IAudioEndpointVolume> {
+    // SAFETY: COM is initialised on this thread (see `com_initialise`). The
+    // calls take valid class ids, enum values and a string that outlives them.
+    unsafe {
+        let enumerator: IMMDeviceEnumerator = CoCreateInstance(
+            &MM_DEVICE_ENUMERATOR,
+            None::<&::windows::core::IUnknown>,
+            CLSCTX_ALL,
+        )?;
+        let flow = match side {
+            Side::Mic => eCapture,
+            Side::Sound => eRender,
+        };
+        let device = match device {
+            Some(id) => enumerator.GetDevice(&HSTRING::from(id))?,
+            None => enumerator.GetDefaultAudioEndpoint(flow, eConsole)?,
+        };
+        device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None)
+    }
+}
+
+/// The processes with a session on an active microphone that is active now,
+/// one entry per session (a process may appear more than once).
+fn capturing_pids() -> ::windows::core::Result<Vec<u32>> {
+    let mut pids = Vec::new();
+    // SAFETY: COM is initialised on this thread (see `Mutes::start` and
+    // `microphone_session_pids`). The calls take valid class ids and enum values,
+    // and every interface stays here.
+    unsafe {
+        let enumerator: IMMDeviceEnumerator = CoCreateInstance(
+            &MM_DEVICE_ENUMERATOR,
+            None::<&::windows::core::IUnknown>,
+            CLSCTX_ALL,
+        )?;
+        let devices = enumerator.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
+        for device_index in 0..devices.GetCount()? {
+            let device = devices.Item(device_index)?;
+            let manager = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)?;
+            let sessions = manager.GetSessionEnumerator()?;
+            for session_index in 0..sessions.GetCount()? {
+                let control: IAudioSessionControl2 = sessions.GetSession(session_index)?.cast()?;
+                let pid = control.GetProcessId()?;
+                let active = control.GetState()? == AudioSessionStateActive;
+                if active && pid != 0 {
+                    pids.push(pid);
+                }
+            }
+        }
+    }
+    Ok(pids)
+}
+
+/// For each program, whether a capture session of an active microphone belongs
+/// to a process of that name. One pass over the sessions answers for all of them.
+fn capturing(programs: &[String]) -> ::windows::core::Result<Vec<bool>> {
+    let pids = capturing_pids()?;
+    let mut found = vec![false; programs.len()];
+    // The processes are read once for the whole pass.
+    let mut system = System::new();
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    for pid in pids {
+        let Some(process) = system.process(Pid::from_u32(pid)) else {
+            continue;
+        };
+        let full = process.name().to_string_lossy();
+        let name = full.strip_suffix(".exe").unwrap_or(&full);
+        for (program, found) in programs.iter().zip(found.iter_mut()) {
+            *found |= crate::programs::records::same_name(program, name)
+                || crate::programs::records::same_name(program, &full);
+        }
+    }
+    Ok(found)
+}
+
+/// The processes with a session on an active microphone now, for the pass of
+/// the window. The calling thread is set up for COM here, as the sessions thread
+/// is; None when the sessions cannot be read.
+pub fn microphone_session_pids() -> Option<Vec<u32>> {
+    com_initialise();
+    capturing_pids().ok()
+}
+
+/// The id of a capture session: its process, its device and its place in the
+/// device's sessions, so that the session is found again by its id.
+fn capture_session_id(pid: u32, device: u32, session: u32) -> u64 {
+    (u64::from(pid) << 32) | (u64::from(device & 0xFFFF) << 16) | u64::from(session & 0xFFFF)
+}
+
+/// Runs `visit` on each session with an active microphone that is active now,
+/// with its id, its process and its volume control. `visit` returns false to stop.
+fn each_capture_session(
+    visit: &mut dyn FnMut(u64, u32, &ISimpleAudioVolume) -> ::windows::core::Result<bool>,
+) -> ::windows::core::Result<()> {
+    // SAFETY: COM is initialised on this thread (see `Mutes::start`). The calls take
+    // valid class ids and enum values, and every interface stays here.
+    unsafe {
+        let enumerator: IMMDeviceEnumerator = CoCreateInstance(
+            &MM_DEVICE_ENUMERATOR,
+            None::<&::windows::core::IUnknown>,
+            CLSCTX_ALL,
+        )?;
+        let devices = enumerator.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
+        for device_index in 0..devices.GetCount()? {
+            let device = devices.Item(device_index)?;
+            let manager = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)?;
+            let sessions = manager.GetSessionEnumerator()?;
+            for session_index in 0..sessions.GetCount()? {
+                let control: IAudioSessionControl2 = sessions.GetSession(session_index)?.cast()?;
+                let pid = control.GetProcessId()?;
+                if pid == 0 || control.GetState()? != AudioSessionStateActive {
+                    continue;
+                }
+                let volume: ISimpleAudioVolume = control.cast()?;
+                let id = capture_session_id(pid, device_index, session_index as u32);
+                if !visit(id, pid, &volume)? {
+                    return Ok(());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The capture sessions with an active microphone now: id, process and whether muted.
+fn capture_sessions() -> ::windows::core::Result<Vec<(u64, u32, bool)>> {
+    let mut found = Vec::new();
+    each_capture_session(&mut |id, pid, volume| {
+        // SAFETY: the volume is a live interface owned by this thread. The getter takes no buffers.
+        let muted = unsafe { volume.GetMute() }?.as_bool();
+        found.push((id, pid, muted));
+        Ok(true)
+    })?;
+    Ok(found)
+}
+
+/// Mutes or unmutes the capture session `id`. False when no such session is active.
+fn set_capture_mute(id: u64, muted: bool) -> ::windows::core::Result<bool> {
+    let mut done = false;
+    each_capture_session(&mut |found, _, volume| {
+        if found != id {
+            return Ok(true);
+        }
+        // SAFETY: as in `capture_sessions`. A null event context tags no change notification.
+        unsafe { volume.SetMute(muted, std::ptr::null()) }?;
+        done = true;
+        Ok(false)
+    })?;
+    Ok(done)
+}
+
+impl Mutes {
+    pub fn start() -> Option<Self> {
+        let thread = OwnedThread::spawn("deck-mute-audio", com_initialise).ok()?;
+        Some(Self { thread })
+    }
+
+    pub async fn muted(&self, side: Side, device: Option<String>) -> Option<bool> {
+        let read = move |_: &mut ()| {
+            let endpoint = device_endpoint(side, device.as_deref())?;
+            // SAFETY: the endpoint is a live interface owned by this thread.
+            unsafe { endpoint.GetMute() }.map(|muted| muted.as_bool())
+        };
+        self.thread.run(read).await.ok()?.ok()
+    }
+
+    /// For each program, whether one of its sessions records from a microphone
+    /// now. None when the sessions cannot be read.
+    pub async fn recording(&self, programs: Vec<String>) -> Option<Vec<bool>> {
+        let read = move |_: &mut ()| capturing(&programs);
+        self.thread.run(read).await.ok()?.ok()
+    }
+
+    /// The capture sessions of the active microphones now, each with its process
+    /// and whether it is muted. None when they cannot be read.
+    pub async fn capture_sessions(&self) -> Option<Vec<(u64, u32, bool)>> {
+        let read = |_: &mut ()| capture_sessions();
+        self.thread.run(read).await.ok()?.ok()
+    }
+
+    /// Mutes or unmutes the capture session `id`. False when it is not active or refused.
+    pub async fn set_capture_muted(&self, id: u64, muted: bool) -> bool {
+        let turn = move |_: &mut ()| set_capture_mute(id, muted);
+        matches!(self.thread.run(turn).await, Ok(Ok(true)))
+    }
+
+    pub async fn toggle(&self, side: Side, device: Option<String>) -> bool {
+        let turn = move |_: &mut ()| {
+            let endpoint = device_endpoint(side, device.as_deref())?;
+            // SAFETY: the endpoint is a live interface owned by this thread. A
+            // null event context means no change notification is tagged.
+            unsafe {
+                let muted = endpoint.GetMute()?.as_bool();
+                endpoint.SetMute(!muted, std::ptr::null())
+            }
+        };
+        matches!(self.thread.run(turn).await, Ok(Ok(())))
+    }
 }
 
 /// Core Audio volume through the audio thread.

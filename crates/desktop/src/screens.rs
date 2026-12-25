@@ -2,43 +2,56 @@
 //! each section, and the starting and error cards. `app.rs` owns the state and
 //! the host events; this file decides the layout for each section.
 
-use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Stroke, UiBuilder, pos2, vec2};
+use std::time::Instant;
+
+use eframe::egui::{self, Align, Id, Layout, Rect, Sense, UiBuilder, pos2, vec2};
 
 use crate::app::{DeckApp, Screen};
 use crate::device_model::now_unix_ms;
-use crate::devices_card::{self, DeviceAction};
+use crate::devices::{self, connect, request};
+use crate::extras;
+use crate::helpers::shown_request_name;
 use crate::host::{HostInfo, HostRuntime};
-use crate::layout::{COLUMN_GAP, LayoutMode, column_widths, layout_mode};
-use crate::pages_layout::pages_max_width;
-use crate::right_column::{self, PairingLayout};
+use crate::look::notice::{self, Pressed};
+use crate::notices::{self, Kind};
+use crate::section_head::section_head;
 use crate::sections::Section;
-use crate::settings_card::SettingsView;
-use crate::support_details::Details;
-use crate::theme::{self, accent, danger, danger_edge, display};
-use crate::widgets::{
-    Tone, card, detail_row, muted_wrapped, page_header, pill_button, remaining_column,
-    section_title, status_dot, well_text_selectable,
-};
+use crate::settings_section::SettingsView;
+use crate::startup;
 
-/// Widest single column of Connect, Macros, Settings and the starting card.
+/// Widest single column of Settings and the starting card.
 const COLUMN_MAX_WIDTH: f32 = 680.0;
-/// Widest starting or error card.
-const STATUS_CARD_MAX_WIDTH: f32 = 640.0;
-/// Space between the section header and the body.
-const HEADER_GAP: f32 = 24.0;
+/// The rows of the Pages section are 640px wide.
+const EXTRAS_MAX_WIDTH: f32 = 640.0;
+/// The Add a device card is 420px wide; "Your devices" takes the rest, 24px after it.
+const ADD_CARD_WIDTH: f32 = 420.0;
+const DEVICES_GAP: f32 = 24.0;
+/// The narrowest "Your devices" column that still shows a row's name and Remove.
+const DEVICES_LIST_MIN_WIDTH: f32 = 440.0;
+/// Room above "Your devices" in the wide layout, so its heading lines up with "Add a device".
+const WIDE_HEADING_TOP: f32 = 18.0;
+/// Space between a section's head and its body (the mock's 16px).
+const HEADER_GAP: f32 = 16.0;
 
 impl DeckApp {
-    /// The page for the state: the starting card, the error card, or the section.
+    /// The page for the state: the starting words, the not-running words, or the section.
     pub(crate) fn render_content(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         match &self.screen {
             Screen::Starting => {
-                scroll_column(ui, STATUS_CARD_MAX_WIDTH, |ui| self.render_starting(ui));
+                let now = Instant::now();
+                if startup::starting_due(self.starting_since, now) {
+                    startup::starting(ui);
+                } else {
+                    ctx.request_repaint_after(startup::START_DELAY);
+                }
             }
             Screen::Error { message } => {
                 let message = message.clone();
-                scroll_column(ui, STATUS_CARD_MAX_WIDTH, |ui| {
-                    self.render_error(ui, &message, ctx);
-                });
+                match startup::not_running(ui, &message) {
+                    Some(startup::StartAction::Quit) => self.request_quit(ctx),
+                    Some(startup::StartAction::TryAgain) => self.restart_host(),
+                    None => {}
+                }
             }
             Screen::Running(info) => {
                 let info = info.clone();
@@ -49,237 +62,255 @@ impl DeckApp {
 
     /// The section header, then the section body in the layout its width gets.
     fn render_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, info: &HostInfo) {
+        self.settings
+            .note_shown(self.section == Section::Settings, ctx);
+        if self.top_notice(ui, ctx, info) {
+            // The section that was asked for is drawn from the next frame on.
+            ui.ctx().request_repaint();
+            return;
+        }
         let section = self.section;
-        let wide = layout_mode(ui.available_width()) == LayoutMode::Wide
-            && matches!(section, Section::Connect | Section::Macros);
+        // Devices takes two columns only when "Your devices" keeps room for its rows beside the card.
+        let wide = section == Section::Devices
+            && ui.available_width() >= ADD_CARD_WIDTH + DEVICES_GAP + DEVICES_LIST_MIN_WIDTH;
         let max_width = match section {
-            Section::Pages => pages_max_width(layout_mode(ui.available_width())),
+            Section::Pages => EXTRAS_MAX_WIDTH,
             _ if wide => f32::INFINITY,
             _ => COLUMN_MAX_WIDTH,
         };
-        centred_column(ui, max_width, |ui| {
-            page_header(ui, section.title(), section.sentence());
-        });
-        ui.add_space(HEADER_GAP);
-        if wide {
-            self.wide_columns(ui, ctx, info);
+        if section == Section::Decks {
+            // Your Decks draws its own title, so that its column can start at the top.
+            self.decks_body(ui, section.title(), section.sentence());
+            return;
+        }
+        section_head(ui, section.title(), section.sentence(), |_| {});
+        // The layout puts its own item spacing after the head too: the gap is 16px in all.
+        let own_spacing = if matches!(section, Section::Devices | Section::Pages) {
+            ui.spacing().item_spacing.y
         } else {
-            let viewport_height = ui.available_height();
-            scroll_column(ui, max_width, |ui| {
-                self.section_body(ui, ctx, info, viewport_height)
-            });
+            0.0
+        };
+        ui.add_space(HEADER_GAP - own_spacing);
+        if wide {
+            self.wide_columns(ui, ctx);
+        } else {
+            section_scroll(ui, max_width, |ui| self.section_body(ui, ctx, info));
         }
     }
 
-    /// One column of a section: a pending pairing request, then the section.
-    /// Connect: Checks banner, pairing and paired devices. Macros: the list.
-    /// Pages: the page card. Settings: the settings card.
-    fn section_body(
+    /// Your Decks: its title, the deck and the column lay out the whole page.
+    fn decks_body(&mut self, ui: &mut egui::Ui, title: &str, line: &str) {
+        let runtime = self.runtime_handle();
+        self.buttons.blocked = self.quit_panel.is_open();
+        let levels = self.host.as_ref().and_then(HostRuntime::levels);
+        self.buttons.attach_levels(ui.ctx(), levels);
+        if let Some(handles) = self.host.as_ref().and_then(HostRuntime::macros) {
+            self.buttons
+                .show(ui, handles, runtime.as_ref(), title, line);
+            self.remember_decks();
+        }
+    }
+
+    /// The one notice on top of the open section. A request for Devices comes
+    /// first, on every section but Devices; then the first thing that is wrong
+    /// (`notices.rs`). Returns true when Look opened Devices.
+    fn top_notice(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, info: &HostInfo) -> bool {
+        let request = (self.section != Section::Devices)
+            .then(|| self.pending.front())
+            .flatten()
+            .map(|front| {
+                request::notice(&shown_request_name(
+                    &front.device_name,
+                    &self.devices.devices,
+                ))
+            });
+        let fix = notices::fake_step(self.checks.fix().clone());
+        let facts = self.notice_facts(info);
+        let (notice, kind) = match request {
+            Some(notice) => (Some(notice), None),
+            None => match notices::shown(&facts, &self.notices_later) {
+                Some(kind) => {
+                    let copied = self.checks.copied(std::time::Instant::now());
+                    (Some(notices::build(kind, &facts, &fix, copied)), Some(kind))
+                }
+                None => (None, None),
+            },
+        };
+        let pressed = notice::bar(ui, Id::NULL.with("section-notice"), notice.as_ref());
+        match (kind, pressed) {
+            (None, Some(Pressed::Button(0))) => {
+                self.select_section(Section::Devices);
+                true
+            }
+            (Some(kind), Some(pressed)) => {
+                let command = notice.and_then(|notice| notice.command);
+                self.press_notice(ctx, kind, pressed, command, info);
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// Applies a press on a notice: Later hides it until the next start, Open the
+    /// folder opens the data folder, Allow and Try again start the permission step,
+    /// Copy copies the command, OK records that the window's close was explained,
+    /// and the update's buttons start their step.
+    fn press_notice(
         &mut self,
-        ui: &mut egui::Ui,
         ctx: &egui::Context,
+        kind: Kind,
+        pressed: Pressed,
+        command: Option<String>,
         info: &HostInfo,
-        viewport_height: f32,
     ) {
-        // A pairing request waits here whatever section is open, so it is never hidden.
-        self.approval_slot(ui);
+        match pressed {
+            Pressed::Copy => {
+                if let Some(command) = command {
+                    self.checks.copy_command(ctx, &command);
+                }
+            }
+            Pressed::Button(index) => {
+                let facts = self.notice_facts(info);
+                let fix = notices::fake_step(self.checks.fix().clone());
+                match notices::choices(kind, &facts, &fix).get(index) {
+                    Some(notices::Choice::Later) => self.notices_later.push(kind),
+                    Some(notices::Choice::OpenFolder) => {
+                        notices::open_folder(std::path::Path::new(&info.data_dir));
+                    }
+                    Some(notices::Choice::Allow | notices::Choice::TryAgain) => {
+                        self.checks.allow_permission(&self.shell.waker);
+                    }
+                    Some(notices::Choice::Ok) => self.mark_kept_running_read(),
+                    Some(notices::Choice::Update(action)) => self.update_action(ctx, *action),
+                    None => {}
+                }
+            }
+        }
+    }
+
+    /// What the notices are about right now, from the host, the checks, the
+    /// permission step, the phones, the close button and the update.
+    pub(crate) fn notice_facts(&self, info: &HostInfo) -> notices::Facts {
+        let mut facts = notices::facts(
+            info,
+            self.checks.results().unwrap_or(&[]),
+            self.checks.fix(),
+            !self.devices.devices.is_empty(),
+        );
+        facts.kept_running = self.kept_running_due;
+        facts.update = self.updates.bar();
+        facts
+    }
+
+    /// One column of a section. Devices: the Add a device card and "Your devices".
+    /// Your Decks: drawn by `decks_body`. Pages: the phone's pages.
+    /// Settings: the settings box, then Updates.
+    fn section_body(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, info: &HostInfo) {
         match self.section {
-            Section::Connect => {
-                self.checks
-                    .show(ui, info.bind_is_loopback, network_problem_shown(info));
-                let view = self.pairing_view(info);
-                let layout = PairingLayout::Stacked { viewport_height };
-                let action = right_column::pairing_card(ui, view, layout);
-                if let Some(action) = action {
-                    self.pairing_action(ctx, action);
-                }
-                self.devices_card(ui);
+            Section::Devices => {
+                self.add_card(ui, ctx);
+                ui.add_space(16.0);
+                self.your_devices(ui);
             }
-            Section::Macros => {
-                let runtime = self.runtime_handle();
-                self.macros.set_runtime(runtime);
-                if let Some(handles) = self.host.as_ref().and_then(HostRuntime::macros) {
-                    self.macros.narrow(ui, handles);
-                }
-            }
+            // Drawn by `decks_body`, which `render_section` calls first.
+            Section::Decks => {}
             Section::Pages => {
                 if let Some(store) = self.host.as_ref().and_then(HostRuntime::layout) {
-                    self.pages.show(ui, store);
+                    extras::show(ui, store, &mut self.extras);
                 }
             }
             Section::Settings => {
-                let details = support_details_for(info);
+                let update = self.updates.settings_row();
                 let view = SettingsView {
                     host_name: &info.host_name,
-                    details: &details,
-                    dev: info.dev,
+                    permission_missing: self.notice_facts(info).permission,
+                    tray: self.shell.tray_ready(),
+                    update: &update,
                 };
-                self.settings.show(ui, &view);
+                if let Some(action) = self.settings.show(ui, ctx, &view) {
+                    self.settings_action(ctx, action);
+                }
             }
-            Section::Updates => self.updates_section(ui, ctx),
         }
     }
 
-    /// Connect and Macros in two independently scrolling columns. Connect: the
-    /// Checks banner and paired devices on the left; approval and pairing on the
-    /// right. Macros: the button list on the left and the editor on the right.
-    fn wide_columns(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, info: &HostInfo) {
+    /// Devices in two independently scrolling columns: the Add a device card on
+    /// the left, Your devices on the right.
+    fn wide_columns(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let rect: Rect = ui.available_rect_before_wrap();
         ui.allocate_rect(rect, Sense::hover());
-        let (left_width, right_width) = column_widths(rect.width(), COLUMN_GAP);
+        let left_width = ADD_CARD_WIDTH.min(rect.width());
+        let right_width = (rect.width() - left_width - DEVICES_GAP).max(0.0);
         let left_rect = Rect::from_min_size(rect.min, vec2(left_width, rect.height()));
         let right_rect = Rect::from_min_size(
-            pos2(rect.min.x + left_width + COLUMN_GAP, rect.min.y),
+            pos2(rect.min.x + left_width + DEVICES_GAP, rect.min.y),
             vec2(right_width, rect.height()),
         );
-        let viewport_height = rect.height();
-        let macros_section = self.section == Section::Macros;
 
         let mut left = ui.new_child(
             UiBuilder::new()
                 .id_salt("wide_left_column")
                 .max_rect(left_rect),
         );
-        let runtime = self.runtime_handle();
-        self.macros.set_runtime(runtime);
-        let just_paired = self.just_paired.as_ref().map(|(name, _)| name.as_str());
-        let device_action = scroll_area("wide_left_scroll", &mut left, |ui| {
+        let left_action = scroll_area("wide_left_scroll", &mut left, |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            if macros_section {
-                if let Some(handles) = self.host.as_ref().and_then(HostRuntime::macros) {
-                    self.macros.list_column(ui, handles);
-                }
-                return DeviceAction::None;
-            }
-            self.checks
-                .show(ui, info.bind_is_loopback, network_problem_shown(info));
-            devices_card::show(ui, &self.devices, &self.removal, just_paired, now_unix_ms())
+            connect::add_card(ui, &self.pairing_view())
         });
-        self.apply_device_action(device_action);
+        if let Some(action) = left_action {
+            self.pairing_action(ctx, action);
+        }
 
         let mut right = ui.new_child(
             UiBuilder::new()
                 .id_salt("wide_right_column")
                 .max_rect(right_rect),
         );
-        let action = scroll_area("wide_right_scroll", &mut right, |ui| {
+        scroll_area("wide_right_scroll", &mut right, |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            self.approval_slot(ui);
-            if macros_section {
-                if let Some(handles) = self.host.as_ref().and_then(HostRuntime::macros) {
-                    self.macros.editor_column(ui, handles);
-                }
-                return None;
-            }
-            let view = self.pairing_view(info);
-            right_column::pairing_card(ui, view, PairingLayout::Wide { viewport_height })
+            // The heading sits level with the title of the card beside it.
+            ui.add_space(WIDE_HEADING_TOP);
+            self.your_devices(ui);
         });
-        if let Some(action) = action {
-            self.pairing_action(ctx, action);
-        }
     }
 
     pub(crate) fn runtime_handle(&self) -> Option<tokio::runtime::Handle> {
         self.host.as_ref().and_then(HostRuntime::runtime_handle)
     }
 
-    pub(crate) fn devices_card(&mut self, ui: &mut egui::Ui) {
-        let just_paired = self.just_paired.as_ref().map(|(name, _)| name.as_str());
-        let action =
-            devices_card::show(ui, &self.devices, &self.removal, just_paired, now_unix_ms());
+    /// The Add a device card. Copy link is the only button on it.
+    pub(crate) fn add_card(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let action = connect::add_card(ui, &self.pairing_view());
+        if let Some(action) = action {
+            self.pairing_action(ctx, action);
+        }
+    }
+
+    /// "Your devices": the notices, the waiting request on top, then one row per phone.
+    pub(crate) fn your_devices(&mut self, ui: &mut egui::Ui) {
+        devices::your_devices_heading(ui);
+        self.approval_slot(ui);
+        devices::your_devices_notices(ui, &self.removal);
+        let action = devices::device_rows(ui, &self.devices, &self.removal, now_unix_ms());
         self.apply_device_action(action);
-    }
-
-    fn render_starting(&self, ui: &mut egui::Ui) {
-        card().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.add(egui::Spinner::new().size(24.0).color(accent()));
-                ui.add_space(2.0);
-                remaining_column(ui, |ui| {
-                    section_title(ui, "Starting Open Deck…");
-                    muted_wrapped(ui, "Getting Open Deck ready on this PC.");
-                });
-            });
-            ui.add_space(8.0);
-            detail_row(ui, "Folder", |ui| {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(self.launch.data_dir.display().to_string())
-                            .monospace()
-                            .size(12.0)
-                            .color(theme::body()),
-                    )
-                    .wrap(),
-                );
-            });
-        });
-    }
-
-    fn render_error(&mut self, ui: &mut egui::Ui, message: &str, ctx: &egui::Context) {
-        let mut restart = false;
-        let mut quit = false;
-        card()
-            .stroke(Stroke::new(1.0, danger_edge()))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    status_dot(ui, danger(), 4.5);
-                    ui.label(
-                        RichText::new("Couldn't start Open Deck")
-                            .font(display(22.0))
-                            .color(theme::text()),
-                    );
-                });
-                muted_wrapped(
-                    ui,
-                    "Open Deck is not running. Fix the problem below, then choose Retry.",
-                );
-                ui.add_space(4.0);
-                well_text_selectable(ui, message, danger());
-                ui.add_space(12.0);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 10.0;
-                    if pill_button(ui, "Retry", Tone::Primary, vec2(128.0, 44.0)).clicked() {
-                        restart = true;
-                    }
-                    if pill_button(ui, "Quit", Tone::Quiet, vec2(104.0, 44.0)).clicked() {
-                        quit = true;
-                    }
-                });
-            });
-        if restart {
-            self.restart_host();
-        }
-        if quit {
-            self.request_quit(ctx);
-        }
-    }
-}
-
-/// The support details the Settings card shows, from the running host.
-/// The network problem is shown only when no LAN address is known and the host
-/// is not in dev mode.
-pub(crate) fn network_problem_shown(info: &HostInfo) -> bool {
-    info.addresses.is_empty() && !info.dev
-}
-
-fn support_details_for(info: &HostInfo) -> Details {
-    Details {
-        addresses: info.addresses.clone(),
-        port: info.port,
-        data_dir: info.data_dir.clone(),
     }
 }
 
 /// A vertical scroll area whose content is one column of at most `max_width`.
-fn scroll_column(ui: &mut egui::Ui, max_width: f32, add_contents: impl FnOnce(&mut egui::Ui)) {
+/// A section's body in a scrolling column that starts at the left edge of the
+/// content.
+fn section_scroll(ui: &mut egui::Ui, max_width: f32, add_contents: impl FnOnce(&mut egui::Ui)) {
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .scroll_bar_visibility(
             egui::containers::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
         )
-        .show(ui, |ui| centred_column(ui, max_width, add_contents));
+        .show(ui, |ui| {
+            let content_w = ui.available_width().min(max_width);
+            ui.allocate_ui_with_layout(vec2(content_w, 0.0), Layout::top_down(Align::LEFT), |ui| {
+                ui.set_width(content_w);
+                add_contents(ui);
+            });
+        });
 }
 
 /// A named scroll area inside a child column; returns what the content returns.
@@ -296,19 +327,4 @@ fn scroll_area<R>(
         )
         .show(ui, add_contents)
         .inner
-}
-
-/// Centres a column of at most `max_width` pixels inside the available width.
-pub(crate) fn centred_column(
-    ui: &mut egui::Ui,
-    max_width: f32,
-    add_contents: impl FnOnce(&mut egui::Ui),
-) {
-    let content_w = ui.available_width().min(max_width);
-    ui.with_layout(Layout::top_down(Align::Center), |ui| {
-        ui.allocate_ui_with_layout(vec2(content_w, 0.0), Layout::top_down(Align::LEFT), |ui| {
-            ui.set_width(content_w);
-            add_contents(ui);
-        });
-    });
 }

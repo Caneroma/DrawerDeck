@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use super::icons::sniff_icon_mime;
+use super::places::{self, Grid, Place, Placed};
 use super::registry::MAX_LABEL_CHARS;
 use super::service::referenced_icons;
 use super::{MacroDefinition, MacroError, MacroRegistry, MacroService};
@@ -65,6 +66,21 @@ impl MacroStore {
         self.commit(definitions)
     }
 
+    /// Deletes every macro in `ids` in one write. Nothing changes when one id is
+    /// unknown or the write fails; an empty list writes nothing.
+    pub fn remove_many(&self, ids: &[&str]) -> Result<(), MacroError> {
+        let _guard = self.lock_writes();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let mut definitions = self.service.definitions();
+        for id in ids {
+            position_of(&definitions, id)?;
+        }
+        definitions.retain(|definition| !ids.contains(&definition.id.as_str()));
+        self.commit(definitions)
+    }
+
     /// Sets the order. `ids` must name every macro exactly once.
     pub fn reorder(&self, ids: &[String]) -> Result<(), MacroError> {
         let _guard = self.lock_writes();
@@ -87,6 +103,90 @@ impl MacroStore {
         self.commit(ordered)
     }
 
+    /// Gives every button of group `from` the group name `to`, in one write. An
+    /// empty `to` moves them to the ungrouped page.
+    pub fn rename_group(&self, from: &str, to: &str) -> Result<(), MacroError> {
+        let _guard = self.lock_writes();
+        let to = to.trim();
+        let mut definitions = self.service.definitions();
+        if !definitions
+            .iter()
+            .any(|definition| definition.group == from)
+        {
+            return Err(MacroError::NotFound(from.to_string()));
+        }
+        if from == to {
+            return Ok(());
+        }
+        for definition in definitions
+            .iter_mut()
+            .filter(|definition| definition.group == from)
+        {
+            definition.group = to.to_string();
+        }
+        self.commit(definitions)
+    }
+
+    /// Moves every button of group `group` together, in their order, to just
+    /// before the first button of group `before`; `None` moves them to the end.
+    /// One write.
+    pub fn move_group_before(&self, group: &str, before: Option<&str>) -> Result<(), MacroError> {
+        let _guard = self.lock_writes();
+        let current = self.service.definitions();
+        if !current.iter().any(|definition| definition.group == group) {
+            return Err(MacroError::NotFound(group.to_string()));
+        }
+        if before == Some(group) {
+            return Ok(());
+        }
+        let (moving, mut ordered): (Vec<MacroDefinition>, Vec<MacroDefinition>) = current
+            .into_iter()
+            .partition(|definition| definition.group == group);
+        let at = match before {
+            None => ordered.len(),
+            Some(target) => ordered
+                .iter()
+                .position(|definition| definition.group == target)
+                .ok_or_else(|| MacroError::NotFound(target.to_string()))?,
+        };
+        let tail = ordered.split_off(at);
+        ordered.extend(moving);
+        ordered.extend(tail);
+        self.commit(ordered)
+    }
+
+    /// Writes where buttons stand in one grid, in one write. An id that is not
+    /// there is refused, and nothing is written.
+    pub fn place(&self, grid: Grid, moved: &[(String, Place)]) -> Result<(), MacroError> {
+        let _guard = self.lock_writes();
+        let mut definitions = self.service.definitions();
+        for (id, at) in moved {
+            let index = position_of(&definitions, id)?;
+            definitions[index].place.set(grid, Some(*at));
+        }
+        self.commit(definitions)
+    }
+
+    /// Puts deleted buttons back at the places they had. Each entry is the index
+    /// the button had in the list before it was deleted. Entries go in order of
+    /// index, so each one lands at its old place; an index past the end appends.
+    /// A button keeps its place in a grid when that is still free, and gets the
+    /// first free one else. One write; nothing is written when `entries` is empty.
+    pub fn restore(&self, mut entries: Vec<(usize, MacroDefinition)>) -> Result<(), MacroError> {
+        if entries.is_empty() {
+            return Ok(());
+        }
+        let _guard = self.lock_writes();
+        let mut definitions = self.service.definitions();
+        entries.sort_by_key(|(index, _)| *index);
+        for (index, mut definition) in entries {
+            places::keep_where_free(&mut definition, &definitions);
+            let at = index.min(definitions.len());
+            definitions.insert(at, definition);
+        }
+        self.commit(definitions)
+    }
+
     /// Adds a copy of `id` right after it, with a new id and the label plus " copy".
     /// Returns the new id.
     pub fn duplicate(&self, id: &str) -> Result<String, MacroError> {
@@ -94,6 +194,8 @@ impl MacroStore {
         let mut definitions = self.service.definitions();
         let index = position_of(&definitions, id)?;
         let mut copy = definitions[index].clone();
+        // A copy takes the first free place, not the one of what it copies.
+        copy.place = Placed::default();
         copy.label = copy_label(&copy.label);
         copy.id = Self::new_id(&copy.label);
         let new_id = copy.id.clone();

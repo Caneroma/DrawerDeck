@@ -1,111 +1,92 @@
-//! The sections of the running window. To add a section, add a variant, one
-//! entry in `SECTIONS`, and its label, id, header and shortcut. The sidebar,
-//! the Ctrl+number shortcuts and the remembered choice follow from the list.
+//! The sections of the PC window: Your Decks, Devices, Pages and Settings. The
+//! side menu lists them in `MENU`, from the top down; Ctrl+1 to Ctrl+4 open them
+//! in that order (`SHORTCUTS`). "Your Decks" (`Decks`, drawn by `buttons/`) holds
+//! the decks and their buttons; "Pages" (`Pages`, drawn by `extras.rs`) chooses
+//! the pages of the phone and tablet.
 
 use eframe::egui::{Key, KeyboardShortcut, Modifiers};
 
-use crate::pages_layout::INTRO;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
-    Connect,
-    Macros,
+    Decks,
+    Devices,
     Pages,
     Settings,
-    Updates,
 }
 
-pub const SECTIONS: [Section; 5] = [
-    Section::Connect,
-    Section::Macros,
+/// The sections in the side menu, in order, from the top down.
+pub const MENU: [Section; 4] = [
+    Section::Decks,
+    Section::Devices,
     Section::Pages,
     Section::Settings,
-    Section::Updates,
+];
+
+/// The Ctrl+number shortcuts follow the menu from the top down: Ctrl+1 is the
+/// first entry, Ctrl+4 the last.
+pub const SHORTCUTS: [(Key, Section); 4] = [
+    (Key::Num1, Section::Decks),
+    (Key::Num2, Section::Devices),
+    (Key::Num3, Section::Pages),
+    (Key::Num4, Section::Settings),
 ];
 
 impl Section {
     pub fn label(self) -> &'static str {
         match self {
-            Section::Connect => "Connect",
-            Section::Macros => "Macros",
+            Section::Decks => "Your Decks",
+            Section::Devices => "Devices",
             Section::Pages => "Pages",
             Section::Settings => "Settings",
-            Section::Updates => "Updates",
         }
     }
 
-    /// The large heading at the top of the section.
+    /// The heading at the top of the section.
     pub fn title(self) -> &'static str {
-        match self {
-            Section::Connect => "Connect a phone",
-            Section::Macros => "Macros",
-            Section::Pages => "Pages",
-            Section::Settings => "Settings",
-            Section::Updates => "Updates",
-        }
+        self.label()
     }
 
     /// The one plain sentence under the heading.
     pub fn sentence(self) -> &'static str {
         match self {
-            Section::Connect => {
-                "Pair a phone or a browser with this PC. You approve each one here."
-            }
-            Section::Macros => {
-                "The buttons your phones show. A change reaches every connected phone at once."
-            }
-            Section::Pages => INTRO,
-            Section::Settings => "How Open Deck starts, looks and connects on this PC.",
-            Section::Updates => {
-                "See the version you have, check for a new one, and install it from here."
-            }
+            Section::Decks => "Click a button to change it.",
+            Section::Devices => "",
+            Section::Pages => "Choose which pages your phone and tablet show.",
+            Section::Settings => "",
         }
-    }
-
-    /// The hint shown on a sidebar button when only its icon is visible.
-    pub fn tooltip(self) -> String {
-        let number = SECTIONS
-            .iter()
-            .position(|s| *s == self)
-            .map_or(0, |i| i + 1);
-        format!("{} (Ctrl+{number})", self.label())
     }
 
     /// The name stored in `desktop.json`.
     pub fn id(self) -> &'static str {
         match self {
-            Section::Connect => "connect",
-            Section::Macros => "macros",
-            Section::Pages => "pages",
+            Section::Decks => "buttons",
+            Section::Devices => "devices",
+            Section::Pages => "extras",
             Section::Settings => "settings",
-            Section::Updates => "updates",
         }
     }
 
+    /// The section a stored name opens. "extras" is the phone page switches.
+    /// Names from earlier versions map to the section that holds their contents
+    /// now: "page-list" (the list of decks, which is part of Your Decks), connect,
+    /// macros, pages (the phone page switches) and updates.
     pub fn from_id(id: &str) -> Option<Self> {
-        SECTIONS.into_iter().find(|section| section.id() == id)
-    }
-
-    /// The Ctrl+number shortcut for this section. The numbers follow the
-    /// sidebar order, so the shortcut for a section is its position in the list.
-    pub fn shortcut_key(self) -> Option<Key> {
-        match self {
-            Section::Connect => Some(Key::Num1),
-            Section::Macros => Some(Key::Num2),
-            Section::Pages => Some(Key::Num3),
-            Section::Settings => Some(Key::Num4),
-            Section::Updates => Some(Key::Num5),
+        match id {
+            "buttons" | "page-list" | "macros" => Some(Section::Decks),
+            "devices" | "connect" => Some(Section::Devices),
+            "extras" | "pages" => Some(Section::Pages),
+            "settings" | "updates" => Some(Section::Settings),
+            _ => None,
         }
     }
 }
 
 /// Consumes the first Ctrl+number shortcut pressed this frame and returns its section.
 pub fn take_shortcut(ctx: &egui::Context) -> Option<Section> {
-    SECTIONS.into_iter().find(|section| {
-        section.shortcut_key().is_some_and(|key| {
-            let shortcut = KeyboardShortcut::new(Modifiers::COMMAND, key);
-            ctx.input_mut(|input| input.consume_shortcut(&shortcut))
-        })
+    SHORTCUTS.into_iter().find_map(|(key, section)| {
+        let shortcut = KeyboardShortcut::new(Modifiers::COMMAND, key);
+        ctx.input_mut(|input| input.consume_shortcut(&shortcut))
+            .then_some(section)
     })
 }
 
@@ -113,9 +94,17 @@ pub fn take_shortcut(ctx: &egui::Context) -> Option<Section> {
 mod tests {
     use super::*;
 
+    /// Every section.
+    const ALL: [Section; 4] = [
+        Section::Decks,
+        Section::Devices,
+        Section::Pages,
+        Section::Settings,
+    ];
+
     #[test]
     fn ids_round_trip_and_unknown_ids_are_none() {
-        for section in SECTIONS {
+        for section in ALL {
             assert_eq!(Section::from_id(section.id()), Some(section));
         }
         assert_eq!(Section::from_id("lock"), None);
@@ -123,57 +112,96 @@ mod tests {
     }
 
     #[test]
-    fn shortcuts_follow_sidebar_order_connect_macros_pages_settings_updates() {
-        let keys: Vec<Option<Key>> = SECTIONS
-            .iter()
-            .map(|section| section.shortcut_key())
-            .collect();
+    fn stored_sections_from_earlier_versions_open_where_their_contents_are_now() {
+        assert_eq!(Section::from_id("connect"), Some(Section::Devices));
+        assert_eq!(Section::from_id("macros"), Some(Section::Decks));
+        assert_eq!(Section::from_id("pages"), Some(Section::Pages));
+        assert_eq!(Section::from_id("updates"), Some(Section::Settings));
+    }
+
+    #[test]
+    fn the_menu_lists_your_decks_devices_pages_and_settings() {
+        let labels: Vec<&str> = MENU.iter().map(|section| section.label()).collect();
+        assert_eq!(labels, ["Your Decks", "Devices", "Pages", "Settings"]);
+    }
+
+    #[test]
+    fn the_lines_under_the_titles_call_a_set_of_buttons_a_deck() {
+        let line = |id: &str| Section::from_id(id).expect("known").sentence();
+        assert_eq!(line("buttons"), "Click a button to change it.");
         assert_eq!(
-            keys,
-            [
-                Some(Key::Num1),
-                Some(Key::Num2),
-                Some(Key::Num3),
-                Some(Key::Num4),
-                Some(Key::Num5),
-            ]
+            line("extras"),
+            "Choose which pages your phone and tablet show."
         );
     }
 
     #[test]
-    fn every_section_has_a_distinct_shortcut() {
-        let keys: Vec<Key> = SECTIONS
-            .iter()
-            .filter_map(|section| section.shortcut_key())
-            .collect();
-        assert_eq!(keys.len(), SECTIONS.len());
+    fn a_last_section_stored_by_an_earlier_version_opens_the_section_with_its_contents() {
+        let label = |id: &str| Section::from_id(id).expect("known").label();
+        // "buttons" was the deck editor and "page-list" the list of decks; "extras"
+        // and, before it, "pages" were the switches for what the phone shows.
+        assert_eq!(label("buttons"), "Your Decks");
+        assert_eq!(label("page-list"), "Your Decks");
+        assert_eq!(label("extras"), "Pages");
+        assert_eq!(label("pages"), "Pages");
+        assert_eq!(label("macros"), "Your Decks");
+    }
+
+    #[test]
+    fn every_menu_entry_has_a_shortcut_and_the_keys_are_distinct() {
+        for section in MENU {
+            assert!(
+                SHORTCUTS.iter().any(|(_, s)| *s == section),
+                "{section:?} has no shortcut"
+            );
+        }
+        let keys: Vec<Key> = SHORTCUTS.iter().map(|(key, _)| *key).collect();
         for (index, key) in keys.iter().enumerate() {
             assert!(!keys[index + 1..].contains(key), "{key:?} used twice");
         }
     }
 
     #[test]
-    fn tooltips_name_the_section_and_its_shortcut() {
-        assert_eq!(Section::Connect.tooltip(), "Connect (Ctrl+1)");
-        assert_eq!(Section::Settings.tooltip(), "Settings (Ctrl+4)");
-        assert_eq!(Section::Updates.tooltip(), "Updates (Ctrl+5)");
+    fn the_shortcuts_follow_the_menu_from_the_top_down() {
+        let target = |key: Key| {
+            SHORTCUTS
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, section)| *section)
+        };
+        for (index, section) in MENU.into_iter().enumerate() {
+            let key = SHORTCUTS[index].0;
+            assert_eq!(
+                target(key),
+                Some(section),
+                "{key:?} opens the {index}th entry"
+            );
+        }
+    }
+
+    #[test]
+    fn devices_and_settings_have_no_line_under_their_titles_as_in_the_mock_up() {
+        assert_eq!(Section::Devices.sentence(), "");
+        assert_eq!(Section::Settings.sentence(), "");
     }
 
     #[test]
     fn sentences_are_plain_and_end_with_a_full_stop() {
-        for section in SECTIONS {
+        for section in ALL {
             let text = section.sentence();
+            if text.is_empty() {
+                continue;
+            }
             assert!(text.ends_with('.'), "{text}");
             assert!(!text.contains('!') && !text.contains('—'), "{text}");
         }
     }
 
     #[test]
-    fn labels_are_plain_and_in_sidebar_order() {
-        let labels: Vec<&str> = SECTIONS.iter().map(|section| section.label()).collect();
-        assert_eq!(
-            labels,
-            ["Connect", "Macros", "Pages", "Settings", "Updates"]
-        );
+    fn titles_follow_the_menu_names_and_say_drawerdeck_not_open_deck() {
+        for section in ALL {
+            assert_eq!(section.title(), section.label());
+            assert!(!section.sentence().contains("Open Deck"));
+        }
     }
 }

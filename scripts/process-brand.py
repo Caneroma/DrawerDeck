@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turn the owner's Open Deck logo files into clean brand assets.
+"""Turn the DrawerDeck logo files into clean brand assets.
 
 Sources (read-only, never modified or moved):
   OpenDeckLogo.webp            the app mark, RGBA, 1024 x 1024

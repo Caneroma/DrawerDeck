@@ -9,7 +9,7 @@
 # writable at /out (screenshots land there as <distro-slug>-<artifact>.png).
 # Each container installs the desktop runtime plus a virtual display (Xvfb with
 # software GL), then runs the artifacts as an unprivileged user on 127.0.0.1 ports
-# from 47701 upward. The host's own Open Deck on 47653 is never touched.
+# from 47701 upward. The host's own DrawerDeck on 47653 is never touched.
 #
 # The Wayland attempt (headless weston) runs on ubuntu:24.04 and fedora:latest when
 # the portable binary is selected. It is best effort: its result is reported but
@@ -100,8 +100,8 @@ docker info >/dev/null 2>&1 || die "the Docker daemon is not reachable"
 [[ -f "$VERIFY_DIR/run-in-container.sh" ]] || die "missing $VERIFY_DIR/run-in-container.sh"
 
 shopt -s nullglob
-DEB_FILES=("$DIST_LINUX"/deck-host_*_amd64.deb)
-TARBALL_FILES=("$DIST_LINUX"/deck-host-*-linux-x86_64.tar.gz)
+DEB_FILES=("$DIST_LINUX"/drawerdeck_*_amd64.deb)
+TARBALL_FILES=("$DIST_LINUX"/drawerdeck-*-linux-x86_64.tar.gz)
 shopt -u nullglob
 DEB_NAME=""
 TARBALL_NAME=""
@@ -110,10 +110,10 @@ TARBALL_NAME=""
 
 for a in "${ARTIFACTS[@]}"; do
     case "$a" in
-        portable) [[ -f "$DIST_LINUX/deck-host" ]] || die "missing $DIST_LINUX/deck-host (run scripts/build-linux-portable.sh)" ;;
-        appimage) [[ -f "$DIST_LINUX/DeckHost-x86_64.AppImage" ]] || die "missing $DIST_LINUX/DeckHost-x86_64.AppImage (run scripts/build-linux-portable.sh)" ;;
-        deb) [[ -n "$DEB_NAME" ]] || die "no deck-host_*_amd64.deb in $DIST_LINUX (run scripts/build-linux-portable.sh)" ;;
-        tarball) [[ -n "$TARBALL_NAME" ]] || die "no deck-host-*-linux-x86_64.tar.gz in $DIST_LINUX (run scripts/build-linux-portable.sh)" ;;
+        portable) [[ -f "$DIST_LINUX/drawerdeck" ]] || die "missing $DIST_LINUX/drawerdeck (run scripts/build-linux-portable.sh)" ;;
+        appimage) [[ -f "$DIST_LINUX/DrawerDeck-x86_64.AppImage" ]] || die "missing $DIST_LINUX/DrawerDeck-x86_64.AppImage (run scripts/build-linux-portable.sh)" ;;
+        deb) [[ -n "$DEB_NAME" ]] || die "no drawerdeck_*_amd64.deb in $DIST_LINUX (run scripts/build-linux-portable.sh)" ;;
+        tarball) [[ -n "$TARBALL_NAME" ]] || die "no drawerdeck-*-linux-x86_64.tar.gz in $DIST_LINUX (run scripts/build-linux-portable.sh)" ;;
     esac
 done
 

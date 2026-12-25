@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=Open Deck
+Name=DrawerDeck
 GenericName=Phone and Tablet Remote
 Comment=Use your PC from a phone or tablet browser
-Exec=deck-host
+Exec=drawerdeck
 Icon=deck-host
 Terminal=false
 Categories=Utility;Network;

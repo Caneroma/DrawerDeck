@@ -469,7 +469,7 @@ async fn an_icon_link_to_a_private_address_is_skipped() {
 }
 
 #[tokio::test]
-async fn an_address_the_owner_entered_may_point_at_loopback() {
+async fn an_address_entered_for_a_link_may_point_at_loopback() {
     let png = png_fixture();
     let site = serve(vec![
         ("/start", Reply::redirect("/home")),

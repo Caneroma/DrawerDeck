@@ -1,140 +1,65 @@
-//! The key combination field: a Record button that captures the next chord,
-//! the chord as chips, a media key dropdown and a Clear button.
+//! How the host's key names read on screen (the Buttons editor's chord list,
+//! the sentence of a button, the search): every key reads as on a keyboard.
 
-use eframe::egui::{self, RichText, vec2};
-
-use super::fields::error_line;
-use super::hotkey::{MEDIA_KEY_NAMES, capture};
-use crate::theme::{self, accent, muted, raised};
-use crate::widgets::{Tone, pill_button};
-
-/// Chord shown as chips in the order the host stores it: modifiers, then the key.
-pub fn chord_chips(ui: &mut egui::Ui, chord: &[String]) {
-    if chord.is_empty() {
-        ui.label(RichText::new("No keys chosen").size(13.0).color(muted()));
-        return;
-    }
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-        for key in chord {
-            egui::Frame::NONE
-                .fill(raised())
-                .corner_radius(egui::CornerRadius::same(8))
-                .inner_margin(egui::Margin::symmetric(9, 4))
-                .show(ui, |ui| {
-                    ui.label(
-                        RichText::new(key_label(key))
-                            .font(egui::FontId::new(13.0, egui::FontFamily::Monospace))
-                            .color(theme::text()),
-                    );
-                });
-        }
-    });
-}
-
-/// How a host key name reads on screen.
+/// How a host key name reads on screen. `meta` reads "Windows" on Windows and
+/// "Meta" elsewhere, as KDE and the other desktops call it.
 pub fn key_label(name: &str) -> String {
-    match name {
-        "ctrl" => "Ctrl".to_string(),
-        "alt" => "Alt".to_string(),
-        "shift" => "Shift".to_string(),
-        "meta" => "Meta".to_string(),
-        "play_pause" => "Play / Pause".to_string(),
-        "next_track" => "Next track".to_string(),
-        "prev_track" => "Previous track".to_string(),
-        "volume_up" => "Volume up".to_string(),
-        "volume_down" => "Volume down".to_string(),
-        "mute" => "Mute".to_string(),
-        single if single.chars().count() == 1 => single.to_uppercase(),
-        other => other.to_string(),
-    }
+    key_label_on(name, cfg!(windows))
 }
 
-/// Record, the media key dropdown and Clear. While recording, the next key
-/// press that the host accepts becomes the chord. Escape stops recording.
-/// Returns true when the chord changed.
-pub fn chord_field(
-    ui: &mut egui::Ui,
-    chord: &mut Vec<String>,
-    recording: &mut bool,
-    error: Option<&str>,
-) -> bool {
-    let mut changed = false;
-    if *recording {
-        let (escape, captured) = ui.ctx().input(|input| {
-            let escape = input.events.iter().any(|event| {
-                matches!(
-                    event,
-                    egui::Event::Key {
-                        key: egui::Key::Escape,
-                        pressed: true,
-                        ..
-                    }
-                )
-            });
-            (escape, capture(&input.events))
-        });
-        if escape {
-            *recording = false;
-        } else if let Some(keys) = captured {
-            *chord = keys;
-            *recording = false;
-            changed = true;
-        }
-        ui.ctx().request_repaint();
-    }
-
-    chord_chips(ui, chord);
-    ui.add_space(8.0);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-        let (label, tone) = if *recording {
-            ("Stop", Tone::Quiet)
-        } else {
-            ("Record", Tone::Primary)
-        };
-        if pill_button(ui, label, tone, vec2(104.0, 36.0)).clicked() {
-            *recording = !*recording;
-        }
-        if pill_button(ui, "Clear", Tone::Quiet, vec2(88.0, 36.0)).clicked() {
-            chord.clear();
-            *recording = false;
-            changed = true;
-        }
-        let picked = media_dropdown(ui, chord);
-        changed |= picked;
-    });
-    if *recording {
-        ui.add_space(6.0);
-        ui.label(
-            RichText::new("Press the keys now. Press Escape to stop.")
-                .size(13.0)
-                .color(accent()),
-        );
-    }
-    error_line(ui, error);
-    changed
+/// `key_label` for a PC that is Windows (`windows`) or not.
+pub fn key_label_on(name: &str, windows: bool) -> String {
+    let words = match name {
+        "ctrl" => "Ctrl",
+        "alt" => "Alt",
+        "shift" => "Shift",
+        "meta" if windows => "Windows",
+        "meta" => "Meta",
+        "enter" => "Enter",
+        "escape" => "Esc",
+        "tab" => "Tab",
+        "backspace" => "Backspace",
+        "delete" => "Delete",
+        "insert" => "Insert",
+        "home" => "Home",
+        "end" => "End",
+        "page_up" => "Page up",
+        "page_down" => "Page down",
+        "up" => "Up",
+        "down" => "Down",
+        "left" => "Left",
+        "right" => "Right",
+        "space" => "Space",
+        "print_screen" => "Print screen",
+        "volume_up" => "Volume up",
+        "volume_down" => "Volume down",
+        "mute" => "Mute",
+        "play_pause" => "Play / Pause",
+        "next_track" => "Next track",
+        "prev_track" => "Previous track",
+        "stop_media" => "Stop",
+        "equal" => "=",
+        "minus" => "-",
+        "bracket_right" => "]",
+        "slash" => "/",
+        other => return function_key(other).unwrap_or_else(|| capitalized(other)),
+    };
+    words.to_string()
 }
 
-fn media_dropdown(ui: &mut egui::Ui, chord: &mut Vec<String>) -> bool {
-    let mut changed = false;
-    let current = chord
-        .first()
-        .filter(|key| MEDIA_KEY_NAMES.contains(&key.as_str()) && chord.len() == 1)
-        .map(|key| key_label(key))
-        .unwrap_or_else(|| "Media key".to_string());
-    egui::ComboBox::from_id_salt("macro_media_key")
-        .width(150.0)
-        .selected_text(current)
-        .show_ui(ui, |ui| {
-            for name in MEDIA_KEY_NAMES {
-                if ui.selectable_label(false, key_label(name)).clicked() {
-                    *chord = vec![name.to_string()];
-                    changed = true;
-                }
-            }
-        });
-    changed
+/// "f1" to "f12" as "F1" to "F12"; anything else is not a function key.
+fn function_key(name: &str) -> Option<String> {
+    let number: u8 = name.strip_prefix('f')?.parse().ok()?;
+    (1..=12).contains(&number).then(|| format!("F{number}"))
+}
+
+/// The name with its first letter in capitals. Single letters and digits are
+/// the keys a keyboard prints, so "a" reads "A".
+fn capitalized(name: &str) -> String {
+    let mut letters = name.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
 }
 
 #[cfg(test)]
@@ -142,23 +67,83 @@ mod tests {
     use super::*;
 
     #[test]
-    fn modifiers_and_media_keys_read_as_words() {
-        assert_eq!(key_label("ctrl"), "Ctrl");
-        assert_eq!(key_label("prev_track"), "Previous track");
-        assert_eq!(key_label("mute"), "Mute");
-    }
-
-    #[test]
-    fn single_letters_and_digits_read_in_capitals() {
-        assert_eq!(key_label("m"), "M");
-        assert_eq!(key_label("f5"), "f5");
-        assert_eq!(key_label("1"), "1");
-    }
-
-    #[test]
-    fn every_media_key_has_a_readable_label_that_is_not_its_host_name() {
-        for name in MEDIA_KEY_NAMES {
-            assert_ne!(key_label(name), name, "{name} has no label");
+    fn named_keys_read_as_on_a_keyboard() {
+        let cases = [
+            ("enter", "Enter"),
+            ("escape", "Esc"),
+            ("tab", "Tab"),
+            ("space", "Space"),
+            ("backspace", "Backspace"),
+            ("delete", "Delete"),
+            ("insert", "Insert"),
+            ("home", "Home"),
+            ("end", "End"),
+            ("page_up", "Page up"),
+            ("page_down", "Page down"),
+            ("up", "Up"),
+            ("down", "Down"),
+            ("left", "Left"),
+            ("right", "Right"),
+            ("print_screen", "Print screen"),
+            ("f4", "F4"),
+            ("f12", "F12"),
+        ];
+        for (name, label) in cases {
+            assert_eq!(key_label_on(name, false), label, "{name}");
         }
+    }
+
+    #[test]
+    fn modifiers_read_as_on_a_keyboard() {
+        assert_eq!(key_label_on("ctrl", false), "Ctrl");
+        assert_eq!(key_label_on("alt", false), "Alt");
+        assert_eq!(key_label_on("shift", false), "Shift");
+    }
+
+    #[test]
+    fn meta_reads_windows_on_windows_and_meta_elsewhere() {
+        assert_eq!(key_label_on("meta", true), "Windows");
+        assert_eq!(key_label_on("meta", false), "Meta");
+    }
+
+    #[test]
+    fn media_keys_read_with_their_words() {
+        let cases = [
+            ("play_pause", "Play / Pause"),
+            ("next_track", "Next track"),
+            ("prev_track", "Previous track"),
+            ("volume_up", "Volume up"),
+            ("volume_down", "Volume down"),
+            ("mute", "Mute"),
+            ("stop_media", "Stop"),
+        ];
+        for (name, label) in cases {
+            assert_eq!(key_label_on(name, false), label, "{name}");
+        }
+    }
+
+    #[test]
+    fn letters_and_digits_are_capitals() {
+        assert_eq!(key_label_on("a", false), "A");
+        assert_eq!(key_label_on("7", false), "7");
+    }
+
+    #[test]
+    fn every_key_the_host_accepts_reads_with_a_capital() {
+        for name in deck_host::input::accepted_key_names() {
+            let label = key_label_on(&name, false);
+            assert!(!label.is_empty(), "{name} has no label");
+            let first = label.chars().next().expect("a first letter");
+            assert!(
+                !first.is_lowercase(),
+                "{name} reads as {label:?}, in small letters"
+            );
+        }
+    }
+
+    #[test]
+    fn a_key_the_host_does_not_know_still_reads_with_a_capital() {
+        assert_eq!(key_label_on("f13", false), "F13");
+        assert_eq!(key_label_on("weird_key", false), "Weird_key");
     }
 }

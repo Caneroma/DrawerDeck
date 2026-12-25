@@ -1,0 +1,30 @@
+{
+  "bus_name": "org.mpris.MediaPlayer2.plasma-browser-integration",
+  "root": {
+    "Identity": "Plasma Browser Integration",
+    "CanQuit": false,
+    "CanRaise": true,
+    "HasTrackList": false
+  },
+  "player": {
+    "PlaybackStatus": "Playing",
+    "LoopStatus": "None",
+    "Metadata": {
+      "mpris:trackid": { "object_path": "/org/mpris/MediaPlayer2/track/youtube1" },
+      "mpris:artUrl": "https://i.ytimg.com/vi/sample/hqdefault.jpg",
+      "mpris:length": 215000000,
+      "xesam:album": "",
+      "xesam:artist": ["Sample Channel"],
+      "xesam:title": "Sample video",
+      "xesam:url": "https://www.youtube.com/watch?v=sample",
+      "kde:pid": 3524
+    },
+    "Position": 61000000,
+    "CanControl": true,
+    "CanPlay": true,
+    "CanPause": true,
+    "CanSeek": true,
+    "CanGoNext": false,
+    "CanGoPrevious": false
+  }
+}

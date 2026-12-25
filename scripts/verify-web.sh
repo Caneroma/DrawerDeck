@@ -5,23 +5,23 @@
 #   1. builds deck-host and starts it with --dev --auto-approve on a random loopback port and
 #      a temp data dir (never ~/.local/share/deck, never port 47653);
 #   2. curls the Origin rule (wrong Origin refused, same Origin and no Origin accepted);
-#   3. runs scripts/verify-web-driver.mjs in a Node 22 + Chromium container (phase "pair"):
-#      pairing through the browser link, usage, system, a macro, media, keyboard, touchpad,
-#      theme, full screen, reload, and the screenshot matrix;
-#   4. restarts the host with media switched off in layout.toml and runs phase "layout":
-#      the page list follows the PC layout, then forget clears the pairing.
+#   3. runs scripts/verify-web-driver.mjs in a Node 22 + Chromium container, one browser session:
+#      it pairs the browser through its link, presses a button, turns the volume by the keys, reads the PC
+#      page and opens every page at every size; then the host is stopped (this script does it on a file the
+#      driver writes) and the box that says the PC does not answer must show; then the host is started again
+#      on the same data dir and the page must come back; Disconnect shows the connect page, a used link says
+#      so, and Scan code shows its page.
 # --auto-approve is a dev-only flag (refused without --dev). Production approval is unchanged.
 #
 # Usage: scripts/verify-web.sh
 # Screenshots: WEB_SHOTS_DIR (default .superpowers/sdd/2026-12-20-web-client-fixes-release/shots),
-#              written as web-<route>-<WxH>.png.
+#              written as web-<page>-<WxH>.png.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 IMAGE="open-deck-web-verify:node22"
 SHOTS="${WEB_SHOTS_DIR:-$ROOT/.superpowers/sdd/2026-12-20-web-client-fixes-release/shots}"
-ROUTES="home usage system macros media keyboard touchpad settings"
-SIZES="390x844 844x390 820x1180 1280x800"
+SIZES="412x785 785x360 800x1180 1280x690"
 
 unset DISPLAY WAYLAND_DISPLAY
 
@@ -73,6 +73,24 @@ start_host() {
 echo "==> building deck-host (first build can take a while)"
 (cd "$ROOT" && cargo build -q -p deck-host)
 
+# One button for the browser check: it runs for about a second, so the Deck shows "Done" for it.
+mkdir -p "$TMP/data"
+cat >"$TMP/data/macros.toml" <<'TOML'
+[[macros]]
+id = "wait_one_second"
+label = "Wait One Second"
+group = "Dev"
+icon = ">_"
+color = "#5EEAD4"
+confirm = false
+command = "sh"
+args = ["-c", "sleep 1; echo done"]
+timeout_secs = 10
+TOML
+
+# A fixed PC name, so that the pictures never show the name of the machine that runs the check.
+printf '[host]\nname = "DrawerDeck demo"\n' >"$TMP/data/config.toml"
+
 echo "==> starting dev host on 127.0.0.1:$PORT (temp data dir)"
 start_host
 
@@ -122,31 +140,30 @@ wait "$chrome" 2>/dev/null || true
 exit "$status"
 '
 
-run_driver() {
-  local phase="$1" pair="$2"
-  docker run --rm --name "$CONTAINER" --network host --user "$(id -u):$(id -g)" \
-    -e HOME=/tmp -e CDP_PORT="$CDP_PORT" -e APP_URL="$APP" -e PAIR_URL="$pair" \
-    -e PHASE="$phase" -e SHOT_DIR=/out -e SIZES="$SIZES" -e ROUTES="$ROUTES" \
-    -v "$ROOT/scripts/verify-web-driver.mjs:/driver/verify-web-driver.mjs:ro" \
-    -v "$PROFILE:/profile" -v "$SHOTS:/out" \
-    "$IMAGE" sh -c "$INNER"
-}
-
-echo "==> phase pair: browser pairing, pages, input, theme, full screen, screenshots"
-run_driver pair "$PAIR_LINK" || FAILURES=$((FAILURES + 1))
-
-echo "==> restarting the host with the media page switched off in layout.toml"
-stop_host
-printf 'revision = 2\n\n' >"$TMP/data/layout.toml"
-for page in usage system macros media keyboard touchpad; do
-  enabled=true
-  [ "$page" = media ] && enabled=false
-  printf '[[pages]]\nid = "%s"\nenabled = %s\n\n' "$page" "$enabled" >>"$TMP/data/layout.toml"
+# One browser session for all stages. The driver asks for the host to stop and start by writing files in
+# CONTROL; this loop does it, because only this script runs deck-host.
+CONTROL="$TMP/control"
+mkdir -p "$CONTROL"
+echo "==> browser stages: pairing and pages, the PC stops (box), the PC starts (page back), Disconnect, used link, Scan code"
+docker run --rm --name "$CONTAINER" --network host --user "$(id -u):$(id -g)" \
+  -e HOME=/tmp -e CDP_PORT="$CDP_PORT" -e APP_URL="$APP" -e PAIR_URL="$PAIR_LINK" -e USED_LINK="$PAIR_LINK" \
+  -e SHOT_DIR=/out -e SIZES="$SIZES" -e CONTROL_DIR=/control \
+  -v "$ROOT/scripts/verify-web-driver.mjs:/driver/verify-web-driver.mjs:ro" \
+  -v "$PROFILE:/profile" -v "$SHOTS:/out" -v "$CONTROL:/control" \
+  "$IMAGE" sh -c "$INNER" &
+DRIVER=$!
+while kill -0 "$DRIVER" 2>/dev/null; do
+  if [ -e "$CONTROL/stop" ] && [ ! -e "$CONTROL/stopped" ]; then
+    stop_host
+    touch "$CONTROL/stopped"
+  fi
+  if [ -e "$CONTROL/restart" ] && [ ! -e "$CONTROL/started" ]; then
+    start_host
+    touch "$CONTROL/started"
+  fi
+  sleep 0.3
 done
-start_host
-
-echo "==> phase layout: the page list follows the PC, then forget"
-run_driver layout "" || FAILURES=$((FAILURES + 1))
+wait "$DRIVER" || FAILURES=$((FAILURES + 1))
 
 if [ "$FAILURES" -eq 0 ]; then
   echo "==> web verification finished: all checks passed (see CHECK lines above)"

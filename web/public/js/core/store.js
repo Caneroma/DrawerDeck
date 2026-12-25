@@ -8,10 +8,10 @@
 // - layout: [{ id, enabled }] or null until known
 // - usageRefreshLocks: { [providerId]: epochMs } ('' means "all providers")
 // - watchErrors: { [stream]: text } for a stream the PC refused
+// - pairing, pairName, connectWord: the page for connecting reads these (join/model.js); never a PC sentence
 
 import { createConnection } from "./connection.js";
 import { deviceKeys } from "./keys.js";
-import { SCHEMA } from "./proto-schema.js";
 import { browserDeviceName, parsePairingInput, parseRetryAfterSeconds, requestErrorText } from "./messages.js";
 import { DEFAULT_LAYOUT, LAYOUT_FALLBACK_MS, layoutFromPages } from "./layout.js";
 import {
@@ -33,7 +33,7 @@ export { initialState, STREAM_NAMES };
 const PROVIDER_COOLDOWN_MS = 60000;
 const ARTWORK_CACHE_SIZE = 16;
 const NO_RETRY_CODES = new Set(["LOST", "NOT_CONNECTED", "TIMEOUT"]);
-const BAD_PAIRING_LINK = "That does not look like an Open Deck pairing link.";
+const BAD_PAIRING_LINK = "That does not look like a DrawerDeck pairing link.";
 
 const defaultClock = {
   setTimeout: (callback, ms) => globalThis.setTimeout(callback, ms),
@@ -70,9 +70,22 @@ export function createStore(deps = {}) {
   const location = deps.location ?? globalThis.location;
   const history = deps.history ?? globalThis.history;
   const eventTarget = deps.eventTarget ?? globalThis;
+  // the model the browser gives on request (Chrome on Android): it is asked once, and used when it has come
+  let model = "";
+  const nav = globalThis.navigator;
+  if (!deps.deviceName && typeof nav?.userAgentData?.getHighEntropyValues === "function") {
+    nav.userAgentData.getHighEntropyValues(["model"]).then(
+      (values) => { model = String(values?.model ?? ""); },
+      () => {},
+    );
+  }
   const deviceName =
     deps.deviceName ??
-    (() => browserDeviceName(globalThis.navigator?.userAgent, stableDeviceSuffix(storage)));
+    (() => browserDeviceName(nav?.userAgent, stableDeviceSuffix(storage), {
+      model,
+      touchPoints: nav?.maxTouchPoints ?? 0,
+      coarse: Boolean(globalThis.matchMedia?.("(pointer: coarse)").matches),
+    }));
   const connection = createConnection({
     keys,
     clock,
@@ -118,14 +131,24 @@ export function createStore(deps = {}) {
     if (hostId) writeLayout(storage, hostId, layout);
   }
 
+  // A PC without the chats right (PERMISSION_DENIED) or without the chats stream (INVALID_ARGUMENT) gets no second
+  // Watch on the same connection: its answer does not change until the next connection.
+  const chatsRefused = () => state().chatsRight === "missing" || state().chatsRight === "older";
+
   function sendWatch(key) {
+    if (key === "chats" && chatsRefused()) return;
     connection.request({ watch: { stream: STREAM_NAMES[key] } }).then((result) => {
       const errors = state().watchErrors;
+      if (key === "chats" && !NO_RETRY_CODES.has(result.code)) {
+        // a PC that does not give the chats any more sends none: what was kept of them is no longer shown
+        if (result.ok) set({ chatsRight: "given" });
+        else set({ chatsRight: result.code === "PERMISSION_DENIED" ? "missing" : "older", chats: null });
+      }
       if (result.ok) {
         if (errors[key] !== undefined) set({ watchErrors: withoutKey(errors, key) });
         return;
       }
-      if (!NO_RETRY_CODES.has(result.code)) {
+      if (!NO_RETRY_CODES.has(result.code) && key !== "chats") {
         set({ watchErrors: { ...errors, [key]: result.message } });
       }
       // A PC without the layout stream refuses it: show the default pages at once.
@@ -136,9 +159,28 @@ export function createStore(deps = {}) {
     });
   }
 
-  function onStatus({ status, error }) {
+  /** Looks for the known PC, if there is one. It ends a search that already runs; a ready connection is left alone. */
+  function lookForPc() {
+    const identity = readIdentity(storage);
+    if (identity && !isReady()) connection.connectPaired(identity);
+  }
+
+  function onStatus({ status, error, reason }) {
     if (status === "idle") cancelLayoutFallback();
-    set({ connection: status, error: status === "ready" ? null : (error ?? null) });
+    // a pairing ends with its outcome: ready, failed or idle (cancelled)
+    const ends = status === "ready" || status === "failed" || status === "idle";
+    const pairingFailed = status === "failed" && state().pairing;
+    // looking for the PC keeps the word, so that the page that says why stays until the PC answers
+    let { connectWord } = state();
+    if (status === "failed") connectWord = reason ?? null;
+    else if (status === "ready" || status === "idle") connectWord = null;
+    set({
+      connection: status,
+      error: status === "ready" ? null : (error ?? null),
+      connectWord,
+      ...(ends ? { pairing: false } : {}),
+    });
+    if (pairingFailed) lookForPc();
   }
 
   function onPaired({ identity }) {
@@ -161,10 +203,10 @@ export function createStore(deps = {}) {
     artwork.clear();
     artworkPending.clear();
     iconCache.clear();
-    set({ ...initialState(), connection: "failed", error: t("pair.unknownDevice") });
+    set({ ...initialState(), connection: "failed", error: t("pair.unknownDevice"), connectWord: "removed" });
   }
 
-  function onReady({ identity, hostName, scopes }) {
+  function onReady({ identity, hostName, scopes, serverTimeMs }) {
     const name = hostName || identity.hostName;
     writeIdentity(storage, { ...identity, hostName: name });
     layoutRevision = -1;
@@ -175,8 +217,12 @@ export function createStore(deps = {}) {
       deviceId: identity.deviceId,
       scopes: [...scopes],
       error: null,
+      // the PC's last news can be hours old: its times are read on the PC's clock, not this phone's
+      pcClockOffsetMs: serverTimeMs > 0 ? serverTimeMs - clock.now() : 0,
     });
+    lastToken = null;
     startLayoutFallback();
+    set({ chatsRight: null });
     for (const key of watchCounts.keys()) sendWatch(key);
     sendWatch("config");
   }
@@ -186,6 +232,7 @@ export function createStore(deps = {}) {
     else if (event.system) set({ system: event.system });
     else if (event.macroList) set({ macros: event.macroList });
     else if (event.media) set({ media: event.media, mediaReceivedAtMs: clock.now() });
+    else if (event.chatList) set({ chats: event.chatList });
     else if (event.hostConfig) acceptLayout(event.hostConfig);
   }
 
@@ -232,15 +279,50 @@ export function createStore(deps = {}) {
     });
   }
 
+  // The code of the last link, kept in memory only: "ask again" sends it once more. Never stored.
+  let lastToken = null;
+
+  function startPairing(token) {
+    lastToken = token;
+    set({ pairing: true, pairName: deviceName(), connectWord: null });
+    const outcome = waitForOutcome();
+    connection.pair(token, state().pairName);
+    return outcome;
+  }
+
   async function pairFromLink(input) {
     const token = parsePairingInput(input);
     if (!token) {
-      set({ connection: "failed", error: BAD_PAIRING_LINK });
+      // with a known PC the connection says how the search for it goes, not how the link went
+      const failed = readIdentity(storage) ? {} : { connection: "failed" };
+      set({ ...failed, error: BAD_PAIRING_LINK, connectWord: "bad-link", pairing: false });
+      lookForPc();
       return { ok: false, message: BAD_PAIRING_LINK };
     }
-    const outcome = waitForOutcome();
-    connection.pair(token, deviceName());
-    return outcome;
+    return startPairing(token);
+  }
+
+  /** Sends the code of the last link once more. Does nothing when there is none. */
+  async function askAgain() {
+    if (!lastToken) return { ok: false, message: null };
+    return startPairing(lastToken);
+  }
+
+  /** The page for connecting was left: what it said is old news. */
+  function dropConnectWord() {
+    set({ connectWord: null });
+  }
+
+  /**
+   * Ends the pairing that waits. The PC takes its question away when the socket closes. A PC that is known is looked
+   * for again, since "Connect again" keeps it.
+   */
+  function cancelPairing() {
+    lastToken = null;
+    connection.close();
+    set({ pairing: false, connectWord: null });
+    lookForPc();
+    return { ok: true, message: null };
   }
 
   async function connect() {
@@ -259,6 +341,7 @@ export function createStore(deps = {}) {
   }
 
   async function forget() {
+    lastToken = null;
     const hostId = state().hostId ?? readIdentity(storage)?.hostId ?? null;
     connection.close();
     cancelLayoutFallback();
@@ -333,6 +416,33 @@ export function createStore(deps = {}) {
     return { ok: true, message: null, runId: result.response.runAck?.runId ?? "" };
   }
 
+  // of these the page needs only whether the PC did it, and the code when it did not
+  async function ask(body) {
+    const result = await connection.request(body);
+    return result.ok ? { ok: true, code: null } : { ok: false, code: result.code };
+  }
+  /** Ends the running script of a button. */
+  const stopMacro = (macroId) => ask({ stopMacro: { macroId } });
+  /** Presses the keys of a button that holds them; with `again` it only keeps them down. */
+  const holdKeys = (macroId, again = false) => ask({ holdKeys: { macroId, again: again === true } });
+  const releaseKeys = (macroId) => ask({ releaseKeys: { macroId } });
+
+  // Levels (a wheel or a slider, one of a few). A value that is not finite is never sent; the rest is clamped as the PC
+  // clamps it. The PC refuses a level that cannot be read or moved with a code (NOT_PLAYING, NOT_THERE, ...).
+  const refused = () => Promise.resolve({ ok: false, code: "INTERNAL" });
+  const setLevel = (macroId, value) => {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return refused();
+    return ask({ setLevel: { macroId, value: Math.min(1, Math.max(0, number)) } });
+  };
+  /** Presses the keys of a wheel of keys: whole steps, a minus is left, at most 20 at a time. */
+  const turnKeys = (macroId, steps) => {
+    const number = Math.trunc(Number(steps));
+    if (!Number.isFinite(number)) return refused();
+    return ask({ turnKeys: { macroId, steps: Math.min(20, Math.max(-20, number)) } });
+  };
+  const choose = (macroId, choice) => ask({ choose: { macroId, choice: Number(choice) } });
+
   async function mediaControl(request) {
     const body = { ...request };
     if (!body.playerId) {
@@ -346,7 +456,7 @@ export function createStore(deps = {}) {
   /** Asks the PC to power off, sleep or restart. The PC enforces scope 6; a refusal comes back as a message. */
   async function systemPower(action) {
     const result = await connection.request({ systemPower: { action } });
-    return result.ok ? { ok: true, message: null } : { ok: false, message: result.message };
+    return result.ok ? { ok: true, message: null, code: null } : { ok: false, message: result.message, code: result.code };
   }
 
   function setVolume(percent) {
@@ -401,21 +511,22 @@ export function createStore(deps = {}) {
     if (initialised) return;
     initialised = true;
     const hash = location?.hash ?? "";
+    // the known PC is in the state also while a link is tried: it is only replaced when the new one is allowed
+    const identity = readIdentity(storage);
+    if (identity) {
+      set({
+        hostId: identity.hostId,
+        hostName: identity.hostName,
+        deviceId: identity.deviceId,
+        layout: readLayout(storage, identity.hostId),
+      });
+    }
     if (/(?:^#|&)pair=/.test(hash)) {
       // Take the token out of the address bar before anything else can read it.
       history?.replaceState?.(history.state ?? null, "", `${location.pathname}${location.search ?? ""}`);
       pairFromLink(hash);
-    } else {
-      const identity = readIdentity(storage);
-      if (identity) {
-        set({
-          hostId: identity.hostId,
-          hostName: identity.hostName,
-          deviceId: identity.deviceId,
-          layout: readLayout(storage, identity.hostId),
-        });
-        connection.connectPaired(identity);
-      }
+    } else if (identity) {
+      connection.connectPaired(identity);
     }
     eventTarget.addEventListener?.("online", () => connection.retryNow());
   }
@@ -425,12 +536,21 @@ export function createStore(deps = {}) {
     subscribe: (listener) => box.subscribe(listener),
     init,
     pairFromLink,
+    askAgain,
+    cancelPairing,
+    dropConnectWord,
     connect,
     forget,
     watch,
     unwatch,
     refreshUsage,
     runMacro,
+    stopMacro,
+    holdKeys,
+    releaseKeys,
+    setLevel,
+    turnKeys,
+    choose,
     mediaControl,
     setVolume,
     setMute,

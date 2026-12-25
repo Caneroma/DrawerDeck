@@ -17,6 +17,9 @@ export function pointerButtonEvent(button, pressed) {
   return { pointerButton: { button, pressed } };
 }
 
+// How often a held button is reaffirmed. The PC lets go after 5 seconds of silence.
+const HOLD_REPEAT_MS = 1000;
+
 const defaultSchedule = (fn) => {
   if (typeof globalThis.requestAnimationFrame === 'function') globalThis.requestAnimationFrame(() => fn());
   else setTimeout(fn, SEND_FRAME_FALLBACK_MS);
@@ -30,6 +33,8 @@ export function createPointerSender({ send, schedule = defaultSchedule }) {
   let scrollX = 0;
   let scrollY = 0;
   let queued = false;
+  const held = new Set();
+  let repeat = null;
 
   function flush() {
     queued = false;
@@ -45,6 +50,16 @@ export function createPointerSender({ send, schedule = defaultSchedule }) {
     if (queued) return;
     queued = true;
     schedule(flush);
+  }
+
+  // A move of 0,0 moves nothing; it only shows the PC that a held button is still wanted.
+  function hold() {
+    if (held.size > 0 && repeat === null) {
+      repeat = setInterval(() => send(pointerMoveEvent(0, 0)), HOLD_REPEAT_MS);
+    } else if (held.size === 0 && repeat !== null) {
+      clearInterval(repeat);
+      repeat = null;
+    }
   }
 
   return {
@@ -64,9 +79,14 @@ export function createPointerSender({ send, schedule = defaultSchedule }) {
     button(button, pressed) {
       flush();
       send(pointerButtonEvent(button, pressed));
+      if (pressed) held.add(button);
+      else held.delete(button);
+      hold();
     },
-    /** Drops pending movement, for a disconnect or a cancelled gesture. */
+    /** Drops pending movement and held buttons, for a lost connection. */
     discard() {
+      held.clear();
+      hold();
       moveX = 0;
       moveY = 0;
       scrollX = 0;

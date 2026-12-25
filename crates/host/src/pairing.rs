@@ -4,9 +4,14 @@ use deck_protocol::{PairRequest, Scope};
 use p256::ecdsa::{Signature, VerifyingKey, signature::Verifier};
 use p256::pkcs8::DecodePublicKey;
 use rand::RngCore;
-use std::sync::Mutex;
-use std::time::{Duration, SystemTime};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 use thiserror::Error;
+use tokio::sync::Notify;
+
+/// How long a pairing request may wait for an answer on the PC.
+pub const APPROVAL_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Errors produced by pairing and device-signature verification. Messages are
 /// deliberately generic and never include tokens, keys, or nonces.
@@ -61,7 +66,36 @@ pub struct ApprovalRequest {
     /// The newest stored device with the same name, which approval replaces.
     /// Its record and its live connections go when the pairing is accepted.
     pub replaces: Option<DeviceSummary>,
+    /// When the server stops waiting. A later answer is ignored, so `approve`
+    /// should give up and return by then.
+    pub deadline: Instant,
+    /// Set once the device has left while the PC is asked about it. The
+    /// approver should give up then; the server no longer waits for it.
+    pub departed: DepartureFlag,
 }
+
+/// Shared between the server and the approver: whether the device that asked
+/// has left.
+#[derive(Clone, Debug, Default)]
+pub struct DepartureFlag(Arc<AtomicBool>);
+
+impl DepartureFlag {
+    pub fn set_left(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    pub fn has_left(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+impl PartialEq for DepartureFlag {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for DepartureFlag {}
 
 pub trait PairingApprover: Send + Sync {
     fn approve(&self, request: &ApprovalRequest) -> bool;
@@ -73,6 +107,9 @@ pub trait PairingApprover: Send + Sync {
 pub struct PairingManager {
     ttl: Duration,
     active: Mutex<Option<PairingToken>>,
+    /// Signalled when a request uses the active code, so the window and the
+    /// terminal can show the next code at once.
+    used: Notify,
 }
 
 impl PairingManager {
@@ -81,6 +118,7 @@ impl PairingManager {
         Self {
             ttl,
             active: Mutex::new(Some(token)),
+            used: Notify::new(),
         }
     }
 
@@ -90,6 +128,23 @@ impl PairingManager {
         let mut active = self.lock_active();
         *active = Some(token.clone());
         token
+    }
+
+    /// Wait for the next tick or for a used code, then rotate. A used code
+    /// restarts the interval, so the next timed code comes a full interval later.
+    /// Cancel-safe: a code used while nobody waits stays signalled for the next call.
+    pub async fn next_token(&self, ticker: &mut tokio::time::Interval) -> PairingToken {
+        // Biased, so a used code and a tick that are ready together count as one
+        // rotation, not two.
+        let used = tokio::select! {
+            biased;
+            _ = self.used.notified() => true,
+            _ = ticker.tick() => false,
+        };
+        if used {
+            ticker.reset();
+        }
+        self.rotate_token(SystemTime::now())
     }
 
     /// Return the active token, rotating it if none exists or it has expired.
@@ -135,13 +190,15 @@ impl PairingManager {
         })
     }
 
-    /// Clear the active token only when the supplied token matches it.
+    /// Clear the active token only when the supplied token matches it, and wake
+    /// `next_token` in that case only.
     pub fn consume_token(&self, token: &str) {
         let mut active = self.lock_active();
         if let Some(current) = active.as_ref()
             && constant_time_eq(current.token.as_bytes(), token.as_bytes())
         {
             *active = None;
+            self.used.notify_one();
         }
     }
 
@@ -224,11 +281,11 @@ pub(crate) fn validate_scope_numbers(numbers: &[i32]) -> Result<Vec<Scope>, Pair
 
 /// Validate the scopes in a pairing request. Pairing is restricted to the five
 /// pairing scopes (`USAGE_READ`, `SYSTEM_READ`, `MACROS_READ`, `MACROS_RUN`,
-/// `INPUT_CONTROL`); `SYSTEM_POWER` is granted later per device from the PC
-/// window, never at pairing, so it is rejected here.
+/// `INPUT_CONTROL`); `SYSTEM_POWER` and `CHATS_READ` are granted later per device
+/// from the PC window, never at pairing, so they are rejected here.
 pub(crate) fn validate_pairing_scope_numbers(numbers: &[i32]) -> Result<Vec<Scope>, PairingError> {
     let scopes = validate_scope_numbers(numbers)?;
-    if scopes.contains(&Scope::SystemPower) {
+    if scopes.contains(&Scope::SystemPower) || scopes.contains(&Scope::ChatsRead) {
         return Err(PairingError::InvalidScopes);
     }
     Ok(scopes)

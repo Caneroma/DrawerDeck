@@ -7,6 +7,7 @@ export const STREAM_NAMES = Object.freeze({
   macros: "STREAM_MACROS",
   media: "STREAM_MEDIA",
   config: "STREAM_CONFIG",
+  chats: "STREAM_CHATS",
 });
 
 export function initialState() {
@@ -23,8 +24,14 @@ export function initialState() {
     macros: null,
     media: null,
     mediaReceivedAtMs: null,
+    chats: null,         // the last ChatList: { chats: [...] } in the PC's order; null while the stream is not watched
+    chatsRight: null,    // what the PC said to the chats stream on this connection: given, missing (no right), older (no stream)
     rttMs: null,
+    pcClockOffsetMs: 0,   // the PC's clock minus this phone's, from the sign-in; the PC's times are read with it
     usageRefreshLocks: {},
     watchErrors: {},
+    pairing: false,      // a link is being connected: the page for connecting shows the wait
+    pairName: null,      // the name this device sends while it pairs, quoted on the wait page
+    connectWord: null,   // the last reason, one word: used, refused, no-answer, storage, removed, bad-link, unreachable, browser
   };
 }

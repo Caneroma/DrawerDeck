@@ -102,9 +102,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-assets
-          cp "dist/linux/DeckHost-x86_64.AppImage" \
-            "dist/linux/deck-host_${VERSION}_amd64.deb" \
-            "dist/linux/deck-host-${VERSION}-linux-x86_64.tar.gz" \
+          cp "dist/linux/DrawerDeck-x86_64.AppImage" \
+            "dist/linux/drawerdeck_${VERSION}_amd64.deb" \
+            "dist/linux/drawerdeck-${VERSION}-linux-x86_64.tar.gz" \
             release-assets/
           ls -l release-assets
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -137,7 +137,7 @@ jobs:
             target
           key: cargo-release-windows-${{ env.RUST_VERSION }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-release-windows-${{ env.RUST_VERSION }}-
-      - name: Build DeckHost.exe and DeckHost-Setup.exe
+      - name: Build DrawerDeck.exe and DrawerDeck-Setup.exe
         env:
           DECK_INSTALLER_TIMEOUT: "600"
         run: ./scripts/build-desktop.sh --windows-only --no-smoke
@@ -145,7 +145,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-assets
-          cp dist/windows/DeckHost.exe dist/windows/DeckHost-Setup.exe release-assets/
+          cp dist/windows/DrawerDeck.exe dist/windows/DrawerDeck-Setup.exe release-assets/
           ls -l release-assets
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -214,15 +214,11 @@ jobs:
       - name: Check the asset set
         run: |
           set -euo pipefail
-          expected=(
-            "DeckHost-x86_64.AppImage"
-            "DeckHost-Setup.exe"
-            "DeckHost.exe"
-            "deck-host_${VERSION}_amd64.deb"
-            "deck-host-${VERSION}-linux-x86_64.tar.gz"
-            "SHA256SUMS"
-            "SHA256SUMS.sig"
-          )
+          # The file list, copies under the 0.1.x names included, lives in scripts/release-files.sh.
+          source scripts/release-files.sh
+          expected=()
+          while read -r name _; do expected+=("$name"); done < <(release_files "$VERSION")
+          expected+=("SHA256SUMS" "SHA256SUMS.sig")
           actual="$(cd release-assets && ls -1 | sort)"
           want="$(printf '%s\n' "${expected[@]}" | sort)"
           if [[ "$actual" != "$want" ]]; then
@@ -286,15 +282,17 @@ jobs:
       - name: Create the draft release with every asset
         run: |
           set -euo pipefail
-          args=(--draft --verify-tag --title "Open Deck $VERSION" --notes-file "$RUNNER_TEMP/release-notes.md")
+          args=(--draft --verify-tag --title "DrawerDeck $VERSION alpha" --notes-file "$RUNNER_TEMP/release-notes.md")
           if [[ "$PRERELEASE" == "true" ]]; then args+=(--prerelease); fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" "${args[@]}" release-assets/*
       - name: Confirm the draft holds the expected assets
         run: |
           set -euo pipefail
           count="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length')"
-          if [[ "$count" != "7" ]]; then
-            echo "ERROR: the draft has $count assets, expected 7. It stays a draft." >&2
+          source scripts/release-files.sh
+          expected="$(( $(release_files "$VERSION" | wc -l) + 2 ))"
+          if [[ "$count" != "$expected" ]]; then
+            echo "ERROR: the draft has $count assets, expected $expected. It stays a draft." >&2
             exit 1
           fi
       - name: Publish the release

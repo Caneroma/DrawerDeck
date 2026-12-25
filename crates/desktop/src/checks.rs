@@ -1,5 +1,5 @@
 //! Checks state: runs the host health checks off the UI thread, keeps the
-//! latest results for the Checks banner, and drives the Linux mouse and keyboard fix.
+//! latest results for the notices, and drives the Linux mouse and keyboard fix.
 //!
 //! The GUI thread only sends work to background threads and polls
 //! `std::sync::mpsc` channels. Results from a run that started before a
@@ -11,11 +11,10 @@ use std::time::{Duration, Instant};
 use deck_host::health::{
     FixOutcome, HealthCheck, HealthStatus, SystemProbe, apply_linux_input_fix, run_health_checks,
 };
-use eframe::egui::{self, Color32};
+use eframe::egui;
 
-use crate::checks_banner::{BannerAction, NETWORK_HEADLINE, problems, show as show_banner};
 use crate::host::HostInfo;
-use crate::theme::{danger, muted, success};
+use crate::run::Waker;
 
 const CHECK_INTERVAL: Duration = Duration::from_secs(30);
 /// A run that has not reported after this long is abandoned, so a probe thread
@@ -23,19 +22,12 @@ const CHECK_INTERVAL: Duration = Duration::from_secs(30);
 const STALE_RUN_AFTER: Duration = Duration::from_secs(10);
 const COPIED_FEEDBACK_DURATION: Duration = Duration::from_millis(1500);
 
-const WAITING_TEXT: &str = "Waiting for permission";
-const RESTARTING_TEXT: &str = "Restarting Open Deck";
-const INPUT_READY_TEXT: &str = "Mouse and keyboard control is ready.";
-const CANCELLED_TEXT: &str = "Cancelled. Nothing was changed.";
-const NOT_READY_TEXT: &str =
-    "The check still needs attention. Log out and back in, then check again.";
-
 /// State of the Linux mouse and keyboard fix shown on its check row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FixState {
     Idle,
     WaitingForPermission,
-    /// The fix finished and Open Deck is starting again.
+    /// The fix finished and DrawerDeck is starting again.
     Restarting,
     /// The input check passes after the restart.
     Succeeded,
@@ -101,10 +93,9 @@ impl ChecksCard {
         self.fix = FixState::Idle;
     }
 
-    /// Applies finished fix and check results, starts due runs and schedules
-    /// the next repaint. Returns true when the fix finished and the host must
-    /// restart the same way Retry does.
-    pub fn update(&mut self, ctx: &egui::Context, info: Option<&HostInfo>, now: Instant) -> bool {
+    /// Applies finished fix and check results and starts due runs. Returns true
+    /// when the fix finished and the host must restart the same way Retry does.
+    pub fn update(&mut self, waker: &Waker, info: Option<&HostInfo>, now: Instant) -> bool {
         while let Ok(outcome) = self.fix_rx.try_recv() {
             self.fix = fix_state_for_outcome(outcome);
             if self.fix == FixState::Restarting {
@@ -134,17 +125,12 @@ impl ChecksCard {
         if let Some(info) = info
             && self.next_run_at.is_some_and(|at| now >= at)
         {
-            self.run(ctx, info, now);
-        }
-        if let Some(at) = self.next_run_at
-            && info.is_some()
-        {
-            ctx.request_repaint_after(at.saturating_duration_since(now));
+            self.run(waker, info, now);
         }
         false
     }
 
-    fn run(&mut self, ctx: &egui::Context, info: &HostInfo, now: Instant) {
+    fn run(&mut self, waker: &Waker, info: &HostInfo, now: Instant) {
         if self.in_flight || self.fix == FixState::WaitingForPermission {
             return;
         }
@@ -153,7 +139,7 @@ impl ChecksCard {
         self.next_run_at = Some(now + CHECK_INTERVAL);
         let generation = self.generation;
         let tx = self.results_tx.clone();
-        let ctx = ctx.clone();
+        let waker = waker.clone();
         let probe = SystemProbe::new(info.bind);
         let (port, dev) = (info.port, info.dev);
         let spawned = std::thread::Builder::new()
@@ -161,7 +147,7 @@ impl ChecksCard {
             .spawn(move || {
                 let checks = run_health_checks(&probe, port, dev);
                 let _ = tx.send((generation, checks));
-                ctx.request_repaint();
+                waker.wake();
             });
         if spawned.is_err() {
             self.in_flight = false;
@@ -169,7 +155,7 @@ impl ChecksCard {
         }
     }
 
-    fn start_fix(&mut self, ctx: &egui::Context) {
+    fn start_fix(&mut self, waker: &Waker) {
         if !can_start_fix(&self.fix) {
             return;
         }
@@ -179,7 +165,7 @@ impl ChecksCard {
         self.in_flight = false;
         self.in_flight_since = None;
         let tx = self.fix_tx.clone();
-        let ctx = ctx.clone();
+        let waker = waker.clone();
         let spawned = std::thread::Builder::new()
             .name("deck-input-fix".to_string())
             .spawn(move || {
@@ -191,53 +177,40 @@ impl ChecksCard {
                     Err(error) => Err(format!("Couldn't start the permission request: {error}")),
                 };
                 let _ = tx.send(outcome);
-                ctx.request_repaint();
+                waker.wake();
             });
         if spawned.is_err() {
             self.fix = FixState::Failed("Couldn't start the permission request.".to_string());
         }
     }
 
-    /// True when a finished check run has a problem that needs action.
-    /// `show_network` as in `show`: a network problem that is not shown does not count.
-    pub fn needs_attention(&self, show_network: bool) -> bool {
-        self.results.as_ref().is_some_and(|checks| {
-            checks.iter().any(|check| {
-                check.status != HealthStatus::Ok && (show_network || check.id != "network")
-            })
-        })
+    /// The latest results, or None before the first run has finished.
+    pub fn results(&self) -> Option<&[HealthCheck]> {
+        self.results.as_deref()
     }
 
-    /// Draws the Checks banner when something needs action. Nothing is drawn
-    /// while every check passes or before the first run finishes.
-    /// `show_network` is false unless the host has no LAN address and is not in
-    /// dev mode: the network problem is then not a real problem for the user.
-    pub fn show(&mut self, ui: &mut egui::Ui, loopback: bool, show_network: bool) {
-        let Some(checks) = self.results.as_ref() else {
-            return;
-        };
-        let found: Vec<_> = problems(checks, loopback)
-            .into_iter()
-            .filter(|problem| show_network || problem.headline != NETWORK_HEADLINE)
-            .collect();
-        if found.is_empty() {
-            return;
-        }
-        let copied = copy_feedback_active(self.copied_at, Instant::now());
-        let fix_text = fix_status_text(&self.fix);
-        match show_banner(ui, &found, fix_text, copied) {
-            None => {}
-            Some(BannerAction::StartFix) => self.start_fix(ui.ctx()),
-            Some(BannerAction::CopyCommand(command)) => {
-                ui.ctx().copy_text(command);
-                self.copied_at = Some(Instant::now());
-            }
-        }
+    /// Where the permission step stands.
+    pub fn fix(&self) -> &FixState {
+        &self.fix
+    }
+
+    /// Starts the permission step, as the Allow and Try again buttons ask.
+    pub fn allow_permission(&mut self, waker: &Waker) {
+        self.start_fix(waker);
+    }
+
+    /// Copies a command and starts its "Copied" feedback.
+    pub fn copy_command(&mut self, ctx: &egui::Context, command: &str) {
+        ctx.copy_text(command.to_string());
+        self.copied_at = Some(Instant::now());
+    }
+
+    /// True for a moment after a command was copied.
+    pub fn copied(&self, now: Instant) -> bool {
+        copy_feedback_active(self.copied_at, now)
     }
 }
 
-/// Detail text on one row, with runs of whitespace (including line breaks)
-/// collapsed to single spaces.
 /// True when the input check passes, which is what the fix is for.
 pub fn input_ready(checks: &[HealthCheck]) -> bool {
     checks
@@ -260,23 +233,13 @@ pub fn fix_state_for_outcome(outcome: Result<FixOutcome, String>) -> FixState {
     }
 }
 
+/// After the restart: Succeeded when the input check passes. Otherwise the permission is
+/// still missing, and the window asks for it again (Idle), since nothing failed to ask.
 pub fn fix_state_after_restart(checks: &[HealthCheck]) -> FixState {
     if input_ready(checks) {
         FixState::Succeeded
     } else {
-        FixState::Failed(NOT_READY_TEXT.to_string())
-    }
-}
-
-/// Text and colour for the fix status line, or `None` when there is nothing to say.
-pub fn fix_status_text(state: &FixState) -> Option<(String, Color32)> {
-    match state {
-        FixState::Idle => None,
-        FixState::WaitingForPermission => Some((WAITING_TEXT.to_string(), muted())),
-        FixState::Restarting => Some((RESTARTING_TEXT.to_string(), muted())),
-        FixState::Succeeded => Some((INPUT_READY_TEXT.to_string(), success())),
-        FixState::Cancelled => Some((CANCELLED_TEXT.to_string(), muted())),
-        FixState::Failed(message) => Some((message.clone(), danger())),
+        FixState::Idle
     }
 }
 
@@ -329,40 +292,9 @@ mod tests {
         let ready = [check("input", HealthStatus::Ok, "")];
         let blocked = [check("input", HealthStatus::Action, "")];
         assert_eq!(fix_state_after_restart(&ready), FixState::Succeeded);
-        assert_eq!(
-            fix_state_after_restart(&blocked),
-            FixState::Failed(NOT_READY_TEXT.to_string())
-        );
+        assert_eq!(fix_state_after_restart(&blocked), FixState::Idle);
         assert!(input_ready(&ready));
         assert!(!input_ready(&[]));
-    }
-
-    #[test]
-    fn fix_status_lines_use_the_agreed_copy() {
-        assert_eq!(fix_status_text(&FixState::Idle), None);
-        assert_eq!(
-            fix_status_text(&FixState::WaitingForPermission),
-            Some(("Waiting for permission".to_string(), muted()))
-        );
-        assert_eq!(
-            fix_status_text(&FixState::Restarting),
-            Some(("Restarting Open Deck".to_string(), muted()))
-        );
-        assert_eq!(
-            fix_status_text(&FixState::Succeeded),
-            Some((
-                "Mouse and keyboard control is ready.".to_string(),
-                success()
-            ))
-        );
-        assert_eq!(
-            fix_status_text(&FixState::Cancelled),
-            Some(("Cancelled. Nothing was changed.".to_string(), muted()))
-        );
-        assert_eq!(
-            fix_status_text(&FixState::Failed("Nope.".to_string())),
-            Some(("Nope.".to_string(), danger()))
-        );
     }
 
     #[test]

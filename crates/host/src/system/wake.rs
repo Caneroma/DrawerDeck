@@ -271,8 +271,10 @@ fn netmask_from_prefix(prefix: u8) -> Option<Ipv4Addr> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
     use std::fs;
     use std::net::Ipv4Addr;
+    #[cfg(target_os = "linux")]
     use std::path::Path;
 
     #[test]

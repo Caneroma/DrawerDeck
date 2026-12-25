@@ -1,21 +1,37 @@
 //! Host-owned macro registry, validation, and execution service.
 
 pub mod actions;
+mod ending;
+pub mod few;
+pub mod icon;
 mod icon_files;
 mod icon_html;
 pub mod icons;
+pub mod keys_to;
+pub mod level;
+pub mod places;
+pub mod probes;
+pub mod program_keys;
+mod program_mic;
 pub mod registry;
 pub mod script;
+mod script_run;
 pub mod service;
 pub mod starter;
+mod state;
 mod store;
+pub mod switch;
 mod writer;
 
 pub use actions::{MacroActions, SystemMacroActions};
+pub use keys_to::KeysTo;
+pub use program_mic::OfMic;
 pub use registry::{MacroDefinition, MacroKind, MacroRegistry};
 pub use script::{Interpreter, available_interpreters};
 pub use service::{MacroService, MacroSettings};
+pub use state::StateProbes;
 pub use store::MacroStore;
+pub use switch::{Switch, When};
 
 use thiserror::Error;
 

@@ -5,14 +5,19 @@
 import { encode, decode } from "./proto.js";
 import { authTranscript, pairingTranscript, KeyError } from "./keys.js";
 import { randomBytes, toHex, utf8 } from "./bytes.js";
-import { closeReasonText, reconnectDelayMs } from "./messages.js";
+import { closeReasonText, pairRefusalWord, reconnectDelayMs } from "./messages.js";
 import { createRequestTracker, failure } from "./requests.js";
 import { t } from "../ui/copy.js";
 
 export const PROTOCOL_VERSION = 1;
 export const HANDSHAKE_TIMEOUT_MS = 10000;
 export const REQUEST_TIMEOUT_MS = 15000;
-export const PING_INTERVAL_MS = 20000;
+// A ready link that hears nothing for QUIET_MS gets one ping; a ping unanswered for PING_WAIT_MS
+// means the link is gone. Every frame from the PC counts as a sign of life.
+export const QUIET_MS = 5000;
+export const PING_WAIT_MS = 4000;
+// A watch timer that fires this long after it was due means the page was paused: no proof of silence.
+const LATE_MS = 1000;
 export const REQUESTED_SCOPES = [
   "SCOPE_USAGE_READ",
   "SCOPE_SYSTEM_READ",
@@ -39,10 +44,13 @@ export function defaultSocketUrl() {
 
 /**
  * Creates a connection. Events go to `on(listener)`:
- * - `{ type: 'status', status, error }` where status is connecting, pairing, pending, ready,
- *   reconnecting, offline, failed or idle.
+ * - `{ type: 'status', status, error, reason }` where status is connecting, pairing, pending, ready,
+ *   reconnecting, offline, failed or idle. A failed status may carry `reason`, one word for the screens:
+ *   used, refused, no-answer, storage (a refused pairing), unreachable (pairing), browser (pairing on this
+ *   browser) or removed (the PC no longer knows this device). Null for everything else.
  * - `{ type: 'paired', identity, scopes }` once the PC accepts a pairing.
- * - `{ type: 'ready', identity, hostName, scopes }` after the device is authenticated.
+ * - `{ type: 'ready', identity, hostName, scopes, serverTimeMs }` after the device is authenticated; `serverTimeMs` is
+ *   the PC's clock at sign-in (0 when the PC gives none).
  * - `{ type: 'event', event }` for each pushed Event (the decoded object, e.g. `{ usage: {...} }`).
  * - `{ type: 'rtt', rttMs }` after each answered ping.
  * - `{ type: 'rejected', hostId }` when the PC answers the sign-in with ok=false (it does not know
@@ -58,7 +66,8 @@ export function createConnection(options = {}) {
     makeNonce = () => randomBytes(NONCE_BYTES),
     handshakeTimeoutMs = HANDSHAKE_TIMEOUT_MS,
     requestTimeoutMs = REQUEST_TIMEOUT_MS,
-    pingIntervalMs = PING_INTERVAL_MS,
+    quietMs = QUIET_MS,
+    pingWaitMs = PING_WAIT_MS,
   } = options;
 
   const listeners = new Set();
@@ -70,6 +79,7 @@ export function createConnection(options = {}) {
   });
   let status = "idle";
   let statusError = null;
+  let statusReason = null;
   let mode = "idle"; // idle | pairing | paired
   let phase = "idle"; // idle | opening | hello | signing | pairResponse | pendingApproval | authResult | ready
   let identity = null;
@@ -82,7 +92,10 @@ export function createConnection(options = {}) {
   let announcedHostName = "";
   let handshakeTimer = null;
   let reconnectTimer = null;
-  let pingTimer = null;
+  let watchTimer = null;
+  let watchDueAt = 0;
+  let heardAt = 0;
+  let pingSentAt = null;
 
   function emit(event) {
     for (const listener of [...listeners]) {
@@ -94,11 +107,12 @@ export function createConnection(options = {}) {
     }
   }
 
-  function setStatus(next, error = null) {
-    if (next === status && error === statusError) return;
+  function setStatus(next, error = null, reason = null) {
+    if (next === status && error === statusError && reason === statusReason) return;
     status = next;
     statusError = error;
-    emit({ type: "status", status, error });
+    statusReason = reason;
+    emit({ type: "status", status, error, reason });
   }
 
   function cancelHandshake() {
@@ -111,15 +125,15 @@ export function createConnection(options = {}) {
     reconnectTimer = null;
   }
 
-  function stopPing() {
-    if (pingTimer !== null) clock.clearTimeout(pingTimer);
-    pingTimer = null;
+  function stopWatch() {
+    if (watchTimer !== null) clock.clearTimeout(watchTimer);
+    watchTimer = null;
   }
 
   function clearTimers() {
     cancelHandshake();
     cancelReconnect();
-    stopPing();
+    stopWatch();
   }
 
   /** Detaches and closes the current socket without reporting anything. */
@@ -138,7 +152,7 @@ export function createConnection(options = {}) {
     }
   }
 
-  function fail(message) {
+  function fail(message, reason = null) {
     clearTimers();
     attemptId += 1;
     dropSocket();
@@ -146,7 +160,7 @@ export function createConnection(options = {}) {
     mode = "idle";
     phase = "idle";
     pairing = null;
-    setStatus("failed", message);
+    setStatus("failed", message, reason);
   }
 
   function scheduleReconnect(reason) {
@@ -164,13 +178,13 @@ export function createConnection(options = {}) {
   }
 
   function protocolError() {
-    if (mode === "pairing") fail(PROTOCOL_TEXT);
+    if (mode === "pairing") fail(PROTOCOL_TEXT, "unreachable");
     else scheduleReconnect(PROTOCOL_TEXT);
   }
 
   /** A failure before or during the handshake: pairing stops, a paired connection retries. */
   function attemptFailed(reason) {
-    if (mode === "pairing") fail(reason);
+    if (mode === "pairing") fail(reason, "unreachable");
     else scheduleReconnect(reason);
   }
 
@@ -245,7 +259,7 @@ export function createConnection(options = {}) {
     socket = null;
     const reason = closeReasonText(code, opened);
     if (mode === "pairing") {
-      fail(reason);
+      fail(reason, "unreachable");
     } else if (mode === "paired") {
       scheduleReconnect(reason);
     }
@@ -267,6 +281,8 @@ export function createConnection(options = {}) {
       protocolError();
       return;
     }
+    heardAt = clock.now();
+    pingSentAt = null;
     switch (phase) {
       case "hello":
         onHello(id, env);
@@ -323,14 +339,14 @@ export function createConnection(options = {}) {
         },
       });
       if (!sent) {
-        fail("Connection lost during pairing.");
+        fail("Connection lost during pairing.", "unreachable");
         return;
       }
       phase = "pairResponse";
       armHandshake(id);
       setStatus("pairing", null);
     } catch (error) {
-      if (isCurrent(id)) fail(error instanceof KeyError ? error.message : "This browser could not pair.");
+      if (isCurrent(id)) fail(error instanceof KeyError ? error.message : "This browser could not pair.", "browser");
     }
   }
 
@@ -373,7 +389,7 @@ export function createConnection(options = {}) {
     }
     if (!decision.accepted) {
       const reason = decision.reason && decision.reason !== DENIED_BY_HOST ? decision.reason : NOT_APPROVED;
-      fail(reason);
+      fail(reason, pairRefusalWord(decision.reason));
       return;
     }
     if (!decision.deviceId) {
@@ -401,7 +417,7 @@ export function createConnection(options = {}) {
     }
     if (!result.ok) {
       emit({ type: "rejected", hostId: identity?.hostId ?? "" });
-      fail(t("pair.unknownDevice"));
+      fail(t("pair.unknownDevice"), "removed");
       return;
     }
     phase = "ready";
@@ -414,9 +430,10 @@ export function createConnection(options = {}) {
       identity: { ...identity },
       hostName: announcedHostName,
       scopes: [...result.grantedScopes],
+      serverTimeMs: Number(result.serverTimeMs) || 0,
     });
-    pingOnce();
-    schedulePing();
+    // The sign-in frame just arrived, so the first silence check is QUIET_MS after it.
+    armWatch(heardAt + quietMs);
   }
 
   function onReady(env) {
@@ -437,14 +454,49 @@ export function createConnection(options = {}) {
     return requests.request(body);
   }
 
-  function schedulePing() {
-    stopPing();
-    pingTimer = clock.setTimeout(() => {
-      pingTimer = null;
-      if (status !== "ready") return;
-      pingOnce();
-      schedulePing();
-    }, pingIntervalMs);
+  /** The one timer of a ready link: it runs at `dueAt`, then decides again. */
+  function armWatch(dueAt) {
+    stopWatch();
+    watchDueAt = dueAt;
+    watchTimer = clock.setTimeout(() => {
+      watchTimer = null;
+      watchLink();
+    }, Math.max(0, dueAt - clock.now()));
+  }
+
+  function watchLink() {
+    if (status !== "ready" || socket === null) return;
+    const now = clock.now();
+    // After a pause the answer to an old ping cannot be trusted either way, so the page asks again.
+    if (now - watchDueAt > LATE_MS) {
+      sendPing(now);
+      return;
+    }
+    if (pingSentAt !== null) {
+      if (now - pingSentAt >= pingWaitMs) {
+        lostLink();
+        return;
+      }
+      armWatch(pingSentAt + pingWaitMs);
+      return;
+    }
+    if (now - heardAt < quietMs) {
+      armWatch(heardAt + quietMs);
+      return;
+    }
+    sendPing(now);
+  }
+
+  function sendPing(now) {
+    pingSentAt = now;
+    pingOnce();
+    armWatch(now + pingWaitMs);
+  }
+
+  /** The PC did not answer a ping in time: the socket is treated as closed by the network. */
+  function lostLink() {
+    attemptId += 1;
+    scheduleReconnect(closeReasonText(1006, true));
   }
 
   function pingOnce() {

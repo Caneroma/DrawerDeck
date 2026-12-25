@@ -1,13 +1,16 @@
 //! Input event validation, dispatch, and platform input injection.
 
+mod holds;
 #[cfg(target_os = "linux")]
 mod linux;
 mod mock;
 #[cfg(windows)]
 mod windows;
 
-use std::sync::Arc;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+pub use holds::{HoldTimes, Holding, KeyHold};
 #[cfg(target_os = "linux")]
 pub use linux::LinuxUinputSink;
 pub use mock::{InputCall, MockInputSink};
@@ -42,6 +45,18 @@ pub trait InputSink: Send + Sync {
     fn pointer_scroll(&self, dx: i32, dy: i32) -> Result<(), InputError>;
     fn key_chord(&self, modifiers: &[Modifier], key: &str) -> Result<(), InputError>;
     fn text(&self, text: &str) -> Result<(), InputError>;
+    /// Puts the keys of a chord down and leaves them there (the modifiers first,
+    /// then the key), or lifts them (the key first).
+    fn keys(
+        &self,
+        _modifiers: &[Modifier],
+        _key: Option<&str>,
+        _pressed: bool,
+    ) -> Result<(), InputError> {
+        Err(InputError::Unsupported(
+            "keys cannot be held here".to_string(),
+        ))
+    }
 }
 
 const MAX_TEXT_BYTES: usize = 4096;
@@ -83,6 +98,14 @@ const NAMED_KEYS: &[&str] = &[
     "next_track",
     "prev_track",
     "stop_media",
+    // The keys whose character changes with the layout: named by where they stand, as the
+    // desktop stores `+` and `-` (the `=` key, the `-` key, and the key beside Enter on German keyboards).
+    "equal",
+    "minus",
+    "bracket_right",
+    "slash",
+    // The key labelled Print: what it does is set on the PC.
+    "print_screen",
 ];
 
 /// Logical key names accepted by `KeyChord`.
@@ -123,11 +146,62 @@ pub fn validate_text(text: &str) -> Result<(), InputError> {
 #[derive(Clone)]
 pub struct InputController {
     sink: Arc<dyn InputSink>,
+    /// How many connections hold each mouse button. The lock is kept across the sink call, so a
+    /// release for a lost connection cannot undo another connection's new press.
+    holders: Arc<Mutex<HashMap<i32, usize>>>,
+    /// The keys that are held down (`holds.rs`).
+    keys: Arc<Mutex<holds::Keys>>,
 }
 
 impl InputController {
     pub fn new(sink: Arc<dyn InputSink>) -> Self {
-        Self { sink }
+        Self {
+            sink,
+            holders: Arc::default(),
+            keys: Arc::default(),
+        }
+    }
+
+    /// `handle` for an event from one connection; `held` is the buttons that connection holds.
+    pub fn handle_from(
+        &self,
+        held: &mut BTreeSet<i32>,
+        event: &InputEvent,
+    ) -> Result<(), InputError> {
+        let Some(input_event::Body::PointerButton(button)) = &event.body else {
+            return self.handle(event);
+        };
+        let mut holders = self.lock_holders();
+        self.handle(event)?;
+        if button.pressed {
+            if held.insert(button.button) {
+                *holders.entry(button.button).or_default() += 1;
+            }
+        } else if held.remove(&button.button) {
+            drop_holder(&mut holders, button.button);
+        }
+        Ok(())
+    }
+
+    /// Ends one connection's holds. A button is released only when no other connection holds it.
+    pub fn release_held(&self, held: &mut BTreeSet<i32>) {
+        let mut holders = self.lock_holders();
+        for button in std::mem::take(held) {
+            if drop_holder(&mut holders, button) {
+                let release = deck_protocol::PointerButton {
+                    button,
+                    pressed: false,
+                };
+                // The connection is gone, so there is nobody to tell if this fails.
+                let _ = self.handle(&InputEvent {
+                    body: Some(input_event::Body::PointerButton(release)),
+                });
+            }
+        }
+    }
+
+    fn lock_holders(&self) -> MutexGuard<'_, HashMap<i32, usize>> {
+        self.holders.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Presses one chord without a protocol event. Used by hotkey macros.
@@ -135,7 +209,7 @@ impl InputController {
         if !validate_key(key) {
             return Err(InputError::InvalidKey(key.to_string()));
         }
-        self.sink.key_chord(modifiers, key)
+        self.tap(modifiers, key)
     }
 
     pub fn handle(&self, event: &InputEvent) -> Result<(), InputError> {
@@ -146,6 +220,8 @@ impl InputController {
         };
 
         match body {
+            // A still move is the page saying it is still holding a button; nothing may move.
+            input_event::Body::PointerMove(m) if m.dx == 0 && m.dy == 0 => Ok(()),
             input_event::Body::PointerMove(m) => self.sink.pointer_move(m.dx, m.dy),
             input_event::Body::PointerButton(button) => {
                 let parsed = MouseButton::try_from(button.button).map_err(|_| {
@@ -174,7 +250,7 @@ impl InputController {
                 if !validate_key(&chord.key) {
                     return Err(InputError::InvalidKey(chord.key.clone()));
                 }
-                self.sink.key_chord(&modifiers, &chord.key)
+                self.tap(&modifiers, &chord.key)
             }
             input_event::Body::TextInput(input) => {
                 validate_text(&input.text)?;
@@ -182,6 +258,17 @@ impl InputController {
             }
         }
     }
+}
+
+/// Removes one holder of `button` and says whether that was the last one.
+fn drop_holder(holders: &mut HashMap<i32, usize>, button: i32) -> bool {
+    let count = holders.entry(button).or_default();
+    *count = count.saturating_sub(1);
+    let last = *count == 0;
+    if last {
+        holders.remove(&button);
+    }
+    last
 }
 
 /// Sink used on platforms without a native input backend.
@@ -274,6 +361,7 @@ mod tests {
             "next_track",
             "prev_track",
             "stop_media",
+            "print_screen",
         ] {
             assert!(validate_key(key), "expected {key:?} to be valid");
         }
@@ -305,6 +393,8 @@ mod tests {
             "media_play",
             "media_next",
             "stop",
+            "print",
+            "printscreen",
             "mute ",
             "Mute",
         ] {
@@ -315,7 +405,7 @@ mod tests {
     #[test]
     fn accepted_key_names_are_exactly_the_names_validate_key_accepts() {
         let names = accepted_key_names();
-        assert_eq!(names.len(), 26 + 10 + 34);
+        assert_eq!(names.len(), 26 + 10 + 39);
         for name in &names {
             assert!(validate_key(name), "expected {name:?} to be valid");
         }
@@ -323,5 +413,75 @@ mod tests {
         assert!(names.contains(&"9".to_string()));
         assert!(names.contains(&"stop_media".to_string()));
         assert!(!names.contains(&"A".to_string()));
+    }
+}
+
+#[cfg(test)]
+mod hold_tests {
+    use std::collections::BTreeSet;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use super::*;
+
+    /// A sink whose button calls can be made to fail; it records the ones that worked.
+    #[derive(Default)]
+    struct FlakySink {
+        failing: AtomicBool,
+        buttons: std::sync::Mutex<Vec<bool>>,
+    }
+
+    impl InputSink for FlakySink {
+        fn pointer_button(&self, _: MouseButton, pressed: bool) -> Result<(), InputError> {
+            if self.failing.load(Ordering::SeqCst) {
+                return Err(InputError::Backend("failed".to_string()));
+            }
+            self.buttons.lock().unwrap().push(pressed);
+            Ok(())
+        }
+        fn pointer_move(&self, _: i32, _: i32) -> Result<(), InputError> {
+            Ok(())
+        }
+        fn pointer_scroll(&self, _: i32, _: i32) -> Result<(), InputError> {
+            Ok(())
+        }
+        fn key_chord(&self, _: &[Modifier], _: &str) -> Result<(), InputError> {
+            Ok(())
+        }
+        fn text(&self, _: &str) -> Result<(), InputError> {
+            Ok(())
+        }
+    }
+
+    fn left(pressed: bool) -> InputEvent {
+        InputEvent {
+            body: Some(input_event::Body::PointerButton(
+                deck_protocol::PointerButton {
+                    button: MouseButton::Left as i32,
+                    pressed,
+                },
+            )),
+        }
+    }
+
+    #[test]
+    fn a_failed_press_is_not_held_and_a_failed_release_stays_held() {
+        let sink = Arc::new(FlakySink::default());
+        let input = InputController::new(sink.clone());
+        let mut held = BTreeSet::new();
+
+        sink.failing.store(true, Ordering::SeqCst);
+        assert!(input.handle_from(&mut held, &left(true)).is_err());
+        assert!(held.is_empty());
+
+        sink.failing.store(false, Ordering::SeqCst);
+        input.handle_from(&mut held, &left(true)).unwrap();
+        sink.failing.store(true, Ordering::SeqCst);
+        assert!(input.handle_from(&mut held, &left(false)).is_err());
+
+        sink.failing.store(false, Ordering::SeqCst);
+        input.release_held(&mut held);
+        assert_eq!(*sink.buttons.lock().unwrap(), [true, false]);
+        assert!(held.is_empty());
     }
 }

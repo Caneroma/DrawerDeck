@@ -11,8 +11,8 @@ use sha2::{Digest, Sha256};
 use super::download::Verified;
 use super::error::UpdateError;
 
-pub const APPIMAGE_ASSET: &str = "DeckHost-x86_64.AppImage";
-pub const SETUP_ASSET: &str = "DeckHost-Setup.exe";
+pub const APPIMAGE_ASSET: &str = "DrawerDeck-x86_64.AppImage";
+pub const SETUP_ASSET: &str = "DrawerDeck-Setup.exe";
 const HASH_BUFFER_BYTES: usize = 64 * 1024;
 
 /// How this install takes a verified file.
@@ -32,7 +32,7 @@ impl Install {
         match self {
             Install::ReplaceAppImage { .. } => APPIMAGE_ASSET.to_owned(),
             Install::RunInstaller => SETUP_ASSET.to_owned(),
-            Install::SaveOnly => format!("deck-host-{version}-linux-x86_64.tar.gz"),
+            Install::SaveOnly => format!("drawerdeck-{version}-linux-x86_64.tar.gz"),
         }
     }
 }
@@ -186,9 +186,9 @@ mod tests {
         assert_eq!(detect(false, None), Install::SaveOnly);
         assert_eq!(detect(false, Some(Path::new(""))), Install::SaveOnly);
         assert_eq!(
-            detect(false, Some(Path::new("/opt/Deck/DeckHost.AppImage"))),
+            detect(false, Some(Path::new("/opt/Deck/DrawerDeck.AppImage"))),
             Install::ReplaceAppImage {
-                path: PathBuf::from("/opt/Deck/DeckHost.AppImage")
+                path: PathBuf::from("/opt/Deck/DrawerDeck.AppImage")
             }
         );
     }
@@ -198,14 +198,14 @@ mod tests {
         let appimage = Install::ReplaceAppImage {
             path: PathBuf::from("/x"),
         };
-        assert_eq!(appimage.asset_name("0.2.0"), "DeckHost-x86_64.AppImage");
+        assert_eq!(appimage.asset_name("0.2.0"), "DrawerDeck-x86_64.AppImage");
         assert_eq!(
             Install::RunInstaller.asset_name("0.2.0"),
-            "DeckHost-Setup.exe"
+            "DrawerDeck-Setup.exe"
         );
         assert_eq!(
             Install::SaveOnly.asset_name("0.2.0"),
-            "deck-host-0.2.0-linux-x86_64.tar.gz"
+            "drawerdeck-0.2.0-linux-x86_64.tar.gz"
         );
     }
 
@@ -230,16 +230,16 @@ mod tests {
     #[test]
     fn recheck_refuses_a_wrong_name_and_changed_bytes() {
         let dir = tempfile::tempdir().unwrap();
-        let good = verified_at(dir.path(), "DeckHost-Setup.exe", NEW, &sha256_hex(NEW));
-        assert!(recheck(&good, "DeckHost-Setup.exe").is_ok());
+        let good = verified_at(dir.path(), "DrawerDeck-Setup.exe", NEW, &sha256_hex(NEW));
+        assert!(recheck(&good, "DrawerDeck-Setup.exe").is_ok());
         assert_eq!(
-            recheck(&good, "DeckHost-x86_64.AppImage"),
+            recheck(&good, "DrawerDeck-x86_64.AppImage"),
             Err(UpdateError::WrongAsset)
         );
 
         std::fs::write(&good.path, OLD).unwrap();
         assert_eq!(
-            recheck(&good, "DeckHost-Setup.exe"),
+            recheck(&good, "DrawerDeck-Setup.exe"),
             Err(UpdateError::ChecksumMismatch)
         );
     }

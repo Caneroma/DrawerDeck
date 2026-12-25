@@ -1,7 +1,10 @@
 // Entry point. Mock mode (?mock=1) runs the UI on scripted data, and only over plain http, so a
 // real session served by the PC never uses it.
 import { mountShell } from './ui/shell.js';
-import { applyTheme, readStoredTheme } from './ui/theme.js';
+import { watchHomeScreen } from './settings/home-screen.js';
+
+// before anything else: the browser offers the install early, and Settings may open later
+const homeScreen = watchHomeScreen();
 
 // Start states for the screenshot harness (?mock=1&mockState=...). Mock mode only.
 const MOCK_PRESETS = Object.freeze({
@@ -21,9 +24,8 @@ async function loadStore() {
 }
 
 async function start() {
-  applyTheme(readStoredTheme());
   const store = await loadStore();
-  mountShell({ root: document.getElementById('app'), store });
+  mountShell({ root: document.getElementById('app'), store, homeScreen });
   // Takes a #pair= link out of the address bar and restores a saved identity.
   store.init?.();
 }

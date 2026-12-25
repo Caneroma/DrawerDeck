@@ -38,6 +38,17 @@ impl Version {
     pub fn current() -> Self {
         Self::parse(env!("CARGO_PKG_VERSION")).unwrap_or(Self::new(0, 0, 0))
     }
+
+    /// The version as a person reads it: "0.2.0 alpha" while the major number is 0,
+    /// else the plain number ("1.0.0"). The number itself stays plain in files, in
+    /// the protocol and in the comparison of versions.
+    pub fn label(&self) -> String {
+        if self.major == 0 {
+            format!("{self} alpha")
+        } else {
+            self.to_string()
+        }
+    }
 }
 
 /// Digits only, no leading zeros (except `0` itself).

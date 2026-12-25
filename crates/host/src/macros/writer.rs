@@ -4,10 +4,15 @@
 use toml::Value;
 
 use super::MacroDefinition;
-use super::registry::{DEFAULT_COLOR, DEFAULT_TIMEOUT_SECS, MacroKind};
+use super::few;
+use super::keys_to::KeysTo;
+use super::level;
+use super::places;
+use super::registry::{DEFAULT_COLOR, MacroKind};
+use super::switch;
 
-const FILE_HEADER: &str = "# Open Deck macros.\n\
-# Saved by Open Deck on this PC. Connected phones and tablets see each macro's\n\
+const FILE_HEADER: &str = "# DrawerDeck macros.\n\
+# Saved by DrawerDeck on this PC. Connected phones and tablets see each macro's\n\
 # label, description, group, icon, and color. They never see its keys, URL,\n\
 # command, arguments, working directory, or environment.\n";
 
@@ -50,23 +55,67 @@ fn write_definition(out: &mut String, definition: &MacroDefinition) {
     if let Some(cwd) = &definition.cwd {
         push_line(out, "cwd", &quote(cwd));
     }
-    if definition.timeout_secs != DEFAULT_TIMEOUT_SECS {
+    if definition.timeout_secs != 0 {
         push_line(out, "timeout_secs", &definition.timeout_secs.to_string());
     }
     if !definition.keys.is_empty() {
         let items = definition.keys.iter().cloned().map(Value::String).collect();
         push_line(out, "keys", &Value::Array(items).to_string());
     }
+    if definition.hold {
+        out.push_str("hold = true\n");
+    }
     push_text(out, "url", &definition.url);
     if let Some(interpreter) = definition.interpreter {
         push_line(out, "interpreter", &quote(interpreter.as_str()));
     }
     push_text(out, "script", &definition.script);
+    if let Some(device) = &definition.device {
+        push_line(out, "device", &quote(device));
+    }
     if !definition.env.is_empty() {
         out.push_str("\n[macros.env]\n");
         for (key, value) in &definition.env {
             push_line(out, &env_key(key), &quote(value));
         }
+    }
+    if let Some(table) = &definition.switch {
+        out.push_str("\n[macros.switch]\n");
+        for (key, value) in switch::lines(table) {
+            push_line(out, key, &value.to_string());
+        }
+    }
+    if let Some(to) = &definition.to {
+        push_program(out, "to", to);
+    }
+    if let Some(of) = &definition.of {
+        push_program(out, "of", of);
+    }
+    if let Some(spec) = &definition.level {
+        out.push_str("\n[macros.level]\n");
+        for (key, value) in level::lines(spec) {
+            push_line(out, key, &value);
+        }
+    }
+    if !definition.place.is_empty() {
+        out.push_str("\n[macros.place]\n");
+        for (key, value) in places::lines(&definition.place) {
+            push_line(out, key, &value);
+        }
+    }
+    if let Some(spec) = &definition.few {
+        out.push_str("\n[macros.few]\n");
+        push_line(out, "outputs", &few::outputs_text(spec));
+    }
+}
+
+/// The table `[macros.<field>]` of a program: its command, then its arguments when it has any.
+fn push_program(out: &mut String, field: &str, program: &KeysTo) {
+    out.push_str(&format!("\n[macros.{field}]\n"));
+    push_line(out, "command", &quote(&program.command));
+    if !program.args.is_empty() {
+        let items = program.args.iter().cloned().map(Value::String).collect();
+        push_line(out, "args", &Value::Array(items).to_string());
     }
 }
 
@@ -94,4 +143,42 @@ fn env_key(key: &str) -> String {
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-');
     if bare { key.to_string() } else { quote(key) }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::macros::MacroRegistry;
+
+    #[test]
+    fn the_header_names_the_app_as_drawerdeck() {
+        let text = super::write_definitions(&[]);
+        assert!(text.starts_with("# DrawerDeck macros.\n"), "{text}");
+        assert!(text.contains("# Saved by DrawerDeck on this PC."), "{text}");
+        assert!(!text.contains("Open Deck"), "{text}");
+    }
+
+    #[test]
+    fn a_picture_name_and_a_symbol_are_written_and_read_back_unchanged() {
+        let registry = MacroRegistry::from_toml(
+            r#"
+[[macros]]
+id = "video"
+label = "Video"
+icon = ":youtube-logo"
+command = "firefox"
+
+[[macros]]
+id = "terminal"
+label = "Terminal"
+icon = ">_"
+command = "konsole"
+"#,
+        )
+        .expect("valid macros");
+        let text = registry.to_toml();
+        assert!(text.contains("icon = \":youtube-logo\""), "{text}");
+        let again = MacroRegistry::from_toml(&text).expect("written file loads");
+        let icons: Vec<&str> = again.macros().iter().map(|m| m.icon.as_str()).collect();
+        assert_eq!(icons, [":youtube-logo", ">_"]);
+    }
 }
