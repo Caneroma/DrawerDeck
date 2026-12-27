@@ -20,21 +20,23 @@ const LAST_LINES: Duration = Duration::from_millis(500);
 const GONE: Duration = Duration::from_secs(2);
 
 /// How the run ended.
-pub(super) enum Ended {
+pub(crate) enum Ended {
     ByItself(std::io::Result<ExitStatus>),
     Stopped,
     TookTooLong,
 }
 
-pub(super) struct Finished {
-    pub(super) ended: Ended,
-    /// The last of what it printed.
-    pub(super) output: String,
+pub(crate) struct Finished {
+    pub(crate) ended: Ended,
+    /// The last of what it printed, out and error together.
+    pub(crate) output: String,
+    /// The last of what it printed to its output alone.
+    pub(crate) stdout: String,
 }
 
 /// Runs `command`, whose script text is in `file`. `command` has its input,
 /// output and session set here.
-pub(super) async fn run(
+pub(crate) async fn run(
     mut command: Command,
     file: &Path,
     limit: Option<Duration>,
@@ -45,7 +47,8 @@ pub(super) async fn run(
     let (err, err_end) = std::io::pipe()?;
     let kept = [out.try_clone()?, err.try_clone()?];
     command.stdin(Stdio::null()).stdout(out_end).stderr(err_end);
-    own_session(&mut command);
+    // Its own session on Unix, no console window on Windows: a script's window is never meant to show.
+    crate::process_tree::unseen(&mut command);
     let mut child = command.spawn()?;
     // The command holds the other ends of the pipes.
     drop(command);
@@ -93,9 +96,11 @@ pub(super) async fn run(
     // Something it opened may still print: whoever does is left a reader.
     drop(running);
 
+    let stdout = String::from_utf8_lossy(&snapshot(&out)).into_owned();
     Ok(Finished {
         ended,
         output: combine_output(&snapshot(&out), &snapshot(&err), tail_limit),
+        stdout,
     })
 }
 
@@ -146,14 +151,6 @@ fn keep_reading(pipe: PipeReader) {
 /// On Windows printing into a pipe nobody reads is an error, not the end.
 #[cfg(not(unix))]
 fn keep_reading(_pipe: PipeReader) {}
-
-#[cfg(unix)]
-fn own_session(command: &mut Command) {
-    super::service::detach(command);
-}
-
-#[cfg(not(unix))]
-fn own_session(_command: &mut Command) {}
 
 /// Reads a pipe to its end on a thread of its own, keeping the last `cap` bytes.
 fn drain(mut pipe: PipeReader, cap: usize) -> (Arc<Mutex<TailBuffer>>, oneshot::Receiver<()>) {

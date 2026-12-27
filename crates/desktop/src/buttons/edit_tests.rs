@@ -317,7 +317,11 @@ fn trying_a_program_that_is_open_says_it_is_open() {
     choose(&mut view, &handles.store, Item::Stored("a".into()));
 
     for _ in 0..2 {
-        view.run_edit(&handles, Some(runtime.handle()));
+        view.run_edit(
+            &handles,
+            Some(runtime.handle()),
+            &eframe::egui::Context::default(),
+        );
         let mut snap = snapshot(&handles.store);
         snap.runs = handles.service.catalog().runs;
         assert!(matches!(

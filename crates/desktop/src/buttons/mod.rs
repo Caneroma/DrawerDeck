@@ -40,6 +40,7 @@ mod program_window;
 mod programs;
 mod show_once;
 mod size_base;
+mod steps_start;
 mod switch_form;
 mod tabs;
 pub(crate) mod way;
@@ -86,6 +87,9 @@ pub(crate) struct Snapshot {
     pub runs: Vec<MacroRun>,
     /// What is known of the buttons that show a state.
     pub states: Vec<MacroState>,
+    /// The info tiles' last values, as the host kept them, and whether a device asks for them now.
+    pub info: Vec<MacroState>,
+    pub info_asked: bool,
     /// Milliseconds since the Unix epoch, for the runs.
     pub now: u64,
     /// The window's own clock in seconds, for the message bar.
@@ -93,12 +97,20 @@ pub(crate) struct Snapshot {
 }
 
 impl Snapshot {
-    fn read(handles: &MacroHandles, clock: f64) -> Self {
+    fn read(
+        handles: &MacroHandles,
+        infos: Option<&deck_host::infos::service::InfoService>,
+        clock: f64,
+    ) -> Self {
         let catalog = handles.service.catalog();
+        // The last values are read, never asked for here: the deck shows what the PC has.
+        let (info, info_asked) = infos.map_or((Vec::new(), false), |service| service.last_values());
         Self {
             defs: handles.store.list(),
             runs: catalog.runs,
             states: catalog.states,
+            info,
+            info_asked,
             now: now_unix_ms(),
             clock,
         }
@@ -124,6 +136,8 @@ impl Snapshot {
             defs: store.list(),
             runs: snap.runs.clone(),
             states: snap.states.clone(),
+            info: snap.info.clone(),
+            info_asked: snap.info_asked,
             now: snap.now,
             clock: snap.clock,
         }
@@ -233,6 +247,10 @@ pub struct ButtonsView {
     pub(crate) window: Option<actions::Window>,
     /// The way of "New button", while it is open: the sheet over the content area.
     pub(crate) way: Option<way::Way>,
+    /// The section the window opens after the way (a line of the info tile page that leads to Connections).
+    pub(crate) go_to: Option<crate::sections::Section>,
+    /// The info tiles' service: the deck shows their last values (none before the host runs).
+    pub(crate) infos: Option<deck_host::infos::service::InfoService>,
     /// The looks that "Show it once" reads, when a test feeds them by hand.
     pub(crate) test_looks: Option<show_once::Looks>,
     /// The programs of this PC, and the wait for its file window.
@@ -257,6 +275,26 @@ pub struct ButtonsView {
 }
 
 impl ButtonsView {
+    /// Gives the open info tile page the host's values, once the host runs (`info_look`).
+    pub(crate) fn attach_info(
+        &mut self,
+        service: Option<&deck_host::infos::service::InfoService>,
+        runtime: Option<&tokio::runtime::Handle>,
+        ctx: &eframe::egui::Context,
+    ) {
+        if let Some(way) = self.way.as_mut() {
+            way.info_look.attach(service, runtime, ctx);
+        }
+    }
+
+    /// Whether the way shows the info tile page now.
+    pub(crate) fn info_page_open(&self) -> bool {
+        matches!(
+            self.way.as_ref().map(way::Way::page),
+            Some(way::Page::Info(_))
+        )
+    }
+
     /// Whether a key recorder waits for keys now: the way's page that records, or a chord
     /// field of the column. While one does, Ctrl with Plus, Minus, Equals and 0 are keys to record.
     pub(crate) fn recording_keys(&self) -> bool {
@@ -376,7 +414,7 @@ impl ButtonsView {
             .flatten()
             .map(|outputs| deck_host::levels::few::offered(&outputs));
         way::reach::set_outputs(listed);
-        let mut snap = Snapshot::read(handles, clock);
+        let mut snap = Snapshot::read(handles, self.infos.as_ref(), clock);
         let store = handles.store.as_ref();
         self.sync(&snap);
         self.keep_chosen(&snap);
@@ -489,7 +527,7 @@ impl ButtonsView {
         self.levels.hold(false, None);
         // A control of a button not stored yet is no longer read once its window is gone.
         self.levels.preview(None);
-        let snap = Snapshot::read(handles, 0.0);
+        let snap = Snapshot::read(handles, None, 0.0);
         self.window = None;
         self.files.stop();
         self.flush_before_leaving(store, &snap);

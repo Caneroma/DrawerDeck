@@ -51,9 +51,11 @@ pub fn show(ui: &mut Ui, ask: Rect, way: &mut Way, programs: &mut Programs, ente
         way.tab = [Tab::Programs, Tab::Websites, Tab::Folders][index];
     }
     let body = Rect::from_min_max(pos2(list.left(), tabs_at.bottom() + 16.0), list.max);
+    // What the button has now is marked "Now": a stored button's, or the step's being changed.
+    let marked = way.marked();
     match way.tab {
-        Tab::Programs => programs_tab(ui, body, programs, way.change.as_ref()),
-        Tab::Websites => websites_tab(ui, body, way.change.as_ref()),
+        Tab::Programs => programs_tab(ui, body, programs, marked.as_ref()),
+        Tab::Websites => websites_tab(ui, body, marked.as_ref()),
         Tab::Folders => folders_tab(ui, body, way),
     }
 }

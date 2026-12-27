@@ -68,6 +68,7 @@ async fn run_bounded(program: &str, args: &[&str], limit: usize) -> Result<Strin
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
+    crate::process_tree::quiet(command.as_std_mut());
     let mut child = command.spawn().map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound {
             CommandError::NotFound
@@ -228,6 +229,14 @@ impl AudioControl {
                 return state;
             }
         }
+        let state = self.read_uncached().await;
+        lock(&self.memory).cached = Some((Instant::now(), state));
+        state
+    }
+
+    /// Current volume and mute, read now: the short cache is not used. The result is kept for the
+    /// next `read`, so that the cache holds what was read last.
+    pub async fn read_fresh(&self) -> AudioState {
         let state = self.read_uncached().await;
         lock(&self.memory).cached = Some((Instant::now(), state));
         state

@@ -90,6 +90,10 @@ impl LevelTools for SystemLevelTools {
         self.media.snapshot().await.volume
     }
 
+    async fn pc_now(&self) -> Option<f64> {
+        self.media.snapshot_now().await.volume
+    }
+
     async fn set_pc(&self, value: f64) -> bool {
         self.media
             .control(MediaCommand::SetVolume(value))

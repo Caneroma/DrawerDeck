@@ -49,7 +49,7 @@ async fn start(release: Release) -> FakeGitHub {
             assets.push(("SHA256SUMS", release.listed_sums_size));
             assets.push(("SHA256SUMS.sig", 70));
         }
-        let json = release_json("v0.3.0", "", &format!("{base}/dl"), &assets);
+        let json = release_json("v9.9.9", "", &format!("{base}/dl"), &assets);
         move |path: &str| match path {
             "/repos/Caneroma/DrawerDeck/releases/latest" => Reply::ok(json.clone()),
             "/dl/SHA256SUMS" => Reply::ok(release.sums.clone()),
@@ -283,7 +283,7 @@ async fn rate_limited_checksum_fetch_is_reported_as_rate_limited() {
     release.sums = Vec::new();
     let server = serve_at(move |base| {
         let json = release_json(
-            "v0.3.0",
+            "v9.9.9",
             "",
             &format!("{base}/dl"),
             &[

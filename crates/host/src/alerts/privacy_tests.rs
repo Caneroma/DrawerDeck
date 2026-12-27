@@ -66,7 +66,15 @@ fn an_alert_has_only_the_fields_the_protocol_sends() {
         .collect();
     assert_eq!(
         fields,
-        ["id", "source", "what", "name", "needs_you", "since_ms"]
+        [
+            "id",
+            "source",
+            "what",
+            "name",
+            "needs_you",
+            "since_ms",
+            "at_ms"
+        ]
     );
 }
 

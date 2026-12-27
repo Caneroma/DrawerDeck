@@ -92,3 +92,19 @@ fn the_older_way_gives_the_login_as_plain_text() {
     );
     assert_eq!(parse_user_login("  \n"), None);
 }
+
+#[test]
+fn an_answer_with_usable_data_beside_errors_is_used_as_far_as_its_data_goes() {
+    let text = r#"{"data":{"reviews":{"nodes":[{"number":3,"title":"t","repository":{"nameWithOwner":"acme/site"}}]},
+      "mine":{"nodes":[]}},
+      "errors":[{"type":"FORBIDDEN","message":"Resource protected by organization SAML enforcement"}]}"#;
+    let graph = parse_graphql(text).expect("the data stands");
+    assert_eq!(graph.reviews.len(), 1);
+    assert!(graph.mine.is_empty());
+}
+
+#[test]
+fn an_answer_whose_search_is_null_beside_errors_is_not_usable() {
+    let text = r#"{"data":{"reviews":{"nodes":[]},"mine":null},"errors":[{"message":"boom"}]}"#;
+    assert_eq!(parse_graphql(text), Err(ParseError::Shape));
+}

@@ -48,6 +48,14 @@ impl ConnectionsStore {
         }
     }
 
+    /// The folder the file is in, when there is a file.
+    pub fn folder(&self) -> Option<PathBuf> {
+        self.path
+            .as_ref()
+            .and_then(|path| path.parent())
+            .map(Path::to_path_buf)
+    }
+
     /// The connections now.
     pub fn current(&self) -> Connections {
         lock(&self.state).current.clone()
@@ -134,6 +142,10 @@ fn parse(text: &str) -> Option<State> {
                     connection.choices.insert(name.clone(), on.as_bool()?);
                 }
             }
+            connection.lead = entry
+                .get("lead")
+                .and_then(|value| value.as_integer())
+                .and_then(|minutes| u32::try_from(minutes).ok());
             if let Some(projects) = entry.get("projects") {
                 connection.projects = projects
                     .as_array()?
@@ -173,6 +185,14 @@ fn with_connections(raw: &toml::Table, next: &Connections) -> toml::Table {
                 .map(|device| toml::Value::String(device.clone()))
                 .collect();
             entry.insert("devices".to_string(), toml::Value::Array(devices));
+        }
+        match connection.lead {
+            Some(minutes) => {
+                entry.insert("lead".to_string(), toml::Value::Integer(i64::from(minutes)));
+            }
+            None => {
+                entry.remove("lead");
+            }
         }
         if connection.projects.is_empty() {
             entry.remove("projects");

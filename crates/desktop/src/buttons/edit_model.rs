@@ -429,6 +429,7 @@ mod tests {
             output_tail: String::new(),
             error: error.into(),
             stopped: false,
+            steps: Vec::new(),
         }
     }
 

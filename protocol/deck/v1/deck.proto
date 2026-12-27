@@ -70,6 +70,9 @@ enum Scope {
   SCOPE_SYSTEM_POWER = 6;
   // Shows the AI chats of this PC (ChatList). Off at first; granted per device from the PC.
   SCOPE_CHATS_READ = 7;
+  // Answers the asks of the AI chats from this device (ChatAskList, AnswerChatRequest). Off at
+  // first; granted per device from the PC, and needs SCOPE_CHATS_READ as well.
+  SCOPE_CHATS_ANSWER = 8;
 }
 
 message Request {
@@ -93,6 +96,8 @@ message Request {
     SetTimerRequest set_timer = 25;
     StopTimerRequest stop_timer = 26;
     ClearAlertsRequest clear_alerts = 27;
+    AnswerChatRequest answer_chat = 28;
+    ShowOnPcRequest show_on_pc = 29;
   }
 }
 
@@ -117,6 +122,12 @@ enum Stream {
   STREAM_TIMERS = 7;
   // The alerts: an AlertList, sent at each change while watched. Each device gets what its rights allow.
   STREAM_ALERTS = 8;
+  // The asks of the AI chats waiting for an answer: a ChatAskList, sent at each change while
+  // watched; needs SCOPE_CHATS_ANSWER.
+  STREAM_CHAT_ASKS = 9;
+  // How loud the PC's mic is: a MicLevel, sent at most 10 times a second while watched; needs
+  // SCOPE_MACROS_READ. The PC listens to the mic only while somebody watches this and the mic is on.
+  STREAM_MIC_LEVEL = 10;
 }
 
 message RefreshUsageRequest {
@@ -126,6 +137,10 @@ message RefreshUsageRequest {
 message RunMacroRequest {
   string macro_id = 1;
   bool confirm_acknowledged = 2;
+  // A button of several steps: the run starts at this step, counted from 1 as the steps
+  // are named. 0 and 1 start at the first step. Every step is checked again before the
+  // first one runs.
+  uint32 from_step = 3;
 }
 
 // Ends the running script of a button, as a person asked. Needs the scope that
@@ -147,6 +162,10 @@ message HoldKeysRequest {
 // Lets go of what this connection holds for the button. Nothing held is no error.
 message ReleaseKeysRequest {
   string macro_id = 1;
+  // A talk button only (CONTROL_TALK): the mic stays in the state it was held in, after
+  // the finger has gone (slide up while held), until the next HoldKeys or ReleaseKeys of
+  // this button. Without it the mic goes back to its other state at once.
+  bool keep = 2;
 }
 
 // Sets a level button (Macro.control is wheel or slider) to `value`, from 0 to 1.
@@ -254,6 +273,8 @@ message Event {
     ChatList chat_list = 6;
     TimerList timer_list = 7;
     AlertList alert_list = 8;
+    ChatAskList chat_asks = 9;
+    MicLevel mic_level = 10;
   }
 }
 
@@ -405,7 +426,7 @@ message Macro {
   bool is_switch = 9;
   string on_word = 10;
   string off_word = 11;
-  // A switch whose off state is a warning: a muted microphone or muted sound.
+  // A switch whose off state is a warning: a muted microphone or muted sound. False for a talk button.
   bool warn_when_off = 12;
   // The keys are down as long as a finger is on the button: HoldKeys and ReleaseKeys.
   // A device that does not know this runs the button, which presses the keys once.
@@ -435,6 +456,18 @@ message Macro {
   uint32 high = 22;
   // The provider whose AI limits an AI limits tile shows (`claude`, ...); empty for other buttons.
   string limits_of = 23;
+  // The ready-made value an info tile shows: `disk`, `limit`, `reviews`, `build`, `meeting`,
+  // `days`, `city`, or `script` for the button's own script. Empty for other buttons.
+  string info_of = 24;
+  // A talk button that mutes the mic while it is held; at rest the mic is open. False for the others.
+  // A device that does not know it shows the button as one that opens the mic.
+  bool held_mutes = 25;
+  // A button of several steps: the names of its steps, in order, as the PC makes them. Empty for the
+  // other buttons. Sent before any run, so that the list can be shown first.
+  repeated string step_names = 26;
+  // A button that mutes the PC's own mic: a device may show how loud the mic is on it
+  // (STREAM_MIC_LEVEL). False for a mic of one program or a named one.
+  bool shows_mic_level = 27;
 }
 
 // A place in a deck's grid, counted from 0.
@@ -454,6 +487,12 @@ enum Control {
   CONTROL_LIMITS = 5;
   // The timer tile: set, stopped and rung by the PC (STREAM_TIMERS); never run.
   CONTROL_TIMER = 6;
+  // The talk tile: while a finger holds it the PC's mic is opened or muted, by HoldKeys and
+  // ReleaseKeys. The device sees the mic's state only (MacroState.state, ON while it is open).
+  // Never run.
+  CONTROL_TALK = 7;
+  // The info tile: shows a short text or number (MacroState.info). Nothing to press; never run.
+  CONTROL_INFO = 8;
 }
 
 // One output of a one-of-a-few button. The id is a number of the PC's own; the
@@ -472,7 +511,7 @@ enum SwitchState {
 }
 
 // For a switch: on or off. For a button that opens a program: on while the
-// program is open.
+// program is open. For a talk button: on while the mic is open.
 message MacroState {
   string macro_id = 1;
   SwitchState state = 2;
@@ -493,6 +532,41 @@ message MacroState {
   // output is shown dimmed and cannot be chosen. A device that does not know this
   // field shows none as gone.
   repeated uint32 gone = 8;
+  // A talk button: the mic is closed because the connection that held it ended (its
+  // finger was gone, or it was kept open by that connection). Shown as "Mic closed, no
+  // connection".
+  bool closed_by_link = 9;
+  // An info button: what it shows now. Not sent when nothing is known; nothing is shown then.
+  InfoValue info = 10;
+}
+
+// What an info tile shows. The PC keeps `value` short (at most 60 characters) and never
+// invents a number: when nothing can be read, the kind says so.
+message InfoValue {
+  // The short text or number, for example "94%" or "3".
+  string value = 1;
+  // A short line under it, for example "2 min ago" or "From 14:02".
+  string line = 2;
+  // A meter from 0 to 1 for a 2x1 tile, when the value has one.
+  optional double meter = 3;
+  // Needs a look: shown in amber, as the lamp of a button that needs one.
+  bool warn = 4;
+  // PC time of the reading, in milliseconds (the same clock as MacroState.since_ms).
+  uint64 at_ms = 5;
+  InfoKind kind = 6;
+  // An IANA time zone name, only for the time in another city: the device shows the time
+  // there itself, from its own clock.
+  string zone = 7;
+}
+
+enum InfoKind {
+  INFO_KIND_UNSPECIFIED = 0;
+  // A new reading.
+  INFO_KIND_OK = 1;
+  // The last reading is older than its time: shown as "From 14:02", dimmed.
+  INFO_KIND_OLD = 2;
+  // No answer for the reading (a script did not answer in 10 seconds, or the source failed).
+  INFO_KIND_NO_ANSWER = 3;
 }
 
 message MacroRun {
@@ -508,6 +582,26 @@ message MacroRun {
   // A person ended it. The state is then MACRO_RUN_STATE_FAILED, which a device
   // that does not know this field understands.
   bool stopped = 10;
+  // A button of several steps: its steps in order, each with its state. Empty for
+  // the other buttons.
+  repeated RunStep steps = 11;
+}
+
+// One step of a several-steps button. `reason` is one plain line when the step failed
+// or was skipped.
+message RunStep {
+  string name = 1;
+  RunStepState state = 2;
+  string reason = 3;
+}
+
+enum RunStepState {
+  RUN_STEP_STATE_UNSPECIFIED = 0;
+  RUN_STEP_STATE_WAITING = 1;
+  RUN_STEP_STATE_RUNNING = 2;
+  RUN_STEP_STATE_DONE = 3;
+  RUN_STEP_STATE_FAILED = 4;
+  RUN_STEP_STATE_SKIPPED = 5;
 }
 
 enum MacroRunState {
@@ -738,10 +832,11 @@ enum TimerState {
 }
 
 // An alert: something the PC says for the person. `source` is who says it ("Claude Code",
-// "OpenCode", "Antigravity", "Button", "Script" or "GitHub"); `what` is the matter as a word
+// "OpenCode", "Antigravity", "Button", "Script", "GitHub" or "Calendar"); `what` is the matter as a word
 // the page writes: "waits" (the chat asks, or reviews wait; needs_you is true), "failed",
-// "done", "says" (the words of a script) or "mentioned" (somebody mentioned the person on
-// GitHub); the ones that are not "waits" never wait. `name` is the chat's title, the button's
+// "done", "says" (the words of a script), "mentioned" (somebody mentioned the person on
+// GitHub) or "soon" (a meeting starts within the time the person chose; `at_ms` is its start);
+// the ones that are not "waits" never wait. `name` is the chat's title, the button's
 // name, the script's words, the project of a GitHub matter or a count of reviews with its
 // project, and may be empty. Nothing else of a chat or a run leaves the PC.
 message Alert {
@@ -751,6 +846,8 @@ message Alert {
   string name = 4;
   bool needs_you = 5;
   uint64 since_ms = 6;
+  // The time a matter is about, in milliseconds: the start of a meeting ("soon"); 0 for the others.
+  uint64 at_ms = 7;
 }
 
 // The alerts this device may see, what waits first, then the others, the newest first inside each.
@@ -758,9 +855,159 @@ message AlertList {
   repeated Alert alerts = 1;
 }
 
+// The asks of the AI chats this device may answer, the ones that wait first, then the ones that
+// ended in the last 10 seconds (`ChatAsk.ended`), the oldest first. An empty list is sent when
+// nothing waits or the right ends. Only a device with SCOPE_CHATS_ANSWER gets one.
+message ChatAskList {
+  repeated ChatAsk asks = 1;
+}
+
+// How loud the PC's mic is now, from 0 (nothing) to 1 (as loud as it goes). Only this number
+// leaves the PC, never the sound. `level` is not set when it cannot be read or the mic is off;
+// nothing is claimed then.
+message MicLevel {
+  optional double level = 1;
+}
+
+// One question of an AI chat that waits for an answer from the person. `id` is random and is
+// good for one answer only. `source` is the program ("Claude"); `title` is the chat's title and
+// `project` the name of its folder only (empty when unknown). `since_ms` is when it started
+// waiting, `left_ms` the time this device still has to answer (the PC asks on its own after it).
+// What the person sees is one of the kinds below; nothing else of the chat leaves the PC.
+message ChatAsk {
+  string id = 1;
+  string source = 2;
+  string title = 3;
+  string project = 4;
+  uint64 since_ms = 5;
+  uint64 left_ms = 6;
+  oneof kind {
+    CommandAsk command = 10;
+    FileAsk file = 11;
+    ToolAsk tool = 12;
+    QuestionAsk questions = 13;
+    AskEnded ended = 14;
+  }
+  // True when something of the ask was left out, so that it can only be denied: a file with
+  // more lines than are sent, a command over 16 KB, a tool input not sent whole. The PC refuses
+  // an allow for such an ask whatever the device sends.
+  bool deny_only = 7;
+  // True when only the listed choices can be answered: an answer of one's own is refused.
+  bool choices_only = 8;
+}
+
+// A command the program wants to run: the whole command (up to 16 KB; longer, see ToolAsk) and
+// Claude's own one-line description of what it is for.
+message CommandAsk {
+  string command = 1;
+  string says = 2;
+}
+
+// A change of a file: `file` is its name relative to the project; `lines` are the lines that
+// change (removed, added, or as they stand around them); `more` counts the lines left out.
+message FileAsk {
+  string file = 1;
+  repeated FileLine lines = 2;
+  uint32 more = 3;
+  // One short sentence from the PC about what the change does beyond its lines, such as
+  // "Changes every place in the file that matches." or "Writes the whole file."; may be empty.
+  string note = 4;
+}
+
+message FileLine {
+  FileLineKind kind = 1;
+  string text = 2;
+}
+
+enum FileLineKind {
+  FILE_LINE_UNSPECIFIED = 0;
+  FILE_LINE_GONE = 1;
+  FILE_LINE_NEW = 2;
+  FILE_LINE_SAME = 3;
+}
+
+// Anything else the program asks to do: the tool's name and a short detail. A command too long
+// to show comes as this too, with the detail "Too long to show. Answer on the PC.", and only
+// a deny can be sent for it.
+message ToolAsk {
+  string tool = 1;
+  string detail = 2;
+}
+
+// Questions with choices, 1 to 4 of them, each with 2 to 4 choices.
+message QuestionAsk {
+  repeated Question questions = 1;
+}
+
+message Question {
+  string text = 1;
+  string header = 2;
+  bool several = 3;
+  repeated QuestionChoice choices = 4;
+}
+
+message QuestionChoice {
+  string name = 1;
+  string explains = 2;
+}
+
+// A matter that ended stays 10 seconds in the list as this, without its content.
+message AskEnded {
+  AskOutcome outcome = 1;
+}
+
+enum AskOutcome {
+  ASK_OUTCOME_UNSPECIFIED = 0;
+  ASK_ALLOWED = 1;
+  ASK_DENIED = 2;
+  ASK_ANSWERED = 3;
+  ASK_ELSEWHERE = 4;
+  ASK_TOO_LATE = 5;
+}
+
+// The answer to an ask: allow, deny, or one answer for each question in order. The PC checks it
+// again (the right, that the ask still waits, that it was shown to this device, once). Errors:
+// ASK_GONE (the ask is no longer there or was answered), ASK_NOT_ALLOWED (the right or the
+// device), INVALID_ARGUMENT, and ASK_FAILED (the program did not take the answer; the ask keeps
+// waiting and nothing is sent again by the PC). None of them repeats the content of the ask.
+message AnswerChatRequest {
+  string ask_id = 1;
+  oneof answer {
+    AllowAnswer allow = 2;
+    DenyAnswer deny = 3;
+    QuestionAnswers answers = 4;
+  }
+}
+
+message AllowAnswer {}
+
+message DenyAnswer {}
+
+message QuestionAnswers {
+  repeated QuestionAnswer answers = 1;
+}
+
+// The choices of one question, by their index in the question, and the answer of one's own.
+message QuestionAnswer {
+  repeated uint32 chosen = 1;
+  string own_text = 2;
+}
+
 // Takes the alerts with these ids that do not wait. Empty: every alert that does not wait
 // (a tap on Clear). A waiting alert is never taken by a tap; it goes when it no longer waits.
 // Nothing is an error: an id the device may not see or that is gone is skipped.
 message ClearAlertsRequest {
   repeated uint64 ids = 1;
+}
+
+// Opens the PC's window at the place a device asks for, with the AI program that waits open and
+// this device's "Can answer" framed. It changes nothing: the window only shows. Needs SCOPE_CHATS_READ.
+// The answer is an Ack when a window was told; an error when this PC has no window or the place is unknown.
+message ShowOnPcRequest {
+  PcPlace place = 1;
+}
+
+enum PcPlace {
+  PC_PLACE_UNSPECIFIED = 0;
+  PC_PLACE_CHATS_ANSWER = 1;
 }

@@ -226,3 +226,97 @@ async fn github_status_is_the_state_its_sentence_is_made_of() {
     assert_eq!(handle.github_status(), Status::Unknown);
     assert_eq!(handle.github_sentence(), sentence(&Status::Unknown));
 }
+
+#[tokio::test]
+async fn the_window_can_check_github_sign_in_alone_and_gets_no_tool_when_none_is_here() {
+    let (harness, handle, _phone, _tablet) = start().await;
+    assert_eq!(
+        handle.github_status(),
+        deck_host::connections::github::state::Status::Unknown
+    );
+    handle.check_sign_in();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    while handle.github_status() == deck_host::connections::github::state::Status::Unknown {
+        assert!(tokio::time::Instant::now() < deadline, "the check ends");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(
+        handle.github_status(),
+        deck_host::connections::github::state::Status::NoGh,
+        "the harness has no tool: nothing real is run"
+    );
+    let _ = harness;
+}
+
+#[tokio::test]
+async fn the_calendar_is_listed_off_and_connects_and_disconnects_its_address() {
+    use deck_host::connections::CALENDAR;
+    let (_harness, handle, _phone, _tablet) = start().await;
+    let token = "private-token-7f3a";
+    let list = handle.list();
+    let calendar = listed(&list, CALENDAR);
+    assert!(!calendar.on);
+    assert_eq!(calendar.state, "Off");
+    assert_eq!(calendar.lead, None);
+
+    let refused = handle
+        .calendar_connect(&format!("http://calendar.example.test/{token}/basic.ics"))
+        .unwrap_err();
+    assert!(!refused.contains(token));
+    assert!(!handle.calendar_has_address());
+
+    // A closed port on this PC: the read that connect starts fails at once, with no internet.
+    let closed = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        listener.local_addr().expect("the address").port()
+    };
+    handle
+        .calendar_connect(&format!(
+            "https://127.0.0.1:{closed}/ical/{token}/basic.ics"
+        ))
+        .expect("connected");
+    assert!(handle.calendar_has_address());
+    // The read is under way at once: connect does not wait for the alerts' next tick.
+    assert!(handle.calendar_reading(), "connect starts the read");
+    let list = handle.list();
+    let calendar = listed(&list, CALENDAR);
+    assert!(calendar.on, "connecting switches the calendar on");
+    let mut state = String::new();
+    for _ in 0..500 {
+        state = listed(&handle.list(), CALENDAR).state.clone();
+        if !state.starts_with("Connected, reading") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(
+        state.starts_with("No internet now. DrawerDeck tries again in 10 minutes"),
+        "{state}"
+    );
+    assert!(!format!("{:?}", handle.list()).contains(token));
+    assert!(
+        !format!("{list:?}").contains(token),
+        "the address is in no listing"
+    );
+
+    assert!(handle.calendar_lead(7).is_err());
+    handle.calendar_lead(30).expect("30 minutes");
+    assert_eq!(listed(&handle.list(), CALENDAR).lead, Some(30));
+
+    handle
+        .set_choice(CALENDAR, "titles", false)
+        .expect("only Busy");
+    assert!(
+        listed(&handle.list(), CALENDAR)
+            .choices
+            .contains(&("titles".to_string(), false))
+    );
+
+    assert!(handle.calendar_next().is_empty(), "nothing is read yet");
+    handle.calendar_disconnect().expect("disconnected");
+    assert!(!handle.calendar_has_address());
+    let list = handle.list();
+    let calendar = listed(&list, CALENDAR);
+    assert!(!calendar.on);
+    assert_eq!(calendar.state, "Off");
+}

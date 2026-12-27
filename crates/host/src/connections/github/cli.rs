@@ -38,14 +38,44 @@ const KEPT: &[&str] = &[
     "PATHEXT",
 ];
 
-/// What went wrong with a call. The text of a failure is kept only for `state` to sort.
+/// The output of a failed call, kept only for `parse` to read. Its `Debug` never shows it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Withheld(pub String);
+
+impl std::fmt::Debug for Withheld {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("<withheld>")
+    }
+}
+
+/// What went wrong with a call. The text of a failure is kept only for `state` to sort, and
+/// the output of a failed call only for `parse`: an answer can stand beside a failure.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CliError {
     NotInstalled,
     Spawn,
     TimedOut,
     TooLarge,
-    Exit { code: Option<i32>, stderr: String },
+    Exit {
+        code: Option<i32>,
+        stderr: String,
+        stdout: Withheld,
+    },
+}
+
+/// Reads a stream to its end, keeping the first `limit` bytes; the rest is read and dropped.
+async fn keep_first<R: tokio::io::AsyncRead + Unpin>(mut reader: R, limit: u64) -> Vec<u8> {
+    let mut kept = Vec::new();
+    let mut buffer = [0u8; 8192];
+    loop {
+        match reader.read(&mut buffer).await {
+            Ok(0) | Err(_) => return kept,
+            Ok(read) => {
+                let room = (limit as usize).saturating_sub(kept.len());
+                kept.extend_from_slice(&buffer[..read.min(room)]);
+            }
+        }
+    }
 }
 
 /// Finds `gh` on this search path. A file that cannot be run does not count.
@@ -129,11 +159,15 @@ pub async fn run_with(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    crate::process_tree::quiet(command.as_std_mut());
     apply_env(&mut command, true);
     let mut child = command.spawn().map_err(|_| CliError::Spawn)?;
     let mut out = child.stdout.take().ok_or(CliError::Spawn)?;
-    let mut err = child.stderr.take().ok_or(CliError::Spawn)?;
+    let err = child.stderr.take().ok_or(CliError::Spawn)?;
     let work = async {
+        // The error text is read beside the output, to its end, so that a long one never
+        // holds the tool: only its first part is kept.
+        let drain = tokio::spawn(keep_first(err, STDERR_LIMIT));
         let mut stdout = Vec::new();
         (&mut out)
             .take(limit as u64 + 1)
@@ -143,15 +177,16 @@ pub async fn run_with(
         if stdout.len() > limit {
             return Err(CliError::TooLarge);
         }
-        let mut stderr = Vec::new();
-        let _ = (&mut err).take(STDERR_LIMIT).read_to_end(&mut stderr).await;
+        let stderr = drain.await.unwrap_or_default();
         let status = child.wait().await.map_err(|_| CliError::Spawn)?;
+        let text = String::from_utf8_lossy(&stdout).into_owned();
         if status.success() {
-            Ok(String::from_utf8_lossy(&stdout).into_owned())
+            Ok(text)
         } else {
             Err(CliError::Exit {
                 code: status.code(),
                 stderr: String::from_utf8_lossy(&stderr).into_owned(),
+                stdout: Withheld(text),
             })
         }
     };

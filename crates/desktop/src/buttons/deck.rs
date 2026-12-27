@@ -15,6 +15,7 @@ use eframe::egui::{
     Ui, UiBuilder, Vec2, emath::TSTransform, pos2, vec2,
 };
 
+use super::choices;
 use super::controls::Kind;
 use super::deck_media;
 use super::model::{self, Cell, Item, Status};
@@ -104,6 +105,8 @@ pub(super) struct Look {
     /// A switch that is off, and whether that is a warning: its picture is
     /// crossed out, and coral for a mute.
     off: Option<bool>,
+    /// An info tile: its value on the face (see `DeckKey::info`).
+    info: Option<bool>,
 }
 
 impl Look {
@@ -121,6 +124,7 @@ impl Look {
             lit: false,
             on: false,
             off: None,
+            info: None,
         }
     }
 
@@ -217,10 +221,20 @@ pub(super) fn look_for(view: &ButtonsView, snap: &Snapshot, item: &Item) -> Look
 fn shown_as_form(look: Look, form: &MacroForm) -> Look {
     let name = super::edit_save::stored_form(form).label;
     let off = look.off;
+    // A talk tile is drawn as its mute setting says, whatever its file holds (`choices::talk_look`).
+    let (picture, tint) = if form.kind == MacroKind::Talk {
+        let talk = choices::talk_look(form);
+        (talk.picture, tint_of(talk.colour))
+    } else {
+        (
+            picture_for(&form.icon, form.site_icon.is_some()),
+            tint_of(&form.colour),
+        )
+    };
     let look = Look {
         name,
-        picture: picture_for(&form.icon, form.site_icon.is_some()),
-        tint: tint_of(&form.colour),
+        picture,
+        tint,
         ..look
     };
     match off {
@@ -240,6 +254,22 @@ pub(super) fn look_of(item: &Item, snap: &Snapshot) -> Look {
 /// A stored button: its picture and colour, and what is known of its state or,
 /// without one, the lamp and second line of its last run.
 fn stored_look(def: &MacroDefinition, snap: &Snapshot, id: &str) -> Look {
+    // A hold-to-talk tile stands as at rest on the window's deck, by what it does: the phone shows its state.
+    if def.kind == MacroKind::Talk {
+        let form = MacroForm {
+            while_held: def.while_held,
+            ..MacroForm::default()
+        };
+        let look = choices::talk_look(&form);
+        return Look::rest(
+            def.label.clone(),
+            picture_for(&format!(":{}", look.picture), false),
+            tint_of(look.colour),
+        );
+    }
+    if def.kind == MacroKind::Info {
+        return info_look(def, snap, id);
+    }
     let rest = Look::rest(
         def.label.clone(),
         picture_for(&def.icon, def.site_icon.is_some()),
@@ -393,6 +423,42 @@ fn switch_look(
     }
 }
 
+/// The sunk face of an info tile on the deck, and the dimmed one while nobody asks for its value.
+const INFO_FACE: egui::Color32 = egui::Color32::from_rgb(0x0E, 0x16, 0x28);
+const INFO_SIDE: egui::Color32 = egui::Color32::from_rgb(0x2A, 0x37, 0x53);
+const INFO_DIM_FACE: egui::Color32 = egui::Color32::from_rgb(0x0B, 0x11, 0x20);
+const INFO_DIM_SIDE: egui::Color32 = egui::Color32::from_rgb(0x16, 0x1F, 0x33);
+
+/// A stored info tile: its name at the top, the value the PC last read under it (no picture), and a red
+/// lamp only when that value needs a look. Nothing is asked for it here; while nobody asks, it is dimmed.
+fn info_look(def: &MacroDefinition, snap: &Snapshot, id: &str) -> Look {
+    let value = snap
+        .info
+        .iter()
+        .find(|state| state.macro_id == id)
+        .and_then(|state| state.info.as_ref());
+    let asked = snap.info_asked;
+    let (face, side) = if asked {
+        (INFO_FACE, INFO_SIDE)
+    } else {
+        (INFO_DIM_FACE, INFO_DIM_SIDE)
+    };
+    let warn = asked && value.is_some_and(|value| value.warn);
+    // A red lamp only when the value needs a look: no dark lamp, and no picture.
+    let lamp = warn.then_some(Lamp::On);
+    Look {
+        word: value.map_or_else(String::new, |value| value.value.clone()),
+        lamp,
+        skin: Some(Skin {
+            face,
+            side,
+            lit: None,
+        }),
+        info: Some(warn),
+        ..Look::rest(def.label.clone(), "", tint_of(&def.color))
+    }
+}
+
 /// A button the file does not hold: "New button", a star, slate, "Not set up yet".
 fn new_look() -> Look {
     Look {
@@ -419,6 +485,7 @@ pub(super) fn deck_key_of(id: Id, look: &Look, width: f32) -> DeckKey<'_> {
         selected: None,
         failed: look.failed,
         held: false,
+        info: look.info,
     }
 }
 
@@ -1221,6 +1288,8 @@ mod state_tests {
         run: Option<(&str, MacroRunState, u64)>,
     ) -> Snapshot {
         Snapshot {
+            info: Vec::new(),
+            info_asked: false,
             defs: MacroRegistry::from_toml(BUTTONS)
                 .expect("buttons")
                 .macros()
@@ -1235,6 +1304,8 @@ mod state_tests {
                     value: None,
                     chosen: None,
                     gone: Vec::new(),
+                    closed_by_link: false,
+                    info: None,
                 })
                 .into_iter()
                 .collect(),
@@ -1423,5 +1494,57 @@ mod state_tests {
             (run.word.as_str(), run.time.as_str(), run.lamp),
             ("", "0:08", Some(Lamp::Running))
         );
+    }
+
+    /// A stored info tile on the deck: its name, the value the PC last read and a red lamp
+    /// when it needs a look. While nobody asks for it the tile is dimmed, and nothing is asked.
+    #[test]
+    fn an_info_tile_shows_its_last_value_and_dims_while_nobody_asks() {
+        const INFO: &str = "[[macros]]\nid = \"disk\"\nlabel = \"Disk\"\nkind = \"info\"\n\
+            [macros.info]\nshows = \"disk\"\nwarn_over = 90\n";
+        let mut snap = snap(None, None);
+        snap.defs = MacroRegistry::from_toml(INFO)
+            .expect("buttons")
+            .macros()
+            .to_vec();
+        let value = deck_protocol::InfoValue {
+            value: "94%".into(),
+            line: "Almost full".into(),
+            meter: Some(0.94),
+            warn: true,
+            at_ms: NOW,
+            kind: deck_protocol::InfoKind::Ok as i32,
+            zone: String::new(),
+        };
+        snap.info = vec![MacroState {
+            macro_id: "disk".into(),
+            state: SwitchState::Off as i32,
+            since_ms: 0,
+            closed_at_ms: 0,
+            opening: false,
+            value: None,
+            chosen: None,
+            gone: Vec::new(),
+            closed_by_link: false,
+            info: Some(value),
+        }];
+        snap.info_asked = true;
+        let def = snap.defs[0].clone();
+        let asked = stored_look(&def, &snap, "disk");
+        assert_eq!(asked.word, "94%");
+        assert_eq!(
+            asked.lamp,
+            Some(Lamp::On),
+            "a red lamp for a value that needs a look"
+        );
+        let kept = asked.skin.expect("a sunk face");
+        snap.info_asked = false;
+        let dimmed = stored_look(&def, &snap, "disk");
+        assert_eq!(dimmed.word, "94%", "the last value stays on the deck");
+        assert_eq!(
+            dimmed.lamp, None,
+            "no lamp while nobody asks, and none when all is well"
+        );
+        assert_ne!(dimmed.skin.expect("a face").face, kept.face, "dimmed");
     }
 }

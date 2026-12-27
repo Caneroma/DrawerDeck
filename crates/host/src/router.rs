@@ -3,13 +3,13 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use deck_protocol::{
     Ack, Alert, AlertList, Chat, ChatList, Envelope, Event, HostConfig, InputEvent, MacroIcon,
-    MacroList, MacroRunAck, PingRequest, Pong, ProtocolError, Request, Response, Scope,
-    SetTimerRequest, Stream, SystemPowerResult, SystemSnapshot, Timer, TimerList, TimerState,
-    UnwatchRequest, UsageSnapshot, WatchRequest, envelope, event, request, response,
+    MacroList, MacroRunAck, MicLevel, PcPlace, PingRequest, Pong, ProtocolError, Request, Response,
+    Scope, SetTimerRequest, Stream, SystemPowerResult, SystemSnapshot, Timer, TimerList,
+    TimerState, UnwatchRequest, UsageSnapshot, WatchRequest, envelope, event, request, response,
 };
 use thiserror::Error;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -17,18 +17,26 @@ use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::alerts::book::Alert as ShownAlert;
-use crate::alerts::service::{AlertService, AlertWatch, Rights};
+use crate::alerts::service::{AlertService, AlertWatch, Rights, TilesWatch};
+use crate::asks::service::{AskService, AskWatch, OwnedView};
+use crate::asks::wire;
 use crate::chats::{ChatService, ChatView, ChatWatch};
+use crate::connections::{CALENDAR, GITHUB};
+use crate::infos::InfoRights;
+use crate::infos::service::InfoService;
 use crate::input::{HoldTimes, Holding, InputController};
 use crate::layout::LayoutStore;
 use crate::levels::{LevelError, LevelService};
+use crate::macros::TalkHold;
 use crate::macros::few::FewSpec;
 use crate::macros::level::LevelSpec;
 use crate::macros::registry::MacroKind;
 use crate::macros::{MacroDefinition, MacroError, MacroService};
 use crate::media::{MediaCommand, MediaError, MediaService, MediaSnapshotData};
+use crate::mic::{MicService, MicWatch};
 use crate::power::{PowerAction, PowerBackend, PowerError};
 use crate::server::encode_message;
+use crate::show_on_pc::{self, ShowOnPc, WishOutcome};
 use crate::system::SystemService;
 use crate::timers::service::TimerError;
 use crate::timers::{Phase, TimerService, View};
@@ -59,9 +67,13 @@ pub struct RouterServices {
     pub layout: Arc<LayoutStore>,
     pub power: Arc<dyn PowerBackend>,
     pub levels: LevelService,
+    pub infos: InfoService,
     pub chats: ChatService,
     pub timers: TimerService,
     pub alerts: AlertService,
+    pub asks: AskService,
+    pub mic: MicService,
+    pub show_on_pc: show_on_pc::WindowWishes,
 }
 
 /// Numbers the connections, so that the key presses one connection turned are
@@ -79,15 +91,25 @@ pub struct Router {
     held_buttons: BTreeSet<i32>,
     /// The keys this connection holds, by button. Dropping one lets it go.
     held_keys: HashMap<String, Box<dyn Holding>>,
+    /// The talk buttons this connection holds: the mic is held while one is.
+    talk_holds: HashMap<String, TalkHold>,
     hold_times: HoldTimes,
     layout: Arc<LayoutStore>,
     power: Arc<dyn PowerBackend>,
     levels: LevelService,
+    infos: InfoService,
     chats: ChatService,
     timers: TimerService,
     alerts: AlertService,
+    mic: MicService,
+    show_on_pc: show_on_pc::WindowWishes,
+    /// Held while this connection watches the mic level: the mic is open while one device watches.
+    mic_watch: Option<MicWatch>,
     /// Held while this connection watches the alerts: the chats are read while one with the right does.
     alerts_watch: Option<AlertWatch>,
+    /// Held while this connection watches the asks: the devices with both rights are shown them.
+    asks_watch: Option<AskWatch>,
+    asks: AskService,
     /// The id of the paired device this connection belongs to: its connections' lists are checked by it.
     device: String,
     /// The task that forwards the chats while they are watched.
@@ -119,14 +141,21 @@ impl Router {
             input: services.input,
             held_buttons: BTreeSet::new(),
             held_keys: HashMap::new(),
+            talk_holds: HashMap::new(),
             hold_times: HoldTimes::default(),
             layout: services.layout,
             power: services.power,
             levels: services.levels,
+            infos: services.infos,
             chats: services.chats,
             timers: services.timers,
             alerts: services.alerts,
+            mic: services.mic,
+            show_on_pc: services.show_on_pc,
+            mic_watch: None,
             alerts_watch: None,
+            asks_watch: None,
+            asks: services.asks,
             device: String::new(),
             chats_task: None,
             connection: NEXT_CONNECTION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
@@ -180,10 +209,14 @@ impl Router {
         self.input.release_held(&mut self.held_buttons);
     }
 
-    /// Lets go of every mouse button and every key this connection holds.
+    /// Lets go of every mouse button and every key this connection holds. The
+    /// talk buttons it holds close their mics, as the connection has ended.
     pub fn release_held(&mut self) {
         self.release_held_buttons();
         self.held_keys.clear();
+        for mut hold in self.talk_holds.drain().map(|(_, hold)| hold) {
+            hold.connection_ended();
+        }
     }
 
     fn handle_input(&mut self, input: InputEvent) {
@@ -262,6 +295,8 @@ impl Router {
                                 | MacroKind::Music
                                 | MacroKind::Limits
                                 | MacroKind::Timer
+                                | MacroKind::Talk
+                                | MacroKind::Info
                         )
                     })
                 {
@@ -269,6 +304,8 @@ impl Router {
                         MacroKind::Few => "An output is chosen, not run",
                         MacroKind::Music | MacroKind::Limits => "A tile shows, it is not run",
                         MacroKind::Timer => "A timer is set on its tile, not run",
+                        MacroKind::Talk => "A talk button is held, not run",
+                        MacroKind::Info => crate::macros::info::INFO_NOT_RUN,
                         _ => "A level is turned, not run",
                     };
                     return self
@@ -278,7 +315,25 @@ impl Router {
                 let macros = self.macros.clone();
                 let out_tx = self.out_tx.clone();
                 tokio::spawn(async move {
-                    match macros.run(&run.macro_id, run.confirm_acknowledged) {
+                    match macros
+                        .run_checked(&run.macro_id, run.confirm_acknowledged, run.from_step)
+                        .await
+                    {
+                        Err(MacroError::NotReady(words)) => {
+                            let _ =
+                                send_error_with_message(&out_tx, id, "NOT_READY", &words, false)
+                                    .await;
+                        }
+                        Err(MacroError::InvalidStep(words)) => {
+                            let _ = send_error_with_message(
+                                &out_tx,
+                                id,
+                                "INVALID_ARGUMENT",
+                                &words,
+                                false,
+                            )
+                            .await;
+                        }
                         Ok(ack) => {
                             let response = Response {
                                 id,
@@ -313,7 +368,16 @@ impl Router {
                 if !self.require_scope(id, Scope::MacrosRun).await? {
                     return Ok(());
                 }
-                match self.hold_keys(&hold.macro_id, hold.again).await {
+                let talk = self
+                    .macros
+                    .definition(&hold.macro_id)
+                    .is_some_and(|definition| definition.kind == MacroKind::Talk);
+                let held = if talk {
+                    self.hold_talk(&hold.macro_id, hold.again).await
+                } else {
+                    self.hold_keys(&hold.macro_id, hold.again).await
+                };
+                match held {
                     Ok(()) => self.send_ack(id).await,
                     Err(spec) => self.send_error(id, spec).await,
                 }
@@ -323,6 +387,14 @@ impl Router {
                     return Ok(());
                 }
                 self.held_keys.remove(&release.macro_id);
+                // Kept: the mic stays open after the finger has gone, until the next press or release.
+                if release.keep {
+                    if let Some(hold) = self.talk_holds.get_mut(&release.macro_id) {
+                        hold.keep();
+                    }
+                } else if let Some(mut hold) = self.talk_holds.remove(&release.macro_id) {
+                    hold.let_go().await;
+                }
                 self.send_ack(id).await
             }
             request::Body::SetLevel(set) => {
@@ -354,6 +426,82 @@ impl Router {
                     .turn(self.connection, &macro_id, &spec, turn.steps)
                     .await;
                 self.answer_level(id, answer).await
+            }
+            request::Body::AnswerChat(answer) => {
+                if !self.require_scope(id, Scope::ChatsAnswer).await? {
+                    return Ok(());
+                }
+                let Some(taken) = wire::answer_of(&answer) else {
+                    return self
+                        .send_error(id, ErrorSpec::invalid_argument("Invalid answer"))
+                        .await;
+                };
+                match self
+                    .asks
+                    .answer_chat(&self.device, &answer.ask_id, taken)
+                    .await
+                {
+                    Ok(()) => self.send_ack(id).await,
+                    Err(error) => {
+                        let (code, message, retryable) = wire::error_of(error);
+                        self.send_error(
+                            id,
+                            ErrorSpec {
+                                code,
+                                message,
+                                retryable,
+                            },
+                        )
+                        .await
+                    }
+                }
+            }
+            request::Body::ShowOnPc(show) => {
+                if !self.require_scope(id, Scope::ChatsRead).await? {
+                    return Ok(());
+                }
+                let place = match PcPlace::try_from(show.place) {
+                    Ok(place @ PcPlace::ChatsAnswer) => place,
+                    _ => {
+                        return self
+                            .send_error(id, ErrorSpec::invalid_argument("Invalid place"))
+                            .await;
+                    }
+                };
+                if !self.show_on_pc.has_window() {
+                    return self.send_error(id, ErrorSpec::no_window()).await;
+                }
+                if self
+                    .show_on_pc
+                    .too_soon(&self.device, std::time::Instant::now())
+                {
+                    return self.send_ack(id).await;
+                }
+                // The chats are read first, which can take a moment: the connection goes on meanwhile.
+                let chats = self.chats.clone();
+                let wishes = self.show_on_pc.clone();
+                let out_tx = self.out_tx.clone();
+                let device = self.device.clone();
+                tokio::spawn(async move {
+                    let program = show_on_pc::program_for(&show_on_pc::shown_chats(&chats).await);
+                    let wish = ShowOnPc {
+                        device_id: device,
+                        place,
+                        program,
+                    };
+                    let answer = match wishes.ask(wish, std::time::Instant::now()) {
+                        WishOutcome::Sent => {
+                            tracing::debug!("a device asked to show a place on the PC");
+                            send_ack(&out_tx, id).await
+                        }
+                        WishOutcome::TooSoon => send_ack(&out_tx, id).await,
+                        WishOutcome::NoWindow => {
+                            send_error_response(&out_tx, id, ErrorSpec::no_window()).await
+                        }
+                    };
+                    let _ = answer;
+                });
+                Ok(())
             }
             request::Body::ClearAlerts(clear) => {
                 self.alerts
@@ -557,6 +705,10 @@ impl Router {
         {
             return Ok(());
         }
+        // The asks show what is said and answered: the chats' right is needed as well.
+        if stream == Stream::ChatAsks && !self.require_scope(id, Scope::ChatsRead).await? {
+            return Ok(());
+        }
 
         self.send_ack(id).await?;
         if let Some(previous) = self.watches.remove(&stream) {
@@ -586,7 +738,20 @@ impl Router {
                 self.macros_watch = None;
                 self.macros_watch = Some(self.macros.watcher_guard());
                 let rx = self.macros.subscribe();
-                tokio::spawn(forward_macros(rx, cancel_rx, out_tx, self.levels.clone()));
+                let rights = InfoRights {
+                    system: self.has_scope(Scope::SystemRead),
+                    usage: self.has_scope(Scope::UsageRead),
+                    github: false,
+                    calendar: false,
+                };
+                tokio::spawn(forward_macros(
+                    rx,
+                    cancel_rx,
+                    out_tx,
+                    self.levels.clone(),
+                    self.infos.clone(),
+                    Lists::new(self.alerts.clone(), self.device.clone(), rights),
+                ));
             }
             Stream::Media => {
                 // Same guard rule as usage: a repeat Watch counts once per connection.
@@ -598,6 +763,18 @@ impl Router {
             Stream::Config => {
                 let rx = self.layout.subscribe();
                 tokio::spawn(forward_config(rx, cancel_rx, out_tx));
+            }
+            Stream::ChatAsks => {
+                let watch = self.asks.watch(&self.device);
+                let changes = watch.changes.clone();
+                self.asks_watch = Some(watch);
+                tokio::spawn(forward_asks(
+                    self.asks.clone(),
+                    self.device.clone(),
+                    changes,
+                    cancel_rx,
+                    out_tx,
+                ));
             }
             Stream::Chats => {
                 let watch = self.chats.watch();
@@ -626,6 +803,12 @@ impl Router {
                     cancel_rx,
                     out_tx,
                 ));
+            }
+            Stream::MicLevel => {
+                // The new watch counts before the old one is let go, so a repeat Watch counts once.
+                self.mic_watch = Some(self.mic.watch());
+                let rx = self.mic.subscribe();
+                tokio::spawn(forward_mic(rx, cancel_rx, out_tx));
             }
             Stream::Unspecified => {}
         }
@@ -685,6 +868,12 @@ impl Router {
         if stream == Stream::Alerts {
             self.alerts_watch = None;
         }
+        if stream == Stream::ChatAsks {
+            self.asks_watch = None;
+        }
+        if stream == Stream::MicLevel {
+            self.mic_watch = None;
+        }
         self.send_ack(id).await
     }
 
@@ -721,6 +910,37 @@ impl Router {
             )
         };
         self.held_keys.insert(macro_id.to_string(), hold);
+        Ok(())
+    }
+
+    /// Holds a talk button: the mic goes to its held state. A hold that is still
+    /// there takes only the finger's word, and a hold that has ended is not started
+    /// again with `again`.
+    async fn hold_talk(&mut self, macro_id: &str, again: bool) -> Result<(), ErrorSpec> {
+        let standing = self
+            .talk_holds
+            .get(macro_id)
+            .map(|hold| (hold.refresh(), hold.is_kept()));
+        if let Some((true, kept)) = standing {
+            // A new press on a kept mic is a tap to close it: the mic goes at once.
+            if !again
+                && kept
+                && let Some(mut hold) = self.talk_holds.remove(macro_id)
+            {
+                hold.let_go().await;
+            }
+            return Ok(());
+        }
+        self.talk_holds.remove(macro_id);
+        if again {
+            return Err(ErrorSpec::not_held());
+        }
+        let hold = self
+            .macros
+            .hold_talk(macro_id, self.hold_times)
+            .await
+            .map_err(|error| macro_error_spec(&error))?;
+        self.talk_holds.insert(macro_id.to_string(), hold);
         Ok(())
     }
 
@@ -859,6 +1079,9 @@ impl Router {
 impl Drop for Router {
     fn drop(&mut self) {
         self.release_held_buttons();
+        for mut hold in self.talk_holds.drain().map(|(_, hold)| hold) {
+            hold.connection_ended();
+        }
         self.levels.connection_ended(self.connection);
     }
 }
@@ -911,6 +1134,14 @@ impl ErrorSpec {
         Self {
             code: "INVALID_ARGUMENT",
             message,
+            retryable: false,
+        }
+    }
+
+    fn no_window() -> Self {
+        Self {
+            code: "INTERNAL",
+            message: "The PC cannot show its window.",
             retryable: false,
         }
     }
@@ -1081,6 +1312,16 @@ fn macro_error_spec(error: &MacroError) -> ErrorSpec {
             message: "Macro is busy",
             retryable: true,
         },
+        MacroError::NotReady(_) => ErrorSpec {
+            code: "NOT_READY",
+            message: "Not ready",
+            retryable: false,
+        },
+        MacroError::InvalidStep(_) => ErrorSpec {
+            code: "INVALID_ARGUMENT",
+            message: "Not a step of this button.",
+            retryable: false,
+        },
         MacroError::Internal(_) | MacroError::InvalidConfig(_) => ErrorSpec {
             code: "INTERNAL",
             message: "Internal error",
@@ -1099,6 +1340,8 @@ fn parse_stream(number: i32) -> Option<Stream> {
         Ok(Stream::Chats) => Some(Stream::Chats),
         Ok(Stream::Timers) => Some(Stream::Timers),
         Ok(Stream::Alerts) => Some(Stream::Alerts),
+        Ok(Stream::ChatAsks) => Some(Stream::ChatAsks),
+        Ok(Stream::MicLevel) => Some(Stream::MicLevel),
         _ => None,
     }
 }
@@ -1115,6 +1358,8 @@ fn scope_for_stream(stream: Stream) -> Option<Scope> {
         Stream::Timers => Some(Scope::MacrosRead),
         // Every device may watch: the list it gets is what its rights allow.
         Stream::Alerts => None,
+        Stream::ChatAsks => Some(Scope::ChatsAnswer),
+        Stream::MicLevel => Some(Scope::MacrosRead),
         Stream::Unspecified => Some(Scope::Unspecified),
     }
 }
@@ -1266,20 +1511,38 @@ async fn forward_macros(
     mut cancel: oneshot::Receiver<()>,
     out_tx: mpsc::Sender<Message>,
     levels: LevelService,
+    infos: InfoService,
+    mut lists: Lists,
 ) {
     let mut watch = levels.watch();
+    let mut info_watch = infos.watch();
     let mut catalog = without_run_output(rx.borrow_and_update().clone());
     let mut sent: Option<MacroList> = None;
+    // A switch of a connection's list counts within this, even when nothing else changes.
+    let mut recheck = tokio::time::interval(LISTS_EVERY);
+    let mut rights = lists.rights();
+    let mut dirty = true;
     loop {
-        let list = with_level_states(&catalog, &watch.states.borrow());
-        if sent.as_ref() != Some(&list) {
-            if send_event(&out_tx, event::Body::MacroList(list.clone()))
-                .await
-                .is_err()
-            {
-                return;
+        if dirty {
+            dirty = false;
+            // Read each time the list is built, so that a switch counts before a new value
+            // can go out, not only at the next recheck.
+            rights = lists.rights();
+            lists.hold(&catalog);
+            let list = with_info_states(
+                with_level_states(&catalog, &watch.states.borrow()),
+                &info_watch.states.borrow(),
+                rights,
+            );
+            if sent.as_ref() != Some(&list) {
+                if send_event(&out_tx, event::Body::MacroList(list.clone()))
+                    .await
+                    .is_err()
+                {
+                    return;
+                }
+                sent = Some(list);
             }
-            sent = Some(list);
         }
         tokio::select! {
             biased;
@@ -1289,13 +1552,85 @@ async fn forward_macros(
                     return;
                 }
                 catalog = without_run_output(rx.borrow_and_update().clone());
+                dirty = true;
             }
             changed = watch.states.changed() => {
                 if changed.is_err() {
                     return;
                 }
+                dirty = true;
+            }
+            changed = info_watch.states.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                dirty = true;
+            }
+            _ = recheck.tick() => {
+                // Nothing is built again unless what the device may see has changed.
+                let now = lists.rights();
+                if now != rights {
+                    rights = now;
+                    dirty = true;
+                }
             }
         }
+    }
+}
+
+/// How often the lists of the connections are looked at again, for a switch made in the window.
+const LISTS_EVERY: Duration = Duration::from_secs(1);
+
+/// A device's places in the connections, for one watch of its buttons. While its catalog
+/// has a tile of GitHub's kind or the calendar's, the device counts as watching that
+/// connection (`watch_tiles`). What it may see of GitHub and the calendar is read from the
+/// lists each time, so that a switch counts at once.
+struct Lists {
+    alerts: AlertService,
+    device: String,
+    /// What the device may see of the sources that do not depend on a list.
+    base: InfoRights,
+    github: Option<TilesWatch>,
+    calendar: Option<TilesWatch>,
+}
+
+impl Lists {
+    fn new(alerts: AlertService, device: String, base: InfoRights) -> Self {
+        Self {
+            alerts,
+            device,
+            base,
+            github: None,
+            calendar: None,
+        }
+    }
+
+    /// What the device may see now: GitHub's tiles while GitHub is on and the device is in
+    /// its list, the calendar's the same way.
+    fn rights(&self) -> InfoRights {
+        let connections = self.alerts.connections();
+        let in_list = |id: &str| {
+            let connection = connections.get(id);
+            connection.on && connection.devices.contains(&self.device)
+        };
+        InfoRights {
+            github: in_list(GITHUB),
+            calendar: in_list(CALENDAR),
+            ..self.base
+        }
+    }
+
+    /// Holds the watches the catalog asks for; a watch no longer asked for is let go.
+    fn hold(&mut self, catalog: &MacroList) {
+        let has = |kinds: &[&str]| {
+            catalog
+                .macros
+                .iter()
+                .any(|button| kinds.contains(&button.info_of.as_str()))
+        };
+        let (alerts, device) = (&self.alerts, self.device.as_str());
+        self.github = has(&["reviews", "build"]).then(|| alerts.watch_tiles(GITHUB, device));
+        self.calendar = has(&["meeting"]).then(|| alerts.watch_tiles(CALENDAR, device));
     }
 }
 
@@ -1310,6 +1645,71 @@ fn with_level_states(catalog: &MacroList, readings: &[deck_protocol::MacroState]
             .cloned(),
     );
     list
+}
+
+/// The catalog with the values of its info tiles as last made, each one as this
+/// connection may see it (see `infos::for_device`): a device without the right learns that
+/// it is off even while nothing was read. A tile no longer in the catalog is left out.
+fn with_info_states(
+    mut list: MacroList,
+    readings: &[deck_protocol::MacroState],
+    rights: InfoRights,
+) -> MacroList {
+    let shown: Vec<deck_protocol::MacroState> = list
+        .macros
+        .iter()
+        .filter(|button| !button.info_of.is_empty())
+        .filter_map(|button| {
+            let value = readings
+                .iter()
+                .find(|state| state.macro_id == button.id)
+                .and_then(|state| state.info.clone());
+            let info = crate::infos::for_device(&button.info_of, value, rights)?;
+            Some(deck_protocol::MacroState {
+                macro_id: button.id.clone(),
+                info: Some(info),
+                ..Default::default()
+            })
+        })
+        .collect();
+    list.states.extend(shown);
+    list
+}
+
+/// Sends the asks this device is shown, as they are now, and again each time they change.
+async fn forward_asks(
+    asks: AskService,
+    device: String,
+    mut changes: watch::Receiver<u64>,
+    mut cancel: oneshot::Receiver<()>,
+    out_tx: mpsc::Sender<Message>,
+) {
+    let mut sent: Option<Vec<OwnedView>> = None;
+    loop {
+        changes.borrow_and_update();
+        // The device is shown the asks that wait now, as its list is sent.
+        asks.admit(&device);
+        let current = asks.view(&device);
+        if sent.as_ref() != Some(&current) {
+            let list = wire::chat_ask_list(&current);
+            if send_event(&out_tx, event::Body::ChatAsks(list))
+                .await
+                .is_err()
+            {
+                return;
+            }
+            sent = Some(current);
+        }
+        tokio::select! {
+            biased;
+            _ = &mut cancel => return,
+            changed = changes.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+            }
+        }
+    }
 }
 
 /// Sends the alerts this device may see, as they are now, and again each time they change.
@@ -1360,6 +1760,7 @@ fn alert_list(alerts: &[ShownAlert]) -> AlertList {
                 name: alert.name.clone(),
                 needs_you: alert.needs_you(),
                 since_ms: alert.since_ms,
+                at_ms: alert.at_ms,
             })
             .collect(),
     }
@@ -1367,6 +1768,38 @@ fn alert_list(alerts: &[ShownAlert]) -> AlertList {
 
 /// Sends the timers as they are now, and again each time they change. The time left is
 /// counted when each list is sent, so nothing is sent each second.
+/// The shortest time between two levels sent to a device.
+const MIC_INTERVAL: Duration = Duration::from_millis(100);
+
+/// The mic level as it is now, then each change, at most every 100 ms.
+async fn forward_mic(
+    mut rx: watch::Receiver<Option<f64>>,
+    mut cancel: oneshot::Receiver<()>,
+    out_tx: mpsc::Sender<Message>,
+) {
+    loop {
+        let level = *rx.borrow_and_update();
+        let body = event::Body::MicLevel(MicLevel { level });
+        if send_event(&out_tx, body).await.is_err() {
+            return;
+        }
+        tokio::select! {
+            biased;
+            _ = &mut cancel => return,
+            changed = rx.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+            }
+        }
+        tokio::select! {
+            biased;
+            _ = &mut cancel => return,
+            _ = tokio::time::sleep(MIC_INTERVAL) => {}
+        }
+    }
+}
+
 async fn forward_timers(
     timers: TimerService,
     mut changes: watch::Receiver<u64>,
@@ -1538,3 +1971,7 @@ fn now_ms() -> u64 {
         .map(|elapsed| elapsed.as_millis().min(u64::MAX as u128) as u64)
         .unwrap_or(0)
 }
+
+#[cfg(test)]
+#[path = "router_tests.rs"]
+mod router_tests;

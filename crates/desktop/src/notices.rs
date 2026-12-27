@@ -10,7 +10,7 @@ use deck_host::health::{HealthCheck, HealthFix, HealthStatus, NO_POLKIT_MESSAGE}
 
 use crate::checks::FixState;
 use crate::host::HostInfo;
-use crate::look::colors::{AMBER, BLUE, GREEN, SLATE};
+use crate::look::colors::{AMBER, BLUE, CORAL, GREEN, SLATE};
 use crate::look::notice::{Action, Notice};
 use crate::update_ui::UiAction;
 use crate::update_words::BarView;
@@ -26,16 +26,26 @@ pub enum Kind {
     Permission,
     /// A newer version, or its download, install or failure.
     Update,
+    /// Claude Code's chats can be answered from a device, and none can yet: once, after the rest.
+    AnswerOffer,
 }
 
-pub const ORDER: [Kind; 6] = [
+pub const ORDER: [Kind; 7] = [
     Kind::KeptRunning,
     Kind::NoNetwork,
     Kind::OnlyThisPc,
     Kind::Firewall,
     Kind::Permission,
     Kind::Update,
+    Kind::AnswerOffer,
 ];
+
+/// The offer to let a device answer Claude Code: whether only tablets are paired (the words then
+/// say "tablet").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AnswerOffer {
+    pub tablets_only: bool,
+}
 
 /// What is wrong right now.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -50,6 +60,8 @@ pub struct Facts {
     pub permission: bool,
     /// The update bar, for the states that have one.
     pub update: Option<BarView>,
+    /// The offer to let a device answer Claude Code, when it is due.
+    pub answer_offer: Option<AnswerOffer>,
 }
 
 /// The first notice in `ORDER` that is wrong and not hidden by "Later".
@@ -63,6 +75,7 @@ pub fn shown(facts: &Facts, later: &[Kind]) -> Option<Kind> {
                 Kind::Firewall => facts.firewall.is_some(),
                 Kind::Permission => facts.permission,
                 Kind::Update => facts.update.is_some(),
+                Kind::AnswerOffer => facts.answer_offer.is_some(),
             }
     })
 }
@@ -76,6 +89,9 @@ pub enum Choice {
     TryAgain,
     /// OK on the notice that closing only hides the window.
     Ok,
+    /// The offer to answer from a device: not now, or show the switch in the window.
+    NotNow,
+    ShowMe,
     /// One of the update's buttons.
     Update(UiAction),
 }
@@ -90,6 +106,7 @@ pub fn choices(kind: Kind, facts: &Facts, fix: &FixState) -> Vec<Choice> {
         (Kind::Permission, FixState::Cancelled) => vec![Choice::Later, Choice::TryAgain],
         (Kind::Permission, FixState::Failed(_)) => vec![Choice::Later],
         (Kind::Permission, _) => vec![],
+        (Kind::AnswerOffer, _) => vec![Choice::NotNow, Choice::ShowMe],
         (Kind::Update, _) => facts.update.as_ref().map_or_else(Vec::new, |bar| {
             let later = bar.later.then_some(Choice::Later);
             later
@@ -109,6 +126,25 @@ pub const MANUAL_COMMAND: &str = "echo 'KERNEL==\"uinput\", SUBSYSTEM==\"misc\",
 pub fn build(kind: Kind, facts: &Facts, fix: &FixState, copied: bool) -> Notice {
     match kind {
         Kind::Update => return update_notice(facts.update.as_ref()),
+        Kind::AnswerOffer => {
+            let offer = facts.answer_offer.unwrap_or(AnswerOffer {
+                tablets_only: false,
+            });
+            return Notice {
+                picture: "asterisk",
+                colour: CORAL.bright,
+                title: if offer.tablets_only {
+                    "You can answer Claude from your tablet".to_string()
+                } else {
+                    "You can answer Claude from your phone".to_string()
+                },
+                line: "It is off. You choose which devices may do it.".to_string(),
+                command: None,
+                meter: None,
+                copied: false,
+                buttons: choices(kind, facts, fix).into_iter().map(action).collect(),
+            };
+        }
         Kind::KeptRunning => {
             return Notice {
                 picture: "desktop-tower",
@@ -142,7 +178,7 @@ pub fn build(kind: Kind, facts: &Facts, fix: &FixState, copied: bool) -> Notice 
             "Open a terminal, paste this line and press Enter. You do this once.".to_string(),
             facts.firewall.clone(),
         ),
-        Kind::KeptRunning | Kind::Update => unreachable!("built above"),
+        Kind::KeptRunning | Kind::Update | Kind::AnswerOffer => unreachable!("built above"),
         Kind::Permission => match fix {
             FixState::WaitingForPermission => (
                 "cursor-click",
@@ -228,6 +264,16 @@ fn action(choice: Choice) -> Action {
             words: "Later",
             tint: SLATE,
             lit: false,
+        },
+        Choice::NotNow => Action {
+            words: "Not now",
+            tint: SLATE,
+            lit: false,
+        },
+        Choice::ShowMe => Action {
+            words: "Show me",
+            tint: BLUE,
+            lit: true,
         },
         Choice::OpenFolder => Action {
             words: "Open the folder",
@@ -373,6 +419,9 @@ mod tests {
 
     fn all_facts() -> Facts {
         Facts {
+            answer_offer: Some(AnswerOffer {
+                tablets_only: false,
+            }),
             kept_running: true,
             no_network: true,
             only_this_pc: true,
@@ -412,7 +461,8 @@ mod tests {
     }
 
     #[test]
-    fn the_order_is_kept_running_no_network_only_this_pc_firewall_permission_then_update() {
+    fn the_order_is_kept_running_no_network_only_this_pc_firewall_permission_update_then_the_answer_offer()
+     {
         assert_eq!(
             in_turn(&all_facts()),
             [
@@ -422,7 +472,57 @@ mod tests {
                 Kind::Firewall,
                 Kind::Permission,
                 Kind::Update,
+                Kind::AnswerOffer,
             ]
+        );
+    }
+
+    #[test]
+    fn the_answer_offer_comes_last_after_every_other_notice() {
+        let offer = AnswerOffer {
+            tablets_only: false,
+        };
+        let facts = Facts {
+            answer_offer: Some(offer),
+            permission: true,
+            ..Facts::default()
+        };
+        assert_eq!(in_turn(&facts), [Kind::Permission, Kind::AnswerOffer]);
+        assert_eq!(
+            shown(
+                &Facts {
+                    answer_offer: Some(offer),
+                    ..Facts::default()
+                },
+                &[]
+            ),
+            Some(Kind::AnswerOffer)
+        );
+    }
+
+    #[test]
+    fn the_answer_offer_says_phone_or_tablet_and_offers_not_now_and_show_me() {
+        let phone = Facts {
+            answer_offer: Some(AnswerOffer {
+                tablets_only: false,
+            }),
+            ..Facts::default()
+        };
+        let notice = build(Kind::AnswerOffer, &phone, &FixState::Idle, false);
+        assert_eq!(notice.title, "You can answer Claude from your phone");
+        assert_eq!(
+            notice.line,
+            "It is off. You choose which devices may do it."
+        );
+        let words: Vec<&str> = notice.buttons.iter().map(|b| b.words).collect();
+        assert_eq!(words, ["Not now", "Show me"]);
+        let tablet = Facts {
+            answer_offer: Some(AnswerOffer { tablets_only: true }),
+            ..Facts::default()
+        };
+        assert_eq!(
+            build(Kind::AnswerOffer, &tablet, &FixState::Idle, false).title,
+            "You can answer Claude from your tablet"
         );
     }
 

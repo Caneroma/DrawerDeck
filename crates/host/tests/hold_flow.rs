@@ -97,6 +97,7 @@ impl Pc {
     async fn release(&mut self, phone: &mut TestClient, id: &str) -> Response {
         let body = request::Body::ReleaseKeys(ReleaseKeysRequest {
             macro_id: id.to_string(),
+            keep: false,
         });
         self.send(phone, body).await
     }
@@ -322,6 +323,7 @@ async fn running_a_button_that_holds_taps_its_keys() {
     let run = request::Body::RunMacro(RunMacroRequest {
         macro_id: "talk".to_string(),
         confirm_acknowledged: false,
+        from_step: 0,
     });
     ok(pc.send(&mut phone, run).await);
     assert!(pc.down().is_empty());

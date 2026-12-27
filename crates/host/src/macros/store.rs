@@ -291,9 +291,14 @@ impl MacroStore {
 
     /// Validates the whole new set, writes it to disk, then publishes it.
     /// Nothing changes in memory when the file cannot be written.
+    /// The text is read back with the start's loader before the file is replaced: a file the
+    /// start would refuse is not written, and the refusal says nothing of the content.
     fn commit(&self, definitions: Vec<MacroDefinition>) -> Result<(), MacroError> {
         let registry = MacroRegistry::from_definitions(definitions)?;
-        write_atomic(&self.path, registry.to_toml().as_bytes())?;
+        let text = registry.to_toml();
+        MacroRegistry::from_toml(&text)
+            .map_err(|_| MacroError::InvalidConfig(SAVE_FAILED.to_string()))?;
+        write_atomic(&self.path, text.as_bytes())?;
         if let Some(icons) = self.service.icons() {
             icons.sweep(&referenced_icons(registry.macros()));
         }

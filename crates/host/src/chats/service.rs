@@ -40,6 +40,16 @@ struct Inner {
     reader: Mutex<Reader>,
     /// Wakes the loops when the last watcher goes, so that they stop soon.
     nudge: Notify,
+    /// The programs that are off: not read, and none of their chats is shown.
+    off: Mutex<Vec<&'static str>>,
+}
+
+/// What one turn of a program's loop did.
+enum Turn {
+    /// The program is off: it was not read, and its chats are forgotten.
+    Off,
+    /// A read, which failed when it is None.
+    Read(Option<Vec<Seen>>),
 }
 
 struct Reader {
@@ -85,6 +95,7 @@ impl ChatService {
                 watchers: new_watcher_count(),
                 reader: Mutex::new(reader),
                 nudge: Notify::new(),
+                off: Mutex::new(Vec::new()),
             }),
         }
     }
@@ -120,6 +131,23 @@ impl ChatService {
             .filter(|source| source.installed())
             .map(|source| source.program())
             .collect()
+    }
+
+    /// Sets the programs that are off, by name. An off program is not read and its chats
+    /// leave the list at once; a program that is on again is read again at once.
+    pub fn set_off(&self, programs: Vec<&'static str>) {
+        *lock(&self.inner.off) = programs;
+        self.inner.nudge.notify_waiters();
+    }
+
+    /// The chats shown now, as the last read left them. Empty while nobody watches.
+    pub fn latest(&self) -> Vec<ChatView> {
+        self.inner.views.borrow().clone()
+    }
+
+    /// The title of a Claude Code chat by its session id, for the asks. The id never leaves the PC.
+    pub fn title_of_session(&self, session: &str) -> Option<String> {
+        lock(&self.inner.tracker).title_of(super::claude::PROGRAM, session)
     }
 
     /// Watches the chats. One loop per program runs while any watch is held.
@@ -169,14 +197,21 @@ async fn run_source(inner: Arc<Inner>, index: usize) {
         if !keep_reading(&inner, index) {
             return;
         }
-        let read = read_once(source.as_ref()).await;
+        let turn = if is_off(&inner, program) {
+            Turn::Off
+        } else {
+            Turn::Read(read_once(source.as_ref()).await)
+        };
         let now = Instant::now();
         let unix_ms = unix_ms();
         {
             let mut tracker = lock(&inner.tracker);
-            match read {
-                Some(seen) => tracker.apply(program, &seen, now, unix_ms),
-                None => tracker.failed(program, now, unix_ms),
+            // Switched off during a read: its chats still leave, and nothing is applied.
+            match turn {
+                Turn::Read(_) if is_off(&inner, program) => tracker.forget(program),
+                Turn::Off => tracker.forget(program),
+                Turn::Read(Some(seen)) => tracker.apply(program, &seen, now, unix_ms),
+                Turn::Read(None) => tracker.failed(program, now, unix_ms),
             }
             tracker.expire(now);
             let views = tracker.views();
@@ -208,6 +243,10 @@ async fn read_once(source: &dyn ChatSource) -> Option<Vec<Seen>> {
         .await
         .ok()
         .flatten()
+}
+
+fn is_off(inner: &Inner, program: &str) -> bool {
+    lock(&inner.off).contains(&program)
 }
 
 /// Whether a loop goes on. The last loop to stop empties the list: nobody looks now.

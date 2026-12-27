@@ -4,10 +4,14 @@
 
 use deck_host::macros::KeysTo;
 use deck_host::macros::MacroKind;
+use deck_host::macros::registry::{WhileHeld, url_host};
 use deck_host::macros::script::MAX_SCRIPT_BYTES;
-use deck_host::programs::Program;
+use deck_host::macros::steps::{self as host, Action, Step};
+use deck_host::programs::{OPENER, Program};
 
 use super::few_pick;
+use super::info_hero;
+use super::info_page;
 use super::results;
 use super::sheet::Find;
 use super::{OneOf, Page, Then};
@@ -43,6 +47,9 @@ pub fn sentence(
     programs: &[Program],
     only: Option<&str>,
 ) -> Vec<Piece> {
+    if choice == Choice::Talk {
+        return talk_said(form, programs, form.of.is_some());
+    }
     // A form of another kind has none of this choice's answers: it reads as a gap.
     if of_form(form) != choice {
         return gapped(choice, only);
@@ -125,6 +132,20 @@ pub fn sentence(
             text(" limit is used."),
         ]),
         Choice::Timer => Some(vec![text("It sets a timer that rings on this PC.")]),
+        Choice::Talk => Some(talk_said(&MacroForm::default(), &[], true)),
+        Choice::Steps => Some(steps_said(&form.steps)),
+        Choice::Info => form.info.as_ref().map(|spec| {
+            info_hero::said(&info_page::Pick::of_spec(spec))
+                .into_iter()
+                .map(|(strong, words)| {
+                    if strong {
+                        name(words)
+                    } else {
+                        Piece::Plain(words)
+                    }
+                })
+                .collect()
+        }),
         Choice::Volume => match form.chord.first().map(String::as_str) {
             Some("volume_up") if form.chord.len() == 1 => Some(vec![
                 text("Each press makes it a little "),
@@ -179,10 +200,115 @@ fn mic_in_gap() -> Vec<Piece> {
     ]
 }
 
+/// What a hold-to-talk tile does while it is held, as a sentence. `one` says that
+/// it works in one program: the program's name, or a gap while none is chosen.
+pub fn talk_said(form: &MacroForm, programs: &[Program], one: bool) -> Vec<Piece> {
+    let muted = form.while_held == Some(WhileHeld::Muted);
+    let mut pieces = vec![
+        text("While you hold it, "),
+        name(if muted {
+            "your mic is muted"
+        } else {
+            "your mic is open"
+        }),
+    ];
+    if one {
+        pieces.push(text(" only in "));
+        pieces.push(match form.of.as_ref() {
+            Some(of) => name(named_program(of, programs)),
+            None => Piece::Gap,
+        });
+    } else if muted {
+        pieces.push(text(" everywhere"));
+    } else {
+        pieces.push(text(" in every program"));
+    }
+    pieces.push(text(if muted {
+        ". It opens again when you let go."
+    } else {
+        ". It closes when you let go."
+    }));
+    pieces
+}
+
+/// What a button of several steps does, as a sentence: its first step, and how many more
+/// run after it, one after another.
+pub fn steps_said(steps: &[Step]) -> Vec<Piece> {
+    let Some(first) = steps.first() else {
+        return vec![text("When you press it, nothing happens yet.")];
+    };
+    let mut pieces = vec![text("When you press it, ")];
+    pieces.extend(first_step_said(first));
+    if steps.len() > 1 {
+        let more = steps.len() - 1;
+        pieces.push(text(", then "));
+        pieces.push(name(format!(
+            "{more} more {}",
+            if more == 1 { "step" } else { "steps" }
+        )));
+        // One more step runs; two or more run.
+        pieces.push(text(if more == 1 {
+            " runs, one after another"
+        } else {
+            " run, one after another"
+        }));
+    }
+    pieces.push(text("."));
+    pieces
+}
+
+/// The first step as the words of its sentence, without the full stop.
+fn first_step_said(step: &Step) -> Vec<Piece> {
+    match &step.action {
+        Action::Open { command, args } if command == OPENER => {
+            let folder = args
+                .first()
+                .and_then(|path| std::path::Path::new(path).file_name())
+                .map_or_else(
+                    || "folder".to_string(),
+                    |file| file.to_string_lossy().into_owned(),
+                );
+            vec![text("the folder "), name(folder), text(" opens")]
+        }
+        Action::Open { command, .. } => {
+            vec![name(host::program_label(step, command)), text(" opens")]
+        }
+        Action::Url { url } => vec![name(url_host(url).unwrap_or("the website")), text(" opens")],
+        Action::Keys { keys, to } => {
+            let chord = keys
+                .iter()
+                .map(|key| key_label(key))
+                .collect::<Vec<_>>()
+                .join(" + ");
+            let mut pieces = vec![text("it presses "), name(chord)];
+            if let Some(to) = to {
+                pieces.push(text(" in "));
+                pieces.push(name(host::keys_program_label(step, to)));
+            }
+            pieces
+        }
+        Action::Volume { percent } => {
+            vec![text("the volume goes to "), name(format!("{percent}%"))]
+        }
+        Action::Wait { seconds } => vec![
+            text("it waits "),
+            name(format!(
+                "{seconds} {}",
+                if *seconds == 1 { "second" } else { "seconds" }
+            )),
+        ],
+        Action::Script { .. } => vec![name("your script"), text(" runs")],
+    }
+}
+
 /// The sentence of a page before anything on it is answered.
 pub fn unfinished(page: &Page) -> Vec<Piece> {
     match page {
+        Page::Steps => steps_said(&[]),
+        Page::Talk => talk_said(&MacroForm::default(), &[], true),
+        Page::Info(_) => vec![text("It shows "), Piece::Gap, text(".")],
         Page::ProgramOf(OneOf::Mic) => mic_in_gap(),
+        Page::ProgramOf(OneOf::Talk) => talk_said(&MacroForm::default(), &[], true),
         Page::ProgramOf(OneOf::Keys) => vec![
             text("When you press it, "),
             Piece::Gap,

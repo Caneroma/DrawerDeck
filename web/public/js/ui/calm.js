@@ -74,8 +74,9 @@ export function createCalmChoice({ storage = browserStorage() } = {}) {
 /**
  * `root` is where the cover goes; `store` has getState, subscribe, watch, unwatch; `chats` is the AI chats (deck/chats-watch.js:
  * use, views); `player` is the media player (deck/player.js: view); the timers come from the store (the timers stream, with
- * `timersAt`, this device's performance.now() when the list came; `perf()` reads that clock). `onCover()` runs when the cover comes, before the calm
- * clock watches anything, so that the page behind can take its streams off. `onWake()` runs after the cover is gone.
+ * `timersAt`, this device's performance.now() when the list came; `perf()` reads that clock). The cover watches the song and the timers
+ * first and then `onCover()` runs, so that the page behind can take its own streams off without the list being dropped. `onWake()` runs
+ * before the cover's watches are let go, for the same reason.
  * Returns { start(), stop(), destroy() }: start() when the page may be covered (not on the connect page), stop() when not.
  */
 export function createCalm({
@@ -131,9 +132,9 @@ export function createCalm({
   // ---- the cover
   function cover() {
     covered = true;
-    onCover();
     store.watch('media');          // the song, and the chats: what the clock shows
-    store.watch('timers');         // and the timers
+    store.watch('timers');         // and the timers (watched first: the page behind lets its own go after this)
+    onCover();
     chats?.use('calm', true);
     unsubscribeStore = store.subscribe(paint);
     buildOverlay();
@@ -152,11 +153,11 @@ export function createCalm({
     secondTimer = null;
     overlay?.el.remove();
     overlay = null;
+    onWake();                      // the page behind takes its watches first; then the cover's are let go
     store.unwatch('media');
     store.unwatch('timers');
     chats?.use('calm', false);
     if (armed) resetIdle();
-    onWake();
   }
 
   function buildOverlay() {

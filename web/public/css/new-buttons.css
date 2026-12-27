@@ -1,0 +1,234 @@
+/* The new buttons (docs/features/new-buttons.md), drawn from docs/mockups/step-26: the talk tile, the info tile and the
+   several-steps button. Corners stay as they are: a key takes its own --r, a tile and a tray are not given one here. */
+
+/* ---- hold to talk (deck/talk-tile.js): slate at rest; green with the lamp while the mic is open; the lock above the finger */
+.new .key.talk { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; container: talk / inline-size; }
+/* the words under the name may take two lines (a tile of one tile has room for little) */
+.new .grid.short .key.talk.two .st { height: auto; min-height: 1.3em; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.2; }
+/* the long and the short word are two spans in the state (deck/talk-tile.js); the one that shows is whole, never cut */
+.new .key.talk .st span { white-space: normal; overflow: visible; text-overflow: clip; max-width: none; }
+.new .key.talk .st .ws { display: none; }   /* the short word is for a small tile only */
+/* a small tile (under 100 px, docs/design.md "Tiles"): the name in two lines, "Hold to" and "talk", or, in any state, the short
+   word in its place (never both); the picture, the padding and the sizes of the table. Its selectors are as deep as the
+   tray's, so that they win over them. */
+@container talk (max-width: 99.99px) {
+  .new .panel .grid.short .key.talk .cap { padding: 9px; }
+  .new .panel .grid.short .key.talk .ic svg { display: block; width: 22px; height: 22px; }
+  .new .panel .grid.short .key.talk .nm { display: block; flex: none; max-height: none; font-size: 12.5px; line-height: 14px; white-space: normal; overflow: visible; }
+  .new .panel .grid.short .key.talk .nm > span { display: block; white-space: normal; overflow: visible; }
+  .new .panel .grid.short .key.talk .st { flex: none; max-height: none; font-size: 12.5px; line-height: 14px; font-weight: 500; margin-top: 5px; }
+  .new .panel .grid.short .key.talk .st .wl { display: none; }
+  .new .panel .grid.short .key.talk .st .ws { display: inline; }
+  .new .panel .grid.short .key.talk:not(.worded) .st { display: none; }
+  .new .panel .grid.short .key.talk.worded .nm { display: none; }
+  .new .panel .grid.short .key.talk .fgr { width: 40px; height: 40px; margin: -20px 0 0 -20px; }
+}
+@container talk (min-width: 90px) and (max-width: 99.99px) {
+  .new .panel .grid.short .key.talk .nm, .new .panel .grid.short .key.talk .st { font-size: 13px; }
+}
+@container talk (min-width: 76px) and (max-width: 83.99px) {
+  .new .panel .grid.short .key.talk .cap { padding: 7px; }
+  .new .panel .grid.short .key.talk .ic svg { width: 20px; height: 20px; }
+}
+/* 66 to 76 and under 66: two lines of 12px in 13px, the name and the state close under the picture (the face is short) */
+@container talk (min-width: 66px) and (max-width: 75.99px) {
+  .new .panel .grid.short .key.talk .cap { padding: 6px; }
+  .new .panel .grid.short .key.talk .ic svg { width: 18px; height: 18px; }
+  .new .panel .grid.short .key.talk .nm, .new .panel .grid.short .key.talk .st { font-size: 12px; line-height: 13px; margin-top: 3px; }
+}
+@container talk (max-width: 65.99px) {
+  .new .panel .grid.short .key.talk .cap { padding: 6px; }
+  .new .panel .grid.short .key.talk.mutes .cap { padding: 6px 4px; }   /* "Muted on the PC" takes two lines in a tile of 58 px */
+  .new .panel .grid.short .key.talk.mutes .st { font-size: 11.5px; }
+  .new .panel .grid.short .key.talk .ic svg { width: 16px; height: 16px; }
+  .new .panel .grid.short .key.talk .nm, .new .panel .grid.short .key.talk .st { font-size: 12px; line-height: 13px; margin-top: 2px; }
+  .new .panel .grid.short .key.talk .ic { display: block; }
+}
+.new .key.talk .fgr { position: absolute; left: 50%; top: 50%; z-index: 3; display: none; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: #25324C; opacity: .7; pointer-events: none; }
+.new .key.talk.pressing .fgr { display: block; }
+.new .key.talk .lockup { position: absolute; z-index: 4; left: var(--lx, 50%); top: calc(var(--fy, 0px) - 22px); display: none; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 12px; transform: translateX(-50%); background: #2E3B56; box-shadow: 0 3px 0 #1A2438, inset 0 1.5px 0 rgba(255, 255, 255, .14); color: var(--text); font-size: 14px; font-weight: 500; white-space: nowrap; pointer-events: none; }
+.new .key.talk .lk-ic svg { display: block; width: 18px; height: 18px; }
+.new .key.talk.above .lockup { display: flex; }
+.new .tray:has(.key.talk.above) .key:not(.talk) { opacity: .4; transition: opacity .2s var(--ease); }
+.new .key.talk.live .cap { background: var(--b); color: var(--ink); box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .4); }
+.new .key.talk.live .ic, .new .key.talk.live .st { color: var(--ink); }
+.new .key.talk.live .lamp { display: block; background: var(--lamp); box-shadow: 0 0 10px 1px rgba(255, 59, 47, .6); }
+/* a tile that mutes while held has no lamp: its coral words are the sign (docs/features/new-buttons.md, step 7a) */
+.new .key.talk.mutes .lamp { display: none; }
+/* from 100 px, a hold-to-talk tile keeps its name on one line, for both ways: "Hold to mute" is a few px wider than a 1 by 1 tablet
+   tile's room, and may run into the padding, as the name of the opening tile never does */
+@container talk (min-width: 100px) {
+  .new .key.talk .nm { white-space: nowrap; overflow: visible; }
+  .new .key.talk .nm > span { max-width: none; overflow: visible; }
+  /* the line for the words is kept only while there are words: at rest the name stands as low as on the buttons beside it.
+     With words the line slides in with the state line's own movement (look.css), by max-height, which every browser moves. */
+  .new .grid.short .key.talk.two .st { max-height: 2.5em; transition: max-height .2s var(--ease), min-height .2s var(--ease), margin .2s var(--ease); }
+  .new .grid.short .key.talk.two:not(.worded) .st { max-height: 0; min-height: 0; margin-top: 0; }
+}
+.new .key.talk.warn .st { color: #FFBE55; font-weight: 500; }
+/* out of reach, the flat look keeps its words amber when this device held the mic as the connection went */
+.new .key.talk.offline.warn .st { color: #FFBE55; }
+.new .key.talk.offline .cap { background: #1B253A; color: var(--soft); box-shadow: none; }
+.new .key.talk.offline .ic, .new .key.talk.offline .st { color: var(--soft); }
+.new .key.talk.offline .lamp { display: none; }
+.new .key.talk[aria-disabled=true] { cursor: default; }
+
+/* ---- info tile (deck/info-tile.js): sunk, no side, nothing happens when touched. The words are cut with dots where they do not
+   fit (a sign of the cut); the three lines keep their height, and a phone 370 wide or less has smaller type, as the grid's tiles
+   there are about 60 px high. */
+.new .key.itile { --lip: 0px; cursor: default; container: itile / inline-size; }
+.new .key.itile::before { display: none; }
+.new .key.itile .cap { transform: none; padding: 8px 12px 7px; flex-direction: column; background: #0E1628; box-shadow: inset 0 0 0 1.5px #2A3753; }
+.new .itile .tbody { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.new .itile .tn, .new .itile .tv, .new .itile .tl { display: block; flex: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.new .itile .tn { font-size: 13px; line-height: 16px; color: var(--soft); }
+.new .itile .tv { margin-top: auto; font-size: 22px; font-weight: 500; line-height: 26px; }
+.new .itile .tl { font-size: 13px; line-height: 16px; color: var(--soft); }
+.new .itile .tmeter { display: block; flex: none; height: 6px; margin: 2px 0; border-radius: 6px; background: #1C3345; overflow: hidden; }
+.new .itile .tmeter i { display: block; height: 100%; width: calc(var(--v, 0) * 100%); border-radius: 6px; background: #52CDEB; }
+.new .itile .tmeter[hidden] { display: none; }
+/* needs a look: the value in amber and a red lamp; the name keeps clear of the lamp */
+.new .key.itile[data-state=need] .tv { color: #FFBE55; }
+.new .key.itile[data-state=need] .lamp { display: block; background: var(--lamp); box-shadow: 0 0 10px 1px rgba(255, 59, 47, .6); }
+.new .key.itile[data-state=need] .tn { padding-right: 22px; }
+/* out of date, or no answer: dimmed, and the words say why */
+.new .key.itile[data-state=old] .tbody, .new .key.itile[data-state=none] .tbody { opacity: .5; }
+.new .key.itile[data-state=empty] .tv { color: var(--soft); font-weight: 400; }
+.new .key.itile.offline .tbody { opacity: .5; }
+
+/* a narrow tile (a key 130 px wide or less, down to 84): smaller type */
+@container itile (max-width: 95px) {
+  .new .key.itile .cap { padding: 8px 7px 7px; }
+  .new .itile .tn { font-size: 12px; line-height: 15px; }
+  .new .itile .tv { font-size: 18px; line-height: 22px; }
+  .new .itile .tl { font-size: 12px; line-height: 15px; }
+}
+/* a tile of 80 px and more (a phone 412 wide) has room for a name of two lines above the value and the line; a phone 390 wide
+   (a tile of about 78 px) has two lines of smaller name, a smaller value and the line */
+@container itile (min-width: 80px) and (max-width: 95px) {
+  .new .itile .tn { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 14px; }
+}
+@container itile (max-width: 79px) {
+  .new .key.itile .cap { padding: 7px 6px 6px; }
+  .new .itile .tn { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 11px; line-height: 13px; }
+  .new .itile .tv { font-size: 17px; line-height: 22px; }
+  .new .itile .tl { font-size: 11px; line-height: 13px; }
+}
+@container itile (min-width: 131px) and (max-width: 220px) {
+  .new .key.itile .cap { gap: 8px; padding-left: 10px; padding-right: 10px; }
+  .new .itile .tv { font-size: 20px; line-height: 24px; }
+  .new .itile .tl { font-size: 12px; line-height: 15px; }
+}
+@media (min-width: 900px) and (min-height: 481px) {
+  .new .tray .key.itile .cap { padding: 16px 18px 14px; }
+  .new .itile .tn { font-size: 15px; line-height: 18px; }
+  .new .itile .tv { font-size: 26px; line-height: 30px; }
+  .new .itile .tl { font-size: 15px; line-height: 18px; }
+  .new .tray .key.itile .lamp { top: 16px; right: 16px; transform: scale(1.33); transform-origin: top right; }
+  .new .key.itile[data-state=need] .tn { padding-right: 30px; }
+  .new .key.itile[data-state=old] .tv, .new .key.itile[data-state=none] .tv { font-size: 24px; }
+}
+/* a phone 370 wide or less: the tiles are about 60 px high, so every line is smaller (this comes last: it wins) */
+@media (max-width: 370px) {
+  .new .key.itile .cap { padding: 6px 6px 5px; }
+  .new .itile .tn { font-size: 11px; line-height: 13px; white-space: nowrap; display: block; -webkit-line-clamp: none; }
+  .new .itile .tv { font-size: 16px; line-height: 18px; }
+  .new .itile .tl { font-size: 11px; line-height: 13px; }
+  .new .itile .tmeter { margin: 2px 0 1px; height: 4px; }
+  .new .key.itile[data-state=need] .tn { padding-right: 14px; }
+  .new .key.itile .lamp { top: 5px; right: 5px; transform: scale(.8); transform-origin: top right; }
+}
+
+/* ---- a button of several steps (deck/deck.js paintSteps): its second line says the step ("1 of 4, Opening OBS"); a thin line
+   along its foot grows with the steps; Done shows green for two seconds; a step that stopped the run lights the red lamp. */
+.new .key.stp .prog { position: absolute; left: 12px; right: 12px; bottom: 3px; height: 4px; border-radius: 4px; background: #1B2D52; overflow: hidden; opacity: 0; transition: opacity .2s var(--ease); pointer-events: none; }
+.new .key.stp .prog i { display: block; height: 100%; width: var(--p, 0%); background: #FFC34D; border-radius: 4px; transition: width .4s var(--ease); }
+.new .key.stp[data-steps=running] .prog, .new .key.stp[data-steps=done] .prog, .new .key.stp[data-steps=stopped] .prog { opacity: 1; }
+.new .key.stp[data-steps=done] .prog i { background: var(--done); }
+.new .key.stp[data-steps=stopped] .lamp, .new .key.stp[data-steps=notready] .lamp { display: block; background: var(--lamp); box-shadow: 0 0 10px 1px rgba(255, 59, 47, .6); }
+.new .key.stp[data-steps=stopped] .st, .new .key.stp[data-steps=notready] .st { color: #FF7A66; font-weight: 500; }
+.new .key.stp .st { color: #D3DBEC; }
+@media (prefers-reduced-motion: reduce) { .new .key.stp .prog i { transition: none; } }
+
+/* the steps sheet: the rows and the words are the sheet's own (client.css .wsheet is not in the look of the rest) */
+.new .wsheet { display: flex; flex-direction: column; gap: 10px; padding-bottom: 8px; min-height: 0; flex: 1 1 auto; }
+.new .wsheet h2 { margin-bottom: 2px; }
+/* the list of steps is the one part of the sheet that scrolls: the title, the PC's sentence, "Nothing ran." and the buttons stay in
+   view. A soft edge shows there is more above or below (deck/steps-sheet.js sets the classes). */
+.new .steps-body { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+.new .steps-body h2 { flex: none; }
+.new .slist { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px; scrollbar-width: thin; }
+.new .slist:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+.new .slist.more-below { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent); }
+.new .slist.more-above { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 32px); mask-image: linear-gradient(to bottom, transparent, #000 32px); }
+.new .slist.more-above.more-below { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 32px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
+.new .sheet:has(.steps-body) .body { display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto; overflow: hidden; }
+.new .srow { display: flex; flex: none; align-items: center; gap: 12px; min-height: 56px; padding: 8px 12px; border-radius: 14px; background: #1B2740; }   /* a row keeps its height in the list */
+.new .srow .ic svg { width: 22px; height: 22px; }
+.new .srow .tx { flex: 1; min-width: 0; }
+.new .srow b { display: block; font-size: 16px; font-weight: 500; overflow-wrap: anywhere; }
+.new .srow span { display: block; font-size: 13px; color: var(--soft); overflow-wrap: anywhere; }
+.new .srow.ok .ic { color: var(--done); }
+.new .srow.run .ic { color: var(--run); }
+.new .srow.bad .ic, .new .srow.bad b, .new .srow.bad span { color: #FF7A66; }
+.new .srow.off b { color: var(--soft); }   /* not run: soft words, not faded (5 to 1 on the panel) */
+.new .srow.off span { color: var(--soft); }
+.new .srow.off .ic { color: var(--soft); }
+.new .wsheet .reason { font-size: 16px; line-height: 1.35; }
+.new .wsheet .reason.soft { color: var(--soft); }
+.new .wsheet .acts { display: grid; gap: 10px; }
+
+/* the steps sheet on a tablet is a card in the middle of the screen, 560 wide, as the timer's list is (the scrim still closes it) */
+@media (min-width: 900px) and (min-height: 481px) {
+  .new .sheet:has(.steps-body) { inset: 0; max-height: none; padding: 0; background: none; box-shadow: none; border-radius: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+  .new .sheet:has(.steps-body) .grab { display: none; }
+  .new .sheet:has(.steps-body) .body { pointer-events: auto; box-sizing: border-box; width: min(560px, calc(100% - 48px)); max-height: calc(100% - 48px); overflow-y: auto; padding: 20px 22px; border-radius: 26px; background: #1B2740; box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .1); }
+}
+/* a phone on its side (under 481 high): the steps sheet has no handle (the scrim still closes it, as on a tablet) and its rows are
+   short, so that the list, the PC's sentence, "Nothing ran." and Check again all stand in the sheet without a scroll */
+@media (max-height: 480px) {
+  .new .sheet:has(.steps-body) .grab { display: none; }
+  .new .sheet:has(.steps-body) { padding-top: 14px; }
+  .new .wsheet { gap: 6px; }
+  .new .wsheet h2 { margin-bottom: 0; font-size: 18px; line-height: 1.2; }
+  .new .slist { gap: 6px; }
+  .new .srow { min-height: 0; gap: 10px; padding: 5px 10px; border-radius: 12px; }
+  .new .srow .ic svg { width: 20px; height: 20px; }
+  .new .srow b { font-size: 15px; }
+  .new .srow span { font-size: 12px; }
+  .new .wsheet .reason { font-size: 15px; line-height: 1.25; }
+}
+
+/* ---- the ringing timer's key in the header of the Music, Touchpad and PC pages (ui/ring-head.js): amber and lit like the Deck's
+   ringing key, the bell, the name and "Tap to stop" under it, between the PC's name and the clock. When it shows, the PC's name is
+   cut first (it shrinks much faster than the key) and the key only once the name is at its least; the clock and Settings keep their
+   places and sizes. Without the right to run buttons it is flat, says "Time up" and cannot be pressed. */
+.new .ringhead { flex: 0 1 auto; min-width: 120px; max-width: 170px; height: 40px; margin: 0 8px; padding: 0 12px; display: flex; align-items: center; gap: 8px; border: 0; border-radius: 15px; background: #FFBE55; color: var(--ink); box-shadow: 0 3px 0 #8A6420, inset 0 1.5px 0 rgba(255, 255, 255, .4); font: inherit; text-align: left; cursor: pointer; }
+.new .ringhead[hidden] { display: none; }
+.new .ringhead:not([hidden]) { animation: ringhead-in .3s var(--pop) both; }
+@keyframes ringhead-in { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: none; } }
+.new .ringhead.down { transform: translateY(2px); box-shadow: 0 1px 0 #8A6420, inset 0 1.5px 0 rgba(255, 255, 255, .4); }
+.new .ringhead:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+.new .ringhead .ic { flex: none; display: block; color: var(--ink); }
+.new .ringhead .ic svg { display: block; width: 22px; height: 22px; }
+.new .ringhead .x { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; line-height: 1.1; }
+.new .ringhead .rn { display: block; min-width: 0; font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.new .ringhead .rt { display: block; font-size: 12.5px; white-space: nowrap; }
+.new .ringhead[aria-disabled=true] { background: #1B253A; color: var(--soft); box-shadow: none; cursor: default; }
+.new .ringhead[aria-disabled=true] .ic { color: var(--soft); }
+.new .top:has(.ringhead:not([hidden]):not(.in-name)) .who { flex: 0 100 auto; min-width: 72px; max-width: none; }   /* beside the name: the name is cut first */
+.new .top:has(.ringhead:not([hidden])) .now, .new .top .gear-top { flex: none; }
+@media (min-width: 900px) and (min-height: 481px) {
+  .new .ringhead { height: 44px; max-width: 200px; border-radius: 20px; }
+  .new .ringhead .ic svg { width: 26px; height: 26px; }
+  .new .ringhead .rn { font-size: 17px; }
+  .new .ringhead .rt { font-size: 14px; }
+}
+@media (prefers-reduced-motion: reduce) { .new .ringhead:not([hidden]) { animation: none; } }
+
+/* the key in the place of the PC's name (ui/ring-head.js place): out of the flow, over the name's place; the name stays for a screen
+   reader and is hidden for the eye only; nothing else in the header moves */
+.new .ringhead.in-name { position: absolute; top: 50%; margin: -20px 0 0; min-width: 0; max-width: none; }
+@media (min-width: 900px) and (min-height: 481px) { .new .ringhead.in-name { margin-top: -22px; } }
+.new .top.ring-named { position: relative; }
+.new .top.ring-named > .who.named-over h1, .new .top.ring-named > .who.named-over .link { opacity: 0; }

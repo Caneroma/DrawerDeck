@@ -77,15 +77,29 @@ test('a provider cell names the limit it shows: "Claude 5 h", "Claude week", "Op
 
 const pcWait = (id) => ({ id, source: 'Claude Code', what: 'waits', name: 'Fix', needsYou: true, sinceMs: 1 });
 const pcDone = (id) => ({ id, source: 'Button', what: 'done', name: 'Build', needsYou: false, sinceMs: 1 });
+const askOf = (id, more = {}) => ({ id, source: 'Claude', sinceMs: 1, leftMs: 60000, command: { command: 'ls', says: '' }, ...more });
 
-test('what waits: a PC alert that needs the person, and nothing else', () => {
-  assert.deepEqual([...waitingKeys([pcWait(7), pcDone(2)])].sort(), ['alert:7']);
-  assert.deepEqual([...waitingKeys(null)], []);
+test('what waits: a PC alert that needs the person, and each ask that waits; the ask\'s own alert (id 0) is not counted twice', () => {
+  const keys = waitingKeys([pcWait(7), pcDone(2), { id: 0, source: 'Claude', what: 'waits', needsYou: true, sinceMs: 1 }], { asks: [askOf('a1'), { id: 'a2', ended: { outcome: 'ASK_ALLOWED' } }] });
+  assert.deepEqual([...keys].sort(), ['alert:7', 'ask:a1']);
+  assert.deepEqual([...waitingKeys(null, null)], []);
+});
+
+test('a second ask while one waits is a new waiting thing: the row starts again for it', () => {
+  const before = waitingKeys([], { asks: [askOf('a1')] });
+  const after = waitingKeys([], { asks: [askOf('a1'), askOf('a2')] });
+  assert.equal(freshOf(before, after), true);
+});
+
+test('one ask right after an answer is new too, even when the alert has the same id as before', () => {
+  const before = waitingKeys([], { asks: [askOf('a1')] });
+  const after = waitingKeys([], { asks: [{ id: 'a1', ended: { outcome: 'ASK_ALLOWED' } }, askOf('a2')] });
+  assert.equal(freshOf(before, after), true);
 });
 
 test('the same waiting things again are not new', () => {
-  const same = waitingKeys([pcWait(7)]);
-  assert.equal(freshOf(same, waitingKeys([pcWait(7)])), false);
+  const same = waitingKeys([pcWait(7)], { asks: [askOf('a1')] });
+  assert.equal(freshOf(same, waitingKeys([pcWait(7)], { asks: [askOf('a1')] })), false);
   assert.equal(freshOf(new Set(), new Set()), false);
 });
 

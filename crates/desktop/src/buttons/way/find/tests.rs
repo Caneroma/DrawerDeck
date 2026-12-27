@@ -259,15 +259,21 @@ fn the_person_folders_that_are_read_are_folders_that_are_there() {
 #[test]
 fn mute_finds_the_mic_and_the_sound_in_that_order() {
     let found = everything("mute", &[]);
-    assert_eq!(titles(&found), ["Mute my mic", "Mute the sound"]);
+    // "Hold to talk" is found by "mute while" too, so it comes last.
+    assert_eq!(
+        titles(&found),
+        ["Mute my mic", "Mute the sound", "Hold to talk"]
+    );
     assert_eq!(form_of(&found[0]).kind, MacroKind::Mic);
     assert_eq!(form_of(&found[1]).kind, MacroKind::Sound);
+    assert_eq!(form_of(&found[2]).kind, MacroKind::Talk);
 }
 
 #[test]
 fn the_music_keys_are_found_and_lead_to_their_keys() {
     let found = everything("next", &[]);
-    assert_eq!(titles(&found), ["Next song"]);
+    // "Next meeting" is an info tile that the search finds too, and it leads to its page.
+    assert_eq!(titles(&found), ["Next song", "Next meeting"]);
     assert_eq!(form_of(&found[0]).chord, ["next_track"]);
     assert_eq!(form_of(&found[0]).kind, MacroKind::Hotkey);
 }
@@ -326,8 +332,8 @@ fn press_keys_and_run_a_script_lead_to_their_pages() {
     assert_eq!(press[0].line, "Any shortcut");
 
     let script = everything("script", &[]);
-    assert_eq!(titles(&script), ["Run a script"]);
-    assert_eq!(page_of(&script[0]), &Page::Script);
+    assert_eq!(titles(&script), ["Your own script", "Run a script"]);
+    assert_eq!(page_of(&script[1]), &Page::Script);
 }
 
 /// What shows on and off and what is a wheel are options of a keys button, so

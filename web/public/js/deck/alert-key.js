@@ -4,19 +4,42 @@
 import { h, drawIcon, press } from '../look/core.js';
 import { alertWords, alertWordsShort, alertTime, alertLook } from './alert-words.js';
 
+/** How often a key counts its words and time again while it is on the screen: a meeting's minutes go down without a new list. */
+export const REFRESH_MS = 15_000;
+
 /** One alert: its picture in the colour of where it comes from (alertLook: a chat's program, coral for a failure), its words in
  *  the light text, and the time beside them in the soft colour. `time: false` leaves the time out (the row's wide key). A
- *  waiting alert is amber and lit. `short` takes the shorter words (alertWordsShort). `onTap(alert)` runs on a tap. */
+ *  waiting alert is amber and lit. `short` takes the shorter words (alertWordsShort). `onTap(alert)` runs on a tap. The words
+ *  and the time are counted again every REFRESH_MS while the key is on the screen, on the PC's clock as the page knows it
+ *  (`pcNow` is the clock the key starts from). */
 export function alertKey(alert, { pcNow = Date.now(), time = true, short = false, onTap = () => {} } = {}) {
+  const offset = pcNow - Date.now();
   const look = alertLook(alert);
   const pic = h('span', { class: 'ic', 'aria-hidden': 'true' });
   drawIcon(pic, look.icon);
-  const words = short ? alertWordsShort(alert) : alertWords(alert);
-  const kids = [pic, h('span', { class: 'x' }, words)];
-  const when = time ? alertTime(alert.sinceMs, pcNow) : '';
-  if (when) kids.push(h('span', { class: 'q' }, when));
-  const el = h('button', { type: 'button', class: 'al' + (alert.needsYou ? ' hot' : '') }, ...kids);
+  const word = h('span', { class: 'x' });
+  const when = h('span', { class: 'q' });
+  const el = h('button', { type: 'button', class: 'al' + (alert.needsYou ? ' hot' : '') }, pic, word);
   el.style.setProperty('--b', look.colour);
-  el.setAttribute('aria-label', [words, when].filter(Boolean).join(', '));
-  return press(el, { tap: () => onTap(alert) });
+  press(el, { tap: () => onTap(alert) });
+  function paint(now) {
+    word.textContent = short ? alertWordsShort(alert, now) : alertWords(alert, now);
+    const text = time ? alertTime(alert.sinceMs, now) : '';
+    if (text) {
+      when.textContent = text;
+      if (!when.parentNode) el.append(when);
+    } else if (when.parentNode) {
+      when.remove();
+    }
+    el.setAttribute('aria-label', [word.textContent, text].filter(Boolean).join(', '));
+  }
+  paint(pcNow);
+  const timer = setInterval(() => {
+    if (!el.isConnected) {
+      clearInterval(timer);
+      return;
+    }
+    paint(Date.now() + offset);
+  }, REFRESH_MS);
+  return el;
 }

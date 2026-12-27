@@ -6,14 +6,14 @@
 import { limitsOf, limitLines } from '../pc/model.js';
 
 // the control names and numbers of the PC's Control enum (protocol/deck/v1/deck.proto)
-const KINDS = { CONTROL_MUSIC: 'music', 4: 'music', CONTROL_LIMITS: 'limits', 5: 'limits', CONTROL_TIMER: 'timer', 6: 'timer' };
+const KINDS = { CONTROL_MUSIC: 'music', 4: 'music', CONTROL_LIMITS: 'limits', 5: 'limits', CONTROL_TIMER: 'timer', 6: 'timer', CONTROL_TALK: 'talk', 7: 'talk', CONTROL_INFO: 'info', 8: 'info' };
 const NAMES = { claude: 'Claude', opencode: 'OpenCode', antigravity: 'Antigravity' };
 const NO_NUMBERS = 'No numbers right now. The PC tries again by itself.';
 const OFF_HERE = 'Off on this device';
 const TILE_PERIOD = Object.freeze({ 'This week': 'Week', 'This month': 'Month' });   // the tile's words for the periods
 const MOST_ROWS = 3;   // the AI limits tile shows at most this many periods (the ones that run out first)
 
-/** 'music', 'limits' or null: the kind of tile a button is. */
+/** 'music', 'limits', 'timer', 'talk', 'info' or null: the kind of tile a button is. */
 export function tileKindOf(macro) {
   return KINDS[macro?.control] ?? null;
 }

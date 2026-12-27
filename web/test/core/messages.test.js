@@ -1,3 +1,4 @@
+import { shownDeviceName } from "../../public/js/core/messages.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -134,4 +135,14 @@ test("each reason the PC gives for a refused pairing becomes one short word for 
   assert.equal(pairRefusalWord("Pairing failed"), "storage");
   assert.equal(pairRefusalWord(""), "refused", "a refusal without a reason is a refusal");
   assert.equal(pairRefusalWord("some other text"), "refused", "text the screens do not know is a refusal, never shown");
+});
+
+test("the name a device is shown with leaves out the four characters that pairing adds, and nothing else", () => {
+  assert.equal(shownDeviceName("Pixel 9 (baab)"), "Pixel 9");
+  assert.equal(shownDeviceName("Pixel 9 (BAAB)"), "Pixel 9", "hexadecimal digits in either case, as the PC reads them");
+  assert.equal(shownDeviceName("Pixel 9 (work)"), "Pixel 9 (work)");
+  assert.equal(shownDeviceName("Tab (2024x)"), "Tab (2024x)");
+  assert.equal(shownDeviceName("Pixel 9 (baab) (beef)"), "Pixel 9 (baab)", "only the last suffix goes");
+  assert.equal(shownDeviceName("Pixel 9"), "Pixel 9");
+  assert.equal(shownDeviceName(""), "");
 });

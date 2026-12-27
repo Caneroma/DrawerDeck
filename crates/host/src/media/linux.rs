@@ -951,6 +951,36 @@ async fn is_browser_window(set: &PlayerSet, window: &WindowMatch) -> bool {
 #[async_trait]
 impl MediaBackend for LinuxMediaBackend {
     async fn snapshot(&self) -> MediaSnapshotData {
+        self.snapshot_read(false).await
+    }
+
+    async fn snapshot_now(&self) -> MediaSnapshotData {
+        self.snapshot_read(true).await
+    }
+
+    async fn control(&self, command: MediaCommand) -> Result<(), MediaError> {
+        match command {
+            MediaCommand::SetVolume(volume) => self.audio.set_volume(volume).await,
+            MediaCommand::SetMute(muted) => self.audio.set_mute(muted).await,
+            MediaCommand::SelectPlayer(player_id) => self.select_player(&player_id).await,
+            other => self.player_control(&other).await,
+        }
+    }
+
+    async fn artwork(&self, artwork_id: &str) -> Result<Artwork, MediaError> {
+        let url = lock(&self.memory)
+            .artwork
+            .iter()
+            .find(|(known, _)| known == artwork_id)
+            .map(|(_, url)| url.clone())
+            .ok_or(MediaError::NotFound)?;
+        load_artwork_url(&url).await
+    }
+}
+
+impl LinuxMediaBackend {
+    /// The snapshot; `fresh` reads the PC's volume and mute now rather than from the short cache.
+    async fn snapshot_read(&self, fresh: bool) -> MediaSnapshotData {
         let set = match self.read_players().await {
             Ok(set) => set,
             Err(_) => return MediaSnapshotData::unavailable(SESSION_REASON),
@@ -987,7 +1017,11 @@ impl MediaBackend for LinuxMediaBackend {
             .and_then(|value| value.as_i64()),
             None => None,
         };
-        let audio = self.audio.read().await;
+        let audio = if fresh {
+            self.audio.read_fresh().await
+        } else {
+            self.audio.read().await
+        };
         let mut data = build_snapshot(SnapshotInput {
             players: &set.players,
             active,
@@ -1003,25 +1037,6 @@ impl MediaBackend for LinuxMediaBackend {
         data.can_previous |= window_keys;
         data.can_next |= window_keys;
         data
-    }
-
-    async fn control(&self, command: MediaCommand) -> Result<(), MediaError> {
-        match command {
-            MediaCommand::SetVolume(volume) => self.audio.set_volume(volume).await,
-            MediaCommand::SetMute(muted) => self.audio.set_mute(muted).await,
-            MediaCommand::SelectPlayer(player_id) => self.select_player(&player_id).await,
-            other => self.player_control(&other).await,
-        }
-    }
-
-    async fn artwork(&self, artwork_id: &str) -> Result<Artwork, MediaError> {
-        let url = lock(&self.memory)
-            .artwork
-            .iter()
-            .find(|(known, _)| known == artwork_id)
-            .map(|(_, url)| url.clone())
-            .ok_or(MediaError::NotFound)?;
-        load_artwork_url(&url).await
     }
 }
 

@@ -1,6 +1,6 @@
 //! The timer tile: `kind = "timer"` (1 by 1). It is read, checked, written back the
 //! same, told to a device as a control of its own, and never run. A timer keeps no
-//! command, icon, confirm, keys or press of its own: what it does is in `timers`.
+//! command, confirm, keys or press of its own: what it does is in `timers`.
 
 use deck_protocol::Control;
 
@@ -45,7 +45,7 @@ fn a_timer_takes_only_its_size_so_a_written_other_size_falls_back_to_one_by_one(
 }
 
 #[test]
-fn a_timer_takes_no_command_keys_icon_device_hold_or_confirm() {
+fn a_timer_takes_no_command_keys_device_hold_or_confirm() {
     let fields = [
         "command = \"app\"\n",
         "args = [\"x\"]\n",
@@ -54,7 +54,6 @@ fn a_timer_takes_no_command_keys_icon_device_hold_or_confirm() {
         "device = \"out\"\n",
         "hold = true\n",
         "timeout_secs = 5\n",
-        "icon = \":timer\"\n",
         "limits = \"claude\"\n",
     ];
     for body in fields {

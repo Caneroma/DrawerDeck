@@ -93,7 +93,10 @@ and winit). The release cross-build in `scripts/build-desktop.sh` links
 `target/x86_64-pc-windows-gnu/release/deck-desktop.exe` with mingw. It then checks with
 `x86_64-w64-mingw32-objdump -p` that the PE subsystem is `Windows GUI` and that a `.rsrc` section
 exists. Release builds use `#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]`, so no
-console appears.
+console appears. The programs that DrawerDeck starts unseen (scripts, the OpenCode bell, the chat reads, the
+probes and the reads of the usage and GitHub tools) get no console window on Windows (`process_tree::quiet`, or
+`unseen`, which keeps the Unix session); a program a button opens gets its own console, which may show. A test
+(`process_tree::tests`) keeps every file that starts a program on this list. None of it has run on Windows.
 
 `scripts/check.sh` guards the step with `command -v x86_64-w64-mingw32-gcc` and prints this line only
 when the compiler is absent:
@@ -420,8 +423,8 @@ See [smoke-test.md](smoke-test.md).
   the error card shows with Retry and Quit. `GuiApprover` implements `PairingApprover`: it sends a
   sanitised device name and address to the GUI and blocks until Approve, Deny or the request's
   two-minute deadline. Only an explicit click approves, and a dropped channel denies.
-- **Desktop layout:** a side menu with four sections (`sections.rs`): Your Decks (`buttons/`), Devices (`devices/`), Pages
-  (`extras.rs`) and Settings (`settings_section.rs`). The window starts at 1200 by 760 and is never smaller than 1000 by 640.
+- **Desktop layout:** a side menu with five sections (`sections.rs`): Your Decks (`buttons/`), Devices (`devices/`), Pages
+  (`extras.rs`), Connections (`connections/`) and Settings (`settings_section.rs`). The window starts at 1200 by 760 and is never smaller than 1000 by 640.
   `shortcuts.rs` is the one table of keys and gestures; the sheet in the window (`shortcuts_sheet.rs`) and the phone's list
   (`web/public/js/settings/gestures-list.js`) show it, and a web test keeps both the same.
 - **Desktop fonts and look:** `look/fonts.rs` registers the Funnel Sans, Funnel Display, Martian Mono and Rubik faces
@@ -500,7 +503,7 @@ See [smoke-test.md](smoke-test.md).
   on Windows), at most ten times three seconds apart, and shows the system's message. Tests use a pretended sound.
 - **Alerts:** `alerts/book.rs` is the list with its rules (at most 30, a day at the longest, what waits first);
   `alerts/chat_source.rs` and `alerts/button_source.rs` fill it. `STREAM_ALERTS` sends a device only what its scopes allow.
-  `connections/` holds more sources that are switched off: the window has no page for them yet.
+  `connections/` holds the other sources (GitHub, a calendar, own scripts), each off until it is switched on in the window.
 - **Input:** validated `InputEvent` messages; the `InputSink` abstraction with `MockInputSink` (dev and
   tests), `UnsupportedInputSink` (fallback and other platforms), `WindowsInputSink` (`SendInput` for
   pointer buttons, move, scroll, key chords, media keys and UTF-16 text), and `LinuxUinputSink` (`/dev/uinput`

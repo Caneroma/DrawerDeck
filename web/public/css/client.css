@@ -73,7 +73,7 @@ html.strip .new { --sb: 0px; }
 .new .qrow > .rd + .rd, .new .qrow > .rchat + .rd, .new .qrow > .rd + .rchat, .new .qrow > .rd + .ralerts, .new .qrow > .ralerts + .rd { border-left: 1px solid var(--line); }
 .new .qrow > .ralerts.wide { flex: none; width: max-content; max-width: calc(100% - 60px); display: flex; align-items: center; gap: 4px; padding-right: 4px; }
 .new .qrow > .ralerts.wide .al { flex: 0 1 auto; width: auto; min-width: 0; min-height: 0; height: 48px; padding: 0 12px 0 10px; }
-.new .qrow > .ralerts.wide .al .x { overflow: visible; text-overflow: clip; }
+.new .qrow > .ralerts.wide .al .x { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-overflow: ellipsis; line-height: 1.15; }   /* two lines, then dots: a long program's name is never cut mid-word */
 .new .qrow > .ralerts.wide .almore { flex: none; min-width: 44px; height: 48px; padding: 0 6px; border: 0; border-radius: 12px; background: #2E3B56; color: var(--text); font: inherit; font-size: 13px; font-weight: 500; }
 .new .qrow > .ralerts.wide .al.tight { padding: 0 8px; gap: 4px; }
 .new .qrow > .ralerts.wide .al.tight .ic, .new .qrow > .ralerts.wide .al.tight .ic svg { width: 18px; height: 18px; }
@@ -125,6 +125,21 @@ html.strip .new { --sb: 0px; }
 .new .grid.short .nm { margin-top: 5px; max-height: 2.3em; transition: max-height .2s var(--ease); }
 /* a wide key with a state word: its name is one line; a 1x1 key's name has its own lines (deck/small-name.js) */
 .new .grid.short .key.two:not([data-size="1x1"]) .nm { display: block; max-height: 1.15em; white-space: nowrap; text-overflow: ellipsis; }
+/* the mic's slot (deck/mic-slot.js): a dark socket of small lamps lit by the loudness, a column under the lamp on a 1 by 1
+   key and a row left of the lamp on a wider one. Left out where it would touch the name (deck/deck.js fitSlot). */
+.new .mic-lamps { display: flex; position: absolute; top: 32px; right: 13px; flex-direction: column-reverse; align-items: center; gap: 3px; width: 15px; padding: 5px 0; border-radius: 9px; background: var(--ink); }
+.new .mic-lamps i { display: block; width: 5px; height: 5px; border-radius: 50%; background: #33405C; }
+.new .mic-lamps .on { background: #5BE3A5; }
+.new .mic-lamps .hot { background: #FFC34D; }
+/* muted: the dots stay dark (paper, Part B 3) */
+.new .key.warned .mic-lamps i { background: #1E2840; }
+.new .key:not([data-size="1x1"]) .mic-lamps { top: 11px; right: 32px; flex-direction: row; width: auto; height: 15px; padding: 0 5px; }
+.new .grid.short .key[data-size="1x1"] .mic-lamps { top: 28px; right: 10px; padding: 4px 0; }   /* a phone's tile: the column ends inside the face */
+/* a small tile (under 84 px): three lamps, 4 px dots 2 px apart, so the column still ends inside the face */
+.new .grid.short .key[data-size="1x1"] .mic-lamps[data-lamps="3"] { padding: 3px 0; gap: 2px; }
+.new .grid.short .key[data-size="1x1"] .mic-lamps[data-lamps="3"] i { width: 4px; height: 4px; }
+.new .grid.short .key:not([data-size="1x1"]) .mic-lamps { top: 9px; right: 28px; }
+.new .key.noslot .mic-lamps { display: none; }
 .new .panel .cap { padding-left: 8px; padding-right: 8px; }
 /* a panel with a wheel or a one of a few has the page's own ground behind its tray: a scrolling tray with a canvas in it
    otherwise leaves its rounded corners unpainted (a black notch). Other panels are left as they were. */
@@ -638,6 +653,8 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
   .new .panel .grid.short .key .ic svg { width: 16px; height: 16px; }
   .new .panel .grid.short .key.two .ic { display: none; }   /* a word or time of state shows instead of the picture */
   .new .panel .grid.short .lamp { top: 4px; right: 4px; transform: scale(.8); transform-origin: top right; }   /* clear of the name at the foot */
+  .new .panel .grid.short .mic-lamps { top: 20px; right: 4px; transform: scale(.8); transform-origin: top right; }
+  .new .panel .grid.short .key:not([data-size="1x1"]) .mic-lamps { top: 4px; right: 20px; }
   .new .panel .grid.short .key.two .nm { margin-top: auto; }   /* and the name and state stay at the foot of the tile */
 }
 /* a phone's wheel or slider (a tray under 600): its head has a little less room, so that "Game volume 80%" stays whole */
@@ -958,6 +975,17 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
 .new .chats { display: flex; flex-direction: column; gap: 10px; }   /* the same distances as AI limits: heading, then its box */
 .new .chatgrid:empty { display: none; }
 .new .chats > .quiet { padding: 14px; font-size: 15px; }
+/* no right on this device: the box says where to switch AI chats on (pc/pc.js), in the look of an off box */
+/* a chat on the PC page that cannot be pressed (it does not wait) lies flat, as in the drawing: the face goes down into its
+   lip, no light, no edge, no lamp, soft words; the key keeps its height (pc/pc.js, chats not pressable) */
+.new .chatgrid > .chat:not(button) { --y: var(--lip); }
+.new .chatgrid > .chat:not(button)::before { display: none; }
+.new .chatgrid > .chat:not(button) .cap { background: #1B253A; color: var(--soft); box-shadow: none; }
+.new .chatgrid > .chat:not(button) .ic, .new .chatgrid > .chat:not(button) .an, .new .chatgrid > .chat:not(button) .at, .new .chatgrid > .chat:not(button) .doing, .new .chatgrid > .chat:not(button) .task { color: var(--soft); }
+.new .chatgrid > .chat:not(button) .lamp { display: none; }
+.new .chats > .chat-off { padding: 16px; border-radius: 14px; background: var(--well); }
+.new .chats > .chat-off b { display: block; font-size: 16px; font-weight: 500; }
+.new .chats > .chat-off p { margin-top: 4px; font-size: 15px; line-height: 1.35; color: var(--soft); }
 .new .key.chat { --lip: 4px; --r: 14px; min-width: 0; width: 100%; container: chat / inline-size; }
 .new .key.chat:focus-visible { outline-offset: -4px; }
 .new .chat .cap { justify-content: center; gap: 2px; padding: 0 10px; }
@@ -1037,6 +1065,10 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
   .new .panel .grid.short .ic svg { width: 40px; height: 40px; }
   .new .panel .grid.short .key .nm { font-size: 19px; }
   .new .panel .grid.short .lamp { top: 16px; right: 16px; transform: scale(1.33); transform-origin: top right; }
+  /* the mic's slot on the tablet: 4px clear of the lamp, a third larger like the lamp */
+  .new .panel .grid.short .mic-lamps { top: 40px; right: 16px; width: 21px; gap: 4px; padding: 7px 0; }
+  .new .panel .grid.short .mic-lamps i { width: 7px; height: 7px; }
+  .new .panel .grid.short .key:not([data-size="1x1"]) .mic-lamps { top: 16px; right: 44px; flex-direction: row; width: auto; height: 21px; padding: 0 7px; }
   .new .panel .ctl .h { height: 26px; font-size: 19px; }
   .new .panel .ctl .h .ic svg { width: 22px; height: 22px; }
   .new .panel .ctl .wheel canvas { height: 44px; }
@@ -1406,3 +1438,165 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
   .new .gest-group { order: 0; }
 }
 
+
+/* answering an AI chat's ask from this device (deck/answer-sheet.js): the look of docs/mockups/step-29, under aw- names.
+   The corners are the keys' and the sheet's own, as in round 5. The text is set as text only; a mark is amber. */
+.new .aw-body { display: flex; flex-direction: column; }
+.new .aw-ask { display: flex; flex-direction: column; gap: 12px; padding-bottom: 4px; }
+.new .aw-hd { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.new .aw-hd h2 { font-size: 19px; font-weight: 500; line-height: 1.25; letter-spacing: -0.01em; }
+.new .aw-cnt { flex: none; font-size: 13px; color: var(--soft); }
+.new .aw-chat { margin-top: -6px; font-size: 15px; color: var(--soft); }
+.new .aw-file { margin-top: -6px; font-size: 15px; font-weight: 500; overflow-wrap: anywhere; unicode-bidi: isolate; }
+/* the command, whole: wraps, and scrolls inside the box when it is longer than 8 lines (8 x 22px + 24px) */
+.new .aw-box { max-height: 200px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #3A4867 transparent; padding: 12px; border-radius: 14px; background: var(--well); font-family: ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; font-size: 15px; line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); text-align: left; unicode-bidi: isolate; direction: ltr; }
+.new .aw-ln { display: block; margin: 0 -12px; padding: 0 12px; }
+.new .aw-ln.del { background: #5A2A35; }
+.new .aw-ln.add { background: #1B4C46; }
+.new .aw-mark { color: #FFBE55; font-family: ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; }
+.new .aw-seen { margin-top: -4px; font-size: 13px; color: var(--soft); }
+.new .aw-seen[hidden] { display: none; }
+.new .aw-says { font-size: 15px; line-height: 21px; overflow-wrap: anywhere; } .new .aw-says b { font-weight: 500; color: var(--soft); }
+.new .aw-main { display: flex; flex-direction: column; gap: 12px; }
+.new .aw-main[hidden], .new .aw-res[hidden], .new .aw-qq[hidden] { display: none; }
+.new .aw-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.new .aw-btns > .btn:only-child { grid-column: 1 / -1; }
+.new .aw-btns .btn { width: 100%; }
+.new .aw-btns .btn .cap { min-height: 56px; }
+.new .aw-allow.dim { --x: #0D2E2A; } .new .key.btn.aw-allow.dim .cap { background: #1B4C46; color: var(--soft); box-shadow: none; }
+.new .aw-allow.dim .cap .lb { color: var(--soft); }
+.new .key.btn.aw-allow.filling .cap { background: linear-gradient(90deg, #EEF2FA calc(var(--p, 0) * 100%), #4FD69A 0); }
+.new .aw-ask.away .btn { --x: #0B1120; } .new .aw-ask.away .btn .cap { background: #1B253A; color: var(--soft); box-shadow: none; } .new .aw-ask.away .btn .ic { color: var(--soft); }
+.new .aw-quiet { font-size: 13px; color: var(--soft); text-align: center; }
+.new .aw-status { font-size: 15px; color: var(--soft); }
+.new .aw-res { display: flex; align-items: center; gap: 10px; min-height: 56px; font-size: 17px; font-weight: 500; }
+.new .aw-res .ic svg { flex: none; width: 24px; height: 24px; color: #4FD69A; }
+.new .aw-res.no .ic svg { color: var(--soft); }
+/* questions with choices: rows like round 5's buttons, the chosen one light; a small square for several */
+.new .aw-choice .aw-pg { display: inline-flex; } .new .aw-choice .aw-pg svg { width: 22px; height: 22px; }
+.new .aw-choice .aw-hd h2 { display: flex; align-items: center; gap: 8px; }
+.new .aw-qq { font-size: 17px; font-weight: 500; line-height: 1.3; }
+.new .aw-pick { margin-top: -6px; font-size: 13px; color: var(--soft); }
+.new .aw-pick[hidden] { display: none; }
+.new .aw-rows { display: flex; flex-direction: column; gap: 8px; max-height: 372px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #3A4867 transparent; }
+.new .aw-choice-row { width: 100%; }
+.new .aw-choice-row .cap { min-height: 56px; justify-content: space-between; gap: 12px; padding: 9px 14px; text-align: left; white-space: normal; }
+.new .aw-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.new .aw-nm { font-size: 15.5px; font-weight: 500; line-height: 1.25; }
+.new .aw-nt { font-size: 13px; line-height: 1.3; color: var(--soft); }
+.new .aw-choice-row.lit .aw-nt { color: #2E3B56; }
+/* a chosen row while the PC is away: its face is apart from the flat ones, with a light edge, and both its lines and the check mark
+   read at 4.5 to 1 or more (name 9.98, explains 8.06, check 10.12 on the drawn colours) */
+.new .aw-ask.away .aw-choice-row.lit .cap { background: #2E3B56; color: #EEF2FA; box-shadow: inset 0 0 0 2px #8492B0; }
+.new .aw-ask.away .aw-choice-row.lit .aw-nm { color: #EEF2FA; }
+.new .aw-ask.away .aw-choice-row.lit .aw-nt { color: #D3DBEC; }
+.new .aw-sq { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 11px; background: var(--well); box-shadow: inset 0 0 0 2px #8492B0; color: var(--well); }
+.new .aw-sq.on { background: #52CDEB; box-shadow: none; }
+.new .aw-sq svg { width: 16px; height: 16px; }
+.new .aw-field { width: 100%; min-height: 48px; max-height: 80px; padding: 12px 14px; border: 0; border-radius: 14px; background: var(--well); color: var(--text); font: inherit; font-size: 16px; line-height: 22px; resize: none; field-sizing: content; outline: none; }
+.new .aw-field::placeholder { color: var(--soft); }
+.new .aw-field[hidden] { display: none; }
+.new .aw-foot { display: flex; align-items: center; gap: 10px; }
+.new .aw-foot .aw-send { flex: 1; min-width: 0; }
+.new .aw-foot .btn .cap { min-height: 56px; }
+.new .aw-send.dim { --x: #15264C; } .new .aw-send.dim .cap { background: #274279; color: var(--soft); box-shadow: none; }
+/* the pressed button while its answer is on its way: its words stay readable on the colour it has (at least 4.5 to 1) */
+.new .aw-allow.sending .cap .lb, .new .aw-send.sending .cap .lb { color: var(--ink); }
+.new .aw-deny.sending .cap .lb { color: #EEF2FA; }
+/* Deny while Allow sends: dimmed, as the Allow face is when Deny is pressed (its words soft, the face the offline one) */
+.new .aw-deny.dim .cap { background: #1B253A; color: var(--soft); box-shadow: none; }
+.new .aw-deny.dim .cap .lb { color: var(--soft); }
+.new .aw-quietbtn { flex: none; min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--soft); font: inherit; font-size: 15px; font-weight: 500; cursor: pointer; }
+.new .aw-quietbtn[hidden] { display: none; }
+.new .aw-later { align-self: center; }
+/* the keyboard of a phone lifts the sheet while the answer field is typed in (deck/answer-sheet.js sets --kb) */
+.new .sheet:has(.aw-body) { bottom: var(--kb, 0px); transition: bottom .2s ease; }
+@media (min-width: 900px) and (min-height: 481px) {
+  /* on a tablet the sheet is a card in the middle, 560 wide */
+  .new .sheet:has(.aw-body) { left: 50%; right: auto; top: 50%; bottom: auto; width: 560px; max-width: calc(100% - 64px); margin: 0; translate: -50% -50%; border-radius: 26px; padding: 24px 24px 20px; }
+  .new .sheet:has(.aw-body) .grab { display: none; }
+}
+
+/* upright the two columns are one column: their children stand as they did before */
+.new .aw-cola, .new .aw-colb { display: contents; }
+/* the sheet of a chat this device may not answer (deck/chat-tap.js): what the chat is, "Answer it on your PC.", the box with the
+   three steps, and Show me on the PC beside Close (one below the other, the blue one on top, where the words do not fit on one line) */
+.new .cs-sheet { display: flex; flex-direction: column; gap: 12px; padding: 4px 2px 2px; }
+.new .cs-sheet h2 { font-size: 22px; font-weight: 500; line-height: 1.15; letter-spacing: -0.01em; }
+.new .cs-chat { margin-top: -6px; font-size: 15px; line-height: 1.35; color: var(--soft); }
+.new .cs-say { font-size: 16px; font-weight: 500; line-height: 1.35; }
+.new .cs-box { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 14px; background: var(--well); }
+.new .cs-box h3 { font-size: 16px; font-weight: 500; line-height: 1.3; }
+.new .cs-ways { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.new .cs-way { display: flex; align-items: center; gap: 12px; min-height: 44px; font-size: 15px; line-height: 1.3; }
+.new .cs-way b { font-weight: 500; }
+.new .cs-art { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--night); color: var(--b); }
+.new .cs-art .cs-pic svg { width: 22px; height: 22px; }
+.new .cs-note { font-size: 16px; line-height: 1.35; }
+.new .cs-line { font-size: 15px; line-height: 1.3; color: #FFBE55; }
+.new .cs-line[hidden] { display: none; }
+.new .cs-actions { display: flex; flex-direction: column-reverse; gap: 10px; margin-top: 4px; }
+.new .cs-actions .key { flex: none; }
+.new .cs-actions .key .cap { min-height: 48px; }
+.new .cs-actions .key.dim { opacity: .55; }
+@media (min-width: 380px) {
+  .new .cs-actions { flex-direction: row; }
+  .new .cs-actions .key { flex: 1 1 0; min-width: 0; }
+}
+@media (min-width: 900px) and (min-height: 481px) {
+  /* on a tablet the sheet stands at the bottom, 560 wide, in the middle (picture 7 of the drawing) */
+  .new .sheet:has(.cs-body) { left: 50%; right: auto; width: 560px; max-width: calc(100% - 64px); margin: 0; translate: -50% 0; }
+}
+@media (min-width: 481px) and (max-height: 480px) {
+  /* on a phone on its side the sheet fits its height */
+  .new .sheet:has(.cs-body) { max-height: calc(100% - 6px); }
+  .new .cs-sheet { gap: 6px; }
+  .new .cs-sheet h2 { font-size: 20px; line-height: 1.1; }
+  .new .cs-chat { margin-top: -4px; font-size: 14px; }
+  .new .cs-say { font-size: 15px; }
+  .new .cs-box { padding: 10px 14px; gap: 6px; }
+  .new .cs-box h3 { font-size: 15px; }
+  .new .cs-way { min-height: 34px; font-size: 14px; }
+  .new .cs-art { width: 34px; height: 34px; }
+  .new .cs-art .cs-pic svg { width: 20px; height: 20px; }
+  .new .cs-actions .key .cap { min-height: 42px; }
+}
+
+/* the note the PC gives a file change, under its name; the Allow face takes no touch of its own (no menu on a long press) */
+.new .aw-note { margin-top: -6px; font-size: 13.5px; line-height: 18px; color: #FFBE55; overflow-wrap: anywhere; }
+.new .aw-allow { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+/* a narrow phone: the rows of a question scroll inside their share of the height, so Answer later stays in reach */
+@media (max-height: 700px) {
+  .new .aw-rows { max-height: min(372px, 30dvh); }
+}
+/* a phone on its side: the command box takes the height that is left; the buttons stay in sight beside the text */
+@media (max-height: 480px) {
+  .new .aw-ask { gap: 8px; }
+  .new .aw-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; align-items: start; }
+  .new .aw-cola, .new .aw-colb { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .new .aw-colb { gap: 6px; }
+  .new .aw-box { max-height: calc(100dvh - 230px); }
+  /* a question on a phone on its side: the rows in the whole width, two in a row; Send and Answer later side by side below them */
+  .new .aw-choice .aw-main { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; }
+  .new .aw-choice .aw-main > :is(.aw-qq, .aw-pick, .aw-rows, .aw-field, .aw-quiet, .aw-res) { grid-column: 1 / -1; }
+  .new .aw-choice .aw-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: none; overflow: visible; gap: 8px; }
+  /* the rows and the gaps are a little smaller, so that four choices and Something else with Send stay in view without a scroll */
+  .new .aw-choice .aw-main { gap: 6px 12px; }
+  .new .aw-choice .aw-ask { gap: 6px; }
+  .new .aw-choice .aw-rows { gap: 6px; }
+  .new .aw-choice-row .cap { min-height: 48px; padding: 6px 12px; }
+  .new .aw-choice .aw-foot .btn .cap { min-height: 48px; }
+  .new .sheet:has(.aw-choice) { max-height: calc(100% - 6px); padding-bottom: 8px; }
+  .new .sheet:has(.aw-choice) .grab { height: 16px; }
+  /* a phone on its side less than 400 high (667 x 375): the question and the header a step smaller */
+  @media (max-height: 400px) {
+    .new .aw-choice .aw-qq { font-size: 15.5px; }
+    .new .aw-choice .aw-hd h2 { font-size: 17px; }
+    .new .aw-choice-row .cap { min-height: 44px; }
+    .new .aw-choice .aw-chat { margin-top: -4px; }
+    .new .aw-choice .aw-ask { gap: 4px; }
+    .new .aw-choice .aw-main { gap: 4px 10px; }
+  }
+  .new .aw-choice .aw-foot { grid-column: 1; }
+  .new .aw-choice .aw-later { grid-column: 2; justify-self: end; align-self: center; }
+}

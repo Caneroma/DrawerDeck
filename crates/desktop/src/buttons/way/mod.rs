@@ -7,11 +7,15 @@
 
 pub mod change;
 pub mod choose;
+pub mod cities;
 pub mod few_pick;
 pub mod find;
 pub mod hero;
 pub mod hero_control;
 pub mod hero_few;
+pub mod info_hero;
+pub mod info_look;
+pub mod info_page;
 pub mod last;
 pub mod level;
 pub mod limit_pick;
@@ -37,6 +41,9 @@ pub mod sentence;
 pub mod sheet;
 pub mod sound;
 pub mod starters;
+pub mod step_form;
+pub mod steps;
+pub mod talk;
 pub mod teach;
 pub mod tips;
 pub mod use_page;
@@ -96,6 +103,12 @@ pub enum Page {
     VolumeOf,
     /// "Which one?": the provider whose AI limits the tile shows.
     Limits,
+    /// "What should holding the button do?": the hold-to-talk tile's mic, open or muted, and where it works.
+    Talk,
+    /// "What should the tile show?": the info tile's kind, chosen here or on the card that leads to it.
+    Info(Option<deck_host::macros::info::Shows>),
+    /// "What happens when you press it?": the steps of a button of several steps, in order.
+    Steps,
 }
 
 /// What the search asked for together with "Press keys".
@@ -254,10 +267,28 @@ pub struct Way {
     pub here: Option<String>,
     /// "In which program?" has just opened: which programs use the mic is read once, then.
     pub mic_wanted: bool,
+    /// "Only in one program" is chosen on the hold-to-talk page and no program is chosen yet (`talk::show`).
+    pub talk_one: bool,
     /// The web app whose browser was picked for a volume or a mic.
     pub inside: Option<level::Inside>,
     /// The name of a one of a few output being changed in its field, for the made button.
     pub name_edit: Option<few_pick::NameEdit>,
+    /// What the info tile page has chosen so far (`info_page`).
+    pub info: info_page::Pick,
+    /// The city field of the info tile page.
+    pub info_city: Field,
+    /// The preview of the info tile page: asked while the page is open, dropped when it is left.
+    pub info_look: info_look::Looks,
+    /// The list open on the info tile page, and where it hangs from.
+    pub info_menu: Option<(info_page::Menu, eframe::egui::Rect)>,
+    /// The kinds of script the page lists, with whether each is on this PC: asked when a list opens.
+    pub info_kinds: Vec<(deck_host::macros::script::Interpreter, bool)>,
+    /// The list of the steps of a button of several steps: the identity of each row, and what is undone.
+    pub steps: steps::Pick,
+    /// The step the page over the list makes or changes, while one is open (see `steps::Stepping`).
+    pub stepping: Option<steps::Stepping>,
+    /// The steps of the last try of a button of several steps, with their states, while it is shown.
+    pub run_rows: Vec<steps::RunRow>,
 }
 
 /// The state of "Try it" on the last page.
@@ -272,6 +303,8 @@ pub enum Tried {
     Run(String),
     /// The try did not start, and why.
     Refused(Outcome),
+    /// The steps are being checked and started on the runtime: "One moment" shows meanwhile.
+    Starting(crate::buttons::steps_start::Start),
 }
 
 impl Way {
@@ -310,8 +343,17 @@ impl Way {
             select_field: false,
             here: None,
             mic_wanted: false,
+            talk_one: false,
             inside: None,
             name_edit: None,
+            info: info_page::Pick::default(),
+            info_city: Field::default(),
+            info_look: info_look::Looks::default(),
+            info_menu: None,
+            info_kinds: Vec::new(),
+            steps: steps::Pick::default(),
+            stepping: None,
+            run_rows: Vec::new(),
         }
     }
 
@@ -397,6 +439,13 @@ impl Way {
                 way.field.query.clone_from(&change.form.url);
                 way.select_field = true;
             }
+            // The page of an info tile starts with the tile's own answers, and marks its kind "Now".
+            Choice::Info => {
+                if let Some(spec) = change.form.info.as_ref() {
+                    way.info = info_page::Pick::of_spec(spec);
+                    way.script = spec.script.clone().unwrap_or_default();
+                }
+            }
             Choice::Script => way.script.clone_from(&change.form.script),
             _ => {}
         }
@@ -455,9 +504,28 @@ impl Way {
         }
     }
 
+    /// The list of the steps is shown again: a step being made or changed is over, and the
+    /// search of the page it came from is cleared.
+    pub fn arrive_at_list(&mut self) {
+        self.stepping = None;
+        self.field.query.clear();
+        self.field.at = 0;
+    }
+
     /// Goes on to `page`; the page it came from stays under it for Back.
     pub fn forward(&mut self, page: Page) {
         self.name_edit = None;
+        if page == Page::Steps {
+            self.arrive_at_list();
+        }
+        if let Page::Info(Some(shows)) = page {
+            self.info.choose(Some(shows));
+        }
+        self.info_menu = None;
+        // The preview lives on while the tile is named on its last page, and ends when the way goes elsewhere.
+        if matches!(self.page(), Page::Info(_)) && !matches!(page, Page::Info(_) | Page::Last) {
+            self.info_look.close();
+        }
         self.focus_search = page == Page::Pictures;
         self.focus_keys = matches!(page, Page::Keys { .. } | Page::WheelLeft(_));
         self.focus_script = matches!(page, Page::Script | Page::OffScript);
@@ -504,13 +572,19 @@ impl Way {
         }
         self.name_edit = None;
         match self.pages.pop() {
-            Some(Page::Last) => {
+            Some(Page::Info(_)) => self.info_look.close(),
+            // Back to the list of steps keeps the button: the list is what it is.
+            Some(Page::Last) if self.page() != &Page::Steps => {
                 self.dropped = self.made.take();
                 self.also = None;
             }
             // Leaving the watch ends it: its looks stop with it.
             Some(Page::Teach) => self.teach = None,
             _ => {}
+        }
+        // Back to the list ends the step being made or changed, and its search.
+        if self.page() == &Page::Steps {
+            self.arrive_at_list();
         }
         self.backwards = true;
         Backed::Moved

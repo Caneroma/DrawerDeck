@@ -1,5 +1,5 @@
 // The small drawings of the Gestures list (docs/mockups/step-32): finger dots with an arrow, a ring for a tap or a hold, a phone
-// for the calm clock. Two are pictures of the picture font (the keys and the repeat). Drawn with currentColor; no words.
+// for the calm clock. Three are pictures of the picture font (the keys, the repeat and the lock). Drawn with currentColor; no words.
 import { gestureGlyph } from './three-fingers.js';
 
 const svg = (inner) => `<svg viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">${inner}</g></svg>`;
@@ -18,8 +18,8 @@ const ART = Object.freeze({
   three: gestureGlyph('up'),
   wake: svg(`<rect x="13" y="6" width="14" height="28" rx="4"/>${dot(20, 28, 2.5)}`),
 });
-// the two pictures of the picture font: a key cap and the arrow that repeats
-const ICON = Object.freeze({ keyboard: 'keyboard', repeat: 'arrow-clockwise' });
+// the pictures of the picture font: a key cap, the arrow that repeats and the lock of "Slide up while you hold"
+const ICON = Object.freeze({ keyboard: 'keyboard', repeat: 'arrow-clockwise', lock: 'lock-simple' });
 
 /** How a gesture is drawn: { html } for a drawing of its own, or { icon } for a picture of the picture font. */
 export function gestureArt(drawing) {

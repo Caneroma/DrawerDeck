@@ -84,3 +84,47 @@ test('an unknown source or matter never breaks the line: its name, a neutral pic
   const kept = shownAlerts([odd, alert(26, 'Mystery', 'odd', '', false), alert(27, 'Script', 'says', '', false), alert(28, 'Button', 'failed', 'Back up', false)]);
   assert.deepEqual(kept.map((a) => a.id), [25, 28], 'the nameless script and the nameless unknown one are left out');
 });
+
+test('a meeting that is soon says its title and the minutes to its start, counted on this phone', async () => {
+  const { alertWords, alertLook, kindOf, shownAlerts } = await import('../../public/js/deck/alert-words.js');
+  const meeting = (name, atMs) => ({ id: 9, source: 'Calendar', what: 'soon', name, needsYou: false, sinceMs: PC - MIN, atMs });
+  assert.equal(kindOf(meeting('Team call', PC + 10 * MIN)), 'calendar');
+  assert.equal(alertWords(meeting('Team call', PC + 10 * MIN), PC), 'Team call in 10 min');
+  assert.equal(alertWords(meeting('Team call', PC + 9 * MIN + 30_000), PC), 'Team call in 10 min', 'a part of a minute counts as a minute');
+  assert.equal(alertWords(meeting('Team call', PC + 5 * MIN), PC), 'Team call in 5 min');
+  assert.equal(alertWords(meeting('Team call', PC), PC), 'Team call now', 'at the start it is now');
+  assert.equal(alertWords(meeting('Team call', PC - 2 * MIN), PC), 'Team call now');
+});
+
+test('a meeting whose title is hidden says "Meeting", and nothing when the title is empty', async () => {
+  const { alertWords } = await import('../../public/js/deck/alert-words.js');
+  const meeting = (name, atMs) => ({ id: 9, source: 'Calendar', what: 'soon', name, needsYou: false, sinceMs: PC, atMs });
+  assert.equal(alertWords(meeting('Meeting', PC + 5 * MIN), PC), 'Meeting in 5 min');
+  assert.equal(alertWords(meeting('', PC + 5 * MIN), PC), 'Meeting in 5 min');
+});
+
+test('the minutes go down as the clock goes on, without a new list: 10 min, then 9 min a minute later', async () => {
+  const { alertWords, alertTime, calmAlertLines } = await import('../../public/js/deck/alert-words.js');
+  const soon = { id: 9, source: 'Calendar', what: 'soon', name: 'Team call', needsYou: false, sinceMs: PC, atMs: PC + 10 * MIN };
+  assert.equal(alertWords(soon, PC), 'Team call in 10 min');
+  assert.equal(alertWords(soon, PC + MIN), 'Team call in 9 min');
+  assert.equal(alertWords(soon, PC + 9 * MIN + 1), 'Team call in 1 min');
+  assert.equal(alertWords(soon, PC + 10 * MIN), 'Team call now');
+  const chat = alert(1, 'Claude Code', 'waits');
+  assert.deepEqual(calmAlertLines([chat, soon], PC), { waiting: 'Claude waits for your answer', under: 'Team call in 10 min' });
+  assert.deepEqual(calmAlertLines([chat, soon], PC + MIN), { waiting: 'Claude waits for your answer', under: 'Team call in 9 min' }, 'the calm clock counts the same way');
+});
+
+test('a meeting has its own picture and a green, and it never waits: it is not amber', async () => {
+  const { alertLook } = await import('../../public/js/deck/alert-words.js');
+  const look = alertLook({ source: 'Calendar', what: 'soon', name: 'Team call', needsYou: false, sinceMs: PC, atMs: PC + MIN });
+  assert.equal(look.icon, 'calendar-blank');
+  assert.equal(look.colour, '#4FD69A');
+});
+
+test('a meeting is listed with the other alerts; without a start time it says its name only', async () => {
+  const { alertWords, shownAlerts } = await import('../../public/js/deck/alert-words.js');
+  const without = { id: 3, source: 'Calendar', what: 'soon', name: 'Team call', needsYou: false, sinceMs: PC, atMs: 0 };
+  assert.equal(alertWords(without, PC), 'Team call');
+  assert.equal(shownAlerts([without]).length, 1);
+});

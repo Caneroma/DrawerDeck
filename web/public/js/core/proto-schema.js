@@ -13,6 +13,7 @@ export const SCHEMA = {
       ["SCOPE_INPUT_CONTROL", 5],
       ["SCOPE_SYSTEM_POWER", 6],
       ["SCOPE_CHATS_READ", 7],
+      ["SCOPE_CHATS_ANSWER", 8],
     ],
     "Stream": [
       ["STREAM_UNSPECIFIED", 0],
@@ -24,6 +25,8 @@ export const SCHEMA = {
       ["STREAM_CHATS", 6],
       ["STREAM_TIMERS", 7],
       ["STREAM_ALERTS", 8],
+      ["STREAM_CHAT_ASKS", 9],
+      ["STREAM_MIC_LEVEL", 10],
     ],
     "PowerAction": [
       ["POWER_ACTION_UNSPECIFIED", 0],
@@ -77,11 +80,27 @@ export const SCHEMA = {
       ["CONTROL_MUSIC", 4],
       ["CONTROL_LIMITS", 5],
       ["CONTROL_TIMER", 6],
+      ["CONTROL_TALK", 7],
+      ["CONTROL_INFO", 8],
     ],
     "SwitchState": [
       ["SWITCH_STATE_UNKNOWN", 0],
       ["SWITCH_STATE_ON", 1],
       ["SWITCH_STATE_OFF", 2],
+    ],
+    "InfoKind": [
+      ["INFO_KIND_UNSPECIFIED", 0],
+      ["INFO_KIND_OK", 1],
+      ["INFO_KIND_OLD", 2],
+      ["INFO_KIND_NO_ANSWER", 3],
+    ],
+    "RunStepState": [
+      ["RUN_STEP_STATE_UNSPECIFIED", 0],
+      ["RUN_STEP_STATE_WAITING", 1],
+      ["RUN_STEP_STATE_RUNNING", 2],
+      ["RUN_STEP_STATE_DONE", 3],
+      ["RUN_STEP_STATE_FAILED", 4],
+      ["RUN_STEP_STATE_SKIPPED", 5],
     ],
     "MacroRunState": [
       ["MACRO_RUN_STATE_UNSPECIFIED", 0],
@@ -152,6 +171,24 @@ export const SCHEMA = {
       ["TIMER_STATE_RESTING", 1],
       ["TIMER_STATE_RUNNING", 2],
       ["TIMER_STATE_UP", 3],
+    ],
+    "FileLineKind": [
+      ["FILE_LINE_UNSPECIFIED", 0],
+      ["FILE_LINE_GONE", 1],
+      ["FILE_LINE_NEW", 2],
+      ["FILE_LINE_SAME", 3],
+    ],
+    "AskOutcome": [
+      ["ASK_OUTCOME_UNSPECIFIED", 0],
+      ["ASK_ALLOWED", 1],
+      ["ASK_DENIED", 2],
+      ["ASK_ANSWERED", 3],
+      ["ASK_ELSEWHERE", 4],
+      ["ASK_TOO_LATE", 5],
+    ],
+    "PcPlace": [
+      ["PC_PLACE_UNSPECIFIED", 0],
+      ["PC_PLACE_CHATS_ANSWER", 1],
     ],
   },
   messages: {
@@ -243,8 +280,10 @@ export const SCHEMA = {
         { name: "setTimer", protoName: "set_timer", number: 25, kind: "message", type: "SetTimerRequest", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
         { name: "stopTimer", protoName: "stop_timer", number: 26, kind: "message", type: "StopTimerRequest", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
         { name: "clearAlerts", protoName: "clear_alerts", number: 27, kind: "message", type: "ClearAlertsRequest", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
+        { name: "answerChat", protoName: "answer_chat", number: 28, kind: "message", type: "AnswerChatRequest", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
+        { name: "showOnPc", protoName: "show_on_pc", number: 29, kind: "message", type: "ShowOnPcRequest", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
       ],
-      oneofs: {"body": ["watch", "unwatch", "refreshUsage", "runMacro", "ping", "mediaControl", "getMediaArtwork", "getMacroIcon", "systemPower", "stopMacro", "holdKeys", "releaseKeys", "setLevel", "turnKeys", "choose", "setTimer", "stopTimer", "clearAlerts"]},
+      oneofs: {"body": ["watch", "unwatch", "refreshUsage", "runMacro", "ping", "mediaControl", "getMediaArtwork", "getMacroIcon", "systemPower", "stopMacro", "holdKeys", "releaseKeys", "setLevel", "turnKeys", "choose", "setTimer", "stopTimer", "clearAlerts", "answerChat", "showOnPc"]},
     },
     "WatchRequest": {
       fields: [
@@ -268,6 +307,7 @@ export const SCHEMA = {
       fields: [
         { name: "macroId", protoName: "macro_id", number: 1, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
         { name: "confirmAcknowledged", protoName: "confirm_acknowledged", number: 2, kind: "scalar", type: "bool", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "fromStep", protoName: "from_step", number: 3, kind: "scalar", type: "uint32", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
       ],
       oneofs: {},
     },
@@ -287,6 +327,7 @@ export const SCHEMA = {
     "ReleaseKeysRequest": {
       fields: [
         { name: "macroId", protoName: "macro_id", number: 1, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "keep", protoName: "keep", number: 2, kind: "scalar", type: "bool", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
       ],
       oneofs: {},
     },
@@ -393,8 +434,10 @@ export const SCHEMA = {
         { name: "chatList", protoName: "chat_list", number: 6, kind: "message", type: "ChatList", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
         { name: "timerList", protoName: "timer_list", number: 7, kind: "message", type: "TimerList", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
         { name: "alertList", protoName: "alert_list", number: 8, kind: "message", type: "AlertList", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
+        { name: "chatAsks", protoName: "chat_asks", number: 9, kind: "message", type: "ChatAskList", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
+        { name: "micLevel", protoName: "mic_level", number: 10, kind: "message", type: "MicLevel", wire: 2, repeated: false, packed: false, optional: false, oneof: "body" },
       ],
-      oneofs: {"body": ["usage", "system", "macroList", "media", "hostConfig", "chatList", "timerList", "alertList"]},
+      oneofs: {"body": ["usage", "system", "macroList", "media", "hostConfig", "chatList", "timerList", "alertList", "chatAsks", "micLevel"]},
     },
     "UsageSnapshot": {
       fields: [
@@ -533,6 +576,10 @@ export const SCHEMA = {
         { name: "wide", protoName: "wide", number: 21, kind: "scalar", type: "uint32", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
         { name: "high", protoName: "high", number: 22, kind: "scalar", type: "uint32", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
         { name: "limitsOf", protoName: "limits_of", number: 23, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "infoOf", protoName: "info_of", number: 24, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "heldMutes", protoName: "held_mutes", number: 25, kind: "scalar", type: "bool", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "stepNames", protoName: "step_names", number: 26, kind: "scalar", type: "string", wire: 2, repeated: true, packed: false, optional: false, oneof: null },
+        { name: "showsMicLevel", protoName: "shows_mic_level", number: 27, kind: "scalar", type: "bool", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
       ],
       oneofs: {},
     },
@@ -561,6 +608,20 @@ export const SCHEMA = {
         { name: "value", protoName: "value", number: 6, kind: "scalar", type: "double", wire: 1, repeated: false, packed: false, optional: true, oneof: null },
         { name: "chosen", protoName: "chosen", number: 7, kind: "scalar", type: "uint32", wire: 0, repeated: false, packed: false, optional: true, oneof: null },
         { name: "gone", protoName: "gone", number: 8, kind: "scalar", type: "uint32", wire: 0, repeated: true, packed: true, optional: false, oneof: null },
+        { name: "closedByLink", protoName: "closed_by_link", number: 9, kind: "scalar", type: "bool", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "info", protoName: "info", number: 10, kind: "message", type: "InfoValue", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "InfoValue": {
+      fields: [
+        { name: "value", protoName: "value", number: 1, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "line", protoName: "line", number: 2, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "meter", protoName: "meter", number: 3, kind: "scalar", type: "double", wire: 1, repeated: false, packed: false, optional: true, oneof: null },
+        { name: "warn", protoName: "warn", number: 4, kind: "scalar", type: "bool", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "atMs", protoName: "at_ms", number: 5, kind: "scalar", type: "uint64", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "kind", protoName: "kind", number: 6, kind: "enum", type: "InfoKind", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "zone", protoName: "zone", number: 7, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
       ],
       oneofs: {},
     },
@@ -576,6 +637,15 @@ export const SCHEMA = {
         { name: "outputTail", protoName: "output_tail", number: 8, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
         { name: "error", protoName: "error", number: 9, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
         { name: "stopped", protoName: "stopped", number: 10, kind: "scalar", type: "bool", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "steps", protoName: "steps", number: 11, kind: "message", type: "RunStep", wire: 2, repeated: true, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "RunStep": {
+      fields: [
+        { name: "name", protoName: "name", number: 1, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "state", protoName: "state", number: 2, kind: "enum", type: "RunStepState", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "reason", protoName: "reason", number: 3, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
       ],
       oneofs: {},
     },
@@ -759,6 +829,7 @@ export const SCHEMA = {
         { name: "name", protoName: "name", number: 4, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
         { name: "needsYou", protoName: "needs_you", number: 5, kind: "scalar", type: "bool", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
         { name: "sinceMs", protoName: "since_ms", number: 6, kind: "scalar", type: "uint64", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "atMs", protoName: "at_ms", number: 7, kind: "scalar", type: "uint64", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
       ],
       oneofs: {},
     },
@@ -768,9 +839,135 @@ export const SCHEMA = {
       ],
       oneofs: {},
     },
+    "ChatAskList": {
+      fields: [
+        { name: "asks", protoName: "asks", number: 1, kind: "message", type: "ChatAsk", wire: 2, repeated: true, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "MicLevel": {
+      fields: [
+        { name: "level", protoName: "level", number: 1, kind: "scalar", type: "double", wire: 1, repeated: false, packed: false, optional: true, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "ChatAsk": {
+      fields: [
+        { name: "id", protoName: "id", number: 1, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "source", protoName: "source", number: 2, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "title", protoName: "title", number: 3, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "project", protoName: "project", number: 4, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "sinceMs", protoName: "since_ms", number: 5, kind: "scalar", type: "uint64", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "leftMs", protoName: "left_ms", number: 6, kind: "scalar", type: "uint64", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "denyOnly", protoName: "deny_only", number: 7, kind: "scalar", type: "bool", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "choicesOnly", protoName: "choices_only", number: 8, kind: "scalar", type: "bool", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "command", protoName: "command", number: 10, kind: "message", type: "CommandAsk", wire: 2, repeated: false, packed: false, optional: false, oneof: "kind" },
+        { name: "file", protoName: "file", number: 11, kind: "message", type: "FileAsk", wire: 2, repeated: false, packed: false, optional: false, oneof: "kind" },
+        { name: "tool", protoName: "tool", number: 12, kind: "message", type: "ToolAsk", wire: 2, repeated: false, packed: false, optional: false, oneof: "kind" },
+        { name: "questions", protoName: "questions", number: 13, kind: "message", type: "QuestionAsk", wire: 2, repeated: false, packed: false, optional: false, oneof: "kind" },
+        { name: "ended", protoName: "ended", number: 14, kind: "message", type: "AskEnded", wire: 2, repeated: false, packed: false, optional: false, oneof: "kind" },
+      ],
+      oneofs: {"kind": ["command", "file", "tool", "questions", "ended"]},
+    },
+    "CommandAsk": {
+      fields: [
+        { name: "command", protoName: "command", number: 1, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "says", protoName: "says", number: 2, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "FileAsk": {
+      fields: [
+        { name: "file", protoName: "file", number: 1, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "lines", protoName: "lines", number: 2, kind: "message", type: "FileLine", wire: 2, repeated: true, packed: false, optional: false, oneof: null },
+        { name: "more", protoName: "more", number: 3, kind: "scalar", type: "uint32", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "note", protoName: "note", number: 4, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "FileLine": {
+      fields: [
+        { name: "kind", protoName: "kind", number: 1, kind: "enum", type: "FileLineKind", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "text", protoName: "text", number: 2, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "ToolAsk": {
+      fields: [
+        { name: "tool", protoName: "tool", number: 1, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "detail", protoName: "detail", number: 2, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "QuestionAsk": {
+      fields: [
+        { name: "questions", protoName: "questions", number: 1, kind: "message", type: "Question", wire: 2, repeated: true, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "Question": {
+      fields: [
+        { name: "text", protoName: "text", number: 1, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "header", protoName: "header", number: 2, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "several", protoName: "several", number: 3, kind: "scalar", type: "bool", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "choices", protoName: "choices", number: 4, kind: "message", type: "QuestionChoice", wire: 2, repeated: true, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "QuestionChoice": {
+      fields: [
+        { name: "name", protoName: "name", number: 1, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "explains", protoName: "explains", number: 2, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "AskEnded": {
+      fields: [
+        { name: "outcome", protoName: "outcome", number: 1, kind: "enum", type: "AskOutcome", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "AnswerChatRequest": {
+      fields: [
+        { name: "askId", protoName: "ask_id", number: 1, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+        { name: "allow", protoName: "allow", number: 2, kind: "message", type: "AllowAnswer", wire: 2, repeated: false, packed: false, optional: false, oneof: "answer" },
+        { name: "deny", protoName: "deny", number: 3, kind: "message", type: "DenyAnswer", wire: 2, repeated: false, packed: false, optional: false, oneof: "answer" },
+        { name: "answers", protoName: "answers", number: 4, kind: "message", type: "QuestionAnswers", wire: 2, repeated: false, packed: false, optional: false, oneof: "answer" },
+      ],
+      oneofs: {"answer": ["allow", "deny", "answers"]},
+    },
+    "AllowAnswer": {
+      fields: [
+      ],
+      oneofs: {},
+    },
+    "DenyAnswer": {
+      fields: [
+      ],
+      oneofs: {},
+    },
+    "QuestionAnswers": {
+      fields: [
+        { name: "answers", protoName: "answers", number: 1, kind: "message", type: "QuestionAnswer", wire: 2, repeated: true, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "QuestionAnswer": {
+      fields: [
+        { name: "chosen", protoName: "chosen", number: 1, kind: "scalar", type: "uint32", wire: 0, repeated: true, packed: true, optional: false, oneof: null },
+        { name: "ownText", protoName: "own_text", number: 2, kind: "scalar", type: "string", wire: 2, repeated: false, packed: false, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
     "ClearAlertsRequest": {
       fields: [
         { name: "ids", protoName: "ids", number: 1, kind: "scalar", type: "uint64", wire: 0, repeated: true, packed: true, optional: false, oneof: null },
+      ],
+      oneofs: {},
+    },
+    "ShowOnPcRequest": {
+      fields: [
+        { name: "place", protoName: "place", number: 1, kind: "enum", type: "PcPlace", wire: 0, repeated: false, packed: false, optional: false, oneof: null },
       ],
       oneofs: {},
     },

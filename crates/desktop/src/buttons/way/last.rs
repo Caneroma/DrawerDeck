@@ -47,7 +47,7 @@ const FAILED_WORDS: egui::Color32 = egui::Color32::from_rgb(0xFF, 0x7A, 0x66);
 /// From the line under the title to the first label: 23px.
 const FIELDS_TOP: f32 = 23.0;
 const WORDS_LIFT: f32 = 6.0;
-const ADD_WORDS: &str = "Add to my deck";
+pub(super) const ADD_WORDS: &str = "Add to my deck";
 /// A button of the foot: 44px high.
 const BUTTON_HEIGHT: f32 = 44.0;
 /// Where the note of a button that could not be added starts, after Back.
@@ -104,7 +104,7 @@ fn title(made: &Made) -> &'static str {
 fn is_tile(made: &Made) -> bool {
     matches!(
         made.form.kind,
-        MacroKind::Music | MacroKind::Limits | MacroKind::Timer
+        MacroKind::Music | MacroKind::Limits | MacroKind::Timer | MacroKind::Info
     )
 }
 
@@ -329,7 +329,7 @@ fn colour_row(ui: &mut Ui, way: &mut Way) {
 
 /// The place of "Add to my deck": at the right of the foot, as wide as its words
 /// with the padding of a button with a picture (16px each side, 20px picture, 8px gap).
-fn add_rect(ui: &Ui, foot: Rect) -> Rect {
+pub(super) fn add_rect(ui: &Ui, foot: Rect) -> Rect {
     let words = ui
         .painter()
         .layout_no_wrap(ADD_WORDS.to_owned(), fonts::medium(LABEL_SIZE), TEXT)
@@ -343,7 +343,12 @@ fn add_rect(ui: &Ui, foot: Rect) -> Rect {
 }
 
 /// "Add to my deck": the green lit button at the bottom right.
-fn add_button(ui: &mut Ui, at: Rect) -> bool {
+pub(super) fn add_button(ui: &mut Ui, at: Rect) -> bool {
+    add_button_as(ui, at, ADD_WORDS)
+}
+
+/// "Add to my deck", or the words of a change ("Done"): the button that stores and closes either way.
+pub(super) fn add_button_as(ui: &mut Ui, at: Rect, words: &str) -> bool {
     let id = add_id();
     crate::buttons::way::nav::register(ui.ctx(), id, at);
     let button = Button {
@@ -351,7 +356,7 @@ fn add_button(ui: &mut Ui, at: Rect) -> bool {
         lit: true,
         tint: GREEN,
         width: Width::Exact(at.width(), at.height()),
-        ..Button::new(id, ADD_WORDS)
+        ..Button::new(id, words)
     };
     key::button(&mut place(ui, at), &button).acted
 }

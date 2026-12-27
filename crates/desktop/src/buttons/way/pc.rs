@@ -17,12 +17,13 @@ use deck_host::macros::level::LevelOf;
 
 pub const TITLE: &str = "What should your PC do?";
 /// The cards of the page, from the search's table.
-const CARDS: [&str; 5] = [
+const CARDS: [&str; 6] = [
     "Lock it",
     "Put it to sleep",
     "Take a screenshot",
     results::LIMITS_TITLE,
     results::TIMER_TITLE,
+    results::INFO_TITLE,
 ];
 const CARD_HEIGHT: f32 = 104.0;
 const COMPACT_HEIGHT: f32 = 84.0;
@@ -94,7 +95,8 @@ mod tests {
                 "Put it to sleep",
                 "Take a screenshot",
                 "AI limits",
-                "Timer"
+                "Timer",
+                "Show something"
             ]
         );
         let light = Offers {
@@ -102,6 +104,7 @@ mod tests {
             ..Offers::default()
         };
         assert_eq!(titles(light).last(), Some(&"Brightness of the screen"));
-        assert_eq!(titles(light).len(), 6);
+        assert_eq!(titles(light)[5], "Show something");
+        assert_eq!(titles(light).len(), 7);
     }
 }

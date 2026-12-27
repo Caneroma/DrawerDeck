@@ -198,11 +198,10 @@ fn linux_entry_exists(config_dir: &Path) -> bool {
 
 #[cfg(windows)]
 fn run_reg_raw(args: &[String]) -> Result<std::process::Output, String> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    std::process::Command::new("reg.exe")
-        .args(args)
-        .creation_flags(CREATE_NO_WINDOW)
+    let mut command = std::process::Command::new("reg.exe");
+    command.args(args);
+    deck_host::process_tree::quiet(&mut command);
+    command
         .output()
         .map_err(|error| format!("couldn't run reg.exe: {error}"))
 }

@@ -27,7 +27,6 @@ const NOTIFICATIONS: &str = r#"[{"id":"101","reason":"mention","repository":{"fu
 
 /// A fake `gh` whose answers are the files in `dir`: `status.json`, `graph.json`, `notifications.json`.
 fn fake_gh(dir: &Path) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let d = dir.display();
     let script = format!(
         "#!/bin/sh\n\
@@ -39,8 +38,7 @@ fn fake_gh(dir: &Path) -> PathBuf {
          esac\n"
     );
     let path = dir.join("gh");
-    std::fs::write(&path, script).expect("written");
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    common::write_program(&path, &script);
     path
 }
 
@@ -231,6 +229,7 @@ async fn nothing_is_read_while_the_connection_is_off_or_no_device_in_its_list_wa
     let (harness, _creds, phone) = start(gh).await;
     assert!(!deck_host::connections::github::in_use(
         &harness.alerts,
+        GITHUB,
         &harness.alerts.connections().get(GITHUB)
     ));
     harness
@@ -240,6 +239,7 @@ async fn nothing_is_read_while_the_connection_is_off_or_no_device_in_its_list_wa
     assert!(
         !deck_host::connections::github::in_use(
             &harness.alerts,
+            GITHUB,
             &harness.alerts.connections().get(GITHUB)
         ),
         "on, but no device of the list watches"

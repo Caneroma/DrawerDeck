@@ -256,6 +256,7 @@ impl Sound for ProcessSound {
         for name in variables_not_passed_on() {
             command.env_remove(name);
         }
+        crate::process_tree::quiet(&mut command);
         *child = command
             .arg(&file)
             .stdin(std::process::Stdio::null())

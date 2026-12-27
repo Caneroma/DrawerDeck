@@ -23,6 +23,8 @@ pub(super) fn store_with(dir: &std::path::Path, buttons: &[(&str, &str)]) -> Mac
 pub(super) fn snapshot(store: &MacroStore) -> Snapshot {
     Snapshot {
         defs: store.list(),
+        info: Vec::new(),
+        info_asked: false,
         runs: Vec::new(),
         states: Vec::new(),
         now: 0,
@@ -224,6 +226,8 @@ fn with_undo_bar_shown(
     view.chosen = Some(Item::Stored("b".into()));
     let snap = Snapshot {
         defs: store.list(),
+        info: Vec::new(),
+        info_asked: false,
         runs: Vec::new(),
         states: Vec::new(),
         now: 0,

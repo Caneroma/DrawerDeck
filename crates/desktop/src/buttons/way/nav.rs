@@ -42,6 +42,8 @@ struct Registry {
     last: Vec<Stop>,
     /// The stop the keyboard goes to on the next frame.
     pending: Option<Id>,
+    /// While a list has the keyboard, the only stops that are registered: what is drawn behind it is not reached.
+    only: Option<Vec<Id>>,
 }
 
 fn registry_id() -> Id {
@@ -78,6 +80,7 @@ pub fn begin_frame(ctx: &Context) {
     ctx.data_mut(|data| {
         let mut registry = data.get_temp::<Registry>(registry_id()).unwrap_or_default();
         registry.last = std::mem::take(&mut registry.now);
+        registry.only = None;
         data.insert_temp(registry_id(), registry);
     });
 }
@@ -86,6 +89,13 @@ pub fn begin_frame(ctx: &Context) {
 /// the keyboard keeps the arrows and Tab for the way: egui's own focus moves
 /// stay out of it, so that the way's steering alone decides where they go.
 pub fn register(ctx: &Context, id: Id, rect: Rect) {
+    let allowed = ctx
+        .data(|data| data.get_temp::<Registry>(registry_id()))
+        .and_then(|registry| registry.only)
+        .is_none_or(|only| only.contains(&id));
+    if !allowed {
+        return;
+    }
     if ctx.memory(|memory| memory.has_focus(id)) {
         ctx.memory_mut(|memory| {
             memory.set_focus_lock_filter(
@@ -104,6 +114,14 @@ pub fn register(ctx: &Context, id: Id, rect: Rect) {
         data.get_temp_mut_or_default::<Registry>(registry_id())
             .now
             .push(Stop { id, rect });
+    });
+}
+
+/// Only the stops `ids` are registered from now until the next frame: a list drawn over the page
+/// takes the arrows and Tab for itself.
+pub fn only(ctx: &Context, ids: Vec<Id>) {
+    ctx.data_mut(|data| {
+        data.get_temp_mut_or_default::<Registry>(registry_id()).only = Some(ids);
     });
 }
 

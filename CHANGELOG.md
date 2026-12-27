@@ -7,6 +7,47 @@ a tag into the GitHub release notes, so each release heading must read `## [X.Y.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
+This is an alpha: things still change from one version to the next.
+
+Before you update: 0.2.1 cannot start once a deck has one of the new kinds of button (hold to talk, an info tile, several
+steps). If you may want to go back, keep a copy of `macros.toml` from the data folder first.
+
+### Added
+
+- Connections, a new section in the window. Each row opens in place and says how it stands. Nothing in it reaches a device
+  until you switch it on, and you choose which devices get it:
+  - Your own scripts: `drawerdeck alert "Backup is done"` shows a line on your devices. Linux only for now.
+  - GitHub, through its own tool `gh`: a review waits for you, a build failed, somebody mentions you.
+  - A calendar by its private address: "Team call in 10 min".
+  - AI chats: a switch for each program, and what to tell you: waits for you, is done, stopped with an error.
+- Answer an AI chat from a phone or tablet: allow or deny what Claude Code or OpenCode asks, and answer its questions. Off
+  until you switch on "Can answer" for a device under Connections; it counts for every AI program that is on. A device that may
+  not answer says how to switch it on, and "Show me on the PC" opens the window at that switch. Allow has to be held, and it
+  counts once only. Without an answer the PC asks as before.
+- The mic button shows whether your mic hears you: small green lamps follow your voice, and after five seconds without a
+  sound the button turns yellow and says "No sound". Only the loudness goes to the device, never the sound. The PC listens
+  only while a device shows such a button and the mic is on; to a Bluetooth headset only while another program uses its mic.
+- Hold to talk on a deck: the mic is open only while a finger is on the tile. Slide up to keep it open. It closes by itself
+  when the connection ends. Its other way, Hold to mute, mutes the mic while you hold it. For the whole PC or one program.
+- Info tiles on a deck: disk, an AI limit, reviews and builds from GitHub, the next meeting, days until a date, the time in
+  another city, or the last line of your own script.
+- A button of several steps: open something, press keys, set the volume, wait, run a script, at most 12. All steps are
+  checked before the first one runs. The button shows the step it is at; a tap lists them, with Stop and Try again.
+- A ringing timer also stands at the top of Music, Touchpad and PC. A tap stops it.
+- Windows: an icon beside the clock, as on Linux. Its menu lists the connected devices, each with Disconnect. A click or
+  Enter opens the window; starting DrawerDeck again opens the window of the running copy.
+
+### Fixed
+
+- "OpenCode waits for you" did not come, because the PC read OpenCode's list in the wrong form.
+- Windows: with Keep running on, the X only minimized the window. Now it closes the window and the app stays beside the
+  clock, as on Linux.
+- Windows: reading the AI chats and limits, and running a script, could open an empty console window for a moment.
+- While New button was open, the window drew itself again without a pause and kept the processor busy.
+- The waiting times under `[usage]` in `config.toml` had no effect in the window app.
+
 ## [0.2.1] - 2026-12-26
 
 This is an alpha: things still change from one version to the next.
@@ -23,7 +64,8 @@ This is an alpha: things still change from one version to the next.
 - AI limits look ahead: "Enough until it resets", or about when a limit runs out.
 - Music on a deck: a tile four wide and two high with the cover, the buttons and the position. The music bar is hidden on a
   deck that has it.
-- AI limits on a deck: a tile two wide with how much of the limit of Claude, OpenCode Go or Antigravity is used.
+- AI limits on a deck: a tile two wide with every limit of Claude, OpenCode Go or Antigravity, how much of it is used and
+  when it resets.
 - After an update of the PC an open page loads itself again at a quiet moment.
 - Linux: the menu of the icon beside the clock lists the connected devices, each with Disconnect.
 - Numpad, beside Touchpad and Keyboard: the keys of a real number pad, large, with repeat and a short vibration, also over
@@ -35,7 +77,8 @@ This is an alpha: things still change from one version to the next.
   the top of the phone, at the right on a tablet, and on the calm clock. A device gets only what it may see anyway.
 - The row at the top of the phone is swiped sideways, and Edit at its end chooses what stands there and in which order.
 - The right side of the tablet's Deck is your own: every section can be switched off and moved.
-- Shortcuts: a list of all keys and gestures, in the side menu, with ? or F1.
+- Shortcuts: a list of all keys and gestures, in the side menu, with ? or F1. The phone's Settings
+  list the gestures.
 - Three fingers on the touchpad: all windows, the desktop, the desktop before or after, a middle click. Each can be changed in
   the phone's Settings.
 

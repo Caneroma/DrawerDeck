@@ -15,7 +15,8 @@ use crate::background::{
     self, Calls, Close, Next, Raise, TrayState, TrayWatch, after_window, asked_for, close_step,
     raise_step,
 };
-use crate::host::LaunchConfig;
+use crate::connections::wanted::Wanted;
+use crate::host::{HostRuntime, LaunchConfig};
 use crate::look::colors::GROUND;
 use crate::sections::Section;
 use crate::theme;
@@ -71,9 +72,22 @@ pub struct Shell {
     /// The window on screen is closing so that a new one takes its place.
     reopening: bool,
     place: Place,
+    /// What a device asked for when it opened Connections on the PC; the window takes it when it shows the section.
+    wanted: Option<Wanted>,
 }
 
 impl Shell {
+    /// A device asked for the Connections place: the window opens, and takes what was asked when it shows.
+    pub(crate) fn ask_for_connections(&mut self, wanted: Wanted) {
+        self.calls.open = true;
+        self.wanted = Some(wanted);
+    }
+
+    /// What a device asked for, once: the window shows Connections for it and clears it.
+    pub(crate) fn take_wanted(&mut self) -> Option<Wanted> {
+        self.wanted.take()
+    }
+
     fn tray_state(&self) -> TrayState {
         self.watch.state(Instant::now())
     }
@@ -193,6 +207,7 @@ pub fn run(launch: LaunchConfig) -> Result<(), String> {
             to_tray: false,
             reopening: false,
             place: Place::default(),
+            wanted: None,
         },
     );
     let mut next = background::start_step(asked_minimized, app.shell.tray_state());
@@ -358,6 +373,11 @@ impl DeckApp {
         if std::mem::take(&mut self.shell.calls.devices) {
             self.show_section(Section::Devices);
         }
+        // A device's wish opens Connections at what it asked for, and is not remembered for later.
+        if let Some(wanted) = self.shell.take_wanted() {
+            self.show_section(Section::Connections);
+            self.connections.wanted = Some(wanted);
+        }
         let (close_requested, focused, minimized) = ctx.input(|input| {
             let viewport = input.viewport();
             (
@@ -460,6 +480,16 @@ impl DeckApp {
                 host.disconnect_device(&device_id);
             }
         }
+        let wishes = self
+            .host
+            .as_ref()
+            .map_or_else(Vec::new, HostRuntime::take_wishes);
+        for wish in wishes {
+            self.shell.ask_for_connections(Wanted {
+                program: wish.program,
+                device: Some(wish.device_id),
+            });
+        }
     }
 }
 
@@ -481,6 +511,7 @@ mod tests {
             to_tray: false,
             reopening: false,
             place: Place::default(),
+            wanted: None,
         }
     }
 
@@ -500,6 +531,20 @@ mod tests {
             shell.take_disconnects().is_empty(),
             "each ask is taken once"
         );
+    }
+
+    #[test]
+    fn a_device_wish_opens_the_window_at_connections_with_what_it_asked_for() {
+        let (_sender, signals) = channel();
+        let mut shell = hidden_shell(signals);
+        let wanted = Wanted {
+            program: "OpenCode",
+            device: Some("phone-1".to_string()),
+        };
+        shell.ask_for_connections(wanted.clone());
+        assert!(shell.calls.open, "the window opens");
+        assert_eq!(shell.take_wanted(), Some(wanted));
+        assert_eq!(shell.take_wanted(), None, "what was asked is taken once");
     }
 
     #[test]

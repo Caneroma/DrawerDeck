@@ -89,7 +89,9 @@ pub fn sizes_for(definition: &MacroDefinition) -> Vec<Size> {
         MacroKind::Level => vec![Size::new(2, 1)],
         MacroKind::Music => vec![Size::new(4, 2)],
         MacroKind::Limits => vec![Size::new(2, 1)],
-        MacroKind::Timer => vec![Size::new(1, 1)],
+        MacroKind::Timer | MacroKind::Talk => vec![Size::new(1, 1)],
+        // Normal 1 by 1; 2 by 1 for a wider text.
+        MacroKind::Info => vec![Size::new(1, 1), Size::new(2, 1)],
         // As wide as it has outputs: narrower would squeeze its parts.
         MacroKind::Few => {
             let outputs = definition

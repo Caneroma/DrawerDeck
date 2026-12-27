@@ -11,6 +11,7 @@ use super::made;
 use super::nav;
 use super::options;
 use super::sheet::Step;
+use super::steps::{self, RunRow};
 use super::{Made, Way};
 use crate::buttons::choices::Choice;
 use crate::buttons::deck::tint_of;
@@ -29,7 +30,7 @@ const SAID_HEIGHT: f32 = 42.0;
 const ASK_HEIGHT: f32 = 120.0;
 /// The colour of a try that worked, and of a failed one's words.
 const WORKED: egui::Color32 = egui::Color32::from_rgb(0x8F, 0xEF, 0xC4);
-const FAILED_WORDS: egui::Color32 = egui::Color32::from_rgb(0xFF, 0x7A, 0x66);
+use super::steps::FAILED_WORDS;
 /// The name on the button's face, and the words of a try and of the labels.
 const HERO_CAP: f32 = 17.0;
 /// The second line of a switch on the left: 13px, under the name.
@@ -88,9 +89,17 @@ pub fn hero_key(ui: &mut Ui, at: Rect, made: &Made) {
     // Where it is drawn is kept: a button that is added flies from here.
     ui.ctx()
         .data_mut(|data| data.insert_temp(crate::buttons::flight::hero_id(), at));
-    let tint = tint_of(&made.form.colour);
+    // A talk tile is drawn as its mute setting says, whatever its file holds (`choices::talk_look`).
+    let (tint, picture) = if made.choice == Choice::Talk {
+        let look = crate::buttons::choices::talk_look(&made.form);
+        (tint_of(look.colour), look.picture.to_string())
+    } else {
+        (
+            tint_of(&made.form.colour),
+            made::shown_picture(&made.form).to_string(),
+        )
+    };
     let name = made.form.label.clone();
-    let picture = made::shown_picture(&made.form).to_string();
     let stands = stands(made);
     let progress = pop_progress(ui, &format!("{picture}|{name}|{}", made.form.colour));
     let eased = crate::look::motion::POP.at(progress);
@@ -200,7 +209,8 @@ pub fn try_area(ui: &mut Ui, hero: Rect, top: f32, way: &mut Way) -> Step {
     let Some(made) = way.made.clone() else {
         return Step::Stay;
     };
-    let script = made.form.kind == MacroKind::Script;
+    // A script and a button of several steps stop while they run: Stop stands in place of Try it.
+    let script = matches!(made.form.kind, MacroKind::Script | MacroKind::Steps);
     let width = hero.width() - 48.0;
     if way.tried == Tried::Asking {
         let at = Rect::from_min_size(pos2(hero.left() + 24.0, top), vec2(width, ASK_HEIGHT));
@@ -218,8 +228,12 @@ pub fn try_area(ui: &mut Ui, hero: Rect, top: f32, way: &mut Way) -> Step {
     }
     // While a tried script runs, Stop stands in place of Try it.
     let running = script && matches!(way.shown, Some(Outcome::Running { .. }));
+    // A start that is being made waits for its answer: "One moment" stands in place of Try it, and does nothing.
+    let starting = matches!(way.tried, Tried::Starting(_));
     let (words, picture, id) = if running {
         ("Stop", "stop-circle", Id::NULL.with("way-stop"))
+    } else if starting {
+        ("One moment", "play", Id::NULL.with("way-try-starting"))
     } else {
         ("Try it", "play", Id::NULL.with("way-try"))
     };
@@ -241,7 +255,7 @@ pub fn try_area(ui: &mut Ui, hero: Rect, top: f32, way: &mut Way) -> Step {
         width: Width::Exact(button_width, 44.0),
         ..Button::new(id, words)
     };
-    let pressed = key::button(&mut place(ui, at), &button).acted;
+    let pressed = key::button(&mut place(ui, at), &button).acted && !starting;
     let said_at = Rect::from_min_size(
         pos2(hero.left() + 24.0, at.bottom() + 14.0),
         vec2(hero.width() - 48.0, SAID_HEIGHT),
@@ -262,6 +276,71 @@ pub fn try_area(ui: &mut Ui, hero: Rect, top: f32, way: &mut Way) -> Step {
         (true, false) => Step::Try(false),
         (false, _) => Step::Stay,
     }
+}
+
+/// The height of a row of the steps of a try.
+const RUN_ROW: f32 = 24.0;
+const RUN_SIZE: f32 = 14.0;
+
+/// The steps of the last try, one row each under its outcome: the name, and the state of the
+/// step in its colour. A long list scrolls in the room that is left under the outcome.
+pub fn run_rows(ui: &mut Ui, hero: Rect, top: f32, way: &Way) {
+    let steps = way
+        .made
+        .as_ref()
+        .is_some_and(|made| made.form.kind == MacroKind::Steps);
+    if !steps || way.run_rows.is_empty() {
+        return;
+    }
+    let rows = Rect::from_min_max(
+        pos2(
+            hero.left() + 24.0,
+            top + TRY_HEIGHT + 14.0 + SAID_HEIGHT + 8.0,
+        ),
+        pos2(hero.right() - 24.0, hero.bottom() - 12.0),
+    );
+    if rows.height() < RUN_ROW {
+        return;
+    }
+    let mut child = place(ui, rows);
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(&mut child, |ui| {
+            for row in &way.run_rows {
+                run_row(ui, row, rows.width());
+            }
+        });
+}
+
+/// One row of a try: the name cut with an ellipsis, and at its right the reason the PC gives, or else
+/// the state of the step.
+fn run_row(ui: &mut Ui, row: &RunRow, width: f32) {
+    let (at, _) = ui.allocate_exact_size(vec2(width, RUN_ROW), Sense::hover());
+    let (words, colour) = steps::state_words(row);
+    let painter = ui.painter().clone();
+    let galley = crate::look::key::cut_galley(
+        &painter,
+        &words,
+        fonts::text(RUN_SIZE),
+        colour,
+        width * 0.55,
+    );
+    // The name and the state stand on one line: both are centred on the row's middle.
+    let name_width = at.width() - galley.size().x - 12.0;
+    let name = crate::look::key::cut_galley(
+        &painter,
+        row.name.as_str(),
+        fonts::text(RUN_SIZE),
+        TEXT,
+        name_width,
+    );
+    painter.galley(
+        pos2(at.left(), at.center().y - name.size().y / 2.0),
+        name,
+        TEXT,
+    );
+    let top = at.center().y - galley.size().y / 2.0;
+    painter.galley(pos2(at.right() - galley.size().x, top), galley, colour);
 }
 
 #[cfg(test)]

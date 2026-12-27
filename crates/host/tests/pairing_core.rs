@@ -441,6 +441,15 @@ fn pairing_accepts_the_five_pairing_scopes_and_rejects_system_power() {
         manager.verify_request(&mixed, &nonce, now()),
         Err(PairingError::InvalidScopes)
     );
+
+    // Answering the AI chats is granted per device from the PC, never at pairing.
+    let mut with_answer = pairing_scopes.to_vec();
+    with_answer.push(Scope::ChatsAnswer);
+    let answering = pair_request(&token.token, "Phone", &spki, &with_answer, &key, &nonce);
+    assert_eq!(
+        manager.verify_request(&answering, &nonce, now()),
+        Err(PairingError::InvalidScopes)
+    );
 }
 
 #[test]

@@ -5,10 +5,12 @@ use toml::Value;
 
 use super::MacroDefinition;
 use super::few;
+use super::info;
 use super::keys_to::KeysTo;
 use super::level;
 use super::places;
 use super::registry::{DEFAULT_COLOR, MacroKind};
+use super::steps;
 use super::switch;
 
 const FILE_HEADER: &str = "# DrawerDeck macros.\n\
@@ -73,6 +75,16 @@ fn write_definition(out: &mut String, definition: &MacroDefinition) {
     if let Some(device) = &definition.device {
         push_line(out, "device", &quote(device));
     }
+    if let Some(while_held) = definition.while_held {
+        push_line(out, "while_held", &quote(while_held.as_str()));
+    }
+    if definition.if_a_step_fails != steps::OnFail::Stop {
+        push_line(
+            out,
+            "if_a_step_fails",
+            &quote(definition.if_a_step_fails.as_str()),
+        );
+    }
     if let Some(provider) = &definition.limits {
         push_line(out, "limits", &quote(provider));
     }
@@ -109,6 +121,18 @@ fn write_definition(out: &mut String, definition: &MacroDefinition) {
     if let Some(spec) = &definition.few {
         out.push_str("\n[macros.few]\n");
         push_line(out, "outputs", &few::outputs_text(spec));
+    }
+    if let Some(spec) = &definition.info {
+        out.push_str("\n[macros.info]\n");
+        for (key, value) in info::lines(spec) {
+            push_line(out, key, &value);
+        }
+    }
+    for step in &definition.steps {
+        out.push_str("\n[[macros.step]]\n");
+        for (key, value) in steps::lines(step) {
+            push_line(out, key, &value);
+        }
     }
 }
 

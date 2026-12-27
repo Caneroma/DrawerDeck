@@ -7,8 +7,11 @@ pub mod icon;
 mod icon_files;
 mod icon_html;
 pub mod icons;
+pub mod info;
 pub mod keys_to;
 pub mod level;
+#[cfg(test)]
+mod mic_level_tests;
 #[cfg(test)]
 mod music_limits_tests;
 pub mod places;
@@ -17,12 +20,18 @@ pub mod program_keys;
 mod program_mic;
 pub mod registry;
 pub mod script;
-mod script_run;
+pub(crate) mod script_run;
 pub mod service;
 pub mod starter;
 mod state;
+pub mod steps;
+#[cfg(test)]
+mod steps_run_tests;
+#[cfg(test)]
+mod steps_tests;
 mod store;
 pub mod switch;
+pub mod talk;
 pub mod tiles;
 #[cfg(test)]
 mod timer_tests;
@@ -37,6 +46,7 @@ pub use service::{MacroService, MacroSettings};
 pub use state::StateProbes;
 pub use store::MacroStore;
 pub use switch::{Switch, When};
+pub use talk::TalkHold;
 
 use thiserror::Error;
 
@@ -50,6 +60,12 @@ pub enum MacroError {
     ConfirmRequired,
     #[error("macro is busy")]
     Busy,
+    /// A step of a button of several steps cannot work now; nothing has run.
+    #[error("not ready: {0}")]
+    NotReady(String),
+    /// A step asked for does not exist in the button.
+    #[error("invalid step: {0}")]
+    InvalidStep(String),
     #[error("internal error: {0}")]
     Internal(String),
 }

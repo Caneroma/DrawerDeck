@@ -153,3 +153,80 @@ fn macros_example_tiles_load_when_uncommented() {
     assert_eq!(limits.kind, MacroKind::Limits);
     assert_eq!(limits.limits.as_deref(), Some("claude"));
 }
+
+/// The info tiles are commented out in the example, above the tiles that only show.
+/// Uncommented, they load and say what they show.
+#[test]
+fn macros_example_info_tiles_load_when_uncommented() {
+    let path = Path::new("../../examples/macros.example.toml");
+    let text = std::fs::read_to_string(path).expect("macros example reads");
+    let start = text
+        .find("# [[macros]]\n# id = \"disk_free\"")
+        .expect("the info tiles are in the example");
+    let end = text
+        .find("# The tiles that only show.")
+        .expect("the tiles follow the info tiles");
+    let uncommented: String = text[start..end]
+        .lines()
+        .map(|line| {
+            line.strip_prefix("# ")
+                .or(line.strip_prefix('#'))
+                .unwrap_or(line)
+        })
+        .map(|line| format!("{line}\n"))
+        .collect();
+    let registry = MacroRegistry::from_toml(&uncommented).expect("the info tiles load");
+    assert_eq!(registry.macros().len(), 3);
+    let counter = registry.get("invented_counter").expect("script tile");
+    assert_eq!(counter.kind, MacroKind::Info);
+    assert_eq!(
+        counter.info.as_ref().map(|spec| spec.every_secs()),
+        Some(60)
+    );
+    assert_eq!(registry.metadata()[2].info_of, "script");
+    let disk = registry.get("disk_free").expect("disk tile");
+    assert_eq!(disk.kind, MacroKind::Info);
+    assert_eq!(disk.info.as_ref().and_then(|spec| spec.warn_over), Some(90));
+    let days = registry.get("days_left").expect("days tile");
+    assert_eq!(days.kind, MacroKind::Info);
+    assert_eq!(registry.metadata()[1].info_of, "days");
+}
+
+/// The button of several steps is commented out in the example. Uncommented, it loads with
+/// its four steps in order and the failure choice it says.
+#[test]
+fn macros_example_steps_button_loads_when_uncommented() {
+    let path = Path::new("../../examples/macros.example.toml");
+    let text = std::fs::read_to_string(path).expect("macros example reads");
+    let start = text
+        .find("# [[macros]]\n# id = \"invented_work_start\"")
+        .expect("the steps button is in the example");
+    let end = text[start..]
+        .find("# The info tile shows")
+        .map(|offset| start + offset)
+        .expect("the info tiles follow");
+    let uncommented: String = text[start..end]
+        .lines()
+        .map(|line| {
+            line.strip_prefix("# ")
+                .or(line.strip_prefix('#'))
+                .unwrap_or(line)
+        })
+        .map(|line| format!("{line}\n"))
+        .collect();
+    let registry = MacroRegistry::from_toml(&uncommented).expect("the steps button loads");
+    assert_eq!(registry.macros().len(), 1);
+    let button = registry
+        .get("invented_work_start")
+        .expect("the steps button");
+    assert_eq!(button.kind, MacroKind::Steps);
+    assert_eq!(button.steps.len(), 4);
+    assert_eq!(
+        button.steps.iter().map(steps_name).collect::<Vec<_>>(),
+        ["Open Notes", "Let it open", "Press Ctrl + 1", "Volume 60%"]
+    );
+}
+
+fn steps_name(step: &deck_host::macros::steps::Step) -> String {
+    deck_host::macros::steps::name_of(step)
+}

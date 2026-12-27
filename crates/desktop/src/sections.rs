@@ -1,8 +1,9 @@
-//! The sections of the PC window: Your Decks, Devices, Pages and Settings. The
-//! side menu lists them in `MENU`, from the top down; Ctrl+1 to Ctrl+4 open them
-//! in that order (`SHORTCUTS`). "Your Decks" (`Decks`, drawn by `buttons/`) holds
-//! the decks and their buttons; "Pages" (`Pages`, drawn by `extras.rs`) chooses
-//! the pages of the phone and tablet.
+//! The sections of the PC window: Your Decks, Devices, Pages, Connections and
+//! Settings. The side menu lists them in `MENU`, from the top down; Ctrl+1 to
+//! Ctrl+5 open them in that order (`SHORTCUTS`). "Your Decks" (`Decks`, drawn by
+//! `buttons/`) holds the decks and their buttons; "Pages" (`Pages`, drawn by
+//! `extras.rs`) chooses the pages of the phone and tablet; "Connections" (`Connections`,
+//! drawn by `connections/`) chooses what may send alerts or be used on the devices.
 
 use eframe::egui::{Key, KeyboardShortcut, Modifiers};
 
@@ -11,24 +12,27 @@ pub enum Section {
     Decks,
     Devices,
     Pages,
+    Connections,
     Settings,
 }
 
 /// The sections in the side menu, in order, from the top down.
-pub const MENU: [Section; 4] = [
+pub const MENU: [Section; 5] = [
     Section::Decks,
     Section::Devices,
     Section::Pages,
+    Section::Connections,
     Section::Settings,
 ];
 
 /// The Ctrl+number shortcuts follow the menu from the top down: Ctrl+1 is the
-/// first entry, Ctrl+4 the last.
-pub const SHORTCUTS: [(Key, Section); 4] = [
+/// first entry, Ctrl+5 the last.
+pub const SHORTCUTS: [(Key, Section); 5] = [
     (Key::Num1, Section::Decks),
     (Key::Num2, Section::Devices),
     (Key::Num3, Section::Pages),
-    (Key::Num4, Section::Settings),
+    (Key::Num4, Section::Connections),
+    (Key::Num5, Section::Settings),
 ];
 
 impl Section {
@@ -37,6 +41,7 @@ impl Section {
             Section::Decks => "Your Decks",
             Section::Devices => "Devices",
             Section::Pages => "Pages",
+            Section::Connections => "Connections",
             Section::Settings => "Settings",
         }
     }
@@ -52,6 +57,9 @@ impl Section {
             Section::Decks => "Click a button to change it.",
             Section::Devices => "",
             Section::Pages => "Choose which pages your phone and tablet show.",
+            Section::Connections => {
+                "Choose what may send you alerts or be used on your devices. Passwords and links stay on this PC."
+            }
             Section::Settings => "",
         }
     }
@@ -62,6 +70,7 @@ impl Section {
             Section::Decks => "buttons",
             Section::Devices => "devices",
             Section::Pages => "extras",
+            Section::Connections => "connections",
             Section::Settings => "settings",
         }
     }
@@ -75,6 +84,7 @@ impl Section {
             "buttons" | "page-list" | "macros" => Some(Section::Decks),
             "devices" | "connect" => Some(Section::Devices),
             "extras" | "pages" => Some(Section::Pages),
+            "connections" => Some(Section::Connections),
             "settings" | "updates" => Some(Section::Settings),
             _ => None,
         }
@@ -95,10 +105,11 @@ mod tests {
     use super::*;
 
     /// Every section.
-    const ALL: [Section; 4] = [
+    const ALL: [Section; 5] = [
         Section::Decks,
         Section::Devices,
         Section::Pages,
+        Section::Connections,
         Section::Settings,
     ];
 
@@ -122,7 +133,21 @@ mod tests {
     #[test]
     fn the_menu_lists_your_decks_devices_pages_and_settings() {
         let labels: Vec<&str> = MENU.iter().map(|section| section.label()).collect();
-        assert_eq!(labels, ["Your Decks", "Devices", "Pages", "Settings"]);
+        assert_eq!(
+            labels,
+            ["Your Decks", "Devices", "Pages", "Connections", "Settings"]
+        );
+    }
+
+    #[test]
+    fn a_stored_connections_section_opens_connections_and_settings_stays_settings() {
+        assert_eq!(
+            Section::from_id("connections"),
+            Some(Section::Connections),
+            "the id a last section is stored with"
+        );
+        assert_eq!(Section::from_id("settings"), Some(Section::Settings));
+        assert_eq!(Section::Connections.id(), "connections");
     }
 
     #[test]

@@ -125,6 +125,17 @@ test("a button list from an app without states has no switch and an empty list o
   assert.deepEqual(list.macros.map((m) => m.isSwitch), [false, false]);
 });
 
+test("a talk tile says whether it mutes the mic while held; the others do not", () => {
+  const list = decode("Envelope", loadFixture("event-talk-info-and-steps")).event.macroList;
+  assert.deepEqual(list.macros.map((m) => [m.id, m.heldMutes]), [["talk", true], ["disk", false]]);
+});
+
+test("a button of several steps carries the names of its steps in order; other buttons have none", () => {
+  const list = decode("Envelope", loadFixture("event-macro-steps")).event.macroList;
+  assert.deepEqual(list.macros[0].stepNames, ["Open OBS", "Press Ctrl + 1", "Volume 60%", "Wait 3 s", "Run a script"]);
+  assert.deepEqual(decode("Envelope", loadFixture("event-talk-info-and-steps")).event.macroList.macros[1].stepNames, []);
+});
+
 test("macro lists keep the run exit code and the output tail", () => {
   const list = decode("Envelope", loadFixture("event-macro-list")).event.macroList;
   assert.equal(list.macros[1].confirm, true);

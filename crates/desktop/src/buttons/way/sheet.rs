@@ -16,11 +16,15 @@ use eframe::egui::{
 
 use super::hero_control;
 use super::hero_few;
+use super::info_hero;
+use super::info_page;
 use super::limit_pick;
 use super::nav::{self, Dir};
 use super::parts;
 use super::program_pick;
 use super::sentence::{self, Piece};
+use super::steps;
+use super::talk;
 use super::use_page;
 use super::watch;
 use super::{
@@ -53,7 +57,7 @@ const COMPACT_LEVEL_HEIGHT: f32 = 100.0;
 const COMPACT_WIDTH: f32 = 220.0;
 const COMPACT_KEY: egui::Vec2 = vec2(150.0, 100.0);
 const HERO_FACE: Color32 = Color32::from_rgb(0x0F, 0x17, 0x28);
-const HERO_TOP: f32 = 74.0;
+pub(super) const HERO_TOP: f32 = 74.0;
 const HERO_SIDE: f32 = 24.0;
 /// The room either side of one of a few in a narrow sheet: its outputs are wider then, so a name is read.
 const FEW_SIDE_COMPACT: f32 = 10.0;
@@ -133,6 +137,8 @@ pub enum Step {
     Try(bool),
     /// "Stop" while a tried script runs: the run is asked to end.
     Stop,
+    /// The sheet closes and the window opens another section (a line about a connection that is off).
+    Section(crate::sections::Section),
     /// The sheet closes: X, a press beside it, or Esc on the first page.
     Closed,
 }
@@ -161,6 +167,16 @@ pub fn show(
     // Escape first cancels a name being changed in its field: the old name is kept, the sheet stays.
     if escape && way.name_edit.is_some() {
         way.name_edit = None;
+        escape = false;
+    }
+    // Esc closes the list of kinds of step first: the list stays, and the next Esc goes back.
+    if escape && way.steps.menu.is_some() {
+        way.steps.menu = None;
+        escape = false;
+    }
+    // Esc closes the list of the info tile page first (a disk, a month or a kind): the page stays.
+    if escape && way.info_menu.is_some() {
+        way.info_menu = None;
         escape = false;
     }
     // Esc closes "Larger" first: the page under it is kept, and the next Esc goes back.
@@ -214,6 +230,8 @@ pub fn show(
             script_page::editor_id()
         }),
         Page::Path(_) => Some(path::field_id()),
+        // An open volume's slider takes the arrows itself; Tab still goes through the page.
+        Page::Steps => way.steps.slider_focus(),
         _ => None,
     };
     let enter = steer(ctx, field, fresh, keys_box);
@@ -244,10 +262,7 @@ pub fn show(
         },
     );
     if escape && step == Step::Stay {
-        step = match way.back() {
-            Backed::Moved => Step::Stay,
-            Backed::Closes => Step::Closed,
-        };
+        step = back_or_store(way);
     }
     if closed && step == Step::Stay {
         step = Step::Closed;
@@ -259,6 +274,23 @@ pub fn show(
             Step::Stay
         }
         other => other,
+    }
+}
+
+/// Back, and Esc: one page back. The list of a stored button is stored when it is left, as its
+/// Next stores it; a list with no step is not stored, and the sheet closes.
+fn back_or_store(way: &mut Way) -> Step {
+    if way.page() == &Page::Steps && way.change.is_some() {
+        return match way.made.as_ref() {
+            Some(made) if !made.form.steps.is_empty() => {
+                Step::Take(Choice::Steps, Box::new(made.form.clone()))
+            }
+            _ => Step::Closed,
+        };
+    }
+    match way.back() {
+        Backed::Moved => Step::Stay,
+        Backed::Closes => Step::Closed,
     }
 }
 
@@ -307,6 +339,9 @@ pub fn question(way: &Way) -> String {
         Page::WheelLeft(_) => press::WHEEL_LEFT_TITLE,
         Page::VolumeOf => program_pick::VOLUME_TITLE,
         Page::Limits => limit_pick::TITLE,
+        Page::Talk => talk::TITLE,
+        Page::Info(_) => info_page::TITLE,
+        Page::Steps => steps::TITLE,
     };
     words.to_string()
 }
@@ -359,7 +394,8 @@ fn steer(ctx: &Context, field: Id, fresh: bool, keys_box: Option<Id>) -> bool {
                     .map(|stop| stop.id)
             });
         }
-    } else if let Some(from) = focus {
+    } else if let Some(from) = focus.filter(|_| !steps::alt_arrow_pressed(ctx)) {
+        // Alt with an arrow moves a row of the steps list, and is not a step of the keyboard.
         for (key, dir) in [
             (Key::ArrowUp, Dir::Up),
             (Key::ArrowDown, Dir::Down),
@@ -434,7 +470,15 @@ fn paint(
         },
         HERO_FACE,
     );
-    let try_top = paint_hero(ui, hero, way, programs, compact, levels);
+    // The info tile page has its own left side: the tile as it will show, and its sentence.
+    let (try_top, hero_step) = if matches!(way.page(), Page::Info(_)) {
+        (None, info_hero::paint(ui, hero, way))
+    } else {
+        (
+            paint_hero(ui, hero, way, programs, compact, levels),
+            Step::Stay,
+        )
+    };
     let ask = Rect::from_min_max(
         pos2(hero.right() + ASK_LEFT, sheet.top() + ASK_TOP),
         pos2(sheet.right() - ASK_RIGHT, sheet.bottom() - ASK_BOTTOM),
@@ -455,6 +499,9 @@ fn paint(
             | Page::ProgramOf(_)
             | Page::VolumeOf
             | Page::Limits
+            | Page::Talk
+            | Page::Info(_)
+            | Page::Steps
             | Page::Teach
             | Page::Script
             | Page::OffScript
@@ -487,8 +534,14 @@ fn paint(
         ),
         Page::Pc => pc::show(&mut page, ask, foot, compact, way.change.as_ref()),
         Page::Limits => limit_pick::show(&mut page, ask, foot, compact, way.change.as_ref()),
+        Page::Talk => talk::show(&mut page, ask, foot, way, programs.list()),
+        Page::Info(_) => info_page::show(&mut page, ask, foot, way),
+        Page::Steps => steps::show(&mut page, ask, foot, way),
         _ => what::show(&mut page, body, way, programs, compact, enter),
     };
+    if step == Step::Stay {
+        step = hero_step;
+    }
     if way.depth() > 1 {
         let back = Rect::from_min_size(foot.left_top(), vec2(120.0, FOOT_BUTTON));
         if parts::button(
@@ -498,15 +551,13 @@ fn paint(
             "Back",
             Some("arrow-left"),
         ) {
-            step = match way.back() {
-                Backed::Moved => Step::Stay,
-                Backed::Closes => Step::Closed,
-            };
+            step = back_or_store(way);
         }
     }
     // "Try it" comes after Back and before the X, the order the keyboard goes in.
     if let Some(top) = try_top {
         let tried = hero::try_area(ui, hero, top, way);
+        hero::run_rows(ui, hero, top, way);
         if step == Step::Stay {
             step = tried;
         }
@@ -575,6 +626,17 @@ fn paint_hero(
     compact: bool,
     levels: Option<&mut Levels>,
 ) -> Option<f32> {
+    // A made info tile on its name page: the tile as it will show, and what it shows. Nothing to try.
+    if let Some(made) = way
+        .made
+        .as_ref()
+        .filter(|made| made.form.kind == MacroKind::Info)
+        && let Some(spec) = made.form.info.clone()
+    {
+        let name = made.form.label.clone();
+        info_hero::draw_made(ui, hero, &name, &spec, way.info_look.shown());
+        return None;
+    }
     let painter = ui.painter().clone();
     // On "How do you want to use it?" of a change, the level chosen is shown (read only), not the stored button.
     let shown = hero_control::on_use_page(way.page(), way.made.as_ref(), way.change.as_ref());
@@ -669,7 +731,12 @@ fn paint_hero(
             } else if !way.flying && !matches!(made.choice, Choice::Level | Choice::Few) {
                 hero::hero_key(ui, key, made);
             }
-            sentence::sentence(&made.form, made.choice, programs.list(), None)
+            if made.choice == Choice::Talk {
+                let one = way.talk_one || made.form.of.is_some();
+                sentence::talk_said(&made.form, programs.list(), one)
+            } else {
+                sentence::sentence(&made.form, made.choice, programs.list(), None)
+            }
         }
         None => {
             if !control_drawn {
@@ -700,7 +767,10 @@ fn paint_hero(
     let words = sentence::plain(&pieces);
     ui.interact(said, Id::NULL.with("way-said"), egui::Sense::hover())
         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words.clone()));
-    paint_dots(&painter, hero, way.step());
+    // The step dots give way to the rows of a try, which reach down to them in a short window.
+    if way.run_rows.is_empty() {
+        paint_dots(&painter, hero, way.step());
+    }
     // A level has no "Try it": its control on this page turns the PC at once.
     (way.made.is_some() && !level && !media && way.page() == &Page::Last)
         .then_some(say_top + lines as f32 * SAY_LINE + TRY_GAP)

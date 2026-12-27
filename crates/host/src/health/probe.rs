@@ -118,13 +118,14 @@ fn is_writable(_path: &str) -> bool {
 /// Runs `program` and returns its exit code, or `None` when it cannot start, does
 /// not finish within `timeout` (it is killed), or ends without a code.
 fn run_with_timeout(program: &str, args: &[&str], timeout: Duration) -> Option<i32> {
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::null());
+    crate::process_tree::quiet(&mut command);
+    let mut child = command.spawn().ok()?;
     let deadline = Instant::now() + timeout;
     loop {
         match child.try_wait() {

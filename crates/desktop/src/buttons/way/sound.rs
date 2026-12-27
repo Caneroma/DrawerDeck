@@ -16,13 +16,14 @@ use super::reach::{self, Reach};
 use super::results::{self, Thing};
 use super::sheet::Step;
 use super::what;
+use crate::buttons::choices;
 use deck_host::macros::level::LevelOf;
 
 pub const TITLE: &str = "What should it do?";
 /// The levels of "Louder and quieter", in order.
 const LEVELS: [LevelOf; 3] = [LevelOf::Pc, LevelOf::Program, LevelOf::Mic];
 /// The tiles of "On and off": the mic and the sound.
-const ON_AND_OFF: [&str; 2] = ["Mute my mic", "Mute the sound"];
+const ON_AND_OFF: [&str; 3] = ["Mute my mic", "Mute the sound", choices::TALK_NAME];
 /// The tiles of "Music and videos": the Music tile first, over the whole width, then the keys.
 const MUSIC: [&str; 4] = [
     results::MUSIC_TITLE,
@@ -186,6 +187,7 @@ fn line_of(title: &str, mic: bool) -> Option<&'static str> {
     match title {
         "Mute my mic" if mic => Some("Everywhere, or only in one program"),
         "Mute my mic" | "Mute the sound" => Some("The button shows if it is on"),
+        choices::TALK_NAME => Some("Open only while you hold it"),
         "Play and pause" => Some("Music and videos"),
         results::MUSIC_TITLE => Some("What is playing, with its buttons"),
         title if title == few_pick::TILE => Some(few_pick::TILE_LINE),
@@ -263,7 +265,7 @@ mod tests {
         );
         assert_eq!(
             titles_under(&groups, "On and off"),
-            ["Mute my mic", "Mute the sound"]
+            ["Mute my mic", "Mute the sound", "Hold to talk"]
         );
         assert_eq!(
             titles_under(&groups, "Music and videos"),

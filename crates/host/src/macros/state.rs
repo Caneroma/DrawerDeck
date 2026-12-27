@@ -149,7 +149,7 @@ pub(super) enum Shows {
 }
 
 pub(super) fn shows(button: &MacroDefinition) -> Option<Shows> {
-    if let (MacroKind::Mic, Some(of)) = (button.kind, &button.of) {
+    if let (MacroKind::Mic | MacroKind::Talk, Some(of)) = (button.kind, &button.of) {
         return Some(Shows::MicOf((of.command.clone(), of.args.clone())));
     }
     match button.read_from() {
@@ -323,8 +323,18 @@ impl Kept {
     }
 }
 
+/// What a talk button tells beyond its mic: its mic could not be set, and the
+/// connection that held it ended (the mic was closed by that).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(super) struct TalkFlags {
+    pub unknown: bool,
+    pub closed_by_link: bool,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Keeper {
+    /// The talk buttons' flags, by button.
+    pub talk: HashMap<String, TalkFlags>,
     /// The buttons that have a state, in their order.
     order: Vec<String>,
     kept: HashMap<String, Kept>,
@@ -383,15 +393,23 @@ impl Keeper {
             .iter()
             .filter_map(|id| {
                 let kept = self.kept.get(id)?;
+                let flags = self.talk.get(id).copied().unwrap_or_default();
+                let state = if flags.unknown {
+                    SwitchState::Unknown
+                } else {
+                    kept.state
+                };
                 Some(MacroState {
                     macro_id: id.clone(),
-                    state: kept.state as i32,
+                    state: state as i32,
                     since_ms: kept.since_ms,
                     closed_at_ms: kept.closed_at_ms,
                     opening: kept.opening,
                     value: None,
                     chosen: None,
                     gone: Vec::new(),
+                    closed_by_link: flags.closed_by_link,
+                    info: None,
                 })
             })
             .collect()

@@ -37,7 +37,7 @@ use deck_host::server::{DeviceAdmin, Server, ServerDeps, ensure_crypto_provider}
 use deck_host::system::{MockSystemSource, NativeSystemSource, SystemService, SystemSource};
 use deck_host::timers::ring::this_pc_sound;
 use deck_host::timers::{PcAlarm, Tell, TellSlot};
-use deck_host::usage::{UsageConfig, UsageService, UsageSettings};
+use deck_host::usage::{UsageConfig, UsageService};
 use deck_host::web::WebConfig;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
@@ -170,6 +170,8 @@ struct HostSlots {
     macros: OnceLock<MacroHandles>,
     /// The sound, mic and brightness of this PC, for the wheels and sliders of the deck.
     levels: OnceLock<deck_host::levels::LevelService>,
+    /// The info tiles' values, for the window's preview of an info tile.
+    infos: OnceLock<deck_host::infos::service::InfoService>,
     layout: OnceLock<Arc<LayoutStore>>,
     runtime: OnceLock<tokio::runtime::Handle>,
     /// Sends the PC's new name to the pairing code refresher.
@@ -178,6 +180,16 @@ struct HostSlots {
     tell: Arc<TellSlot>,
     /// The PC's timers, for the question at Quit.
     timers: OnceLock<deck_host::timers::TimerService>,
+    /// The connections' handle for the Connections section.
+    connections: OnceLock<deck_host::connections::handle::Handle>,
+    asks: OnceLock<deck_host::asks::handle::AskHandle>,
+    /// OpenCode's asks switch: the host's one function binds the program and sets the switch.
+    opencode: OnceLock<deck_host::asks::opencode_switch::OpenCodeSwitch>,
+    /// The AI chats, as the host reads them (for the window's tests).
+    #[cfg(test)]
+    chats: OnceLock<deck_host::chats::ChatService>,
+    /// What devices ask the window to show (`ShowOnPc`), read by the window.
+    wishes: std::sync::Mutex<Option<std::sync::mpsc::Receiver<deck_host::show_on_pc::ShowOnPc>>>,
 }
 
 /// Handle to the host OS thread. Dropping or stopping it signals shutdown and
@@ -265,6 +277,41 @@ impl HostRuntime {
         self.slots.tell.set(tell);
     }
 
+    /// The connections as the window handles them (the list, the switches, the sign-in). None until the host runs.
+    pub fn connections(&self) -> Option<deck_host::connections::handle::Handle> {
+        self.slots.connections.get().cloned()
+    }
+
+    /// Answering the AI chats from a device, as the window handles it. None until the host
+    /// runs, or when this PC has no folder for Claude Code's settings.
+    pub fn asks(&self) -> Option<deck_host::asks::handle::AskHandle> {
+        self.slots.asks.get().cloned()
+    }
+
+    /// The AI chats as the host reads them: this PC's programs, or the pretended ones of a dev host.
+    #[cfg(test)]
+    pub fn chats(&self) -> Option<deck_host::chats::ChatService> {
+        self.slots.chats.get().cloned()
+    }
+
+    /// OpenCode's answer switch, as the window handles it. None until the host runs. On a dev
+    /// host it is off and cannot be turned on: the host reads nothing of this PC.
+    pub fn opencode(&self) -> Option<deck_host::asks::opencode_switch::OpenCodeSwitch> {
+        self.slots.opencode.get().cloned()
+    }
+
+    /// What devices asked the window to show since the last call, oldest first. Empty until the host runs.
+    pub fn take_wishes(&self) -> Vec<deck_host::show_on_pc::ShowOnPc> {
+        let guard = self
+            .slots
+            .wishes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard
+            .as_ref()
+            .map_or_else(Vec::new, |wishes| wishes.try_iter().collect())
+    }
+
     /// The timers that run now, as (name, time left). Empty until the host runs.
     pub fn running_timers(&self) -> Vec<(String, std::time::Duration)> {
         self.slots
@@ -323,6 +370,11 @@ impl HostRuntime {
     /// The level service of the server: reads and sets the wheels and sliders of the deck.
     pub fn levels(&self) -> Option<deck_host::levels::LevelService> {
         self.slots.levels.get().cloned()
+    }
+
+    /// The info tiles' service, for the window's preview of an info tile. None until the host runs.
+    pub fn infos(&self) -> Option<deck_host::infos::service::InfoService> {
+        self.slots.infos.get().cloned()
     }
 
     pub fn layout(&self) -> Option<&Arc<LayoutStore>> {
@@ -417,7 +469,7 @@ async fn run_host(
     let usage = UsageService::start(
         adapters,
         Some(data_dir.join("cache").join("usage.bin")),
-        UsageSettings::default(),
+        config.usage.settings(),
     )
     .await;
 
@@ -432,10 +484,19 @@ async fn run_host(
     } else {
         power::platform_backend()
     };
+    // A dev host pretends the steps of a button of several steps: nothing real is done.
+    let actions: Arc<dyn deck_host::macros::MacroActions> = if dev {
+        Arc::new(SystemMacroActions::pretending(
+            input.clone(),
+            Arc::clone(&power),
+        ))
+    } else {
+        Arc::new(SystemMacroActions::new(input.clone(), Arc::clone(&power)))
+    };
     let macros = MacroService::with_icon_dir(
         registry,
         MacroSettings::default(),
-        Arc::new(SystemMacroActions::new(input.clone(), Arc::clone(&power))),
+        actions,
         data_dir.join("macro-icons"),
     );
     macros.sweep_icons();
@@ -444,14 +505,28 @@ async fn run_host(
         store,
         service: macros.clone(),
     });
-    let media_backend: Arc<dyn MediaBackend> = if dev {
+    let (media_backend, probes_of_pc): (
+        Arc<dyn MediaBackend>,
+        Arc<dyn deck_host::macros::StateProbes>,
+    ) = if dev {
         let pretended = Arc::new(MockMediaBackend::new());
-        macros.watch_states(probes::pretended(Arc::clone(&pretended)));
-        pretended
+        let backend: Arc<dyn MediaBackend> = pretended.clone();
+        (backend, probes::pretended(pretended))
     } else {
-        macros.watch_states(probes::this_pc(data_dir.join(probes::PROGRAM_MICS_FILE)));
-        platform_backend(input.clone()).await
+        (
+            platform_backend(input.clone()).await,
+            probes::this_pc(data_dir.join(probes::PROGRAM_MICS_FILE)),
+        )
     };
+    macros.watch_states(Arc::clone(&probes_of_pc));
+    // The mic level: a dev host hears a pretended voice only. This PC's mic is read only while a
+    // device watches the level and a mic button of the PC is on the deck.
+    let mic_source: Arc<dyn deck_host::mic::MicSource> = if dev {
+        Arc::new(deck_host::mic::pretend::PretendMic)
+    } else {
+        deck_host::mic::platform_source()
+    };
+    let mic = deck_host::mic::MicService::start(probes_of_pc, mic_source, macros.clone());
     let media = MediaService::start(media_backend, MediaSettings::default());
 
     let ttl_secs = config.host.pairing_ttl_secs;
@@ -470,7 +545,14 @@ async fn run_host(
         deck_host::timers::TimerService::new(macros.clone(), Arc::new(alarm))
     };
     let _ = slots.timers.set(timers.clone());
-    let chats = deck_host::chats::ChatService::system();
+    // A dev host shows pretended chats only: never this PC's programs, as the command-line host.
+    let chats = if dev {
+        deck_host::chats::ChatService::pretend()
+    } else {
+        deck_host::chats::ChatService::system()
+    };
+    #[cfg(test)]
+    let _ = slots.chats.set(chats.clone());
     let alerts = deck_host::alerts::service::AlertService::start(
         macros.clone(),
         chats.clone(),
@@ -478,6 +560,12 @@ async fn run_host(
             data_dir.join(deck_host::connections::store::FILE_NAME),
         )),
     );
+    let connections_alerts = alerts.clone();
+    let usage_for_infos = usage.clone();
+    let (wish_tx, wish_rx) = std::sync::mpsc::channel();
+    if let Ok(mut wishes) = slots.wishes.lock() {
+        *wishes = Some(wish_rx);
+    }
     let deps = ServerDeps {
         identity: identity.clone(),
         devices,
@@ -494,12 +582,48 @@ async fn run_host(
         chats: chats.clone(),
         timers,
         alerts,
+        mic,
         web: WebConfig::embedded(config.web.enabled),
+        show_on_pc: Some(wish_tx),
     };
     let server = Server::new(deps);
+    // A dev host shows pretended disks for the info tiles only: never this PC's, as the command-line host.
+    let server = if dev {
+        server.with_info_sources(Arc::new(deck_host::infos::service::NativeSources::pretend(
+            usage_for_infos.clone(),
+        )))
+    } else {
+        server
+    };
     let pairing = server.pairing();
     let _ = slots.admin.set(server.device_admin());
+    let _ = slots
+        .connections
+        .set(deck_host::connections::handle::Handle::new(
+            connections_alerts,
+            server.device_admin(),
+        ));
+    if let Some(config_dir) = deck_host::asks::handle::default_config_dir() {
+        let asks = deck_host::asks::handle::AskHandle::new(
+            server.asks(),
+            server.device_admin(),
+            config_dir,
+            data_dir.clone(),
+        );
+        // After a restart the switch stands as Claude Code's settings file has it: our entry
+        // there keeps the listener on its port, so the window shows Working, not Off, until then.
+        asks.resume();
+        let _ = slots.asks.set(asks);
+    }
+    let opencode = deck_host::asks::opencode_switch::start_opencode_switch(
+        &server.asks(),
+        &config_path,
+        dev,
+        config.asks.opencode,
+    );
+    let _ = slots.opencode.set(opencode);
     let _ = slots.levels.set(server.levels());
+    let _ = slots.infos.set(server.infos());
     let _ = slots.runtime.set(tokio::runtime::Handle::current());
 
     let listener = TcpListener::bind(&bind)
@@ -593,8 +717,13 @@ async fn run_host(
     keys.release_all_keys();
     // Nor a recording of a program that was muted by a button.
     quitting_macros.release_program_mics().await;
+    // A microphone that a talk button opened is muted again, before the runtime stops (at most 2 s).
+    let _ = tokio::time::timeout(TALKS_END_WITHIN, quitting_macros.end_talks()).await;
     result
 }
+
+/// The longest the host waits, as it ends, for the microphones that talk buttons hold to be closed.
+const TALKS_END_WITHIN: Duration = Duration::from_secs(2);
 
 /// How often the PC's addresses are read again while the window is open.
 const LAN_CHECK_INTERVAL: Duration = Duration::from_secs(5);
@@ -858,6 +987,57 @@ mod tests {
         drop(rx);
         let approver = GuiApprover::new(tx);
         assert!(!approver.approve(&sample_request("Phone", Some("10.0.0.5:1234"))));
+    }
+
+    /// A dev window reads no AI chat of this PC: its chat programs are the pretended ones.
+    #[test]
+    fn a_dev_window_reads_no_ai_chats_of_this_pc() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let launch = LaunchConfig {
+            data_dir: dir.path().to_path_buf(),
+            dev: true,
+            bind: Some("127.0.0.1:0".to_string()),
+            minimized: false,
+        };
+        let (events_tx, events_rx) = std::sync::mpsc::channel();
+        let (approvals_tx, _approvals_rx) = std::sync::mpsc::channel();
+        let runtime = HostRuntime::spawn(launch, events_tx, approvals_tx).expect("spawn");
+        assert!(matches!(
+            events_rx.recv_timeout(Duration::from_secs(30)),
+            Ok(HostEvent::Ready(_))
+        ));
+        let chats = runtime.chats().expect("chats");
+        assert!(
+            !chats.reads_this_pc(),
+            "a dev window never reads this PC's programs"
+        );
+        runtime.stop();
+    }
+
+    /// A dev window's macros have a sound: the pretended one that the volume steps set and read.
+    /// The host gives its macros the sound itself, so a window that starts the host has it too.
+    #[test]
+    fn a_dev_window_gives_its_macros_the_pretended_sound() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let launch = LaunchConfig {
+            data_dir: dir.path().to_path_buf(),
+            dev: true,
+            bind: Some("127.0.0.1:0".to_string()),
+            minimized: false,
+        };
+        let (events_tx, events_rx) = std::sync::mpsc::channel();
+        let (approvals_tx, _approvals_rx) = std::sync::mpsc::channel();
+        let runtime = HostRuntime::spawn(launch, events_tx, approvals_tx).expect("spawn");
+        assert!(matches!(
+            events_rx.recv_timeout(Duration::from_secs(30)),
+            Ok(HostEvent::Ready(_))
+        ));
+        let macros = runtime.macros().expect("macros").service.clone();
+        assert!(
+            macros.has_sound(),
+            "a volume step of a dev window has a sound to set and read"
+        );
+        runtime.stop();
     }
 
     /// A try with `--dev` reads and sets pretended levels, never those of this PC.

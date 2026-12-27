@@ -285,7 +285,10 @@ pub(crate) fn validate_scope_numbers(numbers: &[i32]) -> Result<Vec<Scope>, Pair
 /// from the PC window, never at pairing, so they are rejected here.
 pub(crate) fn validate_pairing_scope_numbers(numbers: &[i32]) -> Result<Vec<Scope>, PairingError> {
     let scopes = validate_scope_numbers(numbers)?;
-    if scopes.contains(&Scope::SystemPower) || scopes.contains(&Scope::ChatsRead) {
+    if scopes.contains(&Scope::SystemPower)
+        || scopes.contains(&Scope::ChatsRead)
+        || scopes.contains(&Scope::ChatsAnswer)
+    {
         return Err(PairingError::InvalidScopes);
     }
     Ok(scopes)
@@ -325,7 +328,7 @@ fn verify_with_key(
         .map_err(|_| PairingError::InvalidSignature)
 }
 
-fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
+pub(crate) fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
     if left.len() != right.len() {
         return false;
     }

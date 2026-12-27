@@ -204,6 +204,14 @@ impl Tracker {
         }
     }
 
+    /// A program is off: every chat of it leaves the list, ended ones too, and nothing of it
+    /// is kept for when it is on again.
+    pub fn forget(&mut self, program: &'static str) {
+        self.failing.remove(program);
+        self.unread.remove(program);
+        self.entries.retain(|(name, _), _| *name != program);
+    }
+
     /// Ends the chats that have been over for `ENDED_FOR`: they leave the list, and
     /// stay ignored until they work again.
     pub fn expire(&mut self, now: Instant) {
@@ -217,6 +225,14 @@ impl Tracker {
                 entry.ignored = true;
             }
         }
+    }
+
+    /// The title of the chat that `program` calls `key` (its own id for the chat, such as a
+    /// session id). For the asks only: the id itself never leaves the PC.
+    pub fn title_of(&self, program: &'static str, key: &str) -> Option<String> {
+        self.entries
+            .get(&(program, key.to_string()))
+            .map(|entry| entry.title.clone())
     }
 
     /// The chats to show, in order: asks you, failed, working, done, stopped; within

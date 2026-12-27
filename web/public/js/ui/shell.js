@@ -22,11 +22,16 @@ import { createKeepAwake } from '../settings/keep-awake.js';
 import { h, drawIcon, press, button, buzz } from '../look/core.js';
 import { createChats } from '../deck/chats-watch.js';
 import { createAlertFeed } from '../core/alerts.js';
+import { createAskFeed } from '../core/asks.js';
+import { pendingAsks } from '../deck/answer-model.js';
 import { TABS, tabFromHash, hashFor, tabShown } from './frame.js';
 import { createClock } from './clock.js';
 import { createCalm, createCalmChoice } from './calm.js';
 import { createFresh, quietNow, watchHands } from '../core/fresh.js';
 import { createTall } from './tall.js';
+import { createRinging, learnRinging } from '../deck/timer-model.js';
+import { createRingHead } from './ring-head.js';
+import { ringHeadOnPage, ringHeadList, ringHeadView, stopRinging, createTimerWatch, switchPage, settingsFocusTarget } from './ring-head-model.js';
 
 export function mountShell({ root, store, homeScreen, win = globalThis.window, doc = globalThis.document }) {
   root.classList.add('new');
@@ -49,9 +54,14 @@ export function mountShell({ root, store, homeScreen, win = globalThis.window, d
   const chats = createChats({ store, kept, vibrate: buzz });
   // the PC's alerts: watched while the page is seen, on every page (core/alerts.js)
   createAlertFeed({ store }).start();
+  // the AI chats' asks, which a device answers: watched while the page is seen and not under the calm clock (core/asks.js)
+  const asks = createAskFeed({ store });
+  asks.start();
   // the PC page is where every chat stands in full; it is the way on from the strip, when the PC tab is shown
   const goPc = () => { if (tabShown('pc', lastAllowed)) win.location.hash = hashFor('pc'); };
-  const deck = createDeck({ root, store, kept, player, chats, onPc: goPc });
+  // the timers that ring on this device: one registry for the Deck and the key in the header (deck/timer-model.js)
+  const ringing = createRinging({ changed: () => { deck.repaint(); paintHead(); } });
+  const deck = createDeck({ root, store, kept, player, chats, onPc: goPc, ringing });
   const music = createMusic({ root, store, kept, player });
   const touch = createTouch({ store });
   const pc = createPc({ root, store, kept, chats });
@@ -64,7 +74,13 @@ export function mountShell({ root, store, homeScreen, win = globalThis.window, d
   const clock = createClock({ node: timeNode, doc });
   // the tablet's Settings sits at the foot of the rail, and the header shows the page names (the Deck's second row)
   const gearRail = button({ icon: 'gear-six', square: true, title: 'Settings', tap: () => setTimeout(openSettings, 0), cls: 'gear-rail' });
-  const top = h('header', { class: 'top' }, h('div', { class: 'who' }, hostName, h('p', { class: 'link soft' }, linkDot, linkText)), deck.names2, timeNode, gear);
+  // the ringing timer's key, between the PC's name and the clock, on the Music, Touchpad and PC pages (ui/ring-head.js)
+  const headKey = createRingHead({
+    onTap: (ids) => stopRinging(ids, { ringing, store }),
+    onGone: () => settingsFocusTarget({ gearShown: gear.getClientRects().length > 0, gear, rail: gearRail }).focus(),
+    announce: (text) => { say.textContent = text; },
+  });
+  const top = h('header', { class: 'top' }, h('div', { class: 'who' }, hostName, h('p', { class: 'link soft' }, linkDot, linkText)), headKey.el, deck.names2, timeNode, gear);
 
   let activeTab = 'deck';
   const tabEls = TABS.map((tab) => {
@@ -100,14 +116,17 @@ export function mountShell({ root, store, homeScreen, win = globalThis.window, d
   // the calm clock: after five minutes without a touch the page is covered by a dim clock. While it covers, the pages behind
   // take their streams off; the song and the chats stay watched by the clock itself. Waking shows the tab again.
   const calmChoice = createCalmChoice();
+  let calmCovered = false;   // the calm clock covers the page now (the header key is not shown then)
+  // the page's watch on the timers, counted: the Deck watches its own (deck/deck.js), the calm clock its own
+  const timerWatch = createTimerWatch(store);
   const calm = createCalm({
     root,
     store,
     chats,
     player,
     choice: calmChoice,
-    onCover: () => { deck.hide(); music.hide(); touch.hide(); pc.hide(); },
-    onWake: () => { if (!onJoin) showTab(activeTab); },
+    onCover: () => { calmCovered = true; deck.hide(); music.hide(); touch.hide(); pc.hide(); asks.setCovered(true); syncTimerWatch(); paintHead(); },
+    onWake: () => { calmCovered = false; asks.setCovered(false); if (!onJoin) showTab(activeTab); syncTimerWatch(); paintHead(); },
   });
   const settings = createSettings({
     root,
@@ -134,6 +153,8 @@ export function mountShell({ root, store, homeScreen, win = globalThis.window, d
     pc.hide();
     joinHost.hidden = false;
     screen.hidden = true;
+    syncTimerWatch();
+    paintHead();
   }
 
   function leaveJoin() {
@@ -143,7 +164,30 @@ export function mountShell({ root, store, homeScreen, win = globalThis.window, d
     joinHost.hidden = true;
     screen.hidden = false;
     store.dropConnectWord();   // what the page said is old news when it is opened again
+    syncTimerWatch();
+    paintHead();
   }
+
+  // the header key and the timers' watch: on the three pages, while the PC is connected and this device is paired (ui/ring-head-model.js)
+  function onRingPage() {
+    const state = store.getState();
+    return ringHeadOnPage({ tab: activeTab, covered: calmCovered, joining: onJoin, online: state.connection === 'ready', paired: Boolean(state.deviceId) });
+  }
+  function syncTimerWatch() { timerWatch.sync(onRingPage()); }
+  // what rings: the registry learns the moment each timer went up (here too, so the 30 seconds do not wait for the Deck)
+  function learnTimers(state) {
+    learnRinging(ringing, state.timers ? state.timers.timers : null, { receivedAt: state.timersAt ?? 0, nowAt: performance.now() });
+  }
+  function paintHead() {
+    const state = store.getState(), nowAt = performance.now();
+    const list = ringHeadList(state.timers?.timers, ringing, { receivedAt: state.timersAt ?? 0, nowAt });
+    headKey.paint(ringHeadView({
+      list, online: state.connection === 'ready', canRun: (state.scopes ?? []).includes('SCOPE_MACROS_RUN'), onPage: onRingPage(),
+    }), { nowAt });
+    // where the key stands: in the place of the PC's name when it does not fit, and on the Touchpad of a phone on its side
+    headKey.place({ top, touchSide: activeTab === 'touch' && Boolean(win.matchMedia?.('(min-width: 481px) and (max-height: 480px)').matches) });
+  }
+  win.addEventListener('resize', paintHead);
 
   // A known PC that answers while the join page is open shows the Deck by itself. Only the page's own hash is changed.
   function settleHash(state) {
@@ -187,28 +231,36 @@ export function mountShell({ root, store, homeScreen, win = globalThis.window, d
   // Shows a tab: each tab is one of the new pages; the pages the PC does not allow are not shown.
   function showTab(tab) {
     activeTab = tab;
-    if (tab !== 'music') music.hide();
-    if (tab !== 'touch') touch.hide();
-    if (tab !== 'pc') pc.hide();
-    if (tab === 'deck') {
-      deck.show();
-    } else if (tab === 'music') {
-      deck.hide();
-      music.show();
-    } else if (tab === 'touch') {
-      deck.hide();
-      touch.show({ touchpad: lastAllowed.includes('touchpad'), keyboard: lastAllowed.includes('keyboard') });
-    } else if (tab === 'pc') {
-      deck.hide();
-      pc.show({ system: lastAllowed.includes('system'), usage: lastAllowed.includes('usage') });
-    }
+    // the new page's watch on the timers begins before the old page lets its own go (ui/ring-head-model.js switchPage)
+    switchPage({
+      watch: timerWatch,
+      wantNext: onRingPage(),
+      hide: () => {
+        if (tab !== 'music') music.hide();
+        if (tab !== 'touch') touch.hide();
+        if (tab !== 'pc') pc.hide();
+        if (tab !== 'deck') deck.hide();
+      },
+      show: () => {
+        if (tab === 'deck') {
+          deck.show();
+        } else if (tab === 'music') {
+          music.show();
+        } else if (tab === 'touch') {
+          touch.show({ touchpad: lastAllowed.includes('touchpad'), keyboard: lastAllowed.includes('keyboard') });
+        } else if (tab === 'pc') {
+          pc.show({ system: lastAllowed.includes('system'), usage: lastAllowed.includes('usage') });
+        }
+      },
+    });
     paintTabs();
+    paintHead();
   }
 
   let lastAllowed = [];
   function paintTabs() {
     const sideways = Boolean(win.matchMedia?.('(min-width: 481px) and (max-height: 480px)').matches);
-    const asking = chats.views().some((v) => v.state === 'needs' && !v.away);
+    const asking = chats.views().some((v) => v.state === 'needs' && !v.away) || pendingAsks(store.getState().chatAsks).length > 0;
     pcNeeds.hidden = !(asking && activeTab !== 'pc' && (activeTab !== 'deck' || sideways));
     if (pcNeeds.hidden) tabEls[3].el.removeAttribute('aria-label');
     else tabEls[3].el.setAttribute('aria-label', 'PC, an AI chat is waiting for your answer');
@@ -267,6 +319,9 @@ export function mountShell({ root, store, homeScreen, win = globalThis.window, d
 
   function onStoreChange() {
     const state = store.getState();
+    learnTimers(state);
+    syncTimerWatch();
+    paintHead();
     keepAwake.connected(state.connection === 'ready' && Boolean(state.deviceId));
     const chrome = renderChrome(state);
     // a link being connected is in the history, so that Back can end it (see onPop)
@@ -329,7 +384,11 @@ export function mountShell({ root, store, homeScreen, win = globalThis.window, d
       clearTimeout(awayTimer);
       clock.destroy();
       calm.destroy();
+      win.removeEventListener?.('resize', paintHead);
+      timerWatch.sync(false);
+      headKey.paint(null);
       chats.destroy();
+      asks.stop();
       deck.hide();
       music.hide();
       touch.hide();

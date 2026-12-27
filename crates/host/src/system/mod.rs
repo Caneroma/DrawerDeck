@@ -441,6 +441,28 @@ impl SystemSource for NativeSystemSource {
     }
 }
 
+/// The disks as the PC has them now, each with its size and the space used. The
+/// system's readings and the info tiles both read them here. A disk of no size is left out.
+pub fn read_disks(disks: &mut Disks) -> Vec<DiskUsage> {
+    disks.refresh(true);
+    disks
+        .list()
+        .iter()
+        .filter_map(|disk| {
+            let total_bytes = disk.total_space();
+            if total_bytes == 0 {
+                return None;
+            }
+            let used_bytes = total_bytes.saturating_sub(disk.available_space());
+            Some(DiskUsage {
+                mount: disk.mount_point().display().to_string(),
+                total_bytes,
+                used_bytes,
+            })
+        })
+        .collect()
+}
+
 impl NativeSystemSource {
     /// The slow readings, read again only once `SLOW_EVERY` has passed since the last read.
     fn slow_readings(&mut self, now: Instant) -> SlowReadings {
@@ -454,24 +476,7 @@ impl NativeSystemSource {
             self.slow_reads += 1;
         }
 
-        self.disks.refresh(true);
-        let disks = self
-            .disks
-            .list()
-            .iter()
-            .filter_map(|disk| {
-                let total_bytes = disk.total_space();
-                if total_bytes == 0 {
-                    return None;
-                }
-                let used_bytes = total_bytes.saturating_sub(disk.available_space());
-                Some(DiskUsage {
-                    mount: disk.mount_point().display().to_string(),
-                    total_bytes,
-                    used_bytes,
-                })
-            })
-            .collect();
+        let disks = read_disks(&mut self.disks);
         let hostname = System::host_name()
             .filter(|name| !name.trim().is_empty())
             .unwrap_or_else(|| "unknown".to_string());

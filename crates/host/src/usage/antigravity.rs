@@ -81,6 +81,7 @@ impl UsageAdapter for AntigravityAdapter {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        crate::process_tree::quiet(command.as_std_mut());
         let mut child = command.spawn().map_err(|error| {
             if error.kind() == std::io::ErrorKind::NotFound {
                 UsageFetchError::Unavailable(MISSING_BINARY_MESSAGE.into())
@@ -192,6 +193,7 @@ impl AntigravityAdapter {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .kill_on_drop(true);
+        crate::process_tree::quiet(command.as_std_mut());
         let mut child = command.spawn().ok()?;
         let stdout = child.stdout.take()?;
         let (status, bytes) = tokio::time::timeout(VERSION_TIMEOUT, async {

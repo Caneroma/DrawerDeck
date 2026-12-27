@@ -5,12 +5,10 @@
 //! that cannot be stored goes back and a soft line says why.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, Id, Rect, RichText, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 
-use deck_host::chats::ChatService;
 use deck_host::identity::HostIdentity;
 
 use crate::autostart;
@@ -30,9 +28,6 @@ use crate::update_words::RowView;
 const BOX_WIDTH: f32 = 640.0;
 /// A row is at least 76px. Every row after the first has a 1px line above it.
 const ROW_HEIGHT: f32 = 76.0;
-/// The space above and below a row's words. With it a row of one or two lines stands
-/// at 76px, and a row with more words grows to take them.
-const ROW_TEXT_PAD: f32 = 17.0;
 const ROW_PADDING_X: f32 = 18.0;
 const BOX_CORNER: u8 = 18;
 /// The PC name field is 260px wide.
@@ -58,11 +53,9 @@ pub const KEEP_RUNNING_TRAY_LINE: &str =
 pub const POWER_LABEL: &str = "Power buttons";
 pub const POWER_LINE: &str = "Sleep, restart and turn off from a device";
 pub const CHATS_LABEL: &str = "AI chats";
-pub const CHATS_LINE: &str =
-    "Shows the title and state of each chat on your devices, never what is written in it.";
-/// The line under AI chats that names the programs found here: the grey of the
-/// design's editor text, a step softer than the line above it.
-const FOUND_COLOUR: Color32 = Color32::from_rgb(0x84, 0x92, 0xB0);
+/// AI chats moved to Connections; this row only says where they are now, for this version.
+pub const CHATS_LINE: &str = "AI chats are under Connections";
+pub const CHATS_BUTTON: &str = "Open Connections";
 pub const PERMISSION_LABEL: &str = "Touchpad and keyboard";
 pub const PERMISSION_LINE: &str = "They need your permission once";
 pub const UPDATES_LABEL: &str = "Updates";
@@ -81,8 +74,10 @@ pub struct SettingsView<'a> {
 /// What a press in Settings asks the window to do besides saving.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SettingsAction {
-    /// The power buttons or the AI chats switch was flipped: the phones are made to match.
+    /// The power buttons switch was flipped: the phones are made to match.
     Rights,
+    /// The AI chats row's button: the Connections section opens.
+    OpenConnections,
     /// Allow was pressed for the touchpad and keyboard permission.
     Allow,
     /// A button of the Updates row was pressed.
@@ -105,12 +100,6 @@ pub struct SettingsSection {
     name_text: Option<String>,
     /// When the typed name last changed, for the save a moment after the last key.
     name_changed_at: Option<Instant>,
-    /// The chat programs found on this PC, once a look has answered. None before the first answer.
-    programs: Option<Vec<&'static str>>,
-    /// The look in progress: the thread writes its answer here. None when no look runs.
-    looking: Option<Arc<Mutex<Option<Vec<&'static str>>>>>,
-    /// Whether Settings was the section shown on the last frame: a look starts when it opens.
-    shown: bool,
 }
 
 impl SettingsSection {
@@ -134,59 +123,6 @@ impl SettingsSection {
             name_saved: None,
             name_text: None,
             name_changed_at: None,
-            programs: None,
-            looking: None,
-            shown: false,
-        }
-    }
-
-    /// Called on every frame with whether Settings is the section shown. The look
-    /// for the chat programs starts once each time Settings opens, never on a frame
-    /// that is already drawing.
-    pub fn note_shown(&mut self, shown: bool, ctx: &egui::Context) {
-        self.note_shown_with(shown, ctx, system_programs);
-    }
-
-    /// `note_shown`, with the look given: `find` says which programs are on this PC.
-    fn note_shown_with(&mut self, shown: bool, ctx: &egui::Context, find: ProgramFinder) {
-        if shown && !self.shown {
-            self.look_for_programs(ctx, find);
-        }
-        self.shown = shown;
-    }
-
-    /// Starts the look for the chat programs in a thread of its own: finding a
-    /// program only looks for its command or its folder, and no chat is read. The
-    /// answer is taken up by the next frame; the frame is asked to come again.
-    fn look_for_programs(&mut self, ctx: &egui::Context, find: ProgramFinder) {
-        if self.looking.is_some() {
-            return;
-        }
-        let answer = Arc::new(Mutex::new(None));
-        let writer = Arc::clone(&answer);
-        let ctx = ctx.clone();
-        let started = std::thread::Builder::new()
-            .name("chat-programs".to_string())
-            .spawn(move || {
-                let found = find();
-                *writer.lock().unwrap_or_else(PoisonError::into_inner) = Some(found);
-                ctx.request_repaint();
-            });
-        // A thread that cannot start leaves the old answer in place; the next opening asks again.
-        if started.is_ok() {
-            self.looking = Some(answer);
-        }
-    }
-
-    /// Takes the answer of a look that has finished, if one is there.
-    fn take_programs(&mut self) {
-        let Some(answer) = &self.looking else {
-            return;
-        };
-        let found = answer.lock().unwrap_or_else(PoisonError::into_inner).take();
-        if let Some(found) = found {
-            self.programs = Some(found);
-            self.looking = None;
         }
     }
 
@@ -255,6 +191,17 @@ impl SettingsSection {
         self.settings.kept_running_told
     }
 
+    /// Whether the offer "You can answer Claude from your phone" was answered.
+    pub fn answer_offer_told(&self) -> bool {
+        self.settings.answer_offer_told
+    }
+
+    /// Stores that the offer "You can answer Claude from your phone" was answered.
+    pub fn mark_answer_offer_told(&mut self) {
+        self.settings.answer_offer_told = true;
+        self.persist();
+    }
+
     /// Stores that the notice about closing the window was read.
     pub fn mark_kept_running_told(&mut self) {
         self.settings.kept_running_told = true;
@@ -279,19 +226,6 @@ impl SettingsSection {
         let before = self.settings.power_buttons;
         self.settings.power_buttons = Some(on);
         self.store_or_revert(|settings| settings.power_buttons = before)
-    }
-
-    /// The AI chats switch as stored.
-    pub fn ai_chats(&self) -> bool {
-        self.settings.ai_chats
-    }
-
-    /// Stores the AI chats switch. A value that cannot be stored goes back, and the
-    /// line under the box says why.
-    pub fn set_ai_chats(&mut self, on: bool) -> Result<(), String> {
-        let before = self.settings.ai_chats;
-        self.settings.ai_chats = on;
-        self.store_or_revert(|settings| settings.ai_chats = before)
     }
 
     /// Shows a line under the box, for a change the window could not make.
@@ -332,14 +266,10 @@ impl SettingsSection {
         view: &SettingsView<'_>,
     ) -> Option<SettingsAction> {
         let mut action = None;
-        self.take_programs();
         let width = ui.available_width().min(BOX_WIDTH);
-        let found = found_line(self.programs.as_deref());
-        let chats_lines = [(CHATS_LINE, SOFT), (found.as_str(), FOUND_COLOUR)];
-        let chats_height = row_height(ui, width * TEXT_SHARE, CHATS_LABEL, &chats_lines);
         // The rows from the top: name, start, keep running, power, AI chats, then
         // the permission while it is missing, and Updates last.
-        let mut heights = vec![ROW_HEIGHT, ROW_HEIGHT, ROW_HEIGHT, ROW_HEIGHT, chats_height];
+        let mut heights = vec![ROW_HEIGHT, ROW_HEIGHT, ROW_HEIGHT, ROW_HEIGHT, ROW_HEIGHT];
         if view.permission_missing {
             heights.push(ROW_HEIGHT);
         }
@@ -400,17 +330,15 @@ impl SettingsSection {
         }
 
         let chats_row = rects[4];
-        let mut chats = self.settings.ai_chats;
-        if switch_row(
+        if link_row(
             ui,
             chats_row,
             CHATS_LABEL,
-            &chats_lines,
-            &mut chats,
+            &[(CHATS_LINE, SOFT)],
+            CHATS_BUTTON,
             "settings-chats",
-        ) && self.set_ai_chats(chats).is_ok()
-        {
-            action = Some(SettingsAction::Rights);
+        ) {
+            action = Some(SettingsAction::OpenConnections);
         }
 
         let mut next = 5;
@@ -526,25 +454,6 @@ impl SettingsSection {
     }
 }
 
-/// Says which chat programs are on this PC, in their order.
-type ProgramFinder = fn() -> Vec<&'static str>;
-
-/// The chat programs of this PC: only their commands and folders are looked for.
-fn system_programs() -> Vec<&'static str> {
-    ChatService::system().installed_programs()
-}
-
-/// The line under AI chats that names the chat programs found on this PC, in the
-/// order they are listed. Nothing until the look has answered, so the row keeps its
-/// room and nothing jumps when the answer comes.
-pub fn found_line(programs: Option<&[&str]>) -> String {
-    match programs {
-        None => String::new(),
-        Some([]) => "No AI chat program found on this PC.".to_string(),
-        Some(names) => format!("Found on this PC: {}.", names.join(", ")),
-    }
-}
-
 /// The rows of the box from the top, one under the other. Each row is as high as it
 /// is given, and every row after the first starts 1px lower, below the line above it.
 fn row_rects(area: Rect, heights: &[f32]) -> Vec<Rect> {
@@ -561,14 +470,6 @@ fn row_rects(area: Rect, heights: &[f32]) -> Vec<Rect> {
             rect
         })
         .collect()
-}
-
-/// The height of a row whose words are `lines` under `name` at `width`: the words with
-/// ROW_TEXT_PAD above and below, and never less than ROW_HEIGHT.
-fn row_height(ui: &Ui, width: f32, name: &str, lines: &[(&str, Color32)]) -> f32 {
-    let block = words_block(name, lines);
-    let words = Lines::lay(ui, width, &block).height;
-    (words + 2.0 * ROW_TEXT_PAD).max(ROW_HEIGHT)
 }
 
 /// What the line under Keep running says, with an icon beside the clock or without.
@@ -604,6 +505,36 @@ fn draw_row_words_in(ui: &Ui, row: Rect, name: &str, lines: &[(&str, Color32)], 
         row.center().y - words.height / 2.0,
     );
     words.paint(ui.painter(), at);
+}
+
+/// One row with a button at its right, in the look of the Updates row's buttons. Returns true when it is pressed.
+fn link_row(
+    ui: &mut Ui,
+    row: Rect,
+    name: &str,
+    lines: &[(&str, Color32)],
+    button_words: &str,
+    id: &str,
+) -> bool {
+    draw_row_words(ui, row, name, lines);
+    let width = ui
+        .painter()
+        .layout_no_wrap(button_words.to_owned(), fonts::medium(15.0), TEXT)
+        .size()
+        .x
+        + 2.0 * 16.0;
+    let spot = Rect::from_min_size(
+        pos2(
+            row.right() - ROW_PADDING_X - width,
+            row.center().y - ALLOW_HEIGHT / 2.0,
+        ),
+        vec2(width, ALLOW_HEIGHT),
+    );
+    let button = Button {
+        width: Width::Exact(width, ALLOW_HEIGHT),
+        ..Button::new(Id::NULL.with(id), button_words)
+    };
+    key::button(&mut ui.new_child(UiBuilder::new().max_rect(spot)), &button).acted
 }
 
 /// One row with a switch at its right. Returns true when the switch was used.
@@ -703,7 +634,6 @@ fn permission_row(ui: &mut Ui, row: Rect) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
 
@@ -786,141 +716,6 @@ mod tests {
     }
 
     #[test]
-    fn the_chats_switch_is_off_at_first_and_a_failed_save_puts_it_back() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let blocked = dir.path().join("not-a-folder");
-        std::fs::write(&blocked, "x").expect("write");
-        let mut section = SettingsSection::with_settings(&blocked, DesktopSettings::default());
-        assert!(!section.ai_chats(), "off at first");
-        assert!(section.set_ai_chats(true).is_err());
-        assert!(!section.ai_chats(), "the switch goes back");
-        assert!(
-            section
-                .note
-                .as_deref()
-                .unwrap_or_default()
-                .contains("Couldn't save")
-        );
-    }
-
-    #[test]
-    fn a_stored_chats_switch_is_read_back_and_kept() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let mut section = SettingsSection::with_settings(dir.path(), DesktopSettings::default());
-        section.set_ai_chats(true).expect("store on");
-        assert!(settings::load(dir.path()).ai_chats);
-        section.set_ai_chats(false).expect("store off");
-        assert!(!settings::load(dir.path()).ai_chats);
-    }
-
-    #[test]
-    fn the_chats_line_says_what_is_shown_and_what_is_not() {
-        assert_eq!(CHATS_LABEL, "AI chats");
-        assert_eq!(
-            CHATS_LINE,
-            "Shows the title and state of each chat on your devices, never what is written in it."
-        );
-    }
-
-    #[test]
-    fn the_found_line_names_the_programs_in_order_and_is_empty_before_the_answer() {
-        assert_eq!(found_line(None), "", "nothing yet, the row keeps its room");
-        assert_eq!(
-            found_line(Some(&[])),
-            "No AI chat program found on this PC."
-        );
-        assert_eq!(
-            found_line(Some(&["Claude Code"])),
-            "Found on this PC: Claude Code."
-        );
-        assert_eq!(
-            found_line(Some(&["Claude Code", "OpenCode", "Antigravity"])),
-            "Found on this PC: Claude Code, OpenCode, Antigravity."
-        );
-    }
-
-    /// Counts the looks, so that a test can see how often Settings started one.
-    static LOOKS: AtomicUsize = AtomicUsize::new(0);
-
-    fn counted_programs() -> Vec<&'static str> {
-        LOOKS.fetch_add(1, Ordering::SeqCst);
-        vec!["Claude Code", "OpenCode"]
-    }
-
-    fn slow_programs() -> Vec<&'static str> {
-        std::thread::sleep(Duration::from_millis(400));
-        Vec::new()
-    }
-
-    /// Waits for the look's answer to be taken up, for at most five seconds.
-    fn wait_for_programs(section: &mut SettingsSection) -> Option<Vec<&'static str>> {
-        let until = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < until {
-            section.take_programs();
-            if let Some(found) = &section.programs {
-                return Some(found.clone());
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        None
-    }
-
-    fn wait_for_looks(count: usize) {
-        let until = Instant::now() + Duration::from_secs(5);
-        while LOOKS.load(Ordering::SeqCst) < count && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
-
-    #[test]
-    fn the_programs_are_looked_for_once_each_time_settings_opens_and_the_last_answer_stays() {
-        let ctx = egui::Context::default();
-        let dir = tempfile::tempdir().expect("temp dir");
-        let mut section = SettingsSection::with_settings(dir.path(), DesktopSettings::default());
-        let before = LOOKS.load(Ordering::SeqCst);
-
-        section.note_shown_with(true, &ctx, counted_programs);
-        assert_eq!(
-            wait_for_programs(&mut section),
-            Some(vec!["Claude Code", "OpenCode"])
-        );
-        section.note_shown_with(true, &ctx, counted_programs);
-        section.note_shown_with(false, &ctx, counted_programs);
-        assert_eq!(
-            LOOKS.load(Ordering::SeqCst),
-            before + 1,
-            "one look while open"
-        );
-
-        section.note_shown_with(true, &ctx, counted_programs);
-        assert!(
-            section.programs.is_some(),
-            "the last answer is shown until the new one comes"
-        );
-        wait_for_looks(before + 2);
-        assert_eq!(
-            LOOKS.load(Ordering::SeqCst),
-            before + 2,
-            "a look per opening"
-        );
-        assert!(wait_for_programs(&mut section).is_some());
-    }
-
-    #[test]
-    fn opening_settings_does_not_wait_for_the_look_to_finish() {
-        let ctx = egui::Context::default();
-        let dir = tempfile::tempdir().expect("temp dir");
-        let mut section = SettingsSection::with_settings(dir.path(), DesktopSettings::default());
-        let started = Instant::now();
-        section.note_shown_with(true, &ctx, slow_programs);
-        assert!(
-            started.elapsed() < Duration::from_millis(200),
-            "the frame is drawn while the look runs"
-        );
-        assert_eq!(wait_for_programs(&mut section), Some(Vec::new()));
-    }
-
-    #[test]
     fn rows_stand_one_under_the_other_with_a_1px_line_between_them() {
         let area = Rect::from_min_size(pos2(10.0, 20.0), vec2(640.0, 0.0));
         let rects = row_rects(area, &[76.0, 76.0, 110.0]);
@@ -954,32 +749,6 @@ mod tests {
         first.textures_delta.clear();
         let mut second = ctx.run_ui(egui::RawInput::default(), |ui| check(ui));
         second.textures_delta.clear();
-    }
-
-    #[test]
-    fn the_power_row_stays_at_76px_and_a_row_of_more_words_grows() {
-        with_window_fonts(|ui| {
-            let power = row_height(
-                ui,
-                BOX_WIDTH * TEXT_SHARE,
-                POWER_LABEL,
-                &[(POWER_LINE, SOFT)],
-            );
-            assert_eq!(power, ROW_HEIGHT);
-            let chats = row_height(
-                ui,
-                BOX_WIDTH * TEXT_SHARE,
-                CHATS_LABEL,
-                &[
-                    (CHATS_LINE, SOFT),
-                    ("Found on this PC: Claude Code.", FOUND_COLOUR),
-                ],
-            );
-            assert!(
-                chats > ROW_HEIGHT,
-                "the chats row takes its three lines: {chats}"
-            );
-        });
     }
 
     #[test]

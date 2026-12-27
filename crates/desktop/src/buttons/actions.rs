@@ -104,6 +104,10 @@ impl ButtonsView {
 
     /// The column's form has become a button of `choice`: stored if it can be.
     pub(crate) fn changed(&mut self, store: &MacroStore, snap: &Snapshot, choice: Choice) {
+        // The states of the steps of the last try are shown until the next change.
+        if self.edit.form.kind == deck_host::macros::MacroKind::Steps {
+            self.edit.run_id = None;
+        }
         self.edit.choice = choice;
         self.edit.extra_text = None;
         self.edit.path_text = None;

@@ -413,6 +413,8 @@ impl LevelService {
                     value: None,
                     chosen,
                     gone,
+                    closed_by_link: false,
+                    info: None,
                 }
             })
             .collect()
@@ -446,6 +448,8 @@ impl LevelService {
                 value,
                 chosen: None,
                 gone: Vec::new(),
+                closed_by_link: false,
+                info: None,
             });
         }
         states

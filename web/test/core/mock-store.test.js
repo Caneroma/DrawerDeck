@@ -7,7 +7,7 @@ import { DEFAULT_LAYOUT } from "../../public/js/core/layout.js";
 import { initialState } from "../../public/js/core/state-shape.js";
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
-const HELPERS = ["setMockState", "sentInputs", "mediaCommands", "pairSent", "setPairOutcome", "levelCommands"];
+const HELPERS = ["mockSet", "setMockState", "sentInputs", "mediaCommands", "pairSent", "setPairOutcome", "levelCommands"];
 
 test("the mock store has the same actions as the real store", () => {
   const real = Object.keys(createStore({ storage: undefined, keys: {} })).sort();
@@ -175,4 +175,38 @@ test("the pretended PC answers levels: a value is kept, a refusal names the stat
   assert.deepEqual(await store.choose("out", 7), { ok: false, code: "INVALID" }, "no such output");
   assert.deepEqual(store.levelCommands().map((c) => c.kind), ["setLevel", "setLevel", "setLevel", "turnKeys", "choose"]);
   assert.deepEqual(store.levelCommands()[3], { kind: "turnKeys", macroId: "zoom", steps: -2 });
+});
+
+test("the pretended mic hears a voice only while it is watched and a mic button is on; silent and none send less", async () => {
+  const withMic = (micVoice, on) => {
+    const data = { macros: { macros: [{ id: "mic", showsMicLevel: true, isSwitch: true }], runs: [], states: [{ macroId: "mic", state: on ? "SWITCH_STATE_ON" : "SWITCH_STATE_OFF" }] } };
+    return createMockStore({ state: data, micVoice });
+  };
+  const voice = withMic("voice", true);
+  assert.equal(voice.getState().micLevel, null, "not watched: no level");
+  await voice.watch("micLevel");
+  await new Promise((resolve) => setTimeout(resolve, 260));
+  const heard = voice.getState().micLevel;
+  assert.equal(typeof heard.level, "number");
+  assert.ok(heard.level >= 0 && heard.level <= 1);
+  await voice.unwatch("micLevel");
+  assert.equal(voice.getState().micLevel, null, "the last watcher gone: the level is let go");
+
+  const muted = withMic("voice", false);
+  await muted.watch("STREAM_MIC_LEVEL");
+  await new Promise((resolve) => setTimeout(resolve, 260));
+  assert.equal(muted.getState().micLevel.level, undefined, "muted: no level is claimed");
+  await muted.unwatch("micLevel");
+
+  const silent = withMic("silent", true);
+  await silent.watch("micLevel");
+  await new Promise((resolve) => setTimeout(resolve, 260));
+  assert.equal(silent.getState().micLevel.level, 0);
+  await silent.unwatch("micLevel");
+
+  const none = withMic("none", true);
+  await none.watch("micLevel");
+  await new Promise((resolve) => setTimeout(resolve, 260));
+  assert.equal(none.getState().micLevel, null, "an older PC never sends a level");
+  await none.unwatch("micLevel");
 });

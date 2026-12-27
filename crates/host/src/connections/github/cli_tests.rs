@@ -8,13 +8,13 @@ use std::time::Duration;
 
 #[cfg(unix)]
 use super::{CliError, find_in, run_with};
+#[cfg(unix)]
+use crate::connections::github::test_program::write_program;
 
 #[cfg(unix)]
 fn fake(dir: &Path, body: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let path = dir.join("gh");
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).expect("written");
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    write_program(&path, &format!("#!/bin/sh\n{body}\n"));
     path
 }
 
@@ -35,7 +35,7 @@ async fn a_failure_is_an_exit_with_its_code_and_its_text_stays_in_the_error() {
     let dir = tempfile::tempdir().expect("temp dir");
     let gh = fake(dir.path(), r#"echo "not logged in" >&2; exit 4"#);
     match run_with(&gh, &["auth", "status"], Duration::from_secs(5), 1024).await {
-        Err(CliError::Exit { code, stderr }) => {
+        Err(CliError::Exit { code, stderr, .. }) => {
             assert_eq!(code, Some(4));
             assert!(stderr.contains("not logged in"));
         }
@@ -86,4 +86,35 @@ fn the_tool_is_found_on_the_path_and_only_as_a_file() {
         "a file that cannot run is not the tool"
     );
     assert_eq!(find_in(None), None);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_long_error_text_does_not_hold_the_call_until_its_time_is_over() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let gh = fake(
+        dir.path(),
+        "head -c 200000 /dev/zero | tr '\\0' 'e' >&2\nexit 1",
+    );
+    let started = std::time::Instant::now();
+    let outcome = run_with(&gh, &["api"], Duration::from_secs(8), 1024).await;
+    assert!(matches!(outcome, Err(CliError::Exit { .. })), "{outcome:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "the tool ends, not the time limit"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_answer_kept_beside_a_failure_is_never_shown_in_debug() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let gh = fake(dir.path(), r#"echo '{"data":{"secret-marker":1}}'; exit 1"#);
+    let outcome = run_with(&gh, &["api"], Duration::from_secs(5), 1024).await;
+    let debug = format!("{outcome:?}");
+    assert!(!debug.contains("secret-marker"), "{debug}");
+    match outcome {
+        Err(CliError::Exit { stdout, .. }) => assert!(stdout.0.contains("secret-marker")),
+        other => panic!("expected an exit, got {other:?}"),
+    }
 }

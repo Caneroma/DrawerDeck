@@ -1,13 +1,18 @@
-// All the alerts: the waiting ones first, then the others. A tap on a chat's alert leads to the chats on the PC page; a tap on
-// a button's alert tells the PC it was seen, and it goes. Clear takes every alert that does not wait; with nothing to clear
+// All the alerts: the waiting ones first, then the others. A tap on a chat's alert is what a tap on the chat is (deck/chat-tap.js:
+// its sheet when it waits, else the chats on the PC page); a tap on a button's alert tells the PC it was seen, and it goes. Clear takes every alert that does not wait; with nothing to clear
 // it is not there. Nothing waits and nothing is left: "Nothing needs you". The list follows the store while it is open.
 import { h, button, sheet } from '../look/core.js';
 import { alertsSplit, isChatAlert } from './alert-words.js';
 import { alertKey } from './alert-key.js';
+import { openChatTap } from './chat-tap.js';
 
-/** What a tap on one alert does: a chat's alert goes to the PC page; a button's is taken (the PC is told it was seen). */
-export function tapAlert(alert, { store, onPc = () => {} }) {
-  if (isChatAlert(alert)) return onPc();
+/** What a tap on one alert does: a chat's alert opens the chat's sheet (deck/chat-tap.js), which goes to the PC page when the
+ *  chat does not wait; a button's is taken (the PC is told it was seen). */
+export function tapAlert(alert, { root, store, onPc = () => {} }) {
+  if (isChatAlert(alert)) {
+    openChatTap({ root, store, program: alert.source, onPc });
+    return null;
+  }
   return store.clearAlerts([alert.id]);
 }
 
@@ -22,7 +27,7 @@ export function openAlertsSheet({ root, store, onPc = () => {} }) {
     const s = store.getState(), pcNow = Date.now() + (s.pcClockOffsetMs ?? 0);
     const all = s.alerts?.alerts ?? [];
     const { waiting, others } = alertsSplit(all);
-    const rows = [...waiting, ...others].map((a) => alertKey(a, { pcNow, onTap: (x) => { if (isChatAlert(x)) close(); tapAlert(x, { store, onPc }); } }));
+    const rows = [...waiting, ...others].map((a) => alertKey(a, { pcNow, onTap: (x) => { if (isChatAlert(x)) close(); tapAlert(x, { root, store, onPc }); } }));
     list.replaceChildren(...rows);
     clear.hidden = others.length === 0;
     none.hidden = all.length > 0;

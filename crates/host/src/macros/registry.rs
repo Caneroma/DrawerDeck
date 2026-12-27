@@ -8,10 +8,12 @@ use toml::{Table, Value};
 use super::MacroError;
 use super::few::{self, FewSpec};
 use super::icon::valid_icon;
+use super::info::{self, InfoSpec};
 use super::keys_to::{self, KeysTo};
 use super::level::{self, LevelHow, LevelOf, LevelSpec};
 use super::places::{self, Placed};
 use super::script::{Interpreter, MAX_SCRIPT_BYTES};
+use super::steps;
 use super::switch::{self, Press, Switch, When};
 use super::writer::write_definitions;
 use crate::input::validate_key;
@@ -27,7 +29,7 @@ const MAX_TIMEOUT_SECS: u64 = 3600;
 const MAX_HOTKEY_ENTRIES: usize = 5;
 const MAX_URL_BYTES: usize = 2048;
 
-const ALLOWED_FIELDS: [&str; 27] = [
+const ALLOWED_FIELDS: [&str; 31] = [
     "id",
     "label",
     "description",
@@ -55,6 +57,10 @@ const ALLOWED_FIELDS: [&str; 27] = [
     "few",
     "place",
     "limits",
+    "info",
+    "while_held",
+    "step",
+    "if_a_step_fails",
 ];
 
 /// What a macro does when it runs. `Command` is the default and runs an
@@ -83,6 +89,31 @@ pub enum MacroKind {
     Limits,
     /// The timer tile: 1 by 1. Set, stopped and rung by the PC's timers, never run.
     Timer,
+    /// The info tile: 1 by 1, or 2 by 1. It shows a short text or number (see `InfoSpec`); never run.
+    Info,
+    /// The hold-to-talk tile: 1 by 1. While a finger holds it the PC's mic is opened
+    /// or muted (see `WhileHeld`); it is never run.
+    Talk,
+    /// A button of several steps, 1 by 1 to 2 by 2 (see `steps`).
+    Steps,
+}
+
+/// What the mic of a talk tile is while a finger holds it; at rest it is the other one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WhileHeld {
+    #[default]
+    Open,
+    Muted,
+}
+
+impl WhileHeld {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Muted => "muted",
+        }
+    }
 }
 
 impl MacroKind {
@@ -101,6 +132,9 @@ impl MacroKind {
             Self::Music => "music",
             Self::Limits => "limits",
             Self::Timer => "timer",
+            Self::Talk => "talk",
+            Self::Info => "info",
+            Self::Steps => "steps",
         }
     }
 }
@@ -178,6 +212,18 @@ pub struct MacroDefinition {
     /// The provider whose AI limits a `Limits` button shows: `claude`, ...
     #[serde(default)]
     pub limits: Option<String>,
+    /// The table `[macros.info]` of an `Info` tile: what it shows.
+    #[serde(default)]
+    pub info: Option<InfoSpec>,
+    /// What the mic of a `Talk` button is while it is held; none: open.
+    #[serde(default)]
+    pub while_held: Option<WhileHeld>,
+    /// The `[[macros.step]]` tables of a `Steps` button, in order (1 to 12).
+    #[serde(default)]
+    pub steps: Vec<steps::Step>,
+    /// What a `Steps` button does when a step fails.
+    #[serde(default)]
+    pub if_a_step_fails: steps::OnFail,
     /// The table `[macros.place]`: where the button was put in the phone's and
     /// the tablet's grid.
     #[serde(skip)]
@@ -190,10 +236,20 @@ fn default_color() -> String {
 
 impl MacroDefinition {
     /// What the state of this button is read from; none: it is no switch.
+    /// Whether this button mutes the PC's own mic, so that a device may show how loud
+    /// it is (STREAM_MIC_LEVEL). A talk tile, a named mic and a mic of one program are not.
+    pub fn shows_mic_level(&self) -> bool {
+        self.kind != MacroKind::Talk
+            && self.of.is_none()
+            && self.read_from() == Some(When::Mic { device: None })
+    }
+
     pub fn read_from(&self) -> Option<When> {
         let device = self.device.clone();
         match self.kind {
             MacroKind::Mic => Some(When::Mic { device }),
+            // A talk tile shows the state of the PC's mic: on while it is open.
+            MacroKind::Talk => Some(When::Mic { device: None }),
             MacroKind::Sound => Some(When::Sound { device }),
             _ => self.switch.as_ref().and_then(|switch| switch.when.clone()),
         }
@@ -261,9 +317,11 @@ impl MacroDefinition {
             is_switch: way.is_some(),
             on_word: on_word.to_string(),
             off_word: off_word.to_string(),
-            warn_when_off: way.as_ref().is_some_and(When::mutes),
-            holds_keys: self.hold,
-            stoppable: self.kind == MacroKind::Script,
+            // A talk tile's muted mic is what it is for, not a warning.
+            warn_when_off: way.as_ref().is_some_and(When::mutes) && self.kind != MacroKind::Talk,
+            holds_keys: self.hold || self.kind == MacroKind::Talk,
+            stoppable: matches!(self.kind, MacroKind::Script | MacroKind::Steps),
+            shows_mic_level: self.shows_mic_level(),
             id: self.id.clone(),
             label: self.label.clone(),
             description: self.description.clone(),
@@ -276,6 +334,18 @@ impl MacroDefinition {
             blind: self.blind(),
             choices: self.few.as_ref().map_or_else(Vec::new, few::choices),
             limits_of: self.limits.clone().unwrap_or_default(),
+            // A talk tile that mutes while it is held; the others never do.
+            held_mutes: self.kind == MacroKind::Talk && self.while_held == Some(WhileHeld::Muted),
+            info_of: self
+                .info
+                .as_ref()
+                .map_or_else(String::new, |spec| spec.shows.as_str().to_string()),
+            // The names of a button of several steps, in order.
+            step_names: if self.kind == MacroKind::Steps {
+                steps::names(&self.steps)
+            } else {
+                Vec::new()
+            },
         }
     }
 
@@ -289,6 +359,8 @@ impl MacroDefinition {
             MacroKind::Music => return Control::Music,
             MacroKind::Limits => return Control::Limits,
             MacroKind::Timer => return Control::Timer,
+            MacroKind::Talk => return Control::Talk,
+            MacroKind::Info => return Control::Info,
             _ => {}
         }
         match self.level.as_ref() {
@@ -473,6 +545,9 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
             "few" => MacroKind::Few,
             "music" => MacroKind::Music,
             "limits" => MacroKind::Limits,
+            "talk" => MacroKind::Talk,
+            "info" => MacroKind::Info,
+            "steps" => MacroKind::Steps,
             "timer" => MacroKind::Timer,
             "restart" | "poweroff" | "shutdown" => {
                 return Err(context.error(
@@ -481,7 +556,7 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
             }
             _ => {
                 return Err(context.error(
-                    "field 'kind' must be mic, sound, lock, sleep, level, few, music, limits, timer, command, hotkey, url, or script",
+                    "field 'kind' must be mic, talk, sound, lock, sleep, level, few, music, limits, info, timer, steps, command, hotkey, url, or script",
                 ));
             }
         },
@@ -495,6 +570,51 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
             )));
         }
     }
+    if table.contains_key("while_held") && kind != MacroKind::Talk {
+        return Err(context.error(&format!(
+            "field 'while_held' is not valid for kind '{}'",
+            kind.as_str()
+        )));
+    }
+    let while_held = match table.get("while_held") {
+        None => None,
+        Some(Value::String(value)) => Some(match value.as_str() {
+            "open" => WhileHeld::Open,
+            "muted" => WhileHeld::Muted,
+            _ => return Err(context.error("field 'while_held' must be open or muted")),
+        }),
+        Some(_) => return Err(context.error("field 'while_held' must be a string")),
+    };
+    if kind != MacroKind::Steps
+        && (table.contains_key("step") || table.contains_key("if_a_step_fails"))
+    {
+        return Err(context.error(&format!(
+            "field 'step' is not valid for kind '{}'",
+            kind.as_str()
+        )));
+    }
+    let parsed_steps = match table.get("step") {
+        None => Vec::new(),
+        Some(Value::Array(items)) => {
+            let mut parsed = Vec::with_capacity(items.len());
+            for (position, item) in items.iter().enumerate() {
+                let Value::Table(entries) = item else {
+                    return Err(context.error("field 'step' must be an array of tables"));
+                };
+                parsed.push(steps::parse(entries).map_err(|problem| {
+                    context.error(&format!("step {}: {problem}", position + 1))
+                })?);
+            }
+            parsed
+        }
+        Some(_) => return Err(context.error("field 'step' must be an array of tables")),
+    };
+    let if_a_step_fails = match table.get("if_a_step_fails") {
+        None => steps::OnFail::Stop,
+        Some(Value::String(value)) => steps::OnFail::parse(value)
+            .ok_or_else(|| context.error("field 'if_a_step_fails' must be stop or go_on"))?,
+        Some(_) => return Err(context.error("field 'if_a_step_fails' must be a string")),
+    };
     let label = string_field(table, "label", "", &context)?;
     let description = string_field(table, "description", "", &context)?;
     let group = string_field(table, "group", "", &context)?;
@@ -579,6 +699,13 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
         None => None,
         Some(Value::String(value)) => Some(value.clone()),
         Some(_) => return Err(context.error("field 'limits' must be a string")),
+    };
+    let info = match table.get("info") {
+        None => None,
+        Some(Value::Table(entries)) => {
+            Some(info::parse(entries).map_err(|problem| context.error(&problem))?)
+        }
+        Some(_) => return Err(context.error("field 'info' must be a table")),
     };
     let command = string_field(table, "command", "", &context)?;
     let args = match table.get("args") {
@@ -670,6 +797,10 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
         level,
         few,
         limits,
+        info,
+        while_held,
+        steps: parsed_steps,
+        if_a_step_fails,
         place,
     })
 }
@@ -680,6 +811,7 @@ fn kind_forbidden_fields(kind: MacroKind) -> &'static [&'static str] {
         MacroKind::Level => &[
             "few",
             "limits",
+            "info",
             "command",
             "args",
             "cwd",
@@ -697,6 +829,26 @@ fn kind_forbidden_fields(kind: MacroKind) -> &'static [&'static str] {
         ],
         MacroKind::Few => &[
             "level",
+            "limits",
+            "info",
+            "command",
+            "args",
+            "cwd",
+            "env",
+            "keys",
+            "url",
+            "interpreter",
+            "script",
+            "device",
+            "hold",
+            "switch",
+            "to",
+            "of",
+            "timeout_secs",
+        ],
+        MacroKind::Info => &[
+            "level",
+            "few",
             "limits",
             "command",
             "args",
@@ -717,6 +869,7 @@ fn kind_forbidden_fields(kind: MacroKind) -> &'static [&'static str] {
             "level",
             "few",
             "limits",
+            "info",
             "keys",
             "url",
             "interpreter",
@@ -730,6 +883,7 @@ fn kind_forbidden_fields(kind: MacroKind) -> &'static [&'static str] {
             "level",
             "few",
             "limits",
+            "info",
             "command",
             "args",
             "cwd",
@@ -744,6 +898,7 @@ fn kind_forbidden_fields(kind: MacroKind) -> &'static [&'static str] {
             "level",
             "few",
             "limits",
+            "info",
             "hold",
             "command",
             "args",
@@ -757,13 +912,14 @@ fn kind_forbidden_fields(kind: MacroKind) -> &'static [&'static str] {
             "of",
         ],
         MacroKind::Script => &[
-            "level", "few", "limits", "command", "args", "cwd", "env", "keys", "url", "device",
-            "hold", "to", "of",
+            "level", "few", "limits", "info", "command", "args", "cwd", "env", "keys", "url",
+            "device", "hold", "to", "of",
         ],
         MacroKind::Mic => &[
             "level",
             "few",
             "limits",
+            "info",
             "hold",
             "command",
             "args",
@@ -779,6 +935,7 @@ fn kind_forbidden_fields(kind: MacroKind) -> &'static [&'static str] {
             "level",
             "few",
             "limits",
+            "info",
             "hold",
             "command",
             "args",
@@ -795,6 +952,7 @@ fn kind_forbidden_fields(kind: MacroKind) -> &'static [&'static str] {
             "level",
             "few",
             "limits",
+            "info",
             "command",
             "args",
             "cwd",
@@ -813,6 +971,7 @@ fn kind_forbidden_fields(kind: MacroKind) -> &'static [&'static str] {
         MacroKind::Limits => &[
             "level",
             "few",
+            "info",
             "command",
             "args",
             "cwd",
@@ -828,10 +987,11 @@ fn kind_forbidden_fields(kind: MacroKind) -> &'static [&'static str] {
             "of",
             "timeout_secs",
         ],
-        MacroKind::Timer => &[
+        MacroKind::Steps => &[
             "level",
             "few",
             "limits",
+            "info",
             "command",
             "args",
             "cwd",
@@ -840,7 +1000,46 @@ fn kind_forbidden_fields(kind: MacroKind) -> &'static [&'static str] {
             "url",
             "interpreter",
             "script",
-            "icon",
+            "device",
+            "hold",
+            "switch",
+            "to",
+            "of",
+            "timeout_secs",
+            "while_held",
+        ],
+        MacroKind::Talk => &[
+            "level",
+            "few",
+            "limits",
+            "info",
+            "hold",
+            "command",
+            "args",
+            "cwd",
+            "env",
+            "keys",
+            "url",
+            "interpreter",
+            "script",
+            "device",
+            "switch",
+            "to",
+            "timeout_secs",
+        ],
+        MacroKind::Timer => &[
+            "level",
+            "few",
+            "limits",
+            "info",
+            "command",
+            "args",
+            "cwd",
+            "env",
+            "keys",
+            "url",
+            "interpreter",
+            "script",
             "device",
             "hold",
             "switch",
@@ -852,6 +1051,7 @@ fn kind_forbidden_fields(kind: MacroKind) -> &'static [&'static str] {
             "level",
             "few",
             "limits",
+            "info",
             "hold",
             "command",
             "args",
@@ -943,6 +1143,19 @@ fn validate_definition(
         ));
     }
 
+    if definition.kind != MacroKind::Steps
+        && (!definition.steps.is_empty() || definition.if_a_step_fails != steps::OnFail::Stop)
+    {
+        return Err(invalid(
+            index,
+            raw_id,
+            &format!(
+                "field 'step' is not valid for kind '{}'",
+                definition.kind.as_str()
+            ),
+        ));
+    }
+
     if definition.kind == MacroKind::Level && definition.confirm {
         return Err(invalid(
             index,
@@ -959,7 +1172,7 @@ fn validate_definition(
     }
     if matches!(
         definition.kind,
-        MacroKind::Music | MacroKind::Limits | MacroKind::Timer
+        MacroKind::Music | MacroKind::Limits | MacroKind::Timer | MacroKind::Talk | MacroKind::Info
     ) && definition.confirm
     {
         return Err(invalid(
@@ -1016,6 +1229,24 @@ fn validate_definition(
         MacroKind::Music => {}
         // A timer's length and name come from the device that sets it, not from the file.
         MacroKind::Timer => {}
+        // The mic is opened or muted by a finger: nothing to check here.
+        MacroKind::Talk => {}
+        MacroKind::Steps => {
+            if let Err(problem) = steps::check(&definition.steps) {
+                return Err(invalid(index, raw_id, &problem));
+            }
+        }
+        MacroKind::Info => match &definition.info {
+            // Checked again here, for a definition made in code.
+            Some(spec) => info::check(spec).map_err(|problem| invalid(index, raw_id, &problem))?,
+            None => {
+                return Err(invalid(
+                    index,
+                    raw_id,
+                    "the table [macros.info] is required for kind 'info'",
+                ));
+            }
+        },
         MacroKind::Limits => match &definition.limits {
             Some(provider) if usage::PROVIDER_IDS.contains(&provider.as_str()) => {}
             Some(_) => {
@@ -1128,6 +1359,7 @@ fn field_for_other_kind(definition: &MacroDefinition) -> Option<&'static str> {
             "level" => definition.level.is_some(),
             "few" => definition.few.is_some(),
             "limits" => definition.limits.is_some(),
+            "info" => definition.info.is_some(),
             _ => false,
         })
 }
@@ -1194,7 +1426,7 @@ pub(super) fn validate_script(
     Ok(())
 }
 
-fn validate_url(url: &str) -> Result<(), String> {
+pub(super) fn validate_url(url: &str) -> Result<(), String> {
     if url.is_empty() {
         return Err("url is required".to_string());
     }

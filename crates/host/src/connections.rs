@@ -4,6 +4,7 @@
 //! switch, a list and a removed device do; `scripts` says what an alert from a script
 //! may hold. Pure apart from the store: no device is read here.
 
+pub mod calendar;
 pub mod github;
 pub mod handle;
 pub mod rules;
@@ -18,11 +19,16 @@ pub const CHATS: &str = "chats";
 pub const SCRIPTS: &str = "scripts";
 /// GitHub, through its tool `gh`: reviews, failed builds and mentions.
 pub const GITHUB: &str = "github";
+/// Google Calendar, through its private address: meetings that are soon.
+pub const CALENDAR: &str = "calendar";
 
 /// The chat programs whose "Tell me when" choices exist, by the name the chats show.
 pub const CHAT_PROGRAMS: [&str; 3] = ["Claude Code", "OpenCode", "Antigravity"];
 /// The matters a chat has a choice for.
 pub const CHAT_MATTERS: [&str; 3] = ["waits", "failed", "done"];
+/// The choice that switches a chat program on or off: its chats are read and shown while on.
+/// On at first.
+pub const PROGRAM_SWITCH: &str = "on";
 
 /// One connection: whether it is on, which devices get its alerts, and its choices.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -34,6 +40,9 @@ pub struct Connection {
     pub choices: BTreeMap<String, bool>,
     /// The projects (`owner/name`) whose alerts count; none means every project.
     pub projects: Vec<String>,
+    /// The minutes before a meeting that the alert comes (the calendar: 5, 10 or 30); none
+    /// until a person chooses.
+    pub lead: Option<u32>,
 }
 
 impl Connection {

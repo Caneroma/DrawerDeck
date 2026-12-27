@@ -121,6 +121,8 @@ pub fn picture_name(section: Section, chosen: bool) -> &'static str {
         Section::Decks => ("squares-four", "squares-four:o"),
         Section::Devices => ("device-mobile", "device-mobile:o"),
         Section::Pages => ("article", "article:o"),
+        // The icon font has no outline of the plugs; the filled one stands for both.
+        Section::Connections => ("plugs-connected", "plugs-connected"),
         Section::Settings => ("gear-six", "gear-six:o"),
     };
     if chosen { filled } else { outline }
@@ -730,8 +732,8 @@ mod tests {
             "Version 0.2.0 alpha",
             &[("Check for updates", UiAction::Check)],
         );
-        // Four entries, then the button.
-        for _ in 0..5 {
+        // Five entries, then the button.
+        for _ in 0..6 {
             menu.frame(vec![key(KeyCode::Tab, true)]);
             menu.frame(vec![key(KeyCode::Tab, false)]);
         }

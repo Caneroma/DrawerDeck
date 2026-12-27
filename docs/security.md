@@ -148,7 +148,7 @@ request and input event; the phone UI is not a security boundary.
 |---|---|---|
 | `SCOPE_USAGE_READ` | 1 | `Watch`/`Unwatch` `STREAM_USAGE`, `RefreshUsage` |
 | `SCOPE_SYSTEM_READ` | 2 | `Watch`/`Unwatch` `STREAM_SYSTEM` |
-| `SCOPE_MACROS_READ` | 3 | `Watch`/`Unwatch` `STREAM_MACROS` |
+| `SCOPE_MACROS_READ` | 3 | `Watch`/`Unwatch` `STREAM_MACROS`, `STREAM_MIC_LEVEL` |
 | `SCOPE_MACROS_RUN` | 4 | `RunMacro` |
 | `SCOPE_INPUT_CONTROL` | 5 | `InputEvent` (touchpad, keyboard, text) |
 | `SCOPE_SYSTEM_POWER` | 6 | `SystemPower` (power off, suspend, restart, lock) |
@@ -467,8 +467,10 @@ button with the browser it may become. Quitting or updating DrawerDeck, or a pho
 does not close it.
 
 - On Unix it starts in a session of its own, with input and output on `/dev/null`. On Linux 5.11 and newer
-  none of the app's open files or sockets go with it. On Windows it gets its own console and process group.
-  The Windows behaviour has only been type-checked.
+  none of the app's open files or sockets go with it. On Windows it gets its own console and process group, and
+  its window may show. The scripts, the OpenCode bell and the chat reads never do: on Windows they run with no
+  console window (`CREATE_NO_WINDOW`) and in a process group of their own. The Windows behaviour has only been
+  type-checked.
 - It gets the environment DrawerDeck has, plus the button's `env`. When DrawerDeck runs as an AppImage, the
   variables the AppImage added for itself (`APPDIR`, `APPIMAGE`, `ARGV0`, `OWD`) are taken out.
 - A program has no time limit unless `macros.toml` sets `timeout_secs` to another value than 30. Then its
@@ -510,12 +512,42 @@ so only while a device watches the buttons or the window shows them. What is rea
 logged or stored, and a device is told only a button's id, on, off or unknown, and two times. The names of
 the programs, processes and audio devices are never sent.
 
+### Info tiles
+
+An info tile (`kind = "info"`) shows one short text or number and is never run. Its values are read only while a device
+watches the buttons. Each connection gets them by its own scopes: a disk needs `SYSTEM_READ`, an AI limit `USAGE_READ`, the
+days until a date and the time in another city nothing more than the buttons. GitHub's reviews and builds and the next
+meeting go only to the devices in that connection's list, while the connection is on; the list is read again every second. A
+device that may not see a value gets "Off on this device" and nothing of it. The path of a disk is never sent, and no value,
+path or provider number is logged.
+
+A tile with a script of its own shows the last line the script prints, at most 60 characters, without control characters
+and marks that turn or hide text. **Every device that sees the buttons sees that line**, so a script should not print
+anything private. The script runs as a script button's does (a file only the owner can read, removed at the end, an explicit
+interpreter, no shell in between), only while a device watches the buttons, for at most 10 seconds, at most four at once;
+then its whole process tree is ended. Its text, the rest of what it prints and its errors go to no device, no log and no
+error message.
+
+### Several steps
+
+A button of several steps (`kind = "steps"`, up to 12 steps: open, keys, volume, wait, script) is checked as a whole before its
+first step runs, also when a run starts at a later step: a program that is not on this PC, keys that cannot be pressed, a sound
+that cannot be read or an interpreter that is missing refuses the run with `NOT_READY`, and nothing has run. Keys for a program
+are pressed only when that program is proven to be in front, for up to 10 seconds; they are never pressed into another window. A
+device sees the names of the steps and their states only: a step's own name, the sentence the PC makes from a program's file
+name (without its folder) or the name the button gives it, the names of the keys pressed (such as Ctrl and 1, never the text a person types), a volume, a number of seconds, or "Run a script", and for a link its host name. Never a
+command, an argument, a path, a script's text or output, or a link's address. A stop ends the step that runs; a
+script's whole process tree is ended. "Ask me first", the one run at a time and the concurrency limit count for the whole
+button, also for a start at a later step. Nothing of the steps goes into the log.
+
 ### AI chats
 
-With the switch "AI chats" on, a device sees of each chat of Claude Code, OpenCode and Antigravity: the program, the title
+A device with the AI chats right (`CHATS_READ`) sees of each chat of Claude Code, OpenCode and Antigravity: the program, the title
 (at most 80 characters, without control characters and marks that turn text around), its state, and since when. It never
-gets what is written in a chat, a question, a folder or an id of the program, and it cannot answer, stop or start a chat.
-Titles can be private, so the switch is off at first; it holds for all paired devices.
+gets what is written in a chat, a question, a folder or an id of the program, and with this right alone it cannot answer a
+chat. No device can stop or start one.
+Titles can be private, so no device sees a chat until "Sees the chats" is switched on for it in Connections, and each program
+has a switch of its own there.
 
 ### Alerts
 
@@ -524,12 +556,165 @@ right (`MACROS_READ`). The PC reads the chats for alerts only while such a devic
 program's name, a word for what happened, and the chat's title or the button's name, which the device could see already.
 Never a run's output, a command, a path or an error text, and no alert text is logged.
 
-Alerts from other places, such as GitHub or a script of your own, are prepared in the code but switched off: this version
-has no page to switch them on, and it asks GitHub for nothing but updates.
+#### Connections
+
+Connections are the places alerts come from. Each is off until a person switches it on,
+and each has its own list of devices that get its alerts: a device added later is in no list, and a removed device leaves
+every list. A connection only reads; nothing is changed at the place it reads from.
+
+- The settings live in `connections.toml` in the data folder: owner-only on Unix, written as the layout file is, with the
+  keys this version does not know kept. A file that cannot be read or is not valid means every connection is off, and the
+  file is kept aside as `connections.toml.broken`, so that nothing is written over it. The file is never logged.
+- Your own scripts (`drawerdeck alert <words>`): the command does not start DrawerDeck. On Linux it calls one method,
+  `Alert`, on the running app's name on the session bus (the name a second start uses); the app answers whether the
+  alert was taken and the one line to print. Any program of the same user's session can call that method, so a script
+  alert is as trusted as the person's session. The words are cleaned (no control characters, at most 120 characters) and
+  at most 20 are taken in a minute. They are kept in memory only, are never logged, and never put in an error text. The
+  command prints one line: a refused alert says why, and no line repeats the words. Windows has no such method yet and
+  says so.
+- A device that gets a connection's alert gets one short line (`source`, `what`, `name`) and nothing else
+  (`docs/protocol.md`).
+
+#### Google Calendar, by its secret address
+
+The calendar is read from the private address Google Calendar gives for the person's calendar. That address is a password:
+anyone who has it can read the calendar. It is kept in its own file, `calendar-address`, in the data folder, owner-only on
+Unix (written as the connections file is); Windows relies on the user-profile ACL, as the rest of the data folder does. It
+is never in `connections.toml`, a log, an error text, a message to a device, a sentence of the window, or a `Debug` output:
+the address type has no `Display` and its `Debug` hides it, and every error of the client is replaced by one of a few words,
+because the client's own text carries the address in its URL. Disconnect deletes the file.
+
+- A pasted address must be `https://` (`webcal://` is read as `https://`), at most 2000 characters, and carry no user or
+  password. Plain `http://` is refused; only the tests reach a server on `127.0.0.1` over plain `http`.
+- A read is one GET, with 15 seconds for the whole call, at most every 10 minutes, and only while the connection is on and
+  a device in its list watches the alerts. It asks again only for a change (`ETag` and `If-Modified-Since` are sent back).
+  At most 5 MB of the reply is read; a reply that does not begin as a calendar is "not a calendar" and is not kept. A
+  redirect is followed only to the same host and scheme, up to three times; anything else is "the address does not open a
+  calendar".
+- The window says one of a few sentences: no address, connected (with the meetings next), the address does not open a
+  calendar (not found, forbidden, not a calendar), no internet, Google asks to wait, or could not be read. A failed read
+  keeps the meetings read last. The window learns only whether there is an address, never the address.
+- The reader takes the fields it needs: the start, the end, the title (`SUMMARY`), the identifier, the repeats and the
+  changes of a single date, the cancelled and the free (transparent) meetings. It does not keep, log or send the
+  description, the place, the guests, or the attachments. A device gets one line for each meeting that is soon: the source,
+  `soon`, the title (or `Busy`) and the start; nothing else.
+- Nothing is changed in the calendar. The address is only read.
+
+#### GitHub through `gh`
+
+GitHub is read through the tool `gh`, which keeps the person's sign-in. DrawerDeck never reads, stores or sends the token,
+and never runs `gh auth token` or any command that shows a token. The tool is looked for on the PATH of this PC; a file
+that cannot be run is not the tool.
+
+- `gh` runs with an argument list and no shell, in a cleaned environment: the PC's paths and the variables a program needs
+  are passed on, and everything else, including the AppImage's variables, is left out. `GH_PROMPT_DISABLED=1`,
+  `NO_COLOR=1` and `GH_NO_UPDATE_NOTIFIER=1` are set; `BROWSER` is set to a program that does nothing (`true` on Linux;
+  not checked on Windows). A call has 20 seconds, and its output is kept to 256 KB; a call that runs out or grows too large
+  is killed.
+- Nothing of `gh`'s output goes into a log, an alert, an error text or a message to a device. Its text is only sorted into
+  one of a few states (no tool, not signed in, signed in as a login, asks too often, no internet, failed), and each state has
+  a short sentence that says what to do.
+- Sign-in runs `gh auth login --hostname github.com --git-protocol https --web --skip-ssh-key`. The one-time code that `gh`
+  prints is shown in the window with the address `https://github.com/login/device`; the Enter `gh` waits for is sent by
+  DrawerDeck. The sign-in ends when `gh` ends, after 15 minutes, or on Cancel, which kills it. Sign-out is not DrawerDeck's:
+  the window says to run `gh auth logout`, because other programs use the same sign-in.
+- The question is asked at most every 3 minutes, and only while the GitHub connection is on and a device in its list watches
+  the alerts. It reads my reviews, my open pull requests with the state of their checks, and the unread notifications, of
+  which only mentions are kept. Nothing is changed at GitHub.
+- A project list, if chosen, is `owner/name`; a name that is not that shape is refused.
 
 The host asks for a fixed list of columns and fields and keeps nothing on disk. It does not open the files under
 `~/.claude` or OpenCode's `service.json`, which holds a password, and it never starts OpenCode's service. Titles are not
 logged.
+
+#### Answering an AI chat from a device
+
+Off at first, and a right of its own for each device (`SCOPE_CHATS_ANSWER`), which needs the AI chats right as well. A device
+added later has neither. It is one right for every AI program that is on: "Can answer" beside the device, under Connections. The
+first device asks once and says what the devices then see. As long as one device has the right, the answering switch of each
+program that is on (Claude Code, OpenCode) is on; it goes off with the last right, with the device that had it, and with its
+program. The window changes these switches only after such a press, never at its start or by showing the page: a program that is
+on without its switch says "Your devices can't answer it yet" and waits for **Turn on**. Silence never allows anything: no device with the right has the page open, the time of 60 seconds is
+over, the connection of Claude Code's hook is closed (it was answered on the PC), the app closes, a request is malformed, or
+the worker fails. A waiting ask also ends in silence at once when no device that was shown it still holds both rights, and
+when no device with both rights has watched the asks for three seconds (a page that reloads within them gets the ask back).
+Each of these ends in an empty answer, and Claude Code then asks on the PC as it always does.
+
+- **What reaches the chosen devices:** the program's name, the chat's title (only when the PC knows that chat), the project
+  folder's name only, the whole command with Claude's own one-line description; a file change, its lines and a note of what
+  it does beyond them (a replace of every match, a whole write); the tool's whole input as readable lines, indented so that a
+  value cannot pretend to be another field; or the questions with their choices. A change or a command that cannot be shown
+  whole can only be denied.
+- **What never reaches a device:** the permission suggestions Claude Code offers for a lasting permission, the other fields of
+  the request, the session's transcript and earlier text, the settings, the output of a command, and the secret of the hook.
+  A command longer than 16 KB is not shortened: the device gets "Too long to show. Answer on the PC." and can only deny.
+- **Answers:** an allow comes only from a device that was shown the ask and holds both rights when it answers, and only for an
+  ask that fits it. The PC checks each answer again and takes it once. An answer is written back as allow, deny, or the answers
+  to the questions asked, never as a lasting permission and never as an interrupt. The PC's own text is written as it is.
+- **The local listener:** on 127.0.0.1 only, on a port kept in the data folder. It answers one path, by POST. A request needs
+  the secret of 32 random bytes in its header (compared in constant time, new at every switching on), no `Origin` header, and
+  the listener's own `Host`. A body is at most 1 MB, and at most 16 requests run at once. The listener runs only while the
+  switch is on.
+- **Claude Code's settings file:** one entry is added to `hooks.PermissionRequest` when the switch is on, and only that entry is
+  taken out when it is off. The file is edited by the spans of its members, so everything else stays as it was, byte for byte;
+  an entry that holds our hook and another one loses only ours. Before anything is written, the edited text is parsed and checked:
+  it must hold exactly our entry (none when off) and otherwise equal the file it came from, or nothing is written and the switch
+  is refused. A copy of the file as it is without our entry is made beside it at every switching on, written beside and moved
+  over, owner-only. A file that is not a JSON object, or whose hooks have an unexpected form, is refused and not touched. A
+  symbolic link is followed and stays a link. A file changed meanwhile is read again. A setting that turns off all hooks, or a
+  managed settings file, is said in the window. A tested run of two thousand made-up settings files (nested, odd spacing, CRLF,
+  unicode, escaped quotes, other hooks) switches on and off and gives back the same bytes. The one exception: an empty
+  `PermissionRequest` list or an empty `hooks` object that the file already had is taken away by the switch off, as the check
+  counts it equal.
+- **After a restart** the switch stands as the settings file has it: our entry there is the truth. The listener starts on the
+  port and with the secret of that entry, without writing the file again; if that port is taken, a new entry is written, as
+  when switching on. Switches run one at a time, in the order asked. **The app's quitting does not remove the entry:** Claude
+  Code then gets nothing from the port, reports a hook that cannot be reached without blocking, and asks on the PC as usual.
+  Only the switch off takes the entry out.
+- **Nothing of an ask is logged, written to a file, or shown by `Debug`.** The window shows the last five answers from memory
+  only: what was done, the device, the time and the first line.
+
+**Show me on the PC** (`ShowOnPc`): a device that sees the chats and may not answer can ask the PC's window to open at Connections,
+with the program that waits open and a frame around the device's own "Can answer". It changes nothing: the switch is pressed on
+the PC, by a person. A device gets this once in 3 seconds; the host without a window answers with an error.
+
+#### Answering an OpenCode chat from a device
+
+Its own switch, `[asks] opencode` in the config file, off at first. The window sets it with "Can answer", as above; a device
+added later does not get the right. Nothing is written into OpenCode's files. The PC asks OpenCode
+only for the working chats' folders (at most three, the two lists of each side by side), and only while a device with both
+rights watches and after `opencode service status` says the service runs; the service is never started by the PC. The
+folder is sent to OpenCode only; a device gets the folder's name, never its path; a helper's ask is shown on the chat without a parent, followed through
+`parent_id` (at most ten steps). Ids are used in a path only when they are letters, digits, `_` and `-`.
+
+- **What a device gets:** the same as for Claude Code. A shell request with its whole command, read from the message's tool
+  entry, which must be a shell's; a command with other input (a working folder, a timeout), a message of more than one line or not text, or
+  metadata, is shown as the whole input; a single-line message follows the description. A change is shown as its lines only when the patch is one file's, whole, and
+  its header is a known one; a patch that OpenCode cut, a rename, a mode change, a file that is not the one named, and any
+  request with a field OpenCode does not have can only be denied. Any other action shows its resources, message and metadata
+  whole, as readable lines. A question is shown with its choices only; a field that is a choice with a condition, hidden,
+  or with a limit leaves the form to the PC.
+- **Answers:** an allow is sent as `once`, never `always`; a deny as `reject`. Before an answer goes out, the request is read
+  again from OpenCode and must be the very same ask (its id, action, resources, whole command, and the question's fields
+  and choices); otherwise nothing is sent and the device is told the ask is gone. An answer is taken once, while it is being
+  sent another one finds the ask gone, and a failed command is reported and not sent again by the PC. An answer of one's own
+  is never sent. The chosen answers of a question stand in the arguments of the `opencode` command for a moment: they are
+  the program's own option values, never a text typed on the device; there is no other way to hand them over without
+  reading the service's password. The arguments hold nothing else of the person.
+- **The bell:** one `event.subscribe` process, which says only that something changed; the lists are the truth. It is started
+  only while a device with both rights watches, the switch is on, and a chat works (read from the chats' database; nothing
+  is started to look). The service's status is asked at most once a minute, and only before a bell starts. Passes of the
+  lists come at most once a second, on each event block that has an event or data line; a comment is no pass. After a bell
+  that ended early the next start waits 5, 10, 20, then 60 seconds, and 5 again after a bell that ran for a minute. The bell
+  ends with the last watcher, the switch, the last working chat (the list was read and none works; a database that cannot be
+  read changes nothing), or the app; its process and what it started are ended together, as the macros end theirs. On Windows
+  it runs with no console window. A chat read (the program that lists a chat's state) ends its whole tree when its time is
+  over, so a child that is started later never writes its answer. Silence, a lost connection, an ask that is answered on the
+  PC, or a list that cannot
+  be read never allows anything.
+- **The second look:** the request is read again directly before the reply, and the device's rights and the switch are
+  checked again at that same moment; with a change, nothing is sent. The reply has 8 seconds. A reply that fails or is cut off is
+  looked up once: when the request is no longer listed, the answer counts as given elsewhere; otherwise the ask keeps waiting.
 
 ### Levels and outputs
 
@@ -561,6 +746,34 @@ of a second and is thrown away. The mic is not opened for it. What is still owed
 data directory, owner-only: it holds the names under which the sound server knows the program. After a crash it is made
 good at the next start.
 
+### How loud the mic is
+
+A mic button of the PC's own mic can show how loud it is (`STREAM_MIC_LEVEL`, `SCOPE_MACROS_READ`). For that the host opens
+the PC's default mic itself, so the PC may show its sign that a program uses the mic. It is open only while all of this is
+true: a connected device watches the level (the page does so only while it shows a deck with such a button), a button that
+shows it exists, and the mic is not muted. It is closed when one of them ends, when the connection ends and when the app
+quits. A Bluetooth mic is opened only while another program records from it, because opening it makes the headset sound worse.
+
+Of the sound only the loudest sample of each tenth of a second is looked at, in memory, and turned into one number from 0 to
+1. The sound itself is never kept, written, logged or sent; a device gets the number only. The number says that there is
+sound in the room and when, so it goes only to paired devices that may read the buttons. On Linux `parec` reads the mic as
+an argument list, on Windows Core Audio. With `--dev` a pretended voice is used and no mic is opened.
+
+### Hold to talk (the mic from a device)
+
+A `talk` button opens the PC's microphone while a finger holds it, or mutes it (`while_held = "muted"`), and puts it
+back when the finger goes (`HoldKeys` and `ReleaseKeys`, `SCOPE_MACROS_RUN`, as pressing a button). This is the first
+way a device changes the microphone, so the closing rules are strict: whatever ends a hold closes the mic. That is a
+release, the connection's end (also a cut in the middle of a hold), 5 seconds without a sign from the device, 5 minutes
+with the finger on it (a kept mic, slide up while held, has no such limit), the device's right taken, the button deleted
+or changed, and its program quitting. A kept mic follows the same rules otherwise, and a tap on it closes it. When the
+app ends, every held or kept mic is muted before it stops. Every talk button on one mic counts together: the mic stays
+open until the last hold on it lets go, from any device.
+The mic is set with the same probes as a mic button and read back: when that fails the state says unknown and nothing
+is claimed. The host never logs which device held the button or when. The device sees the mic's state only, and a
+connection that ends with the mic open says so in `closed_by_link`. The PC's own mic is the one used; with `--dev` the
+pretended mic is used.
+
 ## Website icons (not fetched by the app)
 
 The app does not fetch website icons any more. The window and the phones make no request to a website, and a button
@@ -580,6 +793,9 @@ with more steps. The points that matter:
 - **Who can run them.** Any paired device with `SCOPE_MACROS_RUN`. A phone with that scope can run every
   script macro, and the scripts are the owner's own code. The trust boundary is the same as for command
   macros, and the owner should give the macro run scope only to devices they trust.
+- **Console.** A script's output is read by the app and never shown. It runs in a session of its own on Unix and,
+  on Windows, with no console window (`CREATE_NO_WINDOW`), in a process group of its own. A script's tree is ended
+  with it.
 - **Interpreters.** `sh`, `bash`, `python` (`python3` on Linux), `powershell` (`pwsh` on Linux) are offered
   where they are installed. `cmd` and `autohotkey` are Windows only. The run is the interpreter's argv with the script
   file as an argument, and no shell in between. A missing interpreter fails the run with "Interpreter not found on this PC".

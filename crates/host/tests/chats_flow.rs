@@ -302,8 +302,23 @@ async fn a_phone_that_has_stopped_reading_does_not_hold_up_the_end_of_its_connec
         layout: Arc::clone(&harness.layout),
         power: Arc::new(RefusingPowerBackend),
         levels: LevelService::new(tools, Arc::new(harness.macros.clone())),
+        infos: deck_host::infos::service::InfoService::new(
+            Arc::new(deck_host::infos::service::NativeSources::new(
+                harness.usage.clone(),
+            )),
+            Arc::new(harness.macros.clone()),
+        ),
         chats: ChatService::pretend(),
         timers: deck_host::timers::TimerService::quiet(harness.macros.clone()),
+        show_on_pc: deck_host::show_on_pc::WindowWishes::default(),
+        asks: deck_host::asks::service::AskService::start(),
+        mic: deck_host::mic::MicService::start(
+            deck_host::macros::probes::pretended(Arc::new(
+                deck_host::media::MockMediaBackend::new(),
+            )),
+            Arc::new(deck_host::mic::NoMic),
+            harness.macros.clone(),
+        ),
         alerts: deck_host::alerts::service::AlertService::start(
             harness.macros.clone(),
             ChatService::pretend(),

@@ -1,0 +1,247 @@
+//! The column of GitHub: Sign in (or the state when signed in), "Tell me when" for a review,
+//! a failed build and a mention, "From" (all projects, or a list with a cross and "Add a
+//! project"), the line that it only reads, and "Show on".
+
+use deck_host::connections::GITHUB;
+use deck_host::connections::github::state::{SIGN_OUT_LINE, Status};
+use deck_host::connections::handle::{Handle, Listed};
+use eframe::egui::{self, Align2, Id, Sense, Stroke, Ui, pos2, vec2};
+
+use crate::look::colors::{DASHED, SOFT};
+use crate::look::fonts;
+
+use super::column;
+use super::words;
+use super::{ConnectionsView, Go};
+use crate::look::colors::BLUE;
+use crate::look::key::{self, Button, Width};
+use crate::look::seg::{self, Seg};
+
+/// The "From" choice's two names.
+const FROM: [&str; 2] = ["All my projects", "Only these"];
+
+pub fn show(
+    ui: &mut Ui,
+    handle: &Handle,
+    listed: &Listed,
+    view: &mut ConnectionsView,
+) -> Option<Go> {
+    let status = handle.github_status();
+    let signed = matches!(status, Status::SignedIn(_));
+    let (_, go) = column::split(
+        ui,
+        view,
+        |ui, view| {
+            if !signed {
+                column::line(ui, &handle.github_sentence(), 15.0);
+                ui.add_space(8.0);
+                let sign_in = Button {
+                    lit: true,
+                    tint: BLUE,
+                    width: Width::Exact(ui.available_width(), 44.0),
+                    ..Button::new(Id::NULL.with("connections-sign-in"), "Sign in")
+                };
+                if key::button(ui, &sign_in).acted {
+                    match handle.github_sign_in() {
+                        Ok(()) => view.sign_in_open = true,
+                        Err(line) => view.note = Some(line.to_string()),
+                    }
+                }
+            } else {
+                column::heading(ui, "From");
+                from(ui, handle, listed, view);
+                ui.add_space(6.0);
+                column::line(ui, SIGN_OUT_LINE, 13.0);
+            }
+        },
+        |ui, view| {
+            if signed {
+                column::heading(ui, "Tell me when");
+                for choice in ["review", "build_failed", "mention"] {
+                    let mut on = listed
+                        .choices
+                        .iter()
+                        .find(|(name, _)| name == choice)
+                        .is_some_and(|(_, on)| *on);
+                    let id = Id::NULL.with(("connections-choice", choice));
+                    if column::switch_row(ui, id, None, words::github_choice_words(choice), &mut on)
+                    {
+                        view.tell(handle.set_choice(GITHUB, choice, on));
+                    }
+                }
+            }
+            if let Some(note) = view.note.clone() {
+                ui.add_space(6.0);
+                column::problem(ui, &note);
+            }
+            column::show_on_column(ui, handle, view, GITHUB, "Show on", None, &listed.devices)
+        },
+    );
+    go
+}
+
+/// "All my projects" or "Only these": the list of projects with a cross for each, and the
+/// field "Add a project". The host reads no list as all projects, so "Only these" with no
+/// project opens the field first and is chosen when one is added.
+fn from(ui: &mut Ui, handle: &Handle, listed: &Listed, view: &mut ConnectionsView) {
+    let chosen = if view.adding.is_some() {
+        0
+    } else {
+        words::from_index(&listed.projects)
+    };
+    let picked = seg::seg_small(
+        ui,
+        &Seg {
+            id: Id::NULL.with("connections-from"),
+            items: &FROM,
+            chosen,
+            enabled: true,
+            width: ui.available_width(),
+            beside: 12.0,
+        },
+    );
+    match picked {
+        Some(0) => {
+            view.adding = None;
+            view.tell(handle.set_projects(GITHUB, Vec::new()));
+        }
+        Some(_) if listed.projects.is_empty() => {
+            view.adding = Some(String::new());
+            view.add_focus = true;
+        }
+        _ => {}
+    }
+    for project in &listed.projects {
+        egui::Frame::NONE
+            .fill(crate::look::colors::TRAY)
+            .corner_radius(egui::CornerRadius::same(14))
+            .inner_margin(egui::Margin::symmetric(12, 0))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width() - 24.0);
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(project)
+                                .font(crate::look::fonts::text(14.0))
+                                .color(crate::look::colors::TEXT),
+                        )
+                        .truncate(),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let id = Id::NULL.with(("connections-take", project.as_str()));
+                        if column::icon_button(ui, id, "x", "Take away") {
+                            let rest: Vec<String> = listed
+                                .projects
+                                .iter()
+                                .filter(|other| *other != project)
+                                .cloned()
+                                .collect();
+                            view.tell(handle.set_projects(GITHUB, rest));
+                        }
+                    });
+                });
+            });
+        ui.add_space(4.0);
+    }
+    if let Some(text) = view.adding.clone() {
+        add_field(ui, handle, listed, view, text);
+    } else {
+        if add_button(ui) {
+            view.adding = Some(String::new());
+            view.add_focus = true;
+        }
+    }
+}
+
+/// "Add a project" as the mock draws it: a dashed outline, a plus and the words, soft.
+/// Returns true when it is pressed.
+fn add_button(ui: &mut Ui) -> bool {
+    let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
+    let id = Id::NULL.with("connections-add-project");
+    let response = ui.interact(area, id, Sense::click());
+    let (acted, _) = key::press(ui, id, true, &response);
+    let painter = ui.painter();
+    let edge = area.shrink(1.0);
+    let outline = [
+        edge.left_top(),
+        edge.right_top(),
+        edge.right_bottom(),
+        edge.left_bottom(),
+        edge.left_top(),
+    ];
+    painter.extend(egui::Shape::dashed_line(
+        &outline,
+        Stroke::new(2.0, DASHED),
+        8.0,
+        6.0,
+    ));
+    if response.has_focus() && key::keyboard_in_use(ui) {
+        key::outline(painter, area, 15.0);
+    }
+    painter.text(
+        area.center() + vec2(12.0, 0.0),
+        Align2::CENTER_CENTER,
+        "Add a project",
+        fonts::text(14.0),
+        SOFT,
+    );
+    key::picture(
+        painter,
+        pos2(area.center().x - 52.0, area.center().y),
+        "plus",
+        16.0,
+        SOFT,
+    );
+    acted
+}
+
+/// The field for a project as `owner/name`: Enter adds it, Esc gives up.
+fn add_field(
+    ui: &mut Ui,
+    handle: &Handle,
+    listed: &Listed,
+    view: &mut ConnectionsView,
+    mut text: String,
+) {
+    let id = Id::NULL.with("connections-project");
+    let response = crate::look::field::field_on_part(
+        ui,
+        id,
+        &mut text,
+        "owner/name",
+        "Project",
+        ui.available_width(),
+    );
+    if std::mem::take(&mut view.add_focus) {
+        response.request_focus();
+    }
+    let (enter, escape) = ui.input(|i| {
+        (
+            i.key_pressed(egui::Key::Enter),
+            i.key_pressed(egui::Key::Escape),
+        )
+    });
+    if escape {
+        view.adding = None;
+        return;
+    }
+    // A single-line field gives up the keyboard when Enter is pressed: that is the commit.
+    if enter && response.lost_focus() {
+        match words::with_project(&listed.projects, &text) {
+            Ok(list) => {
+                view.adding = None;
+                view.note = None;
+                view.tell(handle.set_projects(GITHUB, list));
+            }
+            Err(error) => {
+                view.adding = Some(text);
+                view.note = Some(words::change_error(&error).to_string());
+            }
+        }
+        return;
+    }
+    view.adding = Some(text);
+    if listed.projects.is_empty() {
+        column::line(ui, "Until you add one, all of your projects count.", 13.0);
+    }
+}

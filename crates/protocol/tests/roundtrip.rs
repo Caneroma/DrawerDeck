@@ -80,6 +80,7 @@ fn event_with_macro_list_roundtrip() {
         output_tail: "done".into(),
         error: String::new(),
         stopped: false,
+        steps: Vec::new(),
     };
     let original = Event {
         body: Some(event::Body::MacroList(MacroList {
@@ -452,6 +453,8 @@ fn an_earlier_app_reads_a_list_with_states_and_skips_what_it_does_not_know() {
             value: None,
             chosen: None,
             gone: Vec::new(),
+            closed_by_link: false,
+            info: None,
         }],
     };
     let earlier = EarlierMacroList::decode(list.encode_to_vec().as_slice()).unwrap();
@@ -560,6 +563,8 @@ fn an_opening_program_state_keeps_its_flag_on_the_wire() {
         value: None,
         chosen: None,
         gone: Vec::new(),
+        closed_by_link: false,
+        info: None,
     };
     let decoded = MacroState::decode(state.encode_to_vec().as_slice()).unwrap();
     assert_eq!(decoded, state);
@@ -592,6 +597,8 @@ fn a_one_of_a_few_state_keeps_its_chosen_output_and_the_outputs_not_there() {
         value: None,
         chosen: Some(2),
         gone: vec![3, 4],
+        closed_by_link: false,
+        info: None,
     };
     let decoded = MacroState::decode(state.encode_to_vec().as_slice()).unwrap();
     assert_eq!(decoded, state);
@@ -670,4 +677,209 @@ fn battery_state_values_match_wire_contract() {
     assert_eq!(BatteryState::Discharging as i32, 2);
     assert_eq!(BatteryState::Full as i32, 3);
     assert_eq!(BatteryState::Idle as i32, 4);
+}
+
+#[test]
+fn talk_and_info_kinds_match_wire_contract() {
+    assert_eq!(Control::Talk as i32, 7);
+    assert_eq!(Control::Info as i32, 8);
+
+    assert_eq!(InfoKind::Unspecified as i32, 0);
+    assert_eq!(InfoKind::Ok as i32, 1);
+    assert_eq!(InfoKind::Old as i32, 2);
+    assert_eq!(InfoKind::NoAnswer as i32, 3);
+
+    assert_eq!(RunStepState::Unspecified as i32, 0);
+    assert_eq!(RunStepState::Waiting as i32, 1);
+    assert_eq!(RunStepState::Running as i32, 2);
+    assert_eq!(RunStepState::Done as i32, 3);
+    assert_eq!(RunStepState::Failed as i32, 4);
+    assert_eq!(RunStepState::Skipped as i32, 5);
+}
+
+/// The info tile's value, line, meter, warning, time, kind and time zone all come back
+/// as they were sent.
+#[test]
+fn an_info_state_keeps_every_field_on_the_wire() {
+    let state = MacroState {
+        macro_id: "disk".into(),
+        info: Some(InfoValue {
+            value: "94%".into(),
+            line: "Disk 94% full".into(),
+            meter: Some(0.94),
+            warn: true,
+            at_ms: 1_234_567,
+            kind: InfoKind::Old as i32,
+            zone: "Europe/Berlin".into(),
+        }),
+        ..MacroState::default()
+    };
+    let decoded = MacroState::decode(state.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(decoded, state);
+    let info = decoded.info.expect("info is sent");
+    assert_eq!(info.meter, Some(0.94));
+    assert_eq!(info.kind, InfoKind::Old as i32);
+}
+
+/// A state without an info value says nothing about one: a device shows no value.
+#[test]
+fn a_state_without_info_has_no_info_value() {
+    let state = MacroState {
+        macro_id: "switch".into(),
+        ..MacroState::default()
+    };
+    let decoded = MacroState::decode(state.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(decoded.info, None);
+}
+
+/// A talk button's mic state is the switch state (on while open), and a state that the
+/// PC closed because the connection ended says so.
+#[test]
+fn a_talk_state_keeps_closed_by_link() {
+    let state = MacroState {
+        macro_id: "talk".into(),
+        state: SwitchState::Off as i32,
+        closed_by_link: true,
+        ..MacroState::default()
+    };
+    let decoded = MacroState::decode(state.encode_to_vec().as_slice()).unwrap();
+    assert!(decoded.closed_by_link);
+    assert_eq!(decoded.state, SwitchState::Off as i32);
+    let older = MacroState::decode(
+        MacroState {
+            closed_by_link: false,
+            ..state
+        }
+        .encode_to_vec()
+        .as_slice(),
+    )
+    .unwrap();
+    assert!(!older.closed_by_link);
+}
+
+/// A release with `keep` keeps the mic in its held state; without it the mic goes back.
+#[test]
+fn release_keys_keep_roundtrips_and_defaults_to_let_go() {
+    let kept = ReleaseKeysRequest {
+        macro_id: "talk".into(),
+        keep: true,
+    };
+    let decoded = ReleaseKeysRequest::decode(kept.encode_to_vec().as_slice()).unwrap();
+    assert!(decoded.keep);
+    let plain = ReleaseKeysRequest::decode(
+        ReleaseKeysRequest {
+            macro_id: "talk".into(),
+            keep: false,
+        }
+        .encode_to_vec()
+        .as_slice(),
+    )
+    .unwrap();
+    assert!(!plain.keep);
+}
+
+/// A run of a several-steps button keeps its steps in order, each with its state and reason.
+#[test]
+fn a_run_keeps_its_steps_in_order() {
+    let run = MacroRun {
+        run_id: "run-1".into(),
+        macro_id: "work".into(),
+        macro_label: "Start work".into(),
+        state: MacroRunState::Failed as i32,
+        steps: vec![
+            RunStep {
+                name: "Open OBS".into(),
+                state: RunStepState::Done as i32,
+                reason: String::new(),
+            },
+            RunStep {
+                name: "Press keys".into(),
+                state: RunStepState::Running as i32,
+                reason: String::new(),
+            },
+            RunStep {
+                name: "Wait".into(),
+                state: RunStepState::Failed as i32,
+                reason: "Not ready: OBS is not on this PC.".into(),
+            },
+            RunStep {
+                name: "Run a script".into(),
+                state: RunStepState::Skipped as i32,
+                reason: String::new(),
+            },
+        ],
+        ..MacroRun::default()
+    };
+    let decoded = MacroRun::decode(run.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(decoded, run);
+    let names: Vec<&str> = decoded
+        .steps
+        .iter()
+        .map(|step| step.name.as_str())
+        .collect();
+    assert_eq!(names, ["Open OBS", "Press keys", "Wait", "Run a script"]);
+    assert_eq!(decoded.steps[2].reason, "Not ready: OBS is not on this PC.");
+}
+
+/// A run request names the step it starts at; a request without it starts at the first step.
+#[test]
+fn run_macro_from_step_roundtrips_and_defaults_to_the_start() {
+    let request = RunMacroRequest {
+        macro_id: "work".into(),
+        confirm_acknowledged: false,
+        from_step: 3,
+    };
+    let decoded = RunMacroRequest::decode(request.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(decoded.from_step, 3);
+    let earlier = RunMacroRequest::decode(
+        RunMacroRequest {
+            macro_id: "work".into(),
+            confirm_acknowledged: true,
+            from_step: 0,
+        }
+        .encode_to_vec()
+        .as_slice(),
+    )
+    .unwrap();
+    assert_eq!(earlier.from_step, 0);
+}
+
+/// The ready-made value an info tile shows, and the talk and info kinds, are in the metadata.
+#[test]
+fn macro_metadata_carries_info_of_for_an_info_tile() {
+    let item = Macro {
+        id: "disk".into(),
+        control: Control::Info as i32,
+        info_of: "disk".into(),
+        warn_when_off: false,
+        ..Macro::default()
+    };
+    let decoded = Macro::decode(item.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(decoded.info_of, "disk");
+    assert_eq!(decoded.control, Control::Info as i32);
+    assert!(!decoded.warn_when_off);
+}
+
+/// The names of a button's steps are in the metadata, in order, as field 26.
+#[test]
+fn macro_metadata_carries_the_step_names_in_order() {
+    let item = Macro {
+        id: "work-start".into(),
+        control: Control::Button as i32,
+        step_names: vec![
+            "Open OBS".into(),
+            "Press Ctrl + 1".into(),
+            "Wait 3 s".into(),
+        ],
+        ..Macro::default()
+    };
+    let bytes = item.encode_to_vec();
+    // Field 26 with a length: key (26 << 3) | 2 = 210, as two bytes.
+    assert!(bytes.windows(2).any(|pair| pair == [0xd2, 0x01]));
+    let decoded = Macro::decode(bytes.as_slice()).unwrap();
+    assert_eq!(
+        decoded.step_names,
+        ["Open OBS", "Press Ctrl + 1", "Wait 3 s"]
+    );
+    assert!(Macro::default().step_names.is_empty());
 }

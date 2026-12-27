@@ -92,6 +92,12 @@ export function browserDeviceName(userAgent = "", suffix = "", options = {}) {
   return what.slice(0, NAME_MAX - tail.length) + tail;
 }
 
+/** The name a device is shown with on this page: the four characters that pairing adds at the very end (" (baab)") are left
+ *  out, the same as the PC's window does (shown_device_name); nothing else is cut. What is stored and sent keeps them. */
+export function shownDeviceName(name = "") {
+  return String(name).replace(/ \([0-9a-fA-F]{4}\)$/, "");
+}
+
 /** The text shown when the socket closes. `opened` is false when the socket never connected. */
 export function closeReasonText(code, opened = true) {
   if (!opened) return "Could not reach the PC.";

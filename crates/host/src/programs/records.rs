@@ -86,6 +86,12 @@ fn prop<'a>(block: &'a Block, key: &str) -> Option<&'a str> {
     block.props.get(key).map(String::as_str)
 }
 
+/// Whether a recording is DrawerDeck's own mic level: DrawerDeck is no program that uses the mic.
+fn is_own_level(stream: &Block) -> bool {
+    prop(stream, "application.name") == Some(crate::mic::CLIENT_NAME)
+        && prop(stream, "media.name") == Some(crate::mic::STREAM_NAME)
+}
+
 /// The process id the recording itself names, or its client names.
 fn pid_of(block: &Block) -> Option<u32> {
     prop(block, "application.process.id").and_then(|id| id.parse().ok())
@@ -199,10 +205,33 @@ pub fn recordings_of(
         .unwrap_or_default();
     blocks(streams, "Source Output #")
         .iter()
-        .filter(|stream| !stream.corked)
+        .filter(|stream| !stream.corked && !is_own_level(stream))
         .filter(|stream| stream_is(program, stream, &clients, lookup))
         .map(|stream| stream.source)
         .collect()
+}
+
+/// Whether a recording that is not paused reads from the source `index` in `streams`
+/// (`pactl list source-outputs`). DrawerDeck's own mic level is no such recording.
+pub fn recording_on(streams: &str, index: u32) -> bool {
+    blocks(streams, "Source Output #")
+        .iter()
+        .any(|stream| !stream.corked && !is_own_level(stream) && stream.source == Some(index))
+}
+
+/// Whether another program records from the source `name` now; None when the sound server
+/// cannot say.
+#[cfg(target_os = "linux")]
+pub async fn read_from(name: &str) -> Option<bool> {
+    let listed = pactl(&["list", "short", "sources"]).await?;
+    let Some(index) = parse_short_sources(&listed)
+        .into_iter()
+        .find_map(|(index, source)| (source == name).then_some(index))
+    else {
+        return Some(false);
+    };
+    let streams = pactl(&["list", "source-outputs"]).await?;
+    Some(recording_on(&streams, index))
 }
 
 /// What the sound server says about its sources. What could not be read is None.

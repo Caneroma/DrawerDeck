@@ -43,6 +43,19 @@ pub struct GithubAlerts {
     looked: bool,
 }
 
+impl GithubAlerts {
+    /// Settles every matter raised and forgets them: the next look is a first look.
+    pub fn forget(&mut self) -> Vec<Change> {
+        let settled = self
+            .seen
+            .keys()
+            .map(|key| Change::Settle { key: key.clone() })
+            .collect();
+        *self = Self::default();
+        settled
+    }
+}
+
 impl Source for GithubAlerts {
     type Input = Input;
 

@@ -16,6 +16,7 @@ use super::edit_model::{
 };
 use super::edit_save::{not_ready_of, stored_form};
 use super::model::Item;
+use super::steps_start;
 use super::{ButtonsView, Snapshot};
 use crate::host::MacroHandles;
 use crate::look::colors::{BLUE, CORAL, DONE, PANEL, RUNNING, SLATE, SOFT, TEXT, TRAY};
@@ -52,13 +53,20 @@ pub fn try_id() -> Id {
 
 /// Try it, or Stop while the button's script runs, in the card of the column.
 /// Stop keeps the place of Try it.
-pub fn try_stop(ui: &mut Ui, running: bool) -> Foot {
+pub fn try_stop(ui: &mut Ui, running: bool, starting: bool) -> Foot {
     let button = if running {
         Button {
             picture: Some("stop-circle"),
             words: Some("Stop"),
             width: Width::Fit,
             ..Button::new(try_id(), "Stop")
+        }
+    } else if starting {
+        Button {
+            picture: Some("play"),
+            words: Some("One moment"),
+            width: Width::Fit,
+            ..Button::new(try_id(), "One moment")
         }
     } else {
         Button {
@@ -69,7 +77,13 @@ pub fn try_stop(ui: &mut Ui, running: bool) -> Foot {
         }
     };
     if key::button(ui, &button).acted {
-        if running { Foot::Stop } else { Foot::Try }
+        if running {
+            Foot::Stop
+        } else if starting {
+            Foot::Nothing
+        } else {
+            Foot::Try
+        }
     } else {
         Foot::Nothing
     }
@@ -236,6 +250,7 @@ impl ButtonsView {
         handles: &MacroHandles,
         snap: &Snapshot,
         runtime: Option<&Handle>,
+        ctx: &egui::Context,
     ) {
         let store = handles.store.as_ref();
         self.flush_before_leaving(store, snap);
@@ -267,14 +282,49 @@ impl ButtonsView {
             self.edit.ask_fresh = true;
             return;
         }
-        self.run_edit(handles, runtime);
+        self.run_edit(handles, runtime, ctx);
     }
 
     /// Starts the chosen button's run through the service, as a phone's press does.
-    pub(crate) fn run_edit(&mut self, handles: &MacroHandles, runtime: Option<&Handle>) {
+    pub(crate) fn run_edit(
+        &mut self,
+        handles: &MacroHandles,
+        runtime: Option<&Handle>,
+        ctx: &egui::Context,
+    ) {
         let Some(Item::Stored(id)) = self.edit.item.clone() else {
             return;
         };
+        // A button of several steps is tried as its steps are, from the stored button, on the runtime:
+        // the answer is taken in a later frame, and nothing waits here.
+        if self.edit.choice == Choice::Steps {
+            if self.edit.starting.is_some() {
+                return;
+            }
+            let Some(definition) = handles.service.definition(&id) else {
+                self.edit.refused = Some(refused_outcome(MacroError::NotFound(id)));
+                return;
+            };
+            match runtime {
+                Some(runtime) => {
+                    self.edit.run_id = None;
+                    self.edit.refused = None;
+                    self.edit.starting = Some(steps_start::begin(
+                        runtime,
+                        handles.service.clone(),
+                        definition,
+                        true,
+                        ctx.clone(),
+                    ));
+                }
+                None => {
+                    self.edit.refused = Some(refused_outcome(MacroError::Internal(
+                        "the steps cannot start without the runtime".to_string(),
+                    )));
+                }
+            }
+            return;
+        }
         // Runs spawn tasks on the host runtime, so it must be entered here.
         let _entered = runtime.map(Handle::enter);
         match handles.service.run(&id, true) {

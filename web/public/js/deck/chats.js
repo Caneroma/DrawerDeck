@@ -5,8 +5,8 @@ import { h, setText, drawIcon, press } from '../look/core.js';
 
 /** One chat as a key: the program and its picture with the time on the first line, the title, and the state word on the
  *  last line, the same order in the strip, the tablet column and the PC page. `full` is the PC page's (bigger, and it
- *  reserves two lines for the title so that every key in a row is as high as the others). `tap()` makes it a button
- *  that does `tap` (the strip leads to the PC page); without it, it is a focusable line that only says what the chat is.
+ *  reserves two lines for the title so that every key in a row is as high as the others). `tap(view)` makes it a button
+ *  that is given the chat's view on a tap; without it, it is a focusable line that only says what the chat is.
  *  el.update(view) paints it; a view away lies flat and says neither its word nor its time. */
 export function chatKey({ full = false, tap } = {}) {
   const ic = h('span', { class: 'ic' }), name = h('span', { class: 'an' });
@@ -21,6 +21,7 @@ export function chatKey({ full = false, tap } = {}) {
     : h('div', { class: cls, tabindex: '0', role: 'group' }, cap);
   el.dataset.c = 'slate';
   el.update = (v) => {
+    el.view = v;
     el.dataset.state = v.state;
     el.style.setProperty('--who', v.color);
     drawIcon(ic, v.icon);
@@ -34,22 +35,24 @@ export function chatKey({ full = false, tap } = {}) {
     if (tap) el.setAttribute('aria-disabled', String(quiet));
     el.setAttribute('aria-label', [v.name, v.title, quiet ? '' : v.word, quiet ? '' : v.time].filter(Boolean).join(', '));
   };
-  if (tap) press(el, { tap });
+  if (tap) press(el, { tap: () => tap(el.view) });
   return el;
 }
 
 /** The keys of one screen place, made once per chat and kept in the PC's order. `arrange(box, keys)` puts them in `box`
- *  and only moves what must move, so that a press and the focus stay where they are. */
-export function createChatKeys({ full = false, tap } = {}) {
-  const made = new Map();   // chat id -> its key
+ *  and only moves what must move, so that a press and the focus stay where they are. `pressable(view)` says which chats are
+ *  buttons (the others are flat lines); by default every chat is one when `tap` is given. */
+export function createChatKeys({ full = false, tap, pressable = () => true } = {}) {
+  const made = new Map();   // chat id -> { el, button } (a chat whose kind changes gets a key of the new kind)
   function keyOf(view) {
-    let el = made.get(view.id);
-    if (!el) {
-      el = chatKey({ full, tap });
-      made.set(view.id, el);
+    const button = Boolean(tap) && pressable(view);
+    let entry = made.get(view.id);
+    if (!entry || entry.button !== button) {
+      entry = { el: chatKey({ full, tap: button ? tap : undefined }), button };
+      made.set(view.id, entry);
     }
-    el.update(view);
-    return el;
+    entry.el.update(view);
+    return entry.el;
   }
   function arrange(box, els) {
     if (box.children.length === els.length && els.every((el, i) => box.children[i] === el)) return;

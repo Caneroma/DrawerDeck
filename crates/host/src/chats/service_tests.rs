@@ -210,3 +210,65 @@ fn the_window_lists_the_programs_on_this_pc_by_command_or_folder_only() {
     ]);
     assert_eq!(service.installed_programs(), ["Claude Code", "Antigravity"]);
 }
+
+/// A made-up program that counts its reads and always has one chat asking.
+struct Counting {
+    program: &'static str,
+    reads: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+#[async_trait]
+impl ChatSource for Counting {
+    fn program(&self) -> &'static str {
+        self.program
+    }
+    fn installed(&self) -> bool {
+        true
+    }
+    async fn read(&self) -> Option<Vec<Seen>> {
+        self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Some(vec![chat("q", "Quick chat", ChatState::NeedsYou)])
+    }
+    fn reads_this_pc(&self) -> bool {
+        false
+    }
+}
+
+#[tokio::test]
+async fn a_program_that_is_off_is_not_read_and_its_chats_leave_at_once() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let reads = Arc::new(AtomicUsize::new(0));
+    let service = ChatService::new(vec![Arc::new(Counting {
+        program: "Quick",
+        reads: Arc::clone(&reads),
+    })]);
+    let mut watch = service.watch();
+    assert!(until_shown(&mut watch, "Quick chat", Duration::from_secs(3)).await);
+
+    service.set_off(vec!["Quick"]);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while watch
+        .views
+        .borrow()
+        .iter()
+        .any(|view| view.title == "Quick chat")
+    {
+        assert!(Instant::now() < deadline, "the chat did not leave");
+        let _ = tokio::time::timeout(Duration::from_millis(100), watch.views.changed()).await;
+    }
+    assert!(service.latest().is_empty());
+    let before = reads.load(Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(
+        reads.load(Ordering::SeqCst),
+        before,
+        "an off program is not read"
+    );
+
+    service.set_off(Vec::new());
+    assert!(until_shown(&mut watch, "Quick chat", Duration::from_secs(3)).await);
+    assert!(
+        reads.load(Ordering::SeqCst) > before,
+        "on again, it is read again"
+    );
+}

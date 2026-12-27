@@ -60,6 +60,10 @@ pub enum MediaError {
 #[async_trait]
 pub trait MediaBackend: Send + Sync {
     async fn snapshot(&self) -> MediaSnapshotData;
+    /// The same as `snapshot`, with the PC's volume and mute read now, not from a short cache.
+    async fn snapshot_now(&self) -> MediaSnapshotData {
+        self.snapshot().await
+    }
     async fn control(&self, request: MediaCommand) -> Result<(), MediaError>;
     async fn artwork(&self, artwork_id: &str) -> Result<Artwork, MediaError>;
 }

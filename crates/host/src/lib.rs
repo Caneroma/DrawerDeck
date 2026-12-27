@@ -1,6 +1,7 @@
 //! Core host functionality for Deck: identity, pairing, device storage, QR payloads, usage, and telemetry.
 
 pub mod alerts;
+pub mod asks;
 pub mod chats;
 pub mod config;
 pub mod connections;
@@ -9,19 +10,23 @@ pub mod discovery;
 pub mod error;
 pub mod health;
 pub mod identity;
+pub mod infos;
 pub mod input;
 pub mod lan;
 pub mod layout;
 pub mod levels;
 pub mod macros;
 pub mod media;
+pub mod mic;
 pub mod pairing;
 pub mod pictures;
 pub mod power;
+pub mod process_tree;
 pub mod programs;
 pub mod qr;
 pub mod router;
 pub mod server;
+pub mod show_on_pc;
 pub mod system;
 pub mod timers;
 pub mod tray;

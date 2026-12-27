@@ -24,17 +24,20 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::{WebSocketStream, accept_async_with_config};
 
 use crate::alerts::service::AlertService;
+use crate::asks::service::AskService;
 use crate::chats::ChatService;
 use crate::connections::store::ConnectionsStore;
 use crate::devices::{DeviceStore, DeviceSummary};
 use crate::error::HostError;
 pub use crate::error::ServerError;
 use crate::identity::HostIdentity;
+use crate::infos::service::{InfoService, InfoSources, NativeSources};
 use crate::input::{HoldTimes, InputController};
 use crate::layout::LayoutStore;
 use crate::levels::{LevelService, LevelTools};
 use crate::macros::MacroService;
 use crate::media::MediaService;
+use crate::mic::MicService;
 use crate::pairing::{
     APPROVAL_TIMEOUT, ApprovalRequest, ClientKind, DepartureFlag, PairingApprover, PairingManager,
     VerifiedPairing, auth_signing_bytes, verify_device_signature,
@@ -90,8 +93,12 @@ pub struct ServerDeps {
     pub timers: TimerService,
     /// The alerts this PC keeps for all devices.
     pub alerts: AlertService,
+    /// The mic level of this PC, for the mic buttons (STREAM_MIC_LEVEL).
+    pub mic: MicService,
     /// Browser client files and the `web.enabled` switch.
     pub web: WebConfig,
+    /// Where a device's wish to show a place on the PC goes: the window's. `None` on a PC without one.
+    pub show_on_pc: Option<std::sync::mpsc::Sender<crate::show_on_pc::ShowOnPc>>,
 }
 
 /// Handle for managing paired devices while the server runs. Removing a
@@ -113,6 +120,8 @@ pub struct PairedDevice {
     pub id: String,
     pub name: String,
     pub chats_read: bool,
+    /// Whether the device may answer the AI chats' asks.
+    pub answers: bool,
     /// How many rights the device has; a device keeps at least one.
     pub rights: usize,
 }
@@ -125,6 +134,7 @@ impl DeviceAdmin {
             .into_iter()
             .map(|record| PairedDevice {
                 chats_read: record.scope_numbers.contains(&(Scope::ChatsRead as i32)),
+                answers: record.scope_numbers.contains(&(Scope::ChatsAnswer as i32)),
                 rights: record.scope_numbers.len(),
                 id: record.device_id,
                 name: record.name,
@@ -271,10 +281,15 @@ pub struct Server {
     layout: Arc<LayoutStore>,
     power: Arc<dyn PowerBackend>,
     levels: LevelService,
+    infos: InfoService,
     chats: ChatService,
     timers: TimerService,
     alerts: AlertService,
+    asks: AskService,
+    mic: MicService,
     web: WebConfig,
+    /// The window's end of the devices' wishes to show a place on the PC.
+    show_on_pc: crate::show_on_pc::WindowWishes,
     /// Serializes pairing verification, host approval, device persistence, and
     /// token consumption so a single-use token can never admit two devices.
     pairing_gate: Mutex<()>,
@@ -292,10 +307,32 @@ impl Server {
     pub fn new(deps: ServerDeps) -> Self {
         let (revoked, _) = broadcast::channel(REVOCATION_CAPACITY);
         let (disconnected, _) = broadcast::channel(REVOCATION_CAPACITY);
+        // The volume steps of the macros set and read the same level tools the deck's wheels do:
+        // given here, so that every host that starts a server has them.
+        deps.macros.watch_sound(Arc::clone(&deps.levels));
         let levels = LevelService::new(deps.levels, Arc::new(deps.macros.clone()));
+        let infos = InfoService::new(
+            Arc::new(NativeSources::new(deps.usage.clone()).with_alerts(deps.alerts.clone())),
+            Arc::new(deps.macros.clone()),
+        );
+        let devices = Arc::new(std::sync::Mutex::new(deps.devices));
+        // The asks of the AI chats: a device holds a right as its stored record says now, so a
+        // right taken away counts at once. The service needs the runtime that runs the server.
+        let asks = AskService::start();
+        let chat_titles = deps.chats.clone();
+        asks.bind_titles(Arc::new(move |session: &str| {
+            chat_titles.title_of_session(session)
+        }));
+        let rights = Arc::clone(&devices);
+        asks.bind_rights(Arc::new(move |device: &str, scope: Scope| {
+            lock_devices(&rights)
+                .get(device)
+                .is_some_and(|record| record.scope_numbers.contains(&(scope as i32)))
+        }));
         Self {
             identity: deps.identity,
-            devices: Arc::new(std::sync::Mutex::new(deps.devices)),
+            devices,
+            asks,
             revoked,
             disconnected,
             pairing: Arc::new(deps.pairing),
@@ -308,10 +345,13 @@ impl Server {
             layout: deps.layout,
             power: deps.power,
             levels,
+            infos,
             chats: deps.chats,
             timers: deps.timers,
             alerts: deps.alerts,
+            mic: deps.mic,
             web: deps.web,
+            show_on_pc: crate::show_on_pc::WindowWishes::new(deps.show_on_pc),
             pairing_gate: Mutex::new(()),
             approval_timeout: APPROVAL_TIMEOUT,
             hold_times: HoldTimes::default(),
@@ -339,6 +379,18 @@ impl Server {
         self.levels.clone()
     }
 
+    /// The info tiles' values of this server: the window's preview of them is held from here.
+    pub fn infos(&self) -> InfoService {
+        self.infos.clone()
+    }
+
+    /// The sources of the info tiles, for a dev host (pretended disks) and for tests. The
+    /// buttons are this server's.
+    pub fn with_info_sources(mut self, sources: Arc<dyn InfoSources>) -> Self {
+        self.infos = InfoService::new(sources, Arc::new(self.macros.clone()));
+        self
+    }
+
     /// Let held keys go after `times` instead of the usual ones. For tests.
     pub fn with_hold_times(mut self, times: HoldTimes) -> Self {
         self.hold_times = times;
@@ -360,6 +412,12 @@ impl Server {
     /// Shared pairing manager for printing and rotating QR tokens.
     pub fn pairing(&self) -> Arc<PairingManager> {
         Arc::clone(&self.pairing)
+    }
+
+    /// The asks of the AI chats: their list, their answers and the local listener that the
+    /// hook of Claude Code calls. Take it before `serve` consumes the server.
+    pub fn asks(&self) -> AskService {
+        self.asks.clone()
     }
 
     /// Handle for removing paired devices. Take it before `serve` consumes the server.
@@ -964,9 +1022,13 @@ async fn run_authenticated(
             layout: Arc::clone(&server.layout),
             power: Arc::clone(&server.power),
             levels: server.levels.clone(),
+            infos: server.infos.clone(),
             chats: server.chats.clone(),
             timers: server.timers.clone(),
             alerts: server.alerts.clone(),
+            asks: server.asks.clone(),
+            mic: server.mic.clone(),
+            show_on_pc: server.show_on_pc.clone(),
         },
         scopes,
         out_tx.clone(),

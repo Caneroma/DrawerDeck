@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { createStore } from "../../public/js/core/store.js";
+import { createStore, ownNameOf } from "../../public/js/core/store.js";
 import { decode } from "../../public/js/core/proto.js";
 import { DEFAULT_LAYOUT } from "../../public/js/core/layout.js";
 import { clearIdentity, clearLayout, memoryStorage, stableDeviceSuffix, writeIdentity, writeLayout } from "../../public/js/core/persist.js";
@@ -241,6 +241,22 @@ test("watch sends one Watch for the first watcher and one Unwatch for the last",
   assert.equal(h.store.getState().usage, null);
 });
 
+test("the mic level is watched by its own stream, kept as the PC sent it, and dropped when the last watcher leaves", async () => {
+  const h = await readyStore();
+  await h.store.watch("micLevel");
+  assert.equal(lastRequest(h.socket, "watch").watch.stream, "STREAM_MIC_LEVEL");
+
+  h.socket.serverSend(serverFrame({ event: { micLevel: { level: 0.42 } } }));
+  assert.equal(h.store.getState().micLevel.level, 0.42);
+
+  h.socket.serverSend(serverFrame({ event: { micLevel: {} } }));
+  assert.equal(h.store.getState().micLevel.level, undefined, "no level is claimed when the PC has none");
+
+  await h.store.unwatch("micLevel");
+  assert.equal(lastRequest(h.socket, "unwatch").unwatch.stream, "STREAM_MIC_LEVEL");
+  assert.equal(h.store.getState().micLevel, null);
+});
+
 test("a stream is watched again after a reconnect", async () => {
   const h = await readyStore();
   await h.store.watch("system");
@@ -336,7 +352,18 @@ test("runMacro reports the run id, or the PC's message when it cannot run", asyn
   h.socket.serverSend(
     serverFrame({ response: { id: again.id, ok: false, error: { code: "BUSY", message: "Macro is busy", retryable: true } } }),
   );
-  assert.deepEqual(await busy, { ok: false, message: "Macro is busy", runId: null });
+  assert.deepEqual(await busy, { ok: false, message: "Macro is busy", runId: null, code: "BUSY" });
+});
+
+test("runMacro sends the step a run starts from, and a button that cannot run says NOT_READY with the PC's sentence", async () => {
+  const h = await readyStore();
+  const again = h.store.runMacro("open-docs", false, 3);
+  const request = lastRequest(h.socket, "runMacro");
+  assert.equal(request.runMacro.fromStep, 3);
+  h.socket.serverSend(
+    serverFrame({ response: { id: request.id, ok: false, error: { code: "NOT_READY", message: "Not ready: OBS is not on this PC.", retryable: false } } }),
+  );
+  assert.deepEqual(await again, { ok: false, message: "Not ready: OBS is not on this PC.", runId: null, code: "NOT_READY" });
 });
 
 test("media controls address the active player and volume is clamped to 0 to 1", async () => {
@@ -368,6 +395,31 @@ test("system power sends the action and reports a refusal message", async () => 
   assert.equal(result.ok, false);
   assert.equal(typeof result.message, "string");
   assert.equal(result.code, "PERMISSION_DENIED");
+});
+
+test("the name this device has for the PC: the name it paired with, else the browser's own name, else nothing", async () => {
+  assert.equal(ownNameOf("Pixel 9", () => "Browser on Android"), "Pixel 9");
+  assert.equal(ownNameOf(null, () => "Browser on Android"), "Browser on Android");
+  assert.equal(ownNameOf("", () => "  "), "");
+  assert.equal(ownNameOf(null, undefined), "");
+  const h = await readyStore();
+  assert.equal(h.store.ownDeviceName(), "Browser on iPhone", "no pairing in this page: the browser's name");
+});
+
+test("show on PC sends the place, reports Ack as ok, and a refusal with its code", async () => {
+  const h = await readyStore();
+  const shown = h.store.showOnPc();
+  const request = lastRequest(h.socket, "showOnPc");
+  assert.equal(request.showOnPc.place, "PC_PLACE_CHATS_ANSWER");
+  h.socket.serverSend(serverFrame({ response: { id: request.id, ok: true, ack: {} } }));
+  assert.deepEqual(await shown, { ok: true, code: null, message: null });
+  const refused = h.store.showOnPc();
+  const again = lastRequest(h.socket, "showOnPc");
+  h.socket.serverSend(serverFrame({ response: { id: again.id, ok: false, error: { code: "INTERNAL", message: "", retryable: false } } }));
+  const result = await refused;
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "INTERNAL");
+  assert.equal(typeof result.message, "string");
 });
 
 test("media artwork is fetched once and then served from the cache", async () => {
@@ -1073,7 +1125,7 @@ test("alerts: the list is kept while the stream is watched, and ClearAlerts send
   const list = { alerts: [{ id: 7, source: "Claude Code", what: "waits", name: "Tea", needsYou: true, sinceMs: 1 }] };
   h.socket.serverSend(serverFrame({ event: { alertList: list } }));
   await flush();
-  assert.deepEqual(h.store.getState().alerts, list);
+  assert.deepEqual(h.store.getState().alerts, { alerts: [{ ...list.alerts[0], atMs: 0 }] }, 'an alert without a start time has atMs 0');
   const cleared = h.store.clearAlerts([7]);
   const clear = lastRequest(h.socket, "clearAlerts");
   assert.deepEqual(clear.clearAlerts.ids, [7]);
@@ -1096,4 +1148,129 @@ test("timers: SetTimer and StopTimer send their fields, and a refusal comes back
   assert.equal(stop.stopTimer.macroId, "tea");
   h.socket.serverSend(serverFrame({ response: { id: stop.id, ok: false, error: { code: "NOT_FOUND", message: "Macro not found", retryable: false } } }));
   assert.deepEqual(await stopped, { ok: false, code: "NOT_FOUND" });
+});
+
+// ---- the AI chats' asks (STREAM_CHAT_ASKS) and the answer request ----
+
+function askList(asks) {
+  return { asks };
+}
+
+function oneAsk(id, more = {}) {
+  return { id, source: "Claude", title: "Fix the login page", project: "web-shop", sinceMs: 1000, leftMs: 60000, command: { command: "npm test", says: "Runs the tests." }, ...more };
+}
+
+test("a ChatAskList event is kept as the asks, with the time this device had when it came", async () => {
+  const h = await readyStore();
+  const before = performance.now();
+  h.socket.serverSend(serverFrame({ event: { chatAsks: askList([oneAsk("a1"), oneAsk("a2")]) } }));
+  const state = h.store.getState();
+  assert.deepEqual(state.chatAsks.asks.map((a) => a.id), ["a1", "a2"]);
+  assert.ok(state.chatAsksAt >= before, "the time is this device's steady clock");
+});
+
+test("the asks are watched with STREAM_CHAT_ASKS, and unwatching the last watcher clears them", async () => {
+  const h = await readyStore();
+  await h.store.watch("chatAsks");
+  assert.equal(lastRequest(h.socket, "watch").watch.stream, "STREAM_CHAT_ASKS");
+  h.socket.serverSend(serverFrame({ event: { chatAsks: askList([oneAsk("a1")]) } }));
+  await h.store.unwatch("chatAsks");
+  assert.equal(lastRequest(h.socket, "unwatch").unwatch.stream, "STREAM_CHAT_ASKS");
+  assert.equal(h.store.getState().chatAsks, null);
+});
+
+test("an answer goes out once as AnswerChat with its kind, and the PC's refusal comes back as its code", async () => {
+  const h = await readyStore();
+  const first = h.store.answerChat("a1", { allow: {} });
+  const sent = lastRequest(h.socket, "answerChat");
+  assert.equal(sent.answerChat.askId, "a1");
+  assert.ok(sent.answerChat.allow, "allow is set");
+  assert.equal(sent.answerChat.deny, undefined);
+  h.socket.serverSend(serverFrame({ response: { id: sent.id, ok: false, error: { code: "ASK_GONE", message: "gone", retryable: false } } }));
+  assert.deepEqual(await first, { ok: false, code: "ASK_GONE" });
+});
+
+test("a denial and the answers of questions are sent in their own field", async () => {
+  const h = await readyStore();
+  const deny = h.store.answerChat("a2", { deny: {} });
+  assert.ok(lastRequest(h.socket, "answerChat").answerChat.deny);
+  h.socket.serverSend(serverFrame({ response: { id: lastRequest(h.socket, "answerChat").id, ok: true, ack: {} } }));
+  assert.deepEqual(await deny, { ok: true, code: null });
+  void h.store.answerChat("a3", { answers: { answers: [{ chosen: [1], ownText: "" }] } });
+  const answers = lastRequest(h.socket, "answerChat").answerChat;
+  assert.deepEqual(answers.answers.answers, [{ chosen: [1], ownText: "" }]);
+  assert.equal(answers.allow, undefined);
+});
+
+test("nothing is sent for an answer while the PC is not ready", async () => {
+  const h = harness({ identity: { deviceId: "dev-1", hostId: "host-1", hostName: "Studio PC" } });
+  const result = await h.store.answerChat("a1", { allow: {} });
+  assert.deepEqual(result, { ok: false, code: "NOT_CONNECTED" });
+  assert.equal(FakeSocket.instances.length, 0, "no socket was opened, so nothing was sent");
+});
+
+test("a new connection forgets the asks of the old one, so that an old ask is never answered from the list", async () => {
+  const h = await readyStore();
+  h.socket.serverSend(serverFrame({ event: { chatAsks: askList([oneAsk("a1")]) } }));
+  h.socket.serverClose(1006);
+  h.clock.advance(1000);
+  const again = FakeSocket.instances.at(-1);
+  again.serverOpen();
+  again.serverSend(serverHello());
+  await flush();
+  again.serverSend(serverFrame({ authResult: { ok: true, grantedScopes: SCOPES, reason: "", serverTimeMs: 1 } }));
+  assert.equal(h.store.getState().chatAsks, null);
+});
+
+// ---- a waiting ask is an alert by itself (deck/ask-alert.js) ----
+
+function alertList(alerts) {
+  return { alerts };
+}
+
+test("a waiting ask with no alert from the PC is a waiting alert in the state, with the ask's source", async () => {
+  const h = await readyStore();
+  h.socket.serverSend(serverFrame({ event: { chatAsks: askList([oneAsk("a1", { sinceMs: 1000 })]) } }));
+  const alerts = h.store.getState().alerts.alerts;
+  assert.equal(alerts.length, 1);
+  assert.equal(alerts[0].what, "waits");
+  assert.equal(alerts[0].needsYou, true);
+  assert.equal(alerts[0].source, "Claude");
+});
+
+test("while an ask waits the PC's waiting alert of its program is left out; when the ask ends it is there again", async () => {
+  const h = await readyStore();
+  h.socket.serverSend(serverFrame({ event: { alertList: alertList([{ id: 7, source: "Claude Code", what: "waits", name: "Fix", needsYou: true, sinceMs: 5 }]) } }));
+  h.socket.serverSend(serverFrame({ event: { chatAsks: askList([oneAsk("a1")]) } }));
+  assert.deepEqual(h.store.getState().alerts.alerts.map((a) => a.id), [0], "only the ask's own waiting alert (id 0)");
+  h.socket.serverSend(serverFrame({ event: { chatAsks: askList([{ id: "a1", ended: { outcome: "ASK_ALLOWED" } }]) } }));
+  assert.deepEqual(h.store.getState().alerts.alerts.map((a) => a.id), [7]);
+});
+
+test("the ask's alert is not sent to the PC: clearing alerts sends the same request as before", async () => {
+  const h = await readyStore();
+  h.socket.serverSend(serverFrame({ event: { chatAsks: askList([oneAsk("a1")]) } }));
+  void h.store.clearAlerts([]);
+  assert.deepEqual(lastRequest(h.socket, "clearAlerts").clearAlerts.ids, []);
+});
+
+test("twenty mic levels tell the subscribers once at most; only a level that turns known or unknown is news", async () => {
+  const h = await readyStore();
+  await h.store.watch("micLevel");
+  let heard = 0;
+  h.store.subscribe(() => { heard += 1; });
+  for (let i = 0; i < 20; i += 1) {
+    h.socket.serverSend(serverFrame({ event: { micLevel: { level: i / 20 } } }));
+    await flush();   // each level comes in its own message, as the PC sends them
+  }
+  assert.ok(heard <= 1, `twenty levels woke the subscribers ${heard} times`);
+  assert.equal(h.store.getState().micLevel.level, 19 / 20, "the latest level is what the state holds");
+
+  heard = 0;
+  h.socket.serverSend(serverFrame({ event: { micLevel: {} } }));
+  await flush();
+  assert.equal(heard, 1, "a level that turns unknown is news");
+  h.socket.serverSend(serverFrame({ event: { micLevel: { level: 0.3 } } }));
+  await flush();
+  assert.equal(heard, 2, "and a level that comes back is news too");
 });

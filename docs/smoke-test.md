@@ -16,8 +16,8 @@ Use a build from the current commit. Use a PC you own, and a phone or tablet on 
 - [ ] **Windows, installer:** `DrawerDeck-Setup.exe` installs for your user only, with no administrator prompt, and
       the Start Menu entry starts the window.
 - [ ] **Windows, portable:** `DrawerDeck.exe` opens the same window.
-- [ ] The window has four sections in the sidebar: Your Decks, Devices, Pages and Settings. Ctrl+1 to Ctrl+4 open
-      them in that order.
+- [ ] The window has five sections in the sidebar: Your Decks, Devices, Pages, Connections and Settings. Ctrl+1 to
+      Ctrl+5 open them in that order.
 
 ## 2. The PC window
 
@@ -93,6 +93,37 @@ Check each page held upright on a phone, and turned sideways.
 - [ ] Laptop with an NVIDIA card: with DrawerDeck running and nothing using the card, it falls asleep after about a minute
       (`cat /sys/bus/pci/devices/<card>/power/runtime_status` says `suspended`), also while a phone shows the readings.
 
+## 4a. Connections, answers and the new buttons
+
+- [ ] **Connections:** everything new is off. GitHub signs in through its own tool; a review or a failed build gives an alert
+      on the devices chosen, and on no other.
+- [ ] **Google Calendar:** paste the private address: the next meeting is announced ten minutes before it starts, at the
+      right time of day. The address is not shown on any device.
+- [ ] **Your own scripts** (Linux): `drawerdeck alert "Backup is done"` shows the line on the devices chosen.
+- [ ] **Connections open in place:** each row opens and closes with a click anywhere on it, one at a time, and is in view as a whole.
+      The line under each name is true. In a small window nothing is hidden behind another part.
+- [ ] A device without "Can answer": a tap on "Claude waits for your answer" says how to switch it on. "Show me on the PC" opens the
+      window at the framed switch, also when it was closed to the icon beside the clock.
+- [ ] **Answer Claude Code:** under Connections, Claude Code, switch on "Can answer" for one device. Let a chat ask for a command: that device shows the whole
+      command, another one only that a chat waits. Let go of Allow too early: nothing is sent. Hold it: the chat goes on.
+      Deny another one. Answer a question with choices. Leave one alone: the PC asks as before.
+- [ ] **Answer OpenCode:** the same. "Can answer" counts for both programs; each only while it is on.
+- [ ] Cut the phone's Wi-Fi right after Allow and turn it on again: the page never says that nothing was sent, and then shows
+      what became of the answer.
+- [ ] Switch answering off while a request is open: it leaves the device. Claude Code's settings file is as it was before.
+- [ ] **Hold to talk:** in a call the others hear you only while the finger is on the button. Slide up to keep it open. Turn
+      the phone's Wi-Fi off while you talk: the mic closes. With Hold to mute it is the other way round.
+- [ ] **The mic's lamps:** open a deck with a mic button and speak: the lamps follow your voice. Say nothing for some seconds:
+      the button turns yellow, "No sound" (a mic with much noise of its own may keep one lamp lit). Mute it: the lamps are
+      dark. Go to Music: the PC's sign that the mic is in use goes out.
+- [ ] The same with a Bluetooth headset: without a call there are no lamps and the music keeps its good sound; in a call the
+      lamps move; after the call the good sound comes back while the deck is still open.
+- [ ] **Several steps:** open a program, wait 3 seconds, set the volume. The button counts its steps; a tap lists them, with
+      Stop. A step that cannot run is said before the first one starts.
+- [ ] **Info tiles:** the disk shows the same as the system; the time of another city is right; a warning lights the lamp.
+- [ ] **Ringing timer:** let it ring while Music, Touchpad or PC is open: a yellow key stands in the header, and a tap on it
+      stops the sound. Nothing else in the header moves.
+
 ## 5. The PC goes away and comes back
 
 - [ ] Leave the phone on the Deck. Close the PC app completely (Quit in the sidebar). About 20 seconds later the page
@@ -102,7 +133,12 @@ Check each page held upright on a phone, and turned sideways.
 - [ ] Turn off the Wi-Fi on the PC and then on again: the window shows the notice, and the phone reconnects.
 - [ ] Keep running: close the window with Keep running on. The phone stays connected. Open the window again.
 
-## 5a. The icon beside the clock (Linux with a tray: KDE Plasma on Wayland and on X11, Xfce, GNOME with AppIndicator)
+## 5a. The icon beside the clock (Windows; Linux with a tray: KDE Plasma on Wayland and on X11, Xfce, GNOME with AppIndicator)
+
+On Windows the same list applies, with these differences: the icon sits in the notification area (Windows may keep it
+under the arrow until it is dragged out); a left click or Enter opens the window and a right click or the menu key opens
+the menu; the taskbar entry of the window goes with the window; restarting `explorer.exe` from Task Manager brings the icon
+back; Quit leaves no icon behind.
 
 - [ ] With Keep running on, the X removes the window from the screen and from the taskbar; an icon stands beside the
       clock; the phone stays connected and its buttons work. The first time only, the system says "DrawerDeck is still
@@ -121,7 +157,7 @@ Check each page held upright on a phone, and turned sideways.
 - [ ] With the window closed, restart the panel (Plasma: `systemctl --user restart plasma-plasmashell`): the icon comes
       back and no window opens.
 - [ ] With the window closed, let a new device ask to connect: the window opens in Devices with the request.
-- [ ] On plain GNOME (no tray) and on Windows: the X minimises, and the notice in the window says so.
+- [ ] On plain GNOME (no tray): the X minimises, and the notice in the window says so.
 
 ## 6. Address and network
 

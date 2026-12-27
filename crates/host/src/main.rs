@@ -174,21 +174,44 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     } else {
         power::platform_backend()
     };
+    // A dev host pretends the steps of a button of several steps: nothing real is done.
+    let actions: Arc<dyn deck_host::macros::MacroActions> = if dev {
+        Arc::new(SystemMacroActions::pretending(
+            input.clone(),
+            Arc::clone(&power),
+        ))
+    } else {
+        Arc::new(SystemMacroActions::new(input.clone(), Arc::clone(&power)))
+    };
     let macros = MacroService::with_icon_dir(
         registry,
         MacroSettings::default(),
-        Arc::new(SystemMacroActions::new(input.clone(), Arc::clone(&power))),
+        actions,
         data_dir.join("macro-icons"),
     );
     macros.sweep_icons();
-    let media_backend: Arc<dyn MediaBackend> = if dev {
+    let (media_backend, probes_of_pc): (
+        Arc<dyn MediaBackend>,
+        Arc<dyn deck_host::macros::StateProbes>,
+    ) = if dev {
         let pretended = Arc::new(MockMediaBackend::new());
-        macros.watch_states(probes::pretended(Arc::clone(&pretended)));
-        pretended
+        let backend: Arc<dyn MediaBackend> = pretended.clone();
+        (backend, probes::pretended(pretended))
     } else {
-        macros.watch_states(probes::this_pc(data_dir.join(probes::PROGRAM_MICS_FILE)));
-        platform_backend(input.clone()).await
+        (
+            platform_backend(input.clone()).await,
+            probes::this_pc(data_dir.join(probes::PROGRAM_MICS_FILE)),
+        )
     };
+    macros.watch_states(Arc::clone(&probes_of_pc));
+    // The mic level: a dev host hears a pretended voice only. This PC's mic is read only while a
+    // device watches the level and a mic button of the PC is on the deck.
+    let mic_source: Arc<dyn deck_host::mic::MicSource> = if dev {
+        Arc::new(deck_host::mic::pretend::PretendMic)
+    } else {
+        deck_host::mic::platform_source()
+    };
+    let mic = deck_host::mic::MicService::start(probes_of_pc, mic_source, macros.clone());
     let media = MediaService::start(media_backend, MediaSettings::default());
 
     let pairing = PairingManager::new(
@@ -228,6 +251,12 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             data_dir.join(deck_host::connections::store::FILE_NAME),
         )),
     );
+    // A dev host shows pretended disks for the info tiles only: never this PC's.
+    let info_sources = dev.then(|| {
+        Arc::new(deck_host::infos::service::NativeSources::pretend(
+            usage.clone(),
+        )) as Arc<dyn deck_host::infos::service::InfoSources>
+    });
     let deps = ServerDeps {
         identity: identity.clone(),
         devices,
@@ -244,9 +273,23 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         timers,
         chats,
         alerts,
+        mic,
         web: WebConfig::embedded(config.web.enabled),
+        // The command-line host has no window.
+        show_on_pc: None,
     };
     let server = Server::new(deps);
+    let server = match info_sources {
+        Some(sources) => server.with_info_sources(sources),
+        None => server,
+    };
+    // OpenCode's asks: off unless the config switches them on. A dev host reads nothing of this PC.
+    let _opencode = deck_host::asks::opencode_switch::start_opencode_switch(
+        &server.asks(),
+        &config_path,
+        dev,
+        config.asks.opencode,
+    );
     let pairing = server.pairing();
 
     let listener = TcpListener::bind(&bind).await?;
@@ -1006,6 +1049,7 @@ fn scope_label(scope: Scope) -> &'static str {
         Scope::InputControl => "Mouse & keyboard",
         Scope::SystemPower => "Power controls",
         Scope::ChatsRead => "AI chats",
+        Scope::ChatsAnswer => "Answer AI chats",
         Scope::Unspecified => "Unspecified access",
     }
 }

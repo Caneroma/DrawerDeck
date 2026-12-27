@@ -104,7 +104,7 @@ fn a_save_of_the_fields_keeps_the_size_a_press_wrote() {
     // The column still holds the place it opened with; its save must not bring that back.
     screen.view.edit.form.label = "Renamed".to_string();
     screen.view.edit.dirty_at = Some(0.0);
-    let snap = super::Snapshot::read(&screen.handles, 0.0);
+    let snap = super::Snapshot::read(&screen.handles, None, 0.0);
     screen
         .view
         .flush_before_leaving(&screen.handles.store, &snap);

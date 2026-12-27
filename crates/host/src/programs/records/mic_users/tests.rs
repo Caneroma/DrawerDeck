@@ -299,3 +299,28 @@ fn what_plays_now_is_listed_as_the_program_a_volume_would_be_for() {
         ]
     );
 }
+
+/// DrawerDeck's own mic level is a recording of the PC's own process, not a program that uses the mic.
+#[test]
+fn drawerdeck_own_mic_level_is_no_program_that_uses_the_mic() {
+    let streams = stream(
+        1,
+        40,
+        Some(4),
+        false,
+        &[
+            ("application.name", "DrawerDeck"),
+            ("media.name", "Mic level"),
+            ("application.process.id", "7100"),
+        ],
+    );
+    let lookup = processes(&[(7100, &["deck-host"], None)]);
+    let programs = [program("deck-host", &[])];
+    let found = mic_users_in(&streams, None, &lookup, &programs, &Sources::default());
+    assert!(found.is_empty(), "no user: {found:?}");
+    let recorded = recordings_of(&streams, None, &lookup, "deck-host");
+    assert!(
+        recorded.is_empty(),
+        "no recording of the program: {recorded:?}"
+    );
+}

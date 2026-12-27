@@ -323,6 +323,7 @@ async fn a_one_of_a_few_is_not_run_and_a_run_says_it_is_chosen() {
             request::Body::RunMacro(deck_protocol::RunMacroRequest {
                 macro_id: "outputs".into(),
                 confirm_acknowledged: false,
+                from_step: 0,
             }),
         )
         .await;

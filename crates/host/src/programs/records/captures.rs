@@ -10,7 +10,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use super::super::running::{self, Process};
-use super::{Block, Proc, Sources, blocks, line_of, prop, same_name, stream_pid};
+use super::{Block, Proc, Sources, blocks, is_own_level, line_of, prop, same_name, stream_pid};
 #[cfg(target_os = "linux")]
 use super::{linux_process, needs_monitors, pactl, parse_monitors, parse_short_sources, pid_of};
 use crate::programs::RunsAs;
@@ -42,7 +42,7 @@ pub fn captures_in(
         .unwrap_or_default();
     let mut found = Vec::new();
     for stream in blocks(streams, "Source Output #") {
-        if stream.corked || !runs(&stream, &clients, lookup, runs_as) {
+        if stream.corked || is_own_level(&stream) || !runs(&stream, &clients, lookup, runs_as) {
             continue;
         }
         // A source that is not known, or whose kind is not known, is not guessed at.
@@ -309,6 +309,19 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
+
+    /// DrawerDeck's own mic level is no capture of a program, even when it is named like one.
+    #[test]
+    fn drawerdeck_own_mic_level_is_no_capture_of_a_program() {
+        let streams = "Source Output #5\n\tSource: 4\n\tCorked: no\n\tMute: no\n\tProperties:\n\t\tapplication.name = \"DrawerDeck\"\n\t\tmedia.name = \"Mic level\"\n\t\tapplication.process.id = \"7100\"\n";
+        let lookup = processes(&[(7100, &["deck-host"], None)]);
+        let sources = Sources {
+            names: Some(HashMap::from([(4, "mic.usb".to_string())])),
+            monitors: Some(HashMap::from([(4, false)])),
+        };
+        let found = captures_in(streams, None, &lookup, &program("deck-host"), &sources);
+        assert_eq!(found, Some(Vec::new()));
+    }
 
     #[test]
     fn capture_sessions_are_the_programs_own_by_process() {

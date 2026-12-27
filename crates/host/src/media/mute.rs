@@ -64,7 +64,7 @@ async fn run(
 
 /// The name of the device `pactl` uses when none is named. The monitor of an
 /// output stands there when there is no microphone: that is no microphone.
-async fn pactl_default(runner: &dyn CommandRunner, side: Side) -> Option<String> {
+pub(crate) async fn pactl_default(runner: &dyn CommandRunner, side: Side) -> Option<String> {
     let info = run(runner, PACTL, &["info"]).await.ok()?;
     let line = match side {
         Side::Mic => "Default Source:",

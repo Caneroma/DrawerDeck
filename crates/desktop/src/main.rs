@@ -7,6 +7,7 @@ mod autostart;
 mod background;
 mod buttons;
 mod checks;
+mod connections;
 mod device_model;
 mod devices;
 mod extras;

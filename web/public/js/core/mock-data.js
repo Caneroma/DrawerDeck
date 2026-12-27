@@ -332,6 +332,24 @@ export function timersMacros() {
   return { macros: { macros, runs: [], states: [] }, timers: { timers } };
 }
 
+// The pretended state of the ringing timer's key (`?mock=1&mockState=ring | ring-two | ring-long | ring-noright`, with a hash for the
+// page: #/music, #/touch, #/pc): "Tea" is up and rings (30 seconds from the page's start); `ring-two` has a second one, "Pizza";
+// `ring-long` has the PC's name "Living room computer" and the timer "Bread in the oven"; `ring-noright` is a device with no right
+// to run buttons, so the key says "Time up" and cannot be pressed.
+export function ringState(name = "ring") {
+  const base = timersMacros();
+  const up = (macroId, label) => ({ macroId, name: label, state: "TIMER_STATE_UP", lengthMs: 300_000, leftMs: 0 });
+  // plain-long: the long PC name with no timer ringing, the same page without the key (the baseline of ring-long)
+  const timers = name === "plain-long" ? []
+    : name === "ring-two" ? [up("t2", "Tea"), up("t3", "Pizza")]
+    : name === "ring-long" ? [up("t4", "Bread in the oven")]
+    : [up("t2", "Tea")];
+  const state = { ...base, timers: { timers }, timersAt: performance.now() };
+  if (name === "ring-long" || name === "plain-long") state.hostName = "Living room computer";
+  if (name === "ring-noright") state.scopes = ALL_SCOPES.filter((scope) => scope !== "SCOPE_MACROS_RUN");
+  return state;
+}
+
 // Nothing plays on the PC: the words "Nothing playing", the buttons that cannot be pressed lie flat, the line is grey.
 export function quietMedia(now = Date.now()) {
   return {
@@ -437,4 +455,238 @@ export function chatsList(now = Date.now()) {
       { id: 2, program: "OpenCode", title: "Release notes", state: "CHAT_STATE_WORKING", sinceMs: now - 12 * MIN },
     ],
   };
+}
+
+// The pretended states of a waiting chat that this device may or may not answer (`?mock=1&mockState=chat-steps | chat-plain |
+// chat-answer | chat-off`, docs/mockups/step-35): Claude Code waits, OpenCode works, the alerts are the same as "alerts".
+// chat-steps: the device sees the chats but may not answer (the box with the steps, "Pixel 9"); chat-plain: it may answer, no ask
+// came; chat-answer: it may answer and an ask waits; chat-off: the device may not see the chats at all.
+export function chatWaitState(name, now = Date.now()) {
+  const reads = name !== "chat-off";
+  const answers = name === "chat-plain" || name === "chat-answer";
+  const scopes = [...ALL_SCOPES, ...(reads ? ["SCOPE_CHATS_READ"] : []), ...(answers ? ["SCOPE_CHATS_ANSWER"] : [])];
+  return {
+    chats: reads ? chatsList(now) : null,
+    chatsRight: reads ? "given" : "missing",
+    alerts: alertsList("six", now),
+    chatAsks: name === "chat-answer" ? asksList("ask", now) : null,
+    chatAsksAt: name === "chat-answer" ? performance.now() : null,
+    scopes,
+    pairName: "Pixel 9",
+    connection: "ready",
+  };
+}
+
+// The same state after a reload of the page: this page did not pair, so it has no pairing name ("chat-steps-reload"); the
+// sheet then names the device by the store's own name (the mock's "Pixel 9").
+export function chatReloadState(now = Date.now()) {
+  return { ...chatWaitState("chat-steps", now), pairName: null };
+}
+
+// The asks of the AI chats for the pictures (?mockState=ask, ask-long, ask-file, ask-tool, ask-hidden, ask-choice,
+// ask-many, ask-own, ask-away): the queue each picture shows. Invented names and words only.
+export function asksList(name = "ask", now = Date.now()) {
+  const LONG = 'cd ~/work/web-shop && docker run --rm -v "$PWD":/app -w /app node:22 sh -c "npm ci && npm run lint && npm test -- --coverage --reporter=verbose && npm run build -- --mode production && npm run e2e -- --project=chromium --retries=2 && rsync -az --delete dist/ deploy@shop.example.test:/var/www/shop/ && echo deployed"';
+  const base = { source: "Claude", title: "Fix the login page", project: "web-shop", sinceMs: now - 40_000, leftMs: 50_000, denyOnly: false };
+  const cmd = { ...base, id: "c1", command: { command: "npm test -- --watch=false login", says: "It runs the login tests again to check the fix. Nothing is changed." } };
+  const long = { ...base, id: "c2", title: "Ship the new login page", command: { command: LONG, says: "It checks, builds and copies the shop to the test server. About 4 minutes." } };
+  const hidden = { ...base, id: "c3", command: { command: "git push origin main\u202E  oc.tset && echo ok", says: "It sends the fix to the shared branch." } };
+  const file = {
+    ...base, id: "f1",
+    file: { file: "src/login/form.js", more: 0, lines: [
+      { kind: "FILE_LINE_GONE", text: "const keep = localStorage.getItem('remember');" },
+      { kind: "FILE_LINE_GONE", text: "if (keep) form.fill(saved);" },
+      { kind: "FILE_LINE_NEW", text: "const keep = sessionStorage.getItem('remember') === 'yes';" },
+      { kind: "FILE_LINE_NEW", text: "if (keep === 'yes') form.fill(saved);" },
+      { kind: "FILE_LINE_SAME", text: "form.on('submit', send);" },
+    ] },
+  };
+  const tool = { ...base, id: "t1", tool: { tool: "WebFetch", detail: "url: https://shop.example.test/login\nmethod: GET" } };
+  const choice = { ...base, id: "q1", questions: { questions: [
+    { text: "Which login should the fix change?", header: "Login", several: false, choices: [
+      { name: "The email form", explains: "Only the form that sends the code" },
+      { name: "Both forms", explains: "The email and the password form" },
+      { name: "The password form", explains: "Only the form for a password" }] },
+    { text: "Keep the old session cookie?", header: "Session", several: false, choices: [
+      { name: "Yes", explains: "Users stay signed in after a reload" },
+      { name: "No", explains: "Clear it when they log out" }] },
+  ] } };
+  const many = { ...base, id: "m1", source: "Claude", title: "Update the tests", questions: { questions: [
+    { text: "Which checks should run before the build?", header: "Checks", several: true, choices: [
+      { name: "Lint", explains: "Style and simple mistakes" },
+      { name: "Unit tests", explains: "Fast, about 1 minute" },
+      { name: "End-to-end tests", explains: "Full run in a browser, about 6 minutes" }] },
+  ] } };
+  const own = { ...base, id: "o1", title: "Add dark mode", questions: { questions: [
+    { text: "Which color for the button?", header: "Color", several: false, choices: [
+      { name: "Blue", explains: "The color of the other buttons" },
+      { name: "Green", explains: "Matches the Done lamp" }] },
+  ] } };
+  const whole = { ...base, id: "f2", file: { ...file.file, note: "Writes the whole file." } };
+  const oc = { ...base, source: "OpenCode", title: "Refactor the parser", project: "web-shop", leftMs: 0 };
+  const opencode = { ...oc, id: "oc1", command: { command: "npm run build", says: "It builds the shop once more." } };
+  const opencodeQuestion = { ...oc, id: "oq1", choicesOnly: true, questions: { questions: [
+    { text: "Which parser should the refactor use?", header: "Parser", several: false, choices: [
+      { name: "The new one", explains: "Faster, same output" },
+      { name: "The old one", explains: "Keeps every edge case" }] },
+  ] } };
+  const sets = {
+    "ask-file-whole": [whole],
+    ask: [cmd, file, choice],
+    "ask-long": [long],
+    "ask-file": [file],
+    "ask-tool": [tool],
+    "ask-hidden": [hidden],
+    "ask-choice": [choice],
+    "ask-many": [many],
+    "ask-own": [own],
+    "ask-away": [cmd],
+    "ask-cmd": [cmd],
+    // OpenCode's asks: no time of their own (leftMs 0 and nothing counts down), a question with choices only, and an answer that
+    // the PC does not take the first time (ASK_FAILED, mockFail: the mock store clears it after that)
+    "ask-opencode": [opencode],
+    "ask-opencode-question": [opencodeQuestion],
+    "ask-opencode-failed": [{ ...opencode, id: "of1", mockFail: true }],
+    "ask-opencode-sending": [{ ...opencode, id: "os1", mockSlowMs: 60_000 }],
+    "ask-opencode-lost": [{ ...opencode, id: "ol1", mockLost: true }],
+  };
+  // a question with n choices, one or several, of Claude or OpenCode: "ask-q-<claude|opencode>-<n>-<one|several>" (for the layout of
+  // the sheet on a phone on its side); "-sending" waits for the PC a long time, "-lost" loses the link when it is answered
+  const QUESTION = /^ask-q-(claude|opencode)-(\d)-(one|several)(-sending|-lost)?$/.exec(name);
+  if (QUESTION) {
+    const [, prog, count, mode, slow] = QUESTION;
+    const names = ["Lint", "Unit tests", "End-to-end tests", "Type check"];
+    const explains = ["Style and simple mistakes", "Fast, about 1 minute", "Full run in a browser, about 6 minutes", "Checks the types of the whole project"];
+    const choices = Array.from({ length: Number(count) }, (_, i) => ({ name: names[i], explains: explains[i] }));
+    const source = prog === "claude" ? "Claude" : "OpenCode";
+    const ask = { ...base, source, id: `q-${prog}-${count}-${mode}`, title: "Update the tests", leftMs: prog === "claude" ? 50_000 : 0, questions: { questions: [
+      { text: "Which checks should run before the build?", header: "Checks", several: mode === "several", choices } ] } };
+    if (source === "OpenCode") ask.choicesOnly = true;
+    if (slow === "-sending") ask.mockSlowMs = 60_000;
+    if (slow === "-lost") ask.mockLost = true;
+    return { asks: [ask] };
+  }
+  const asks = (sets[name] ?? sets.ask).map((ask) => ({ ...ask }));
+  return { asks };
+}
+
+// The pretended deck of the talk pictures (`?mock=1&mockState=talk`, docs/mockups/step-26 "talk-rest"): the Work deck with a
+// Hold to talk tile (2 by 1) among its buttons. `talk-kept`: the PC says the mic is open. `talk-lost`: the PC closed it
+// because the connection ended. `talk` alone: the mic is shut. `talk-small`, `talk-small-kept`, `talk-small-lost`: the same
+// with the talk tile 1 by 1 (the small tiles, docs/design.md "Tiles").
+// `talk-mute...` is the tile that mutes while held (the talk-window paper, step 7a), with the same deck: at rest the mic is open
+// ("Hold to mute"); `-off`: the PC says the mic is muted ("Muted on the PC"); `-lost`: the connection ended with the mic open
+// ("Mic open, no connection"); `-kept`: the mic is open at rest, and the picture slides the finger up and lets go (an EVAL step
+// in web-shots), so the PC says muted and the tile reads "Muted. Tap to open".
+export function talkMacros(preset = "talk") {
+  // `talk-both...`: the opening tile and the muting tile side by side, both 1 by 1, to compare them (`-kept`, `-lost`, `-off`).
+  const both = preset.startsWith("talk-both");
+  const mutes = !both && preset.startsWith("talk-mute");   // the muting tile alone, always 1 by 1 (a talk tile is)
+  const small = both || mutes || preset.startsWith("talk-small");
+  const kept = preset === "talk-kept" || preset === "talk-small-kept";
+  const lost = preset.endsWith("-lost");
+  const off = preset.endsWith("-off");
+  const at = (row, column) => ({ row, column });
+  const base = { description: "", group: "Work", confirm: false, iconHash: "", isSwitch: false, onWord: "", offWord: "", warnWhenOff: false, holdsKeys: false, stoppable: false, blind: false, choices: [] };
+  const button = (id, label, icon, color, place, wide = 1, high = 1, extra = {}) => ({ ...base, id, label, icon: `:${icon}`, color, control: "CONTROL_BUTTON", place: at(...place), wide, high, ...extra });
+  const talk = (id, place, muting) => (muting
+    ? button(id, "Hold to mute", "microphone", "#4FD69A", place, small ? 1 : 2, 1, { control: "CONTROL_TALK", holdsKeys: true, heldMutes: true })
+    : button(id, "Hold to talk", "microphone-slash", "#D5DDEE", place, small ? 1 : 2, 1, { control: "CONTROL_TALK", holdsKeys: true }));
+  const macros = [
+    button("shot", "Screenshot", "camera", "#FFBE55", [0, 0]),
+    button("web", "Browser", "globe", "#74A6FF", [0, 1]),
+    button("files", "Files", "folder", "#FFBE55", [0, 2]),
+    talk("talk", [1, 0], mutes),
+    ...(both ? [talk("talk2", [1, 1], true)] : []),
+    button("yt", "YouTube", "youtube-logo", "#FF7A66", [1, 2]),
+    button("mail", "Mail", "envelope-simple", "#74A6FF", [2, 0]),
+    button("notes", "Notes", "note-pencil", "#52CDEB", [2, 1]),
+  ];
+  // The PC's words: the opening mic is shut at rest (open only when a hold keeps it, in the kept preset); the muting mic is
+  // open at rest, and shut with `-off`. A PC that lost the connection with a mic open says so (`-lost`).
+  const openingOpen = both ? false : mutes ? !off : kept;
+  const states = [{ macroId: "talk", state: openingOpen ? "SWITCH_STATE_ON" : "SWITCH_STATE_OFF", sinceMs: 0, closedAtMs: 0, opening: false, closedByLink: lost }];
+  if (both) states.push({ macroId: "talk2", state: off ? "SWITCH_STATE_OFF" : "SWITCH_STATE_ON", sinceMs: 0, closedAtMs: 0, opening: false, closedByLink: lost });
+  return { macros, runs: [], states };
+}
+
+// The pretended deck of the mic pictures (`?mock=1&mockState=mic-hears | mic-quiet | mic-off | mic-old`, docs/mockups/step-25): a
+// Mic button 1 by 1 and one 2 by 1, both the PC's mic. `mic-hears`: the mic is on and hears a voice; `mic-quiet`: on, and the
+// voice is silent (No sound after 5 s); `mic-off`: muted. `mic-old`: the same deck from a PC that sends no level, so the Mic
+// buttons are today's (no slot).
+export function micMacros(preset = "mic-hears") {
+  const at = (row, column) => ({ row, column });
+  const base = { description: "", group: "Work", confirm: false, iconHash: "", isSwitch: false, onWord: "", offWord: "", warnWhenOff: false, holdsKeys: false, stoppable: false, blind: false, choices: [] };
+  const button = (id, label, icon, color, place, wide = 1, high = 1, extra = {}) => ({ ...base, id, label, icon: `:${icon}`, color, control: "CONTROL_BUTTON", place: at(...place), wide, high, ...extra });
+  const mic = (id, place, wide) => button(id, "Mic", "microphone", "#4FD69A", place, wide, 1, {
+    isSwitch: true, onWord: "On", offWord: "Muted", warnWhenOff: true, showsMicLevel: preset !== "mic-old",
+  });
+  const macros = [
+    mic("mic", [0, 0], 1),
+    mic("mic2", [0, 1], 2),
+    button("web", "Browser", "globe", "#74A6FF", [0, 3]),
+    button("files", "Files", "folder", "#FFBE55", [1, 0]),
+    button("yt", "YouTube", "youtube-logo", "#FF7A66", [1, 1]),
+    button("notes", "Notes", "note-pencil", "#52CDEB", [1, 2]),
+  ];
+  const state = preset === "mic-off" ? "SWITCH_STATE_OFF" : "SWITCH_STATE_ON";
+  const states = ["mic", "mic2"].map((macroId) => ({ macroId, state, sinceMs: 0, closedAtMs: 0, opening: false }));
+  return { macros, runs: [], states };
+}
+
+// The pretended deck of the info pictures (`?mock=1&mockState=new-tiles`, docs/mockups/step-26 "tiles"): the Work deck of eight info
+// tiles, small and wide, with each state once: normal, needs a look (amber, red lamp), a meter, out of date ("From 14:02"), no
+// answer, a time in another city, and one with no value yet. The readings are counted from the moment the page starts.
+export function newTilesMacros(now = Date.now()) {
+  const at = (row, column) => ({ row, column });
+  const base = { description: "", group: "Work", confirm: false, iconHash: "", isSwitch: false, onWord: "", offWord: "", warnWhenOff: false, holdsKeys: false, stoppable: false, blind: false, choices: [], control: "CONTROL_INFO" };
+  const info = (id, label, place, wide, extra = {}) => ({ ...base, id, label, icon: ":timer", color: "#52CDEB", place: at(...place), wide, high: 1, infoOf: extra.infoOf ?? "script" });
+  const plain = (id, label, icon, color, place) => ({ ...base, id, label, icon: `:${icon}`, color, control: "CONTROL_BUTTON", place: at(...place), wide: 1, high: 1 });
+  const macros = [
+    plain("shot", "Screenshot", "camera", "#FFBE55", [0, 0]),
+    info("disk", "Disk", [0, 1], 1),
+    info("build", "Build", [0, 2], 2),
+    info("meeting", "Next meeting", [1, 0], 1),
+    info("reviews", "Reviews", [1, 1], 1),
+    info("launch", "Launch", [1, 2], 1),
+    info("days", "Days to launch", [1, 3], 1),
+    info("limit", "Claude limit", [2, 0], 2),
+    info("tokyo", "Time in Tokyo", [2, 2], 1),
+    info("lima", "Time in Lima", [3, 0], 2),
+    plain("mail", "Mail", "envelope-simple", "#74A6FF", [3, 2]),
+  ];
+  const reading = (value, line, extra = {}) => ({ value, line, kind: "INFO_KIND_OK", atMs: now, ...extra });
+  const states = [
+    { macroId: "disk", state: "SWITCH_STATE_UNKNOWN", info: reading("94%", "Almost full", { warn: true }) },
+    { macroId: "meeting", state: "SWITCH_STATE_UNKNOWN", info: reading("14:30", "Team call") },
+    { macroId: "build", state: "SWITCH_STATE_UNKNOWN", info: reading("Failed", "release, 4 min ago", { warn: true, atMs: now - 4 * 60_000 }) },
+    { macroId: "reviews", state: "SWITCH_STATE_UNKNOWN", info: reading("2", "to review") },
+    { macroId: "limit", state: "SWITCH_STATE_UNKNOWN", info: reading("43% used", "Resets in 1 h 48 min", { meter: 0.43 }) },
+    { macroId: "launch", state: "SWITCH_STATE_UNKNOWN", info: reading("12 days", "From 14:02", { kind: "INFO_KIND_OLD", atMs: now - 90 * 60_000 }) },
+    { macroId: "tokyo", state: "SWITCH_STATE_UNKNOWN", info: { value: "", line: "", zone: "Asia/Tokyo", kind: "INFO_KIND_OK", atMs: now } },
+    { macroId: "lima", state: "SWITCH_STATE_UNKNOWN", info: { value: "No answer", line: "Last try 14:05", kind: "INFO_KIND_NO_ANSWER", atMs: now } },
+  ];
+  return { macros, runs: [], states };
+}
+
+// The pretended deck of the steps pictures (`?mock=1&mockState=steps-run | steps-fail | steps-notready`, docs/mockups/step-26): "Start
+// stream" (2 by 1) runs four steps, and the PC sends their names with the button (stepNames; the others have none); the mock store runs them (core/mock-store.js, options.steps). It has no run at the start: a
+// tap starts it, as on the PC.
+export const STREAM_STEPS = ["Open OBS", "Wait 3 seconds", "Press Ctrl F9", "Run a script"];
+// twelve steps (the most a button has), one of them with a long name: `steps-many`, `steps-many-fail`, `steps-many-notready`
+export const MANY_STEPS = ["Open OBS", "Wait 3 seconds", "Press Ctrl F9", "Open the browser at the stream settings page for the evening show", "Wait 2 seconds", "Press Ctrl Shift M", "Run a script", "Set the volume to 40 percent", "Open the chat window", "Wait 5 seconds", "Press F5", "Check the stream"];
+export function stepsMacros(names = STREAM_STEPS) {
+  const at = (row, column) => ({ row, column });
+  const base = { description: "", group: "Work", confirm: false, iconHash: "", isSwitch: false, onWord: "", offWord: "", warnWhenOff: false, holdsKeys: false, stoppable: false, blind: false, choices: [], control: "CONTROL_BUTTON", high: 1 };
+  const button = (id, label, icon, color, place, wide = 1) => ({ ...base, id, label, icon: `:${icon}`, color, place: at(...place), wide, stepNames: [] });
+  const macros = [
+    { ...button("stream", "Start stream", "broadcast", "#74A6FF", [0, 0], 2), stepNames: names },   // the PC sends the names with the button
+    button("files", "Files", "folder", "#FFBE55", [0, 2]),
+    button("web", "Browser", "globe", "#74A6FF", [0, 3]),
+    button("shot", "Screenshot", "camera", "#FFBE55", [1, 0]),
+    button("mail", "Mail", "envelope-simple", "#74A6FF", [1, 1]),
+    button("notes", "Notes", "note-pencil", "#52CDEB", [1, 2]),
+    button("yt", "YouTube", "youtube-logo", "#FF7A66", [1, 3]),
+  ];
+  return { macros, runs: [], states: [] };
 }

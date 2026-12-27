@@ -8,7 +8,7 @@
 
 use std::path::Path;
 
-use deck_host::macros::registry::MacroKind;
+use deck_host::macros::registry::{MacroKind, WhileHeld};
 use deck_host::programs::{OPENER, Program, order_key};
 
 use crate::macros::address;
@@ -45,6 +45,12 @@ pub enum Choice {
     Limits,
     /// The timer tile (1 by 1): it sets a timer that rings on this PC. Picked from "Control this PC".
     Timer,
+    /// The info tile. Not picked yet: only a button that is already one is shown as one.
+    Info,
+    /// The hold-to-talk tile (1 by 1): the mic is open, or muted, while a finger holds it. Picked from "Sound and mic".
+    Talk,
+    /// A button of several steps (1 by 1 to 2 by 2). Picked as "Several steps" on the first page.
+    Steps,
 }
 
 /// One choice.
@@ -165,6 +171,13 @@ const MUSIC_INFO: Info = Info {
     colour: CYAN,
 };
 
+const INFO_INFO: Info = Info {
+    choice: Choice::Info,
+    button: "Info",
+    picture: "gauge",
+    colour: BLUE,
+};
+
 const LIMITS_INFO: Info = Info {
     choice: Choice::Limits,
     button: "AI limits",
@@ -182,6 +195,46 @@ const TIMER_INFO: Info = Info {
     colour: VIOLET,
 };
 
+/// The look of the hold-to-talk tile as the window stands it: "Hold to talk", slate with the mic crossed out. Not in
+/// `CHOICES`: it is picked on "Sound and mic", beside the mic.
+const TALK_INFO: Info = Info {
+    choice: Choice::Talk,
+    button: TALK_NAME,
+    picture: "microphone-slash",
+    colour: SLATE,
+};
+
+/// The name and look of a hold-to-talk tile: "Hold to talk" with the mic crossed out, or, when it mutes the mic while
+/// held, "Hold to mute" in green with the mic. Nothing else of it is for the person to set.
+pub fn talk_look(form: &MacroForm) -> Filled {
+    if form.while_held == Some(WhileHeld::Muted) {
+        Filled {
+            name: TALK_MUTE_NAME.to_string(),
+            picture: "microphone",
+            colour: GREEN,
+        }
+    } else {
+        Filled {
+            name: TALK_NAME.to_string(),
+            picture: TALK_INFO.picture,
+            colour: TALK_INFO.colour,
+        }
+    }
+}
+
+/// The names of the hold-to-talk tile.
+pub const TALK_NAME: &str = "Hold to talk";
+pub const TALK_MUTE_NAME: &str = "Hold to mute";
+
+/// The look of a button of several steps before its steps are made. Not in `CHOICES`: it is picked on the
+/// first page, beside "Run a script".
+const STEPS_INFO: Info = Info {
+    choice: Choice::Steps,
+    button: "Several steps",
+    picture: "list-numbers",
+    colour: BLUE,
+};
+
 const FEW_INFO: Info = Info {
     choice: Choice::Few,
     button: "Sound goes to",
@@ -194,7 +247,10 @@ pub fn info(choice: Choice) -> &'static Info {
         Choice::Few => return &FEW_INFO,
         Choice::Music => return &MUSIC_INFO,
         Choice::Limits => return &LIMITS_INFO,
+        Choice::Info => return &INFO_INFO,
         Choice::Timer => return &TIMER_INFO,
+        Choice::Talk => return &TALK_INFO,
+        Choice::Steps => return &STEPS_INFO,
         _ => {}
     }
     CHOICES
@@ -217,6 +273,7 @@ pub fn of_form(form: &MacroForm) -> Choice {
     match form.kind {
         MacroKind::Url => Choice::Website,
         MacroKind::Mic => Choice::Mic,
+        MacroKind::Talk => Choice::Talk,
         MacroKind::Sound => Choice::Sound,
         MacroKind::Lock => Choice::Lock,
         MacroKind::Sleep => Choice::Sleep,
@@ -227,6 +284,8 @@ pub fn of_form(form: &MacroForm) -> Choice {
         MacroKind::Few => Choice::Few,
         MacroKind::Music => Choice::Music,
         MacroKind::Limits => Choice::Limits,
+        MacroKind::Info => Choice::Info,
+        MacroKind::Steps => Choice::Steps,
         MacroKind::Timer => Choice::Timer,
         MacroKind::Hotkey => of_chord(&form.chord),
         MacroKind::Command if form.switch.is_none() && folder_path(form).is_some() => {
@@ -385,6 +444,16 @@ pub fn filled(choice: Choice, form: &MacroForm, program: Option<&Program>) -> Fi
             name = "Quieter".to_string();
             picture = "speaker-low";
         }
+        Choice::Talk => {
+            let look = talk_look(form);
+            name = look.name;
+            picture = look.picture;
+            return Filled {
+                name,
+                picture,
+                colour: look.colour,
+            };
+        }
         _ => {}
     }
     Filled {
@@ -437,7 +506,10 @@ pub fn change(form: &mut MacroForm, from: &Filled, to: Choice) {
         Choice::Few => MacroKind::Few,
         Choice::Music => MacroKind::Music,
         Choice::Limits => MacroKind::Limits,
+        Choice::Info => MacroKind::Info,
         Choice::Timer => MacroKind::Timer,
+        Choice::Talk => MacroKind::Talk,
+        Choice::Steps => MacroKind::Steps,
         _ => MacroKind::Hotkey,
     };
     // Another thing to do: the device and the words went with the old one.

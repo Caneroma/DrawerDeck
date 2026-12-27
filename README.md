@@ -61,16 +61,18 @@ That's it. Your browser warns you once about the certificate: [here is why](#why
 
 ### Make a button for almost anything
 
-<img src="docs/screenshots/pc-new-button.png" alt="The page What should your button do, with a search field and the choices Open something, Sound and mic, Press keys for me, Control this PC and Run a script" width="100%">
+<img src="docs/screenshots/pc-new-button.png" alt="The page What should your button do, with a search field and the choices Open something, Sound and mic, Press keys for me, Control this PC, Run a script and Several steps" width="100%">
 
 | | |
 |---|---|
 | **Open** | A program, a website or a folder |
 | **Press keys** | Any shortcut, once or for as long as you hold the button |
-| **Sound and mic** | Mute, volume, or switch between speakers and headset |
+| **Sound and mic** | Mute, volume, or switch between speakers and headset; the mic button shows whether your mic hears you |
 | **On and off** | Dictation, a recording, a VPN: the button shows whether it is on |
 | **Control the PC** | Lock, sleep, brightness |
 | **Run a script** | sh, bash, Python, PowerShell, cmd or AutoHotkey |
+| **Several steps** | Up to 12, one after another: open your editor, wait, set the volume |
+| **Hold to talk** | Your mic is open only while your finger is on the button |
 
 Not everything is a button. **Wheels** and **sliders** set the volume, your mic's level or the brightness, and a wheel
 of your own presses any two shortcuts: zoom in and out, next and previous tab, a bigger or smaller brush.
@@ -79,8 +81,9 @@ Buttons tell you what is going on: *Opening*, *Running*, *Done*, *On*, *Muted*. 
 colors, sort your buttons into decks, and drag them where you want them. A button can be one, two or four tiles large, and
 a deck looks the same on every device.
 
-Three more tiles do something of their own: a **timer** that rings on your PC, your **music** with its cover, and your
-**AI limits** with the time until they reset.
+More tiles do something of their own: a **timer** that rings on your PC, your **music** with its cover, your **AI limits**
+with the time until they reset, and **info tiles** that show how full a disk is, your next meeting, the days until a date,
+the time in another city, or a line from your own script.
 
 ### Everything else on your phone
 
@@ -94,7 +97,9 @@ Three more tiles do something of their own: a **timer** that rings on your PC, y
 - **AI.** How much of your Claude, OpenCode Go and Antigravity limits is used and when they reset, and which chat is
   working, done, or waiting for your answer.
 - **Alerts.** An AI chat that waits for you, or a script that failed, stands at the top of your deck. Swipe that row for
-  your PC's readings, and choose what it shows.
+  your PC's readings, and choose what it shows. GitHub and your calendar can send alerts too, once you switch them on.
+- **Answers.** Allow or deny what Claude Code or OpenCode asks, and answer its questions, without going back to your desk.
+  It is off until you switch it on, for each device.
 - **A calm clock.** With **Keep awake** on, the phone stays on beside your PC, and turns into a dim clock when you leave it
   alone.
 
@@ -113,9 +118,10 @@ Three more tiles do something of their own: a **timer** that rings on your PC, y
 - **You decide who gets in.** Every code works once, and nothing connects until you press Allow on the PC. You can remove
   a device at any time.
 - **Your secrets stay on the PC.** A phone sees a button's name, picture and color, never its command, script or keys.
-  Your logins and the text of your AI chats are never sent to it.
+  Your logins are never sent to it. Of your AI chats it sees the title and the state. Only a device you let answer them
+  also sees the command, the change or the question that waits.
 - **What goes online:** a daily look for updates on GitHub, and a question to the AI services you use, while a device
-  shows their limits.
+  shows their limits. GitHub and your calendar are asked only after you switch them on.
 - **Safe updates.** An update is installed only after your click, and only when its signature is right.
 
 More in the [security guide](docs/security.md).

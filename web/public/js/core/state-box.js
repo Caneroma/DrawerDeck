@@ -36,6 +36,11 @@ export function createStateBox(initial) {
         queueMicrotask(notify);
       }
     },
+    /** Merges `patch` without telling the listeners: for a value that is read on a timer, not painted from the news. The next
+     *  change that does notify carries it. */
+    quiet(patch) {
+      state = Object.freeze({ ...state, ...patch });
+    },
     /** Calls `listener(state)` after each batch of changes. Returns the unsubscribe function. */
     subscribe(listener) {
       listeners.add(listener);

@@ -680,3 +680,69 @@ fn muting_the_mic_in_one_program_is_an_option_of_the_mic_button() {
     assert!(made.form.of.is_some(), "the mic is the program's");
     assert_eq!(way_page(&screen), crate::buttons::way::Page::Last);
 }
+
+/// At rest a page of the way asks for no frame at once: the list of steps (empty, four, twelve), the info
+/// page, the last page and a program's page draw once and then wait, as the deck does.
+#[test]
+fn a_page_of_the_way_asks_for_no_frame_at_rest() {
+    let rest = |screen: &mut Screen, page: &str| {
+        screen.settle();
+        assert!(
+            !screen.repaint_now,
+            "{page} asks for a frame at once while nothing happens"
+        );
+    };
+    let mut screen = Screen::with(DECK);
+    screen.press(Key::N);
+    screen.settle();
+    rest(&mut screen, "the first page");
+
+    screen.click_on("Open something");
+    rest(&mut screen, "Open something");
+    screen.click_on("Calculator");
+    rest(&mut screen, "the last page");
+    screen.press(Key::Escape);
+    screen.press(Key::Escape);
+
+    for count in [0usize, 4, 12] {
+        let steps = (0..count)
+            .map(|index| super::steps::pause(index as u64 + 1))
+            .collect();
+        let mut screen = super::steps::list_with(steps);
+        rest(&mut screen, "the list of steps");
+    }
+
+    let mut screen = Screen::with(DECK);
+    screen.press(Key::N);
+    screen.type_text("show something");
+    screen.press(Key::Enter);
+    rest(&mut screen, "the info page");
+}
+
+/// A card of Big, Compact or Small keeps 0.2.1's place for "Now": in the middle of its height, with the
+/// room taken from both lines. Only the cards of the info page put it on the row of the name.
+#[test]
+fn now_stays_in_the_middle_of_the_bigger_cards() {
+    let text = "[[macros]]\nid = \"lock\"\nlabel = \"Lock\"\ngroup = \"One\"\nkind = \"lock\"\n\n";
+    let mut screen = Screen::with_text(text);
+    screen.click_on("Lock");
+    screen.settle();
+    screen.click_on("Change");
+    screen.settle();
+    let card = screen
+        .boxes
+        .iter()
+        .find(|(name, role, _)| name.starts_with("Lock it") && *role == eframe::egui::Role::Button)
+        .map(|(_, _, at)| *at)
+        .expect("the lock card");
+    let now = screen
+        .words
+        .iter()
+        .find(|(words, _)| words == "Now")
+        .map(|(_, at)| *at)
+        .expect("Now is shown");
+    assert!(
+        (now.center().y - card.center().y).abs() < 3.0,
+        "Now is not in the middle of its card: {now:?} in {card:?}"
+    );
+}

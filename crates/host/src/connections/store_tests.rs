@@ -157,3 +157,21 @@ fn chats_keep_only_their_choices_in_the_file() {
     assert!(text.contains("\"opencode.waits\" = false"), "{text}");
     assert!(!store.current().get(CHATS).on);
 }
+
+#[test]
+fn the_minutes_before_a_meeting_are_saved_and_come_back() {
+    use crate::connections::CALENDAR;
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = path_in(dir.path());
+    let store = ConnectionsStore::load(Some(path.clone()));
+    assert_eq!(
+        store.current().get(CALENDAR).lead,
+        None,
+        "none is kept until a person chooses"
+    );
+    store
+        .update(|connections| connections.get_mut(CALENDAR).lead = Some(30))
+        .expect("saved");
+    let again = ConnectionsStore::load(Some(path));
+    assert_eq!(again.current().get(CALENDAR).lead, Some(30));
+}

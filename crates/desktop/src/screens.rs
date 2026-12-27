@@ -62,8 +62,6 @@ impl DeckApp {
 
     /// The section header, then the section body in the layout its width gets.
     fn render_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, info: &HostInfo) {
-        self.settings
-            .note_shown(self.section == Section::Settings, ctx);
         if self.top_notice(ui, ctx, info) {
             // The section that was asked for is drawn from the next frame on.
             ui.ctx().request_repaint();
@@ -84,6 +82,11 @@ impl DeckApp {
             return;
         }
         section_head(ui, section.title(), section.sentence(), |_| {});
+        if section == Section::Connections {
+            ui.add_space(HEADER_GAP);
+            self.connections_body(ui, ctx);
+            return;
+        }
         // The layout puts its own item spacing after the head too: the gap is 16px in all.
         let own_spacing = if matches!(section, Section::Devices | Section::Pages) {
             ui.spacing().item_spacing.y
@@ -104,11 +107,41 @@ impl DeckApp {
         self.buttons.blocked = self.quit_panel.is_open();
         let levels = self.host.as_ref().and_then(HostRuntime::levels);
         self.buttons.attach_levels(ui.ctx(), levels);
+        self.buttons.infos = self.host.as_ref().and_then(HostRuntime::infos);
+        if self.buttons.info_page_open() {
+            self.refresh_info_page(ui.ctx());
+        }
         if let Some(handles) = self.host.as_ref().and_then(HostRuntime::macros) {
             self.buttons
                 .show(ui, handles, runtime.as_ref(), title, line);
             self.remember_decks();
         }
+        if let Some(section) = self.buttons.go_to.take() {
+            self.show_section(section);
+        }
+    }
+
+    /// What the info tile page shows of the PC: whether GitHub and the calendar are on,
+    /// and the disks (read once, off the drawing).
+    fn refresh_info_page(&mut self, ctx: &egui::Context) {
+        use crate::buttons::way::info_page::{self, Links};
+        let listed = self
+            .host
+            .as_ref()
+            .and_then(HostRuntime::connections)
+            .map(|handle| handle.list());
+        info_page::set_links(listed.map(|listed| {
+            let on = |id: &str| listed.iter().any(|item| item.id == id && item.on);
+            Links {
+                github: on(deck_host::connections::GITHUB),
+                calendar: on(deck_host::connections::CALENDAR),
+            }
+        }));
+        info_page::read_disks_once();
+        let runtime = self.runtime_handle();
+        let service = self.host.as_ref().and_then(HostRuntime::infos);
+        self.buttons
+            .attach_info(service.as_ref(), runtime.as_ref(), ctx);
     }
 
     /// The one notice on top of the open section. A request for Devices comes
@@ -181,11 +214,45 @@ impl DeckApp {
                         self.checks.allow_permission(&self.shell.waker);
                     }
                     Some(notices::Choice::Ok) => self.mark_kept_running_read(),
+                    Some(notices::Choice::NotNow) => self.settings.mark_answer_offer_told(),
+                    Some(notices::Choice::ShowMe) => {
+                        self.settings.mark_answer_offer_told();
+                        self.connections.wanted = Some(crate::connections::wanted::Wanted {
+                            program: "Claude Code",
+                            device: None,
+                        });
+                        self.select_section(Section::Connections);
+                    }
                     Some(notices::Choice::Update(action)) => self.update_action(ctx, *action),
                     None => {}
                 }
             }
         }
+    }
+
+    /// The offer to let a device answer Claude Code: Claude Code is on this PC and on, a device
+    /// is paired, no device can answer yet, and the offer was not answered before.
+    fn answer_offer(&self) -> Option<notices::AnswerOffer> {
+        if self.settings.answer_offer_told() || self.devices.devices.is_empty() {
+            return None;
+        }
+        let handle = self.host.as_ref().and_then(HostRuntime::connections)?;
+        let claude_on = handle.programs().iter().any(|program| {
+            program.name == "Claude Code" && program.on && program.found != Some(false)
+        });
+        if !claude_on {
+            return None;
+        }
+        let asks = self.host.as_ref().and_then(HostRuntime::asks)?;
+        if asks.devices().iter().any(|device| device.answers) {
+            return None;
+        }
+        let tablets_only = self
+            .devices
+            .devices
+            .iter()
+            .all(|device| crate::device_model::picture_for(&device.name) == "device-tablet");
+        Some(notices::AnswerOffer { tablets_only })
     }
 
     /// What the notices are about right now, from the host, the checks, the
@@ -199,6 +266,10 @@ impl DeckApp {
         );
         facts.kept_running = self.kept_running_due;
         facts.update = self.updates.bar();
+        // The offer stands above Your Decks only.
+        facts.answer_offer = (self.section == Section::Decks)
+            .then(|| self.answer_offer())
+            .flatten();
         facts
     }
 
@@ -219,6 +290,7 @@ impl DeckApp {
                     extras::show(ui, store, &mut self.extras);
                 }
             }
+            Section::Connections => {}
             Section::Settings => {
                 let update = self.updates.settings_row();
                 let view = SettingsView {
@@ -285,13 +357,34 @@ impl DeckApp {
         }
     }
 
+    /// Connections: the list and the column of the chosen one, once the host runs.
+    fn connections_body(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let Some(handle) = self.host.as_ref().and_then(HostRuntime::connections) else {
+            return;
+        };
+        let asks = self.host.as_ref().and_then(HostRuntime::asks);
+        let opencode = self.host.as_ref().and_then(HostRuntime::opencode);
+        if crate::connections::show(
+            ui,
+            ctx,
+            &handle,
+            asks.as_ref(),
+            opencode.as_ref(),
+            &mut self.connections,
+        ) == Some(crate::connections::Go::Devices)
+        {
+            self.show_section(Section::Devices);
+        }
+    }
+
     /// "Your devices": the notices, the waiting request on top, then one row per phone.
     pub(crate) fn your_devices(&mut self, ui: &mut egui::Ui) {
         devices::your_devices_heading(ui);
         self.approval_slot(ui);
         devices::your_devices_notices(ui, &self.removal);
         let action = devices::device_rows(ui, &self.devices, &self.removal, now_unix_ms());
-        self.apply_device_action(action);
+        let ctx = ui.ctx().clone();
+        self.apply_device_action(&ctx, action);
     }
 }
 

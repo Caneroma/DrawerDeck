@@ -17,8 +17,13 @@ pub struct Stream {
 
 #[async_trait]
 pub trait LevelTools: Send + Sync {
-    /// The PC's output level, 0 to 1; None when it cannot be read.
+    /// The PC's output level, 0 to 1; None when it cannot be read. May be the last sample a
+    /// watcher was sent, so it is not for a check of a set.
     async fn pc(&self) -> Option<f64>;
+    /// The PC's output level read now, to check a set: never an older sample. By default `pc`.
+    async fn pc_now(&self) -> Option<f64> {
+        self.pc().await
+    }
     /// Sets the PC's output level (already in range). False when it did not work.
     async fn set_pc(&self, value: f64) -> bool;
 

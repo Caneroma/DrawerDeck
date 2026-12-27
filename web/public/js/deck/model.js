@@ -106,6 +106,18 @@ export function failWords(run) {
 }
 
 /**
+ * What the PC's answer to a press means for the button (deck.js runMacro): 'started' when the PC accepted it (its run shows when
+ * the list has it: an accepted press is never a failure), 'notready' for NOT_READY (its sentence is kept), 'busy' for a refusal
+ * because the button already runs (another device: no failure), 'failed' for any other refusal. `holds` is whether the run memory
+ * still holds the button's run.
+ */
+export function pressAnswer(result, holds) {
+  if (result?.ok) return 'started';
+  if (result?.code === 'NOT_READY') return 'notready';
+  return holds ? 'busy' : 'failed';
+}
+
+/**
  * Remembers what the PC's runs did, as this page saw them. One lives as long as the page. Times are
  * this device's clock: when a change was first seen here. The PC's clock only says how long a run had
  * already been going when this page first saw it.

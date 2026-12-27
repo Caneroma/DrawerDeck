@@ -64,6 +64,35 @@ pub fn leading_field(
     leading_on(ui, id, text, example, label, width, lead, TRAY)
 }
 
+/// The ground of a field on the open part of a row in the Connections list: a ground of its own.
+pub const PART: Color32 = Color32::from_rgb(0x2E, 0x3B, 0x56);
+
+/// `field` standing on the open part of a row in the Connections list.
+pub fn field_on_part(
+    ui: &mut Ui,
+    id: Id,
+    text: &mut String,
+    example: &str,
+    label: &str,
+    width: f32,
+) -> egui::Response {
+    leading_on(ui, id, text, example, label, width, 0.0, PART)
+}
+
+/// A field that hides what is typed in dots while `hidden` is set, as a password does: the
+/// text is not copied from it. The secret address of a calendar is typed here, on the open part.
+pub fn secret_field_on_part(
+    ui: &mut Ui,
+    id: Id,
+    text: &mut String,
+    example: &str,
+    label: &str,
+    width: f32,
+    hidden: bool,
+) -> egui::Response {
+    leading_with(ui, id, text, example, label, width, 0.0, PART, hidden)
+}
+
 /// `leading_field` with its ground given.
 #[allow(clippy::too_many_arguments)]
 fn leading_on(
@@ -75,6 +104,22 @@ fn leading_on(
     width: f32,
     lead: f32,
     ground: Color32,
+) -> egui::Response {
+    leading_with(ui, id, text, example, label, width, lead, ground, false)
+}
+
+/// `leading_on`, with the dots of a hidden field.
+#[allow(clippy::too_many_arguments)]
+fn leading_with(
+    ui: &mut Ui,
+    id: Id,
+    text: &mut String,
+    example: &str,
+    label: &str,
+    width: f32,
+    lead: f32,
+    ground: Color32,
+    hidden: bool,
 ) -> egui::Response {
     let (rect, _) = ui.allocate_exact_size(vec2(width, FIELD_HEIGHT), Sense::hover());
     ui.painter().rect_filled(rect, corners(CORNER), ground);
@@ -90,6 +135,7 @@ fn leading_on(
         egui::pos2(rect.right() - SIDE_PADDING, rect.center().y + line / 2.0),
     );
     let edit = TextEdit::singleline(text)
+        .password(hidden)
         .id(id)
         .font(fonts::text(TEXT_SIZE))
         .text_color(TEXT)

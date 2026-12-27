@@ -167,12 +167,6 @@ pub fn power_controls_on(device: &PairedDevice) -> bool {
     device.scope_numbers.contains(&(Scope::SystemPower as i32))
 }
 
-/// Whether the device's stored grants include the AI chats scope. Off by default
-/// because pairing never requests it.
-pub fn chats_read_on(device: &PairedDevice) -> bool {
-    device.scope_numbers.contains(&(Scope::ChatsRead as i32))
-}
-
 /// The row model for one paired phone, read against the PC's clock.
 pub fn device_row(device: &PairedDevice, now_ms: u64) -> DeviceRow {
     DeviceRow {

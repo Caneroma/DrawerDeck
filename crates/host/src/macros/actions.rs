@@ -32,6 +32,17 @@ pub trait MacroActions: Send + Sync {
         None
     }
 
+    /// Whether this is a dev host: the steps of a button of several steps are pretended
+    /// (each one waits a second and succeeds) and nothing real is done.
+    fn pretend(&self) -> bool {
+        false
+    }
+
+    /// Whether keys can be pressed on this PC at all.
+    fn keys_ready(&self) -> bool {
+        false
+    }
+
     /// Holds one chord down until the returned value is dropped.
     fn hold_chord(
         &self,
@@ -52,6 +63,8 @@ pub struct SystemMacroActions {
     power: Arc<dyn PowerBackend>,
     /// The desk of this PC, made once: its connection to the desktop is kept.
     desk: Option<Arc<dyn Desk>>,
+    /// A dev host: the steps of a button of several steps are pretended.
+    pretend: bool,
 }
 
 impl SystemMacroActions {
@@ -62,6 +75,18 @@ impl SystemMacroActions {
             input: Some(input),
             power,
             desk: program_keys::this_pc_desk(),
+            pretend: false,
+        }
+    }
+
+    /// Actions for a dev host: the same as `new`, but the steps of a button of several
+    /// steps are pretended, and no desk of this PC is used for them.
+    pub fn pretending(input: InputController, power: Arc<dyn PowerBackend>) -> Self {
+        Self {
+            input: Some(input),
+            power,
+            desk: None,
+            pretend: true,
         }
     }
 
@@ -71,6 +96,7 @@ impl SystemMacroActions {
             input: None,
             power,
             desk: program_keys::this_pc_desk(),
+            pretend: false,
         }
     }
 }
@@ -87,6 +113,14 @@ impl MacroActions for SystemMacroActions {
 
     fn open_url_command(&self, url: &str) -> (String, Vec<String>) {
         platform_open_command(url)
+    }
+
+    fn pretend(&self) -> bool {
+        self.pretend
+    }
+
+    fn keys_ready(&self) -> bool {
+        self.input.is_some()
     }
 
     fn power(&self, action: PowerAction) -> Result<(), PowerError> {

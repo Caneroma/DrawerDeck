@@ -17,6 +17,7 @@ use crate::macros::colour::SWATCHES;
 use crate::macros::keys_view::key_label;
 use crate::macros::model::MacroForm;
 use deck_host::macros::KeysTo;
+use deck_host::macros::info::Shows;
 use deck_host::macros::level::LevelOf;
 use deck_host::programs::Program;
 
@@ -111,6 +112,8 @@ pub(super) enum Make {
     Few,
     /// The AI limits tile: its provider is asked first, on "Which one?", when there is more than one.
     Limits,
+    /// An info tile: "Show something" with no kind chosen, or a ready-made one with its kind chosen on its page.
+    Info(Option<Shows>),
 }
 
 /// The command a program is found by, as a keys button or a mic for it names it.
@@ -131,7 +134,7 @@ pub(super) struct Thing {
     pub(super) make: Make,
 }
 
-pub(super) static THINGS: [Thing; 18] = [
+pub(super) static THINGS: [Thing; 29] = [
     Thing {
         title: "Mute my mic",
         line: "The button shows if it is on",
@@ -147,6 +150,22 @@ pub(super) static THINGS: [Thing; 18] = [
         picture: "speaker-high",
         colour: BLUE,
         make: Make::Choice(Choice::Sound),
+    },
+    Thing {
+        title: "Several steps",
+        line: "One press, one thing after another",
+        words: "steps several routine one after another list",
+        picture: "list-numbers",
+        colour: BLUE,
+        make: Make::Choice(Choice::Steps),
+    },
+    Thing {
+        title: choices::TALK_NAME,
+        line: "Open only while you hold it",
+        words: "hold to talk push to talk talk mute while cough",
+        picture: "microphone",
+        colour: GREEN,
+        make: Make::Choice(Choice::Talk),
     },
     Thing {
         title: "Play and pause",
@@ -276,6 +295,78 @@ pub(super) static THINGS: [Thing; 18] = [
         colour: VIOLET,
         make: Make::Timer,
     },
+    Thing {
+        title: INFO_TITLE,
+        line: "A number or a short text, always up to date",
+        words: "info show something number text value always up to date",
+        picture: "gauge",
+        colour: BLUE,
+        make: Make::Info(None),
+    },
+    Thing {
+        title: "Disk",
+        line: "How full it is",
+        words: "disk space storage full drive hard",
+        picture: "hard-drive",
+        colour: BLUE,
+        make: Make::Info(Some(Shows::Disk)),
+    },
+    Thing {
+        title: "AI limit",
+        line: "How much is used",
+        words: "ai limit claude tokens used opencode antigravity",
+        picture: "sparkle",
+        colour: VIOLET,
+        make: Make::Info(Some(Shows::Limit)),
+    },
+    Thing {
+        title: "Next meeting",
+        line: "What comes next",
+        words: "meeting calendar event appointment",
+        picture: "calendar-blank",
+        colour: BLUE,
+        make: Make::Info(Some(Shows::Meeting)),
+    },
+    Thing {
+        title: "Reviews (GitHub)",
+        line: "How many wait for you",
+        words: "reviews review pull request github wait",
+        picture: "git-pull-request",
+        colour: BLUE,
+        make: Make::Info(Some(Shows::Reviews)),
+    },
+    Thing {
+        title: "Build (GitHub)",
+        line: "Passed or failed",
+        words: "build ci github passed failed checks",
+        picture: "git-branch",
+        colour: BLUE,
+        make: Make::Info(Some(Shows::Build)),
+    },
+    Thing {
+        title: "Days until",
+        line: "A date you choose",
+        words: "days until countdown date birthday",
+        picture: "clock-countdown",
+        colour: BLUE,
+        make: Make::Info(Some(Shows::Days)),
+    },
+    Thing {
+        title: "Time in a city",
+        line: "Any city",
+        words: "time city world zone tokyo",
+        picture: "globe-hemisphere-east",
+        colour: BLUE,
+        make: Make::Info(Some(Shows::City)),
+    },
+    Thing {
+        title: "Your own script",
+        line: "The last line it prints",
+        words: "own output last line printed",
+        picture: "file-code",
+        colour: BLUE,
+        make: Make::Info(Some(Shows::Script)),
+    },
 ];
 
 /// The tile of the Music tile on "Music and videos", and of the AI limits on "Control this PC".
@@ -283,6 +374,8 @@ pub(super) const MUSIC_TITLE: &str = "Music on your deck";
 pub(super) const LIMITS_TITLE: &str = "AI limits";
 /// The title of the timer tile's card on "Control this PC".
 pub(super) const TIMER_TITLE: &str = "Timer";
+/// The title of the info tile's card on "Control this PC".
+pub(super) const INFO_TITLE: &str = "Show something";
 /// The line of "Music on your deck" when the open deck has one already.
 pub(super) const ALREADY_LINE: &str = "Already on this deck";
 
@@ -371,6 +464,17 @@ pub(super) fn thing_found(thing: &Thing) -> Found {
                 inside: None,
             };
         }
+        // The info tile's page asks what it shows; a ready-made one has its kind chosen there.
+        Make::Info(kind) => {
+            return Found {
+                picture: Picture::Symbol(thing.picture),
+                colour: thing.colour,
+                title: thing.title.into(),
+                line: thing.line.into(),
+                lead: Lead::Page(Page::Info(kind)),
+                inside: None,
+            };
+        }
         // The provider is asked first when there is more than one to choose from.
         Make::Limits => {
             let providers = PROVIDERS.len();
@@ -417,7 +521,12 @@ pub(super) fn thing_found(thing: &Thing) -> Found {
         }
     };
     let now = choices::filled(choice, &form, None);
-    look(&mut form, &now.name, thing.picture, thing.colour);
+    // A talk tile's look is the one its mute setting gives (`choices::talk_look`), not the card's.
+    if choice == Choice::Talk {
+        look(&mut form, &now.name, now.picture, now.colour);
+    } else {
+        look(&mut form, &now.name, thing.picture, thing.colour);
+    }
     Found {
         picture: Picture::Symbol(thing.picture),
         colour: thing.colour,

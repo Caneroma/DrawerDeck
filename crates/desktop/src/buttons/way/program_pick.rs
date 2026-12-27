@@ -44,6 +44,8 @@ impl Only {
 pub enum OneOf {
     Keys,
     Mic,
+    /// The mic of a hold-to-talk tile.
+    Talk,
 }
 
 pub const TITLE: &str = "In which program?";

@@ -16,7 +16,7 @@ export function createRequestTracker({ clock, timeoutMs, encode, send }) {
   let nextId = 1;
 
   return {
-    request(body) {
+    request(body, { timeoutMs: limitMs = timeoutMs } = {}) {
       const id = nextId;
       nextId += 1;
       let bytes;
@@ -28,7 +28,7 @@ export function createRequestTracker({ clock, timeoutMs, encode, send }) {
       return new Promise((resolve) => {
         const timer = clock.setTimeout(() => {
           if (pending.delete(id)) resolve(failure("TIMEOUT"));
-        }, timeoutMs);
+        }, limitMs);
         pending.set(id, { resolve, timer });
         if (!send(bytes)) {
           clock.clearTimeout(timer);

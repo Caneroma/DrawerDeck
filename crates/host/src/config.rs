@@ -83,6 +83,11 @@ enabled = true
 # Check GitHub for a newer DrawerDeck about once a day. Turn off to never check;
 # nothing is installed without a click either way.
 check = true
+
+[asks]
+# Answer the asks of OpenCode from a phone or tablet. Off until it is switched on
+# in the PC window; a device also needs the right to answer the AI chats.
+opencode = false
 "#;
 
 /// Top-level host configuration file.
@@ -94,6 +99,15 @@ pub struct HostConfig {
     pub system: SystemConfig,
     pub web: WebSection,
     pub update: UpdateSection,
+    pub asks: AsksSection,
+}
+
+/// The answers to the AI chats' asks from devices, by program. Off unless switched on.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct AsksSection {
+    /// When true, the asks of OpenCode are shown to the devices that may answer them.
+    pub opencode: bool,
 }
 
 /// Update checks for the PC app.
@@ -146,6 +160,66 @@ impl Default for HostSection {
             dev: false,
         }
     }
+}
+
+/// Writes the OpenCode asks switch into the config file at `path`, changing only that value.
+/// The file must parse before and after; one that does not is refused and left as it is.
+pub fn set_asks_opencode(path: &Path, on: bool) -> Result<(), HostError> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            DEFAULT_CONFIG_TOML.to_string()
+        }
+        Err(error) => return Err(HostError::Io(error)),
+    };
+    HostConfig::from_toml(&text)?;
+    let updated = with_asks_opencode(&text, on);
+    let parsed = HostConfig::from_toml(&updated)?;
+    if parsed.asks.opencode != on {
+        return Err(HostError::Config("the setting did not take".to_string()));
+    }
+    let temporary = path.with_file_name(format!(
+        ".{}.tmp",
+        path.file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "config.toml".to_string())
+    ));
+    let _ = fs::remove_file(&temporary);
+    write_new_file(&temporary, updated.as_bytes())?;
+    fs::rename(&temporary, path)?;
+    Ok(())
+}
+
+/// The text with `opencode` in the `[asks]` section set to `on`: the line is replaced, or added
+/// at the end of the section, or the section is added at the end of the text.
+fn with_asks_opencode(text: &str, on: bool) -> String {
+    let value = if on { "true" } else { "false" };
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let Some(header) = lines.iter().position(|line| line.trim() == "[asks]") else {
+        let mut out = text.to_string();
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(&format!("\n[asks]\nopencode = {value}\n"));
+        return out;
+    };
+    let end = lines[header + 1..]
+        .iter()
+        .position(|line| line.trim_start().starts_with('['))
+        .map(|offset| header + 1 + offset)
+        .unwrap_or(lines.len());
+    let existing = (header + 1..end).find(|&index| {
+        lines[index]
+            .split_once('=')
+            .is_some_and(|(key, _)| key.trim() == "opencode")
+    });
+    match existing {
+        Some(index) => lines[index] = format!("opencode = {value}"),
+        None => lines.insert(end, format!("opencode = {value}")),
+    }
+    let mut out = lines.join("\n");
+    out.push('\n');
+    out
 }
 
 impl HostConfig {
@@ -311,5 +385,53 @@ lhm_url = "http://127.0.0.1:8085/data.json"
         fs::write(&path, "this is not toml = [").expect("write config");
         let error = HostConfig::load_or_create(&path).expect_err("rejects invalid config");
         assert!(matches!(error, HostError::Config(_)));
+    }
+
+    #[test]
+    fn the_opencode_asks_switch_is_off_by_default_and_the_template_says_so() {
+        assert!(!HostConfig::default().asks.opencode);
+        let parsed = HostConfig::from_toml(DEFAULT_CONFIG_TOML).expect("template parses");
+        assert!(!parsed.asks.opencode);
+        assert!(DEFAULT_CONFIG_TOML.contains("[asks]"));
+    }
+
+    #[test]
+    fn the_opencode_asks_setting_is_written_in_place_and_the_comments_stay() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("config.toml");
+        fs::write(&path, DEFAULT_CONFIG_TOML).expect("write");
+        set_asks_opencode(&path, true).expect("switched on");
+        let text = fs::read_to_string(&path).expect("read");
+        assert!(HostConfig::from_toml(&text).expect("parses").asks.opencode);
+        assert!(
+            text.contains("# Answer the asks of OpenCode"),
+            "comments stay"
+        );
+        assert_eq!(text.matches("opencode =").count(), 1);
+        set_asks_opencode(&path, false).expect("switched off");
+        let text = fs::read_to_string(&path).expect("read");
+        assert!(!HostConfig::from_toml(&text).expect("parses").asks.opencode);
+        assert_eq!(text.matches("opencode =").count(), 1);
+    }
+
+    #[test]
+    fn a_file_without_the_section_gets_it_at_the_end_and_keeps_its_own_settings() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "[host]\nbind = \"127.0.0.1:47999\"\n").expect("write");
+        set_asks_opencode(&path, true).expect("switched on");
+        let parsed =
+            HostConfig::from_toml(&fs::read_to_string(&path).expect("read")).expect("parses");
+        assert!(parsed.asks.opencode);
+        assert_eq!(parsed.host.bind, "127.0.0.1:47999");
+    }
+
+    #[test]
+    fn a_file_that_does_not_parse_is_refused_and_left_as_it_is() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "not = [toml").expect("write");
+        assert!(set_asks_opencode(&path, true).is_err());
+        assert_eq!(fs::read_to_string(&path).expect("read"), "not = [toml");
     }
 }

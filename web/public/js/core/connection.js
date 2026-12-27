@@ -460,9 +460,9 @@ export function createConnection(options = {}) {
   }
 
   /** A request, or an immediate NOT_CONNECTED result when the session is not ready. */
-  function request(body) {
+  function request(body, opts) {
     if (status !== "ready" || socket === null) return Promise.resolve(failure("NOT_CONNECTED"));
-    return requests.request(body);
+    return requests.request(body, opts);
   }
 
   /** The one timer of a ready link: it runs at `dueAt`, then decides again. */
@@ -564,8 +564,8 @@ export function createConnection(options = {}) {
       openSocket();
     },
     /** Sends a request body (for example `{ watch: { stream: 'STREAM_USAGE' } }`). Never rejects. */
-    request(body) {
-      return request(body);
+    request(body, opts) {
+      return request(body, opts);
     },
     /** Sends an InputEvent. Fire and forget; returns false when it was not sent. */
     sendInput(input) {

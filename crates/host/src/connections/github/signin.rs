@@ -64,6 +64,7 @@ pub async fn run(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    crate::process_tree::quiet(command.as_std_mut());
     cli::apply_env(&mut command, false);
     let Ok(mut child) = command.spawn() else {
         return Outcome::Failed;

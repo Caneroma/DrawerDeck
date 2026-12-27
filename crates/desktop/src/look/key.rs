@@ -637,7 +637,15 @@ pub struct DeckKey<'a> {
     pub failed: bool,
     /// Shown as held down (see `KeySpec::held`).
     pub held: bool,
+    /// An info tile: no picture, its name at the top and its value under it. Some(true) when the value
+    /// needs a look (amber, with the lamp); Some(false) otherwise.
+    pub info: Option<bool>,
 }
+
+/// What an info tile says while no value is read (its soft words).
+pub const NO_VALUE: &str = "No value yet";
+/// What an info tile shows for a missing value that its words do not fit in.
+pub const NO_VALUE_DASH: &str = "–";
 
 /// A deck key on the PC is 90 high, side included, where no height is given. The deck gives
 /// each key its tile's height.
@@ -759,6 +767,70 @@ fn steps(width: f32) -> Steps {
     }
 }
 
+/// An info tile's face: the name at the top, the value under it (cut with "…" where the key is too
+/// narrow), in amber when it needs a look. No picture, and the lamp is drawn by the caller only
+/// when the value needs a look.
+fn paint_info_face(
+    painter: &Painter,
+    cap: Rect,
+    d: &DeckKey,
+    warn: bool,
+    parts: &Steps,
+    text: Color32,
+) {
+    let [top, _, bottom, left] = parts.pad;
+    let value_room = cap.width() - 2.0 * left;
+    let missing = d.word.is_empty();
+    // "No value yet" stays whole where it fits at the smallest size; where it does not, a dash stands for
+    // the missing value, as the readings do for a missing number.
+    let no_value_fits = painter
+        .layout_no_wrap(NO_VALUE.to_owned(), fonts::medium(14.0), TEXT)
+        .size()
+        .x
+        <= value_room;
+    let value = match (missing, no_value_fits) {
+        (false, _) => d.word,
+        (true, true) => NO_VALUE,
+        (true, false) => NO_VALUE_DASH,
+    };
+    // The value takes the largest size its words fit in, and is cut with "…" only at the smallest.
+    let value_size = [22.0, 18.0, 16.0, 14.0]
+        .into_iter()
+        .find(|size| {
+            painter
+                .layout_no_wrap(value.to_owned(), fonts::medium(*size), TEXT)
+                .size()
+                .x
+                <= value_room
+        })
+        .unwrap_or(14.0);
+    let value_font = fonts::medium(value_size);
+    let value_height = value_size * 1.25;
+    let value_top = cap.bottom() - bottom - value_height;
+    let (name_size, name_side) = name_fit(painter, d.name, cap.width());
+    let room = value_top - (cap.top() + top);
+    let lines = lines_for(room, parts.lines, name_size);
+    let galley = name_galley(
+        painter,
+        d.name,
+        name_size,
+        name_side,
+        cap.width(),
+        text,
+        lines,
+    );
+    painter.galley(pos2(cap.left() + name_side, cap.top() + top), galley, text);
+    let colour = if missing {
+        SOFT
+    } else if warn {
+        colors::WARN_FILL
+    } else {
+        TEXT
+    };
+    let galley = cut_galley(painter, value, value_font, colour, value_room);
+    painter.galley(pos2(cap.left() + left, value_top), galley, colour);
+}
+
 fn paint_deck_face(painter: &Painter, face: &Face, d: &DeckKey, open: f32, bar: f32) {
     let cap = face.rect;
     let parts = steps(cap.width());
@@ -779,16 +851,19 @@ fn paint_deck_face(painter: &Painter, face: &Face, d: &DeckKey, open: f32, bar: 
     } else {
         d.tint.bright
     };
-    picture(
-        painter,
-        pos2(
-            cap.left() + left + picture_size / 2.0,
-            cap.top() + top + picture_size / 2.0,
-        ),
-        d.picture,
-        picture_size,
-        picture_colour,
-    );
+    // An info tile has no picture: its name and value stand where the picture would.
+    if d.info.is_none() {
+        picture(
+            painter,
+            pos2(
+                cap.left() + left + picture_size / 2.0,
+                cap.top() + top + picture_size / 2.0,
+            ),
+            d.picture,
+            picture_size,
+            picture_colour,
+        );
+    }
     if let Some(lamp) = d.lamp {
         let width = if lamp.is_slot() { 34.0 } else { 15.0 };
         let inset = lamp_inset(cap.width());
@@ -802,6 +877,10 @@ fn paint_deck_face(painter: &Painter, face: &Face, d: &DeckKey, open: f32, bar: 
         paint_level(painter, cap, lit, of, d.lamp == Some(Lamp::Warned));
     }
 
+    if let Some(warn) = d.info {
+        paint_info_face(painter, cap, d, warn, &parts, text);
+        return;
+    }
     // The name sits above the second line, which takes its height as it opens.
     let words_height = (DECK_WORDS_LINE + DECK_WORDS_GAP) * open;
     let (name_size, name_side) = name_fit(painter, d.name, cap.width());
@@ -894,6 +973,22 @@ const NAME_GAP: f32 = 4.0;
 fn lines_for(room: f32, most: usize, size: f32) -> usize {
     let line = size * 1.25;
     ((room / line).floor().max(1.0) as usize).min(most)
+}
+
+/// One line of `text` in `font` and `colour`, cut with "…" where it is wider than `width`.
+pub fn cut_galley(
+    painter: &Painter,
+    text: &str,
+    font: eframe::egui::FontId,
+    colour: Color32,
+    width: f32,
+) -> std::sync::Arc<eframe::egui::Galley> {
+    let mut job = eframe::egui::text::LayoutJob::simple_singleline(text.to_owned(), font, colour);
+    job.wrap.max_width = width.max(0.0);
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    job.wrap.overflow_character = Some('…');
+    painter.layout_job(job)
 }
 
 /// The name in at most `lines` lines of whole words; what does not fit is cut with "…".
@@ -1325,6 +1420,7 @@ mod tests {
                 selected: None,
                 failed: false,
                 held: false,
+                info: None,
             };
             let mut wait = std::time::Duration::ZERO;
             // The first frames ask for more on their own; the fifth has settled.
@@ -1372,6 +1468,7 @@ mod tests {
                 selected: None,
                 failed: false,
                 held: false,
+                info: None,
             };
             let mut output = w.ctx.run_ui(RawInput::default(), |ui| {
                 deck_key_with(ui, &key, DeckOptions::default());

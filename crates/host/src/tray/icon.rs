@@ -17,6 +17,26 @@ const CORNER: f32 = 0.22;
 /// Points per pixel, each way, that smooth the plate's corners.
 const SAMPLES: u32 = 4;
 
+/// The pixels of `pixmap` in the byte order of a 32-bit bitmap in memory, blue first, as Windows takes an icon.
+pub fn bgra(pixmap: &Pixmap) -> Vec<u8> {
+    pixmap
+        .2
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|argb| [argb[3], argb[2], argb[1], argb[0]])
+        .collect()
+}
+
+/// The picture `rgba` of `side` pixels, on its plate at exactly `asked` pixels: the size the taskbar
+/// asks for, kept between 16 and 64. None when `rgba` is not a square picture of `side` pixels.
+pub fn for_size(rgba: &[u8], side: u32, asked: u32) -> Option<Pixmap> {
+    if side == 0 || rgba.len() != (side as usize).pow(2) * 4 {
+        return None;
+    }
+    Some(on_plate(rgba, side, asked.clamp(16, 64)))
+}
+
 /// The square picture `rgba` of `side` pixels, on its plate at every size in
 /// `SIDES`. Empty when `rgba` is not a picture of that size.
 pub fn pixmaps(rgba: &[u8], side: u32) -> Vec<Pixmap> {
@@ -217,6 +237,25 @@ mod tests {
         let middle = &bytes[16 * 4..16 * 4 + 4];
         assert_eq!(middle[1..], [200, 0, 0]);
         assert!(middle[0] > 0 && middle[0] < 255);
+    }
+
+    #[test]
+    fn the_picture_is_drawn_at_the_size_the_taskbar_asks_for() {
+        let mark = include_bytes!("../../../../packaging/brand/open-deck-256.rgba");
+        for side in [16, 20, 24, 32, 48] {
+            let map = for_size(mark, 256, side).expect("a picture");
+            assert_eq!((map.0, map.1), (side as i32, side as i32), "{side}");
+            assert_eq!(map.2.len(), (side * side * 4) as usize, "{side}");
+        }
+        let smallest = for_size(mark, 256, 0).expect("a picture");
+        let largest = for_size(mark, 256, 200).expect("a picture");
+        assert_eq!((smallest.0, largest.0), (16, 64));
+    }
+
+    #[test]
+    fn a_pixel_is_handed_over_blue_first_with_its_alpha_last() {
+        let map: Pixmap = (1, 1, vec![0xAA, 0x11, 0x22, 0x33]);
+        assert_eq!(bgra(&map), [0x33, 0x22, 0x11, 0xAA]);
     }
 
     #[test]

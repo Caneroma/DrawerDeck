@@ -38,6 +38,7 @@ pub fn describe(error: MacroError) -> String {
         MacroError::NotFound(_) => "That button is no longer in the file".to_string(),
         MacroError::ConfirmRequired => "Confirm this button before it runs".to_string(),
         MacroError::Busy => "This button is already running".to_string(),
+        MacroError::NotReady(message) | MacroError::InvalidStep(message) => capitalise(&message),
         MacroError::Internal(_) => "Something went wrong. Try again.".to_string(),
     }
 }

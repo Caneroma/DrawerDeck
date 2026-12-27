@@ -20,7 +20,7 @@ use eframe::egui::{self, Key, ViewportCommand};
 
 use crate::buttons::ButtonsView;
 use crate::checks::ChecksCard;
-use crate::device_model::{chats_read_on, now_unix_ms, power_controls_on, replaced_line};
+use crate::device_model::{now_unix_ms, power_controls_on, replaced_line};
 use crate::devices::connect::{LinkCopy, PairingAction, PairingView, copied_note_active};
 use crate::devices::request::{self, RequestView};
 use crate::devices::zoom::{self, Zoom};
@@ -37,7 +37,7 @@ use crate::settings_section::{SettingsAction, SettingsSection};
 use crate::shortcuts;
 use crate::shortcuts_sheet;
 use crate::sidebar::{self, SidebarView};
-use crate::switches::{self, Rights};
+use crate::switches;
 use crate::theme;
 use crate::update_ui::UpdateUi;
 
@@ -95,6 +95,8 @@ pub struct DeckApp {
     /// keyboard goes back to the menu.
     left_from: Option<egui::Id>,
     pub(crate) extras: ExtrasView,
+    /// Connections: the chosen one, its notes and the sign-in sheet.
+    pub(crate) connections: crate::connections::ConnectionsView,
     pub(crate) removal: RemovalState,
     /// The pairing code shown large over the window.
     zoom: Zoom,
@@ -137,6 +139,7 @@ impl DeckApp {
             buttons: ButtonsView::new(),
             left_from: None,
             extras: ExtrasView::default(),
+            connections: crate::connections::ConnectionsView::default(),
             removal: RemovalState::default(),
             zoom: Zoom::default(),
             quitting: false,
@@ -448,7 +451,7 @@ impl DeckApp {
         }
     }
 
-    fn remove_device(&mut self, device_id: &str) {
+    fn remove_device(&mut self, ctx: &egui::Context, device_id: &str) {
         let name = self
             .devices
             .devices
@@ -465,6 +468,21 @@ impl DeckApp {
             Ok(_) => {
                 self.removal.row_removed(&name, Instant::now());
                 self.refresh_devices();
+                // A removed device may have been the last one with the right to answer: the
+                // answering switches follow it, as after a switch of Can answer.
+                if let Some(host) = &self.host
+                    && let Some(handle) = host.connections()
+                {
+                    let asks = host.asks();
+                    let opencode = host.opencode();
+                    crate::connections::answer::follow_all(
+                        ctx,
+                        &handle,
+                        asks.as_ref(),
+                        opencode.as_ref(),
+                        &mut self.connections,
+                    );
+                }
             }
             Err(error) => {
                 self.removal
@@ -473,11 +491,10 @@ impl DeckApp {
         }
     }
 
-    /// Makes every phone match the two switches of Settings: the power buttons and
-    /// the AI chats. The power switch is decided once, at the first start with this
-    /// version, from the phones' rights. A phone that cannot be changed is named on
-    /// the Settings line. Both rights of one phone are set together, so its
-    /// connection is closed once.
+    /// Makes every phone match the power buttons switch of Settings. The switch is
+    /// decided once, at the first start with this version, from the phones' rights.
+    /// A phone that cannot be changed is named on the Settings line. The AI chats
+    /// right is not touched here: Connections gives and takes it per device.
     pub(crate) fn settle_rights(&mut self) {
         if !matches!(self.screen, Screen::Running(_)) || self.devices.error.is_some() {
             return;
@@ -485,21 +502,15 @@ impl DeckApp {
         let Some(host) = &self.host else {
             return;
         };
-        let phones: Vec<(String, Rights)> = self
+        let phones: Vec<(String, bool)> = self
             .devices
             .devices
             .iter()
-            .map(|device| {
-                let rights = Rights {
-                    power: power_controls_on(device),
-                    chats: chats_read_on(device),
-                };
-                (device.id.clone(), rights)
-            })
+            .map(|device| (device.id.clone(), power_controls_on(device)))
             .collect();
         let borrowed: Vec<switches::Phone<'_>> = phones
             .iter()
-            .map(|(id, rights)| (id.as_str(), *rights))
+            .map(|(id, power)| (id.as_str(), *power))
             .collect();
         if self.settings.power_buttons().is_none() {
             let on = switches::first_start(&borrowed);
@@ -507,10 +518,7 @@ impl DeckApp {
                 return;
             }
         }
-        let wanted = Rights {
-            power: self.settings.power_buttons() == Some(true),
-            chats: self.settings.ai_chats(),
-        };
+        let wanted = self.settings.power_buttons() == Some(true);
         let settled = switches::settle(&borrowed, wanted, |id, set| {
             host.set_rights(id, set).map(|_| ())
         });
@@ -527,8 +535,7 @@ impl DeckApp {
                     .unwrap_or_else(|| "a phone".to_string());
                 self.settings.set_rights_note(Some(format!(
                     "Couldn't change {} for {name}. {}",
-                    switches::describe(&refused.set),
-                    refused.error
+                    "the power buttons", refused.error
                 )));
             }
         }
@@ -538,6 +545,7 @@ impl DeckApp {
     pub(crate) fn settings_action(&mut self, ctx: &egui::Context, action: SettingsAction) {
         match action {
             SettingsAction::Rights => self.settle_rights(),
+            SettingsAction::OpenConnections => self.show_section(Section::Connections),
             SettingsAction::Allow => self.checks.allow_permission(&self.shell.waker),
             SettingsAction::Update(action) => self.update_action(ctx, action),
             SettingsAction::Renamed(name) => self.settings_renamed(&name),
@@ -648,12 +656,12 @@ impl DeckApp {
         }
     }
 
-    pub(crate) fn apply_device_action(&mut self, action: DeviceAction) {
+    pub(crate) fn apply_device_action(&mut self, ctx: &egui::Context, action: DeviceAction) {
         match action {
             DeviceAction::None => {}
             DeviceAction::Ask(id) => self.removal.ask_row(id),
             DeviceAction::Cancel => self.removal.cancel_row(),
-            DeviceAction::Remove(id) => self.remove_device(&id),
+            DeviceAction::Remove(id) => self.remove_device(ctx, &id),
         }
     }
 

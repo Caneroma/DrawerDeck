@@ -537,7 +537,11 @@ fn each_capture_session(
             for session_index in 0..sessions.GetCount()? {
                 let control: IAudioSessionControl2 = sessions.GetSession(session_index)?.cast()?;
                 let pid = control.GetProcessId()?;
-                if pid == 0 || control.GetState()? != AudioSessionStateActive {
+                // DrawerDeck's own mic level is no program that uses the microphone.
+                if pid == 0
+                    || pid == std::process::id()
+                    || control.GetState()? != AudioSessionStateActive
+                {
                     continue;
                 }
                 let volume: ISimpleAudioVolume = control.cast()?;

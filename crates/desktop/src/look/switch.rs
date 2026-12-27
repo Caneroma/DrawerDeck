@@ -27,16 +27,21 @@ const KNOB_SIDE_HEIGHT: f32 = 3.0;
 pub enum Ground {
     Tray,
     Row,
+    /// The sunk part of an open row in the Connections list: its own ground.
+    Part,
 }
 
 /// The off track on a sunk row: the switch on the row's tray.
 const ROW_OFF: Color32 = Color32::from_rgb(0x2B, 0x38, 0x53);
+/// The off track on the open part of a row in the Connections list: a ground of its own.
+const PART_OFF: Color32 = Color32::from_rgb(0x2E, 0x3B, 0x56);
 
 /// The colour of the track at `t` (0 off, 1 on) on `ground`.
 pub fn track_colour(ground: Ground, t: f32) -> Color32 {
     let off = match ground {
         Ground::Tray => TRAY,
         Ground::Row => ROW_OFF,
+        Ground::Part => PART_OFF,
     };
     mix(off, CYAN, t)
 }

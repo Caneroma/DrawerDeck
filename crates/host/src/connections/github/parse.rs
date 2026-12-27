@@ -43,11 +43,9 @@ pub enum ParseError {
 
 /// The answer of the one GraphQL question: `reviews` and `mine` are its two searches.
 pub fn parse_graphql(text: &str) -> Result<Graph, ParseError> {
+    // Errors beside the data (an organization's sign-in, say) do not make the data unusable:
+    // what both searches answered stands; a search that answered null does not.
     let value: Value = serde_json::from_str(text).map_err(|_| ParseError::Shape)?;
-    let errors = value.get("errors").and_then(Value::as_array);
-    if errors.is_some_and(|errors| !errors.is_empty()) {
-        return Err(ParseError::Shape);
-    }
     let data = value.get("data").ok_or(ParseError::Shape)?;
     Ok(Graph {
         reviews: nodes(data.get("reviews"))?,

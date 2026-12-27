@@ -779,3 +779,85 @@ fn a_stored_one_of_a_few_keeps_its_outputs_through_every_change_made_in_the_form
     let again = MacroRegistry::from_toml(&registry.to_toml()).expect("written file loads");
     assert_eq!(again.get("outputs").and_then(|d| d.few.clone()), stored.few);
 }
+
+#[test]
+fn an_info_tile_keeps_its_table_when_it_is_renamed_in_the_window() {
+    let registry = deck_host::macros::MacroRegistry::from_toml(
+        "[[macros]]\nid = \"room\"\nlabel = \"Room\"\nkind = \"info\"\n\
+         [macros.info]\nshows = \"disk\"\npath = \"/data\"\nwarn_over = 90\n",
+    )
+    .expect("valid macros");
+    let original = registry.get("room").expect("the tile").clone();
+    let mut form = MacroForm::from_definition(&original);
+    form.label = "Disk".into();
+    assert!(form.validate(&[]).is_empty(), "{:?}", form.validate(&[]));
+    let rebuilt = form.to_definition(&[]);
+    assert_eq!(rebuilt.info, original.info);
+    assert_eq!(rebuilt.label, "Disk");
+    let written = deck_host::macros::MacroRegistry::from_definitions(vec![rebuilt])
+        .expect("the renamed tile is valid")
+        .to_toml();
+    assert!(
+        written.contains("[macros.info]\nshows = \"disk\"\npath = \"/data\"\nwarn_over = 90\n"),
+        "{written}"
+    );
+}
+
+const STEPS_BUTTON: &str = r#"
+[[macros]]
+id = "work-start"
+label = "Start work"
+kind = "steps"
+if_a_step_fails = "go_on"
+
+[[macros.step]]
+kind = "open"
+command = "/usr/bin/OBS.exe"
+args = ["--minimized"]
+program = "OBS"
+
+[[macros.step]]
+kind = "open"
+url = "https://example.com/a?b=c"
+
+[[macros.step]]
+kind = "keys"
+keys = ["ctrl", "1"]
+name = "Scene one"
+
+[[macros.step]]
+kind = "keys"
+keys = ["ctrl", "2"]
+to = { command = "obs", args = ["--scene"] }
+
+[[macros.step]]
+kind = "volume"
+volume = 60
+
+[[macros.step]]
+kind = "wait"
+seconds = 3
+
+[[macros.step]]
+kind = "script"
+interpreter = "sh"
+script = "echo hello\necho bye\n"
+"#;
+
+#[test]
+fn a_stored_steps_button_keeps_every_step_when_only_its_name_changes() {
+    let registry = MacroRegistry::from_toml(STEPS_BUTTON).expect("valid macros");
+    let original = registry.get("work-start").expect("the button").clone();
+    assert_eq!(original.steps.len(), 7);
+    let mut form = MacroForm::from_definition(&original);
+    form.label = "Start work now".into();
+    assert!(form.validate(&[]).is_empty(), "{:?}", form.validate(&[]));
+    let rebuilt = form.to_definition(&[]);
+    assert_eq!(rebuilt.steps, original.steps);
+    assert_eq!(rebuilt.if_a_step_fails, original.if_a_step_fails);
+    let written = MacroRegistry::from_definitions(vec![rebuilt])
+        .expect("the renamed button is valid")
+        .to_toml();
+    assert_eq!(written.matches("[[macros.step]]").count(), 7, "{written}");
+    assert!(written.contains("if_a_step_fails = \"go_on\""), "{written}");
+}

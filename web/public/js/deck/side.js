@@ -11,7 +11,8 @@ import { alertKey } from './alert-key.js';
 import { waitingKeys, freshOf, startStep } from './row-model.js';
 import { alertsSplit } from './alert-words.js';
 import { tapAlert, openAlertsSheet } from './alerts-sheet.js';
-import { timerView, formatLeft, createRinging } from './timer-model.js';
+import { openChatTap } from './chat-tap.js';
+import { timerView, formatLeft, createRinging, stopRinging } from './timer-model.js';
 import { ringKey } from './ring-key.js';
 import { openTimerSheet } from './timer-sheet.js';
 import { sideOrderOf, sideShown } from './side-model.js';
@@ -29,7 +30,7 @@ const ALERTS_SHOWN = 3;      // the newest three; the rest is "+N more"
 export function createSide({ root, kept, store, onPc = () => {}, storage = browserStorage(), ringing = createRinging() }) {
   let order = storedSide(storage);
   const readings = createReadings();
-  const chatKeys = createChatKeys({ tap: () => onPc() });
+  const chatKeys = createChatKeys({ tap: (v) => openChatTap({ root, store, program: v.name, onPc }) });
 
   // the alerts: the newest three as keys; "+N more" opens them all
   const alertList = h('div', { class: 'alslist' });
@@ -60,7 +61,7 @@ export function createSide({ root, kept, store, onPc = () => {}, storage = brows
   const sidelist = h('div', { class: 'sidelist' });
   const edit = button({ label: 'Edit', cls: 'sidebtn', tap: () => openSideEdit({ root, storage }) });
   const el = h('div', { class: 'side', hidden: true }, sidelist, edit);
-  // a new waiting alert brings the alerts into view when the column is scrolled
+  // a new waiting thing (an alert of the PC, an ask of its own, a ringing timer) comes into view when the column is scrolled
   // away from them; a finger on the column lately puts it off (row-model.startStep), as the row does
   let waitingNow = new Set();
   let returnPending = false;
@@ -126,7 +127,7 @@ export function createSide({ root, kept, store, onPc = () => {}, storage = brows
   function paintAlerts(alerts, pcNow) {
     const { waiting, others } = alertsSplit(alerts);
     const first = [...waiting, ...others].slice(0, ALERTS_SHOWN);
-    alertList.replaceChildren(...first.map((a) => alertKey(a, { pcNow, onTap: (x) => tapAlert(x, { store, onPc }) })));
+    alertList.replaceChildren(...first.map((a) => alertKey(a, { pcNow, onTap: (x) => tapAlert(x, { root, store, onPc }) })));
     const rest = alerts.length - first.length;
     alertMore.hidden = rest <= 0;
     setText(alertMore, `+${rest} more`);
@@ -173,7 +174,7 @@ export function createSide({ root, kept, store, onPc = () => {}, storage = brows
     const first = list[0], sig = `${first.macroId} ${first.name}`;
     if (sig !== ringSig) {
       ringSig = sig;
-      ringBox.replaceChildren(ringKey(first, { onTap: (id) => { ringing.stop(id); store.stopTimer(id); } }));
+      ringBox.replaceChildren(ringKey(first, { onTap: (id) => stopRinging([id], { ringing, store }) }));
     }
   }
   function paint(args) {
@@ -188,7 +189,7 @@ export function createSide({ root, kept, store, onPc = () => {}, storage = brows
     for (const [id, node] of Object.entries(sections)) node.hidden = !shown.includes(id);
     if (shown.includes('readings')) readings.paint(kept);
     if (shown.includes('alerts')) paintAlerts(alerts, pcNow);
-    const keys = waitingKeys(alerts);
+    const keys = waitingKeys(alerts, store.getState().chatAsks);
     for (const r of ringList) keys.add(`ring:${r.macroId}`);
     const fresh = freshOf(waitingNow, keys);
     waitingNow = keys;

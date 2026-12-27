@@ -324,6 +324,7 @@ async fn a_level_button_is_not_run_and_choose_is_refused() {
             request::Body::RunMacro(deck_protocol::RunMacroRequest {
                 macro_id: "vol".into(),
                 confirm_acknowledged: false,
+                from_step: 0,
             }),
         )
         .await;

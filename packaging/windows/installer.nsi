@@ -1,6 +1,6 @@
 ; Per-user installer for DrawerDeck (no administrator rights).
 ; Built by scripts/build-desktop.sh inside a Debian 12 container with the nsis package:
-;   makensis -DVERSION=0.2.1 -DSTAGE_EXE=/out/DrawerDeck.exe -DOUT_FILE=/out/DrawerDeck-Setup.exe \
+;   makensis -DVERSION=0.3.0 -DSTAGE_EXE=/out/DrawerDeck.exe -DOUT_FILE=/out/DrawerDeck-Setup.exe \
 ;            -DICON_FILE=/pkg/brand/open-deck.ico installer.nsi
 ; Silent install with defaults: DrawerDeck-Setup.exe /S
 ; The user's data directory (%LOCALAPPDATA%\deck) is never removed by the uninstaller.
@@ -8,7 +8,7 @@
 Unicode true
 
 !ifndef VERSION
-  !define VERSION "0.2.1"
+  !define VERSION "0.3.0"
 !endif
 !ifndef STAGE_EXE
   !error "STAGE_EXE must name the built DrawerDeck.exe"
@@ -71,12 +71,52 @@ VIAddVersionKey "FileVersion" "${VERSION}.0"
 !insertmacro MUI_LANGUAGE "English"
 
 
+; DrawerDeck.exe cannot be opened for writing while it runs, so the files are not written
+; until it has ended. Opening for append checks that without changing the file. When the program
+; still runs: a silent install waits for ten seconds and then ends with exit code 1; otherwise the
+; person chooses Retry (check again) or Cancel (end, nothing written). Called before the first file
+; is written and before the uninstaller deletes anything.
+!macro DefineAppFreeCheck PREFIX TAG
+Function ${PREFIX}CheckAppFree
+    Push $R0
+    Push $R1
+    StrCpy $R1 0
+  check_${TAG}:
+    IfFileExists "$INSTDIR\${APP_EXE}" 0 free_${TAG}
+    ClearErrors
+    FileOpen $R0 "$INSTDIR\${APP_EXE}" a
+    IfErrors busy_${TAG} 0
+    FileClose $R0
+    Goto free_${TAG}
+  busy_${TAG}:
+    IntOp $R1 $R1 + 1
+    IfSilent 0 ask_${TAG}
+    ; IntCmp order (NSIS docs): val1 val2 jump_if_equal jump_if_val1_less jump_if_val1_more.
+    ; Equal and more give up; less goes on to wait.
+    IntCmp $R1 10 give_up_${TAG} 0 give_up_${TAG}
+    Sleep 1000
+    Goto check_${TAG}
+  ask_${TAG}:
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "DrawerDeck is still running. Quit it with the icon beside the clock, then choose Retry." IDRETRY check_${TAG}
+  give_up_${TAG}:
+    SetErrorLevel 1
+    Quit
+  free_${TAG}:
+    Pop $R1
+    Pop $R0
+FunctionEnd
+!macroend
+
+!insertmacro DefineAppFreeCheck "" ""
+!insertmacro DefineAppFreeCheck "un." "un"
+
 Function un.onInit
     SetShellVarContext current
 FunctionEnd
 
 Section "DrawerDeck" SecMain
     SectionIn RO
+    Call CheckAppFree
     SetOutPath "$INSTDIR"
     SetOverwrite on
     File "/oname=${APP_EXE}" "${STAGE_EXE}"
@@ -139,6 +179,7 @@ LangString DESC_SecStartAtLogin ${LANG_ENGLISH} "Starts DrawerDeck in the backgr
 
 Section "Uninstall"
     SetShellVarContext current
+    Call un.CheckAppFree
 
     Delete "$INSTDIR\${APP_EXE}"
     Delete "$INSTDIR\${OLD_PROGRAM_EXE}"

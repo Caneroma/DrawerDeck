@@ -14,16 +14,22 @@ use tokio::time::Instant;
 use super::actions::{MacroActions, SystemMacroActions, chord_from_keys};
 use super::icon_files::MacroIcons;
 use super::icons::SiteIcon;
+use super::info::INFO_NOT_RUN;
 use super::keys_to::KeysTo;
-use super::program_keys::{Failure, Turns, press_in_program};
+use super::program_keys::{Failure, ProgramLook, ThisPcLook, Turns, press_in_program};
 use super::program_mic::OfMic;
 use super::registry::{MacroKind, PROGRAM_UNSET_SECS, url_host};
 use super::script::{Interpreter, ScriptFile, find_on_path, script_command, script_path};
 use super::script_run::{self, Ended};
-use super::state::{Keeper, Reading, Seen, Shows, Started, StateProbes, shows};
+use super::state::{Keeper, Reading, Seen, Shows, Started, StateProbes, TalkFlags, shows};
+use super::steps::{self, OnFail, Step};
 use super::switch::When;
+use super::talk::{TALK_NOT_RUN, Talks};
 use super::{MacroDefinition, MacroError, MacroRegistry};
+
+mod steps_run;
 use crate::input::{HoldTimes, Holding};
+use crate::levels::tools::LevelTools;
 use crate::media::mute::Side;
 use crate::power::{PowerAction, PowerError, RefusingPowerBackend};
 use crate::watchers::{WatcherCount, WatcherGuard, new_watcher_count};
@@ -36,6 +42,9 @@ const LEVEL_NOT_RUN: &str = "A level is turned with a wheel or a slider, not run
 const FEW_NOT_RUN: &str = "One of a few is chosen, not run";
 const TILE_NOT_RUN: &str = "A tile shows what it reads, it is not run";
 const TIMER_NOT_RUN: &str = "A timer is set on its tile, not run";
+const STEPS_CHECKED: &str = "Several steps are started after their checks";
+const STEPS_NOT_STARTED: &str = "Several steps are started with run_checked";
+const STEPS_ONLY_TRY: &str = "Only a button of several steps is tried as steps";
 
 const PRESS_FAILED: &str = "Couldn't press the keys on this PC";
 const OPEN_LINK_FAILED: &str = "Couldn't open the link on this PC";
@@ -100,6 +109,8 @@ struct Inner {
     states: States,
     /// The turns of the presses that go to a program (see `program_keys`).
     turns: Turns,
+    /// The holds of the talk buttons (see `talk`).
+    talks: Talks,
 }
 
 /// A running run.
@@ -115,6 +126,9 @@ struct Live {
     /// The id of the process that a program's run started, while the run goes on.
     /// The program may have become another one since, under the same id.
     pid: Option<u32>,
+    /// The steps and the failure choice of a steps run, as they were when it started: a
+    /// change to the button ends the run.
+    plan: Option<(Vec<Step>, OnFail)>,
 }
 
 /// The buttons that show a state: who looks, and what is known.
@@ -136,6 +150,10 @@ struct States {
     /// The last reading of the microphone of each program a mic button holds. Kept
     /// for the window only: it is never sent to a phone.
     mic_of: Mutex<HashMap<(String, Vec<String>), OfMic>>,
+    /// The PC's sound, for the volume steps of a button of several steps.
+    sound: OnceLock<Arc<dyn LevelTools>>,
+    /// Where the keys of a step look for their program; this PC's unless a test gives its own.
+    looks: OnceLock<Arc<dyn ProgramLook>>,
 }
 
 /// Since when the run of `macro_id` that is going has been.
@@ -146,6 +164,15 @@ fn running_since(runs: &[MacroRun], macro_id: &str) -> Option<u64> {
 }
 
 impl Inner {
+    /// Where the keys of a step look for their program.
+    fn program_look(&self) -> Arc<dyn ProgramLook> {
+        self.states
+            .looks
+            .get()
+            .cloned()
+            .unwrap_or_else(|| Arc::new(ThisPcLook))
+    }
+
     fn lock_runs(&self) -> std::sync::MutexGuard<'_, Vec<MacroRun>> {
         self.runs
             .lock()
@@ -492,10 +519,9 @@ impl Inner {
     /// Whether a mic button of one program is in the registry: those are held
     /// while nobody looks, at most every couple of seconds.
     fn has_program_mic(&self) -> bool {
-        self.read_registry()
-            .macros()
-            .iter()
-            .any(|button| button.kind == MacroKind::Mic && button.of.is_some())
+        self.read_registry().macros().iter().any(|button| {
+            matches!(button.kind, MacroKind::Mic | MacroKind::Talk) && button.of.is_some()
+        })
     }
 
     /// Reads the states while somebody looks, and at once when poked.
@@ -591,6 +617,7 @@ impl MacroService {
                 counted_for: Mutex::new(COUNTED_FOR),
                 icons,
                 turns: Turns::default(),
+                talks: Talks::default(),
                 states: States {
                     probes: OnceLock::new(),
                     keeper: Mutex::new(Keeper::default()),
@@ -601,6 +628,8 @@ impl MacroService {
                     asked: Mutex::new(HashMap::new()),
                     checking: Mutex::new(HashSet::new()),
                     mic_of: Mutex::new(HashMap::new()),
+                    sound: OnceLock::new(),
+                    looks: OnceLock::new(),
                 },
             }),
         }
@@ -638,6 +667,26 @@ impl MacroService {
     /// The icon store, when this service has one. Used by `MacroStore`.
     pub(super) fn icons(&self) -> Option<&MacroIcons> {
         self.inner.icons.as_ref()
+    }
+
+    /// The holds of the talk buttons.
+    pub(super) fn talks(&self) -> &Talks {
+        &self.inner.talks
+    }
+
+    /// The probes that read and set the PC, once they are watched.
+    pub(super) fn state_probes(&self) -> Option<Arc<dyn StateProbes>> {
+        self.inner.states.probes.get().cloned()
+    }
+
+    /// Changes the talk flags of `macro_id` and publishes the states they change.
+    pub(super) fn set_talk_flags(&self, macro_id: &str, change: impl FnOnce(&mut TalkFlags)) {
+        {
+            let mut keeper = self.inner.lock_keeper();
+            change(keeper.talk.entry(macro_id.to_string()).or_default());
+        }
+        let runs = self.inner.lock_runs();
+        self.inner.publish(&runs);
     }
 
     /// Starts showing the states of the buttons, read through `probes` while
@@ -699,6 +748,31 @@ impl MacroService {
     /// are already in progress keep their definition and run to the end.
     pub fn replace_registry(&self, registry: MacroRegistry) {
         let runs = self.inner.lock_runs();
+        let live = self.inner.lock_live();
+        // A steps run ends when its button is deleted or its steps are changed.
+        for run in runs
+            .iter()
+            .filter(|run| run.state == MacroRunState::Running as i32)
+        {
+            let Some((plan_steps, plan_on_fail)) =
+                live.get(&run.run_id).and_then(|entry| entry.plan.as_ref())
+            else {
+                continue;
+            };
+            let same = registry.get(&run.macro_id).is_some_and(|definition| {
+                definition.kind == MacroKind::Steps
+                    && &definition.steps == plan_steps
+                    && definition.if_a_step_fails == *plan_on_fail
+            });
+            if let Some(stop) = live
+                .get(&run.run_id)
+                .and_then(|entry| entry.stop.as_ref())
+                .filter(|_| !same)
+            {
+                stop.notify_one();
+            }
+        }
+        drop(live);
         *self
             .inner
             .registry
@@ -706,6 +780,30 @@ impl MacroService {
             .unwrap_or_else(PoisonError::into_inner) = registry;
         self.inner.publish(&runs);
         self.poke_states();
+    }
+
+    /// Makes the PC's sound the one that the volume steps set and read. Call it once.
+    pub fn watch_sound(&self, sound: Arc<dyn LevelTools>) {
+        let _ = self.inner.states.sound.set(sound);
+    }
+
+    /// Whether the volume steps have a sound to set and read. A question for the hosts' tests and
+    /// for a check of the wiring; nothing else depends on it.
+    #[doc(hidden)]
+    pub fn has_sound(&self) -> bool {
+        self.inner.states.sound.get().is_some()
+    }
+
+    /// Makes the programs that the keys steps look at the ones a test gives. Call it once.
+    #[cfg(test)]
+    pub(crate) fn watch_program_look(&self, look: Arc<dyn ProgramLook>) {
+        let _ = self.inner.states.looks.set(look);
+    }
+
+    /// The turns of the presses, for a test that holds one.
+    #[cfg(test)]
+    pub(crate) fn turns_for_tests(&self) -> Turns {
+        Arc::clone(&self.inner.turns)
     }
 
     pub fn subscribe(&self) -> watch::Receiver<MacroList> {
@@ -725,7 +823,73 @@ impl MacroService {
             .ok_or_else(|| MacroError::NotFound(macro_id.to_string()))?;
         // A switch that is on does its press for off, when it has one.
         let on = self.inner.lock_keeper().state_of(macro_id) == SwitchState::On;
-        self.start(definition, on, confirm_acknowledged)
+        self.start(definition, on, confirm_acknowledged, None, false)
+    }
+
+    /// Runs button `macro_id` as a phone or the window asks: the same as `run`, and a
+    /// button of several steps starts at its step `from_step` (counted from 1; 0 and 1 are
+    /// the first). Every step is checked first, also from a later step; a step that cannot
+    /// work refuses the run with `NotReady`, and nothing has happened then. The button is
+    /// read again after the checks: a change made meanwhile is checked once more, and a
+    /// second change is `Busy`; a button that is gone is `NotFound`.
+    pub async fn run_checked(
+        &self,
+        macro_id: &str,
+        confirm_acknowledged: bool,
+        from_step: u32,
+    ) -> Result<MacroRunAck, MacroError> {
+        let first = self.stored(macro_id)?;
+        if first.kind != MacroKind::Steps {
+            return self.run(macro_id, confirm_acknowledged);
+        }
+        if first.confirm && !confirm_acknowledged {
+            return Err(MacroError::ConfirmRequired);
+        }
+        steps_run::check(&self.inner, &first, false).await?;
+        let second = self.stored(macro_id)?;
+        let checked = if same_steps(&first, &second) {
+            first
+        } else {
+            steps_run::check(&self.inner, &second, false).await?;
+            let third = self.stored(macro_id)?;
+            if !same_steps(&second, &third) {
+                return Err(MacroError::Busy);
+            }
+            second
+        };
+        if checked.confirm && !confirm_acknowledged {
+            return Err(MacroError::ConfirmRequired);
+        }
+        let from = start_index(from_step, checked.steps.len())?;
+        self.start(checked, false, confirm_acknowledged, Some(from), false)
+    }
+
+    /// Runs a button of several steps as a try: the definition is checked as a stored one
+    /// is, but nothing is stored. Keys without a program are not pressed here, so those
+    /// steps are skipped. The run is listed as any run is.
+    pub async fn try_steps(
+        &self,
+        definition: MacroDefinition,
+        confirm_acknowledged: bool,
+    ) -> Result<MacroRunAck, MacroError> {
+        MacroRegistry::from_definitions(vec![definition.clone()])?;
+        if definition.kind != MacroKind::Steps {
+            return Err(MacroError::InvalidConfig(STEPS_ONLY_TRY.to_string()));
+        }
+        if definition.confirm && !confirm_acknowledged {
+            return Err(MacroError::ConfirmRequired);
+        }
+        steps_run::check(&self.inner, &definition, true).await?;
+        self.start(definition, false, confirm_acknowledged, Some(0), true)
+    }
+
+    /// The stored button `macro_id`, or `NotFound`.
+    fn stored(&self, macro_id: &str) -> Result<MacroDefinition, MacroError> {
+        self.inner
+            .read_registry()
+            .get(macro_id)
+            .cloned()
+            .ok_or_else(|| MacroError::NotFound(macro_id.to_string()))
     }
 
     /// Runs a button that is not stored: the try of a button before it is added.
@@ -737,16 +901,24 @@ impl MacroService {
         confirm_acknowledged: bool,
     ) -> Result<MacroRunAck, MacroError> {
         MacroRegistry::from_definitions(vec![definition.clone()])?;
-        self.start(definition, false, confirm_acknowledged)
+        self.start(definition, false, confirm_acknowledged, None, false)
     }
 
-    /// Starts the run of `definition`; `on` is whether its switch is on.
+    /// Starts the run of `definition`; `on` is whether its switch is on. A button of
+    /// several steps starts only with `from` (its checks made by `run_checked`), at that
+    /// step, counted from 0.
     fn start(
         &self,
         definition: MacroDefinition,
         on: bool,
         confirm_acknowledged: bool,
+        from: Option<usize>,
+        trying: bool,
     ) -> Result<MacroRunAck, MacroError> {
+        if definition.kind == MacroKind::Steps && from.is_none() {
+            return Err(MacroError::InvalidConfig(STEPS_NOT_STARTED.to_string()));
+        }
+        let from = from.unwrap_or(0);
         if definition.kind == MacroKind::Level {
             return Err(MacroError::InvalidConfig(LEVEL_NOT_RUN.to_string()));
         }
@@ -759,7 +931,14 @@ impl MacroService {
         if definition.kind == MacroKind::Timer {
             return Err(MacroError::InvalidConfig(TIMER_NOT_RUN.to_string()));
         }
+        if definition.kind == MacroKind::Talk {
+            return Err(MacroError::InvalidConfig(TALK_NOT_RUN.to_string()));
+        }
+        if definition.kind == MacroKind::Info {
+            return Err(MacroError::InvalidConfig(INFO_NOT_RUN.to_string()));
+        }
         let definition = definition.press_now(on);
+        let steps_run = definition.kind == MacroKind::Steps;
         let for_off = on
             && definition
                 .switch
@@ -785,7 +964,8 @@ impl MacroService {
             definition.kind,
             MacroKind::Command | MacroKind::Mic | MacroKind::Sound
         );
-        let stop = (definition.kind == MacroKind::Script).then(|| Arc::new(Notify::new()));
+        let stop = matches!(definition.kind, MacroKind::Script | MacroKind::Steps)
+            .then(|| Arc::new(Notify::new()));
         {
             let mut runs = self.inner.lock_runs();
             let mut live = self.inner.lock_live();
@@ -817,6 +997,7 @@ impl MacroService {
                     since: Instant::now(),
                     stop: stop.clone(),
                     pid: None,
+                    plan: steps_run.then(|| (definition.steps.clone(), definition.if_a_step_fails)),
                 },
             );
 
@@ -833,6 +1014,11 @@ impl MacroService {
                     output_tail: String::new(),
                     error: String::new(),
                     stopped: false,
+                    steps: if steps_run {
+                        steps_of_run(&definition.steps, from)
+                    } else {
+                        Vec::new()
+                    },
                 },
             );
             truncate_runs(&mut runs, self.inner.settings.max_recent_runs);
@@ -848,9 +1034,16 @@ impl MacroService {
 
         let inner = Arc::clone(&self.inner);
         let task_run_id = run_id.clone();
-        tokio::spawn(async move {
-            execute_run(inner, definition, task_run_id, stop).await;
-        });
+        if steps_run {
+            let stop = stop.unwrap_or_default();
+            tokio::spawn(async move {
+                steps_run::execute(inner, definition, task_run_id, from, stop, trying).await;
+            });
+        } else {
+            tokio::spawn(async move {
+                execute_run(inner, definition, task_run_id, stop).await;
+            });
+        }
 
         Ok(MacroRunAck { run_id })
     }
@@ -974,6 +1167,47 @@ fn stopper<'a>(
         .find_map(|run| live.get(&run.run_id)?.stop.as_ref())
 }
 
+/// The steps of a run as it starts: the names of all of them, the ones before `from` skipped
+/// with the reason that they are not run again, the others waiting.
+fn steps_of_run(steps: &[Step], from: usize) -> Vec<deck_protocol::RunStep> {
+    steps
+        .iter()
+        .enumerate()
+        .map(|(index, step)| {
+            let before = index < from;
+            deck_protocol::RunStep {
+                name: steps::name_of(step),
+                state: if before {
+                    deck_protocol::RunStepState::Skipped as i32
+                } else {
+                    deck_protocol::RunStepState::Waiting as i32
+                },
+                reason: if before {
+                    steps::NOT_RUN_AGAIN.to_string()
+                } else {
+                    String::new()
+                },
+            }
+        })
+        .collect()
+}
+
+/// Whether two stored versions of a button have the same steps and the same failure choice.
+fn same_steps(first: &MacroDefinition, second: &MacroDefinition) -> bool {
+    first.steps == second.steps && first.if_a_step_fails == second.if_a_step_fails
+}
+
+/// The step a run starts at, counted from 0, for `from_step` counted from 1 (0 and 1: the first).
+fn start_index(from_step: u32, count: usize) -> Result<usize, MacroError> {
+    match from_step {
+        0 | 1 => Ok(0),
+        number if (number as usize) <= count => Ok(number as usize - 1),
+        _ => Err(MacroError::InvalidStep(
+            "Not a step of this button.".to_string(),
+        )),
+    }
+}
+
 /// Keeps the `max_recent_runs` runs that ended last, and every run that has not
 /// ended. A program closed after hours is the newest end, however old its start.
 fn truncate_runs(runs: &mut Vec<MacroRun>, max_recent_runs: usize) {
@@ -1054,6 +1288,27 @@ async fn execute_run(
             exit_code: None,
             output_tail: String::new(),
             error: TIMER_NOT_RUN.to_string(),
+        },
+        // A talk button is held: `start` refuses it before a run begins.
+        MacroKind::Talk => RunOutcome {
+            state: MacroRunState::Failed,
+            exit_code: None,
+            output_tail: String::new(),
+            error: TALK_NOT_RUN.to_string(),
+        },
+        // An info tile only shows: `start` refuses it before a run begins.
+        MacroKind::Info => RunOutcome {
+            state: MacroRunState::Failed,
+            exit_code: None,
+            output_tail: String::new(),
+            error: INFO_NOT_RUN.to_string(),
+        },
+        // A button of several steps is started by `steps_run`, never here.
+        MacroKind::Steps => RunOutcome {
+            state: MacroRunState::Failed,
+            exit_code: None,
+            output_tail: String::new(),
+            error: STEPS_CHECKED.to_string(),
         },
     };
     // What the press changed is read before the run is said to have ended, so
@@ -1323,7 +1578,7 @@ async fn wait_for_left_open(mut child: Child, pid: Option<u32>, limit: Option<Du
 
 /// The file that holds a script's text, and the command that runs it. Both
 /// a script button and a check run their script this way.
-fn script_process(
+pub(crate) fn script_process(
     interpreter: Interpreter,
     text: &str,
     run_id: &str,
@@ -1578,6 +1833,9 @@ fn finish_run(inner: &Inner, run_id: &str, outcome: RunOutcome, reading: Option<
     inner.publish(&runs);
 }
 
+pub(super) use crate::process_tree::detach;
+use crate::process_tree::kill_tree;
+
 async fn terminate_process_tree(child: &mut Child, pid: Option<u32>) {
     kill_tree(pid);
     if tokio::time::timeout(Duration::from_secs(1), child.wait())
@@ -1588,74 +1846,6 @@ async fn terminate_process_tree(child: &mut Child, pid: Option<u32>) {
         let _ = tokio::time::timeout(Duration::from_secs(1), child.wait()).await;
     }
 }
-
-/// A session of its own, and none of this app's open files: nothing that ends the
-/// app, its terminal or its sockets reaches the program.
-#[cfg(unix)]
-pub(super) fn detach(command: &mut Command) {
-    // SAFETY: between fork and exec only `setsid` and `close_range` are called,
-    // which are system calls that take no lock and no memory.
-    unsafe {
-        command.pre_exec(|| {
-            if libc::setsid() == -1 {
-                return Err(std::io::Error::last_os_error());
-            }
-            // Marked, not closed here: the pipe that reports a failed exec stays.
-            // A kernel without this call (before 5.11) leaves them as they are.
-            #[cfg(target_os = "linux")]
-            libc::syscall(
-                libc::SYS_close_range,
-                3 as libc::c_uint,
-                libc::c_uint::MAX,
-                libc::CLOSE_RANGE_CLOEXEC,
-            );
-            Ok(())
-        });
-    }
-}
-
-/// A console of its own for a program that uses one, and a process group of its own.
-#[cfg(windows)]
-fn detach(command: &mut Command) {
-    const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
-    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-    command.creation_flags(CREATE_NEW_CONSOLE | CREATE_NEW_PROCESS_GROUP);
-}
-
-#[cfg(not(any(unix, windows)))]
-fn detach(_command: &mut Command) {}
-
-#[cfg(unix)]
-fn kill_tree(pid: Option<u32>) {
-    let Some(pid) = pid.and_then(|pid| i32::try_from(pid).ok()) else {
-        return;
-    };
-    if pid <= 0 {
-        return;
-    }
-    // SAFETY: the child leads the session of `detach`, so its pid is the group
-    // id; a negative pid signals that whole group.
-    unsafe {
-        libc::kill(-pid, libc::SIGKILL);
-    }
-}
-
-#[cfg(windows)]
-fn kill_tree(pid: Option<u32>) {
-    let Some(pid) = pid else {
-        return;
-    };
-    let pid = pid.to_string();
-    let _ = std::process::Command::new("taskkill")
-        .args(["/PID", pid.as_str(), "/T", "/F"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
-}
-
-#[cfg(not(any(unix, windows)))]
-fn kill_tree(_pid: Option<u32>) {}
 
 fn now_ms() -> u64 {
     SystemTime::now()

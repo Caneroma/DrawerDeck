@@ -10,8 +10,9 @@ import { programOf } from './chats-model.js';
 import { alertKey } from './alert-key.js';
 import { alertsSplit } from './alert-words.js';
 import { openAlertsSheet, tapAlert } from './alerts-sheet.js';
+import { openChatTap } from './chat-tap.js';
 import { openTimerSheet } from './timer-sheet.js';
-import { timerView, formatLeft, createRinging, ringingOf } from './timer-model.js';
+import { timerView, formatLeft, createRinging, ringingOf, stopRinging } from './timer-model.js';
 import { ringKey } from './ring-key.js';
 import { rowOrderOf, parseRow, rowCells, ROW_KEY, CELL_NAMES, providerCellName, RECENT_TOUCH_MS, waitingKeys, freshOf, startStep, atStartOf } from './row-model.js';
 import { openRowEdit } from './row-edit.js';
@@ -32,7 +33,7 @@ export function createRow({ root, store, kept, storage = browserStorage(), onPc 
   const cells = new Map();          // cell id -> its element, made once
   const edit = button({ label: 'Edit', cls: 'rowedit', tap: () => openRowEdit({ root, storage, store, kept, order: () => order, change: (next) => { order = next; paintNow(); } }) });
   let touchedAt = 0;
-  let waiting = new Set();          // the waiting alerts the row showed last (row-model.waitingKeys)
+  let waiting = new Set();          // the waiting things the row showed last: PC alerts, asks (row-model.waitingKeys) and ringing timers
   let returnPending = false;        // a return to the start that waits for the finger to leave the row
   let last = null;                  // what the row was painted with, for the start rule
   let nextAt = null;
@@ -90,16 +91,18 @@ export function createRow({ root, store, kept, storage = browserStorage(), onPc 
     for (const id of [...c.keys.keys()]) if (!views.some((v) => v.id === id)) c.keys.delete(id);
     return c.el;
   }
-  // one chat's key: the program in its colour, and the state word under it; a tap leads to the PC page
+  // one chat's key: the program in its colour, and the state word under it; a tap opens a waiting chat's sheet, another one
+  // leads to the PC page
   function chatKey(c, v) {
     let key = c.keys.get(v.id);
     if (!key) {
       const who = h('span', { class: 'rc-who' }), word = h('span', { class: 'rc-state' });
-      key = press(h('button', { type: 'button', class: 'rchatkey' }, who, word), { tap: () => onPc() });
+      key = press(h('button', { type: 'button', class: 'rchatkey' }, who, word), { tap: () => openChatTap({ root, store, program: key.program, onPc }) });
       key.who = who; key.word = word;
       c.keys.set(v.id, key);
     }
     setText(key.who, v.name);
+    key.program = v.name;   // what a tap asks about: a waiting chat opens its sheet, another one goes to the PC page
     key.who.style.color = v.color;
     setText(key.word, v.word);
     key.classList.toggle('needs', v.state === 'needs');
@@ -114,7 +117,7 @@ export function createRow({ root, store, kept, storage = browserStorage(), onPc 
     const sig = `${first.macroId} ${first.name}`;
     if (sig !== c.sig) {
       c.sig = sig;
-      c.el.replaceChildren(ringKey(first, { onTap: (id) => { ringing.stop(id); store.stopTimer(id); } }));
+      c.el.replaceChildren(ringKey(first, { onTap: (id) => stopRinging([id], { ringing, store }) }));
     }
     return c.el;
   }
@@ -153,7 +156,7 @@ export function createRow({ root, store, kept, storage = browserStorage(), onPc 
       const a = waiting[0];
       const sig = `${a.id} ${a.source} ${a.what} ${a.name} ${a.needsYou}`;
       if (sig !== c.sig) { c.sig = sig; c.mode = 0; }
-      const open = (x) => tapAlert(x, { store, onPc });
+      const open = (x) => tapAlert(x, { root, store, onPc });
       c.more ??= press(h('button', { type: 'button', class: 'almore' }), { tap: () => openAlertsSheet({ root, store, onPc }) });
       c.more.textContent = `+${others}`;
       c.more.hidden = !others;
@@ -229,8 +232,8 @@ export function createRow({ root, store, kept, storage = browserStorage(), onPc 
     made.push(edit);
     if (!sameNodes(el.children, made)) el.replaceChildren(...made);
     fitWaiting();
-    // a new waiting alert brings the row back to its start; a finger on the row lately puts it off
-    const keys = waitingKeys(alerts);
+    // a new waiting thing (a PC alert, an ask of its own, a ringing timer) brings the row back to its start; a finger lately puts it off
+    const keys = waitingKeys(alerts, s.chatAsks);
     for (const r of ringList) keys.add(`ring:${r.macroId}`);
     const fresh = freshOf(waiting, keys);
     waiting = keys;

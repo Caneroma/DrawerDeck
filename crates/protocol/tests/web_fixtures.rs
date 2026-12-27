@@ -249,6 +249,7 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
                 request::Body::RunMacro(RunMacroRequest {
                     macro_id: "open-docs".into(),
                     confirm_acknowledged: true,
+                    from_step: 0,
                 }),
             ),
         ),
@@ -510,6 +511,7 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
                     output_tail: "[stdout]\nok".into(),
                     error: String::new(),
                     stopped: false,
+                    steps: Vec::new(),
                 }],
                 states: Vec::new(),
             })),
@@ -539,6 +541,7 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
                 42,
                 request::Body::ReleaseKeys(ReleaseKeysRequest {
                     macro_id: "talk".into(),
+                    keep: false,
                 }),
             ),
         ),
@@ -597,6 +600,8 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
                         value: None,
                         chosen: None,
                         gone: Vec::new(),
+                        closed_by_link: false,
+                        info: None,
                     },
                     MacroState {
                         macro_id: "browser".into(),
@@ -607,6 +612,8 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
                         value: None,
                         chosen: None,
                         gone: Vec::new(),
+                        closed_by_link: false,
+                        info: None,
                     },
                     MacroState {
                         macro_id: "notes".into(),
@@ -665,6 +672,122 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
                     enabled,
                 })
                 .collect(),
+            })),
+        ),
+        (
+            "request-run-macro-from-step",
+            request(
+                6,
+                request::Body::RunMacro(RunMacroRequest {
+                    macro_id: "work-start".into(),
+                    confirm_acknowledged: false,
+                    from_step: 3,
+                }),
+            ),
+        ),
+        (
+            "request-release-keys-keep",
+            request(
+                43,
+                request::Body::ReleaseKeys(ReleaseKeysRequest {
+                    macro_id: "talk".into(),
+                    keep: true,
+                }),
+            ),
+        ),
+        (
+            "event-talk-info-and-steps",
+            event(event::Body::MacroList(MacroList {
+                macros: vec![
+                    Macro {
+                        id: "talk".into(),
+                        label: "Talk".into(),
+                        control: Control::Talk as i32,
+                        holds_keys: true,
+                        held_mutes: true,
+                        wide: 1,
+                        high: 1,
+                        ..Macro::default()
+                    },
+                    Macro {
+                        id: "disk".into(),
+                        label: "Disk".into(),
+                        control: Control::Info as i32,
+                        info_of: "disk".into(),
+                        wide: 1,
+                        high: 1,
+                        ..Macro::default()
+                    },
+                ],
+                runs: vec![MacroRun {
+                    run_id: "run-2".into(),
+                    macro_id: "work-start".into(),
+                    macro_label: "Start work".into(),
+                    state: MacroRunState::Failed as i32,
+                    exit_code: None,
+                    started_at_ms: 1000,
+                    finished_at_ms: 2000,
+                    output_tail: String::new(),
+                    error: "Not ready: OBS is not on this PC.".into(),
+                    stopped: false,
+                    steps: vec![
+                        RunStep {
+                            name: "Open OBS".into(),
+                            state: RunStepState::Done as i32,
+                            reason: String::new(),
+                        },
+                        RunStep {
+                            name: "Wait".into(),
+                            state: RunStepState::Failed as i32,
+                            reason: "Not ready: OBS is not on this PC.".into(),
+                        },
+                    ],
+                }],
+                states: vec![
+                    MacroState {
+                        macro_id: "talk".into(),
+                        state: SwitchState::On as i32,
+                        since_ms: 1_800_000_000_000,
+                        closed_by_link: true,
+                        ..MacroState::default()
+                    },
+                    MacroState {
+                        macro_id: "disk".into(),
+                        since_ms: 1_800_000_000_000,
+                        info: Some(InfoValue {
+                            value: "94%".into(),
+                            line: "2 min ago".into(),
+                            meter: Some(0.94),
+                            warn: true,
+                            at_ms: 1_800_000_000_000,
+                            kind: InfoKind::Ok as i32,
+                            zone: String::new(),
+                        }),
+                        ..MacroState::default()
+                    },
+                ],
+            })),
+        ),
+        (
+            "event-macro-steps",
+            event(event::Body::MacroList(MacroList {
+                macros: vec![Macro {
+                    id: "work-start".into(),
+                    label: "Start work".into(),
+                    control: Control::Button as i32,
+                    step_names: vec![
+                        "Open OBS".into(),
+                        "Press Ctrl + 1".into(),
+                        "Volume 60%".into(),
+                        "Wait 3 s".into(),
+                        "Run a script".into(),
+                    ],
+                    wide: 2,
+                    high: 2,
+                    ..Macro::default()
+                }],
+                runs: Vec::new(),
+                states: Vec::new(),
             })),
         ),
         (

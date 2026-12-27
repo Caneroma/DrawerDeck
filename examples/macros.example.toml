@@ -205,6 +205,68 @@ url = "https://example.com/docs"
 #   { name = "bluez_output.example-headset", label = "Headset", icon = ":headphones" },
 # ]
 
+# A button of several steps (1 by 1 to 2 by 2). The steps run one after another; all of
+# them are checked before the first one runs. Kinds: open (command and args, or url), keys
+# (with `to` for a program the keys go to), volume (0 to 100), wait (1 to 60 seconds) and
+# script. `if_a_step_fails = "go_on"` runs the rest after a failed step; the run still
+# shows as failed. A name is optional; without one the PC makes it.
+# [[macros]]
+# id = "invented_work_start"
+# label = "Start work"
+# kind = "steps"
+# if_a_step_fails = "go_on"
+# [[macros.step]]
+# kind = "open"
+# command = "invented-notes-app"
+# program = "Notes"
+# [[macros.step]]
+# kind = "wait"
+# seconds = 2
+# name = "Let it open"
+# [[macros.step]]
+# kind = "keys"
+# keys = ["ctrl", "1"]
+# to = { command = "invented-notes-app" }
+# program = "Notes"
+# [[macros.step]]
+# kind = "volume"
+# volume = 60
+
+# The info tile shows a short text or number and does nothing; it is never run.
+# `shows` is `disk` (the free space; `path` is optional, else the system's disk, and
+# `warn_over` marks it for a look above that percent), `limit` (`provider` and
+# `period`), `days` (the days until `date`), `city` (the time in `zone`) or `script`:
+# the last line its script prints, run with `interpreter` every `every` seconds (10,
+# 60 or 300; 60 when none). The script runs like a script button's, for 10 seconds at
+# most, only while a device watches the buttons; its text never reaches a device.
+# [[macros]]
+# id = "disk_free"
+# label = "Disk"
+# kind = "info"
+# [macros.info]
+# shows = "disk"
+# warn_over = 90
+
+# [[macros]]
+# id = "days_left"
+# label = "Days"
+# kind = "info"
+# [macros.info]
+# shows = "days"
+# date = "2028-02-29"
+
+# [[macros]]
+# id = "invented_counter"
+# label = "Counter"
+# kind = "info"
+# [macros.info]
+# shows = "script"
+# interpreter = "sh"
+# script = "echo 3 new items"
+# every = 60
+# warn_over = 5
+
+
 # The tiles that only show. The Music tile is 4 by 2 and shows the music the PC
 # plays, with its buttons. The AI limits tile is 2 by 1 and shows one provider's
 # periods: `limits` is `claude`, `opencode` or `antigravity`. Neither takes a
@@ -213,6 +275,7 @@ url = "https://example.com/docs"
 # id = "now_playing"
 # label = "Music"
 # kind = "music"
+
 
 # [[macros]]
 # id = "claude_limits"

@@ -5,20 +5,22 @@
 import { programOf } from './chats-model.js';
 
 const MIN = 60_000, HOUR = 3_600_000, DAY = 86_400_000;
-const BUTTON = 'Button', SCRIPT = 'Script', GITHUB = 'GitHub';
+const BUTTON = 'Button', SCRIPT = 'Script', GITHUB = 'GitHub', CALENDAR = 'Calendar';
 const FAILED_COLOUR = '#FF7A66';   // a failed button or build: the coral of a failure
 const DONE_COLOUR = '#52CDEB';     // a finished button: the cyan of a finished thing
 const SCRIPT_COLOUR = '#52CDEB';   // a script's words: cyan, not coral
 const GITHUB_COLOUR = '#D5DDEE';   // a GitHub matter that is not a failure: the light slate
+const CALENDAR_COLOUR = '#4FD69A';   // a meeting that is soon: the green of the calendar
 const NEUTRAL = Object.freeze({ icon: 'bell', colour: '#A3B0CB' });   // a source or matter this phone does not know
 
-/** Where an alert comes from, as this phone names it: 'chat' (Claude, OpenCode, Antigravity), 'button', 'script', 'github' or
- *  'other' (a source this phone does not know; its words are the name). */
+/** Where an alert comes from, as this phone names it: 'chat' (Claude, OpenCode, Antigravity), 'button', 'script', 'github',
+ *  'calendar' or 'other' (a source this phone does not know; its words are the name). */
 export function kindOf(alert) {
   const source = String(alert?.source ?? '').trim();
   if (source === BUTTON) return 'button';
   if (source === SCRIPT) return 'script';
   if (source === GITHUB) return 'github';
+  if (source === CALENDAR) return 'calendar';
   if (/^(claude|opencode|antigravity)/i.test(source)) return 'chat';
   return 'other';
 }
@@ -41,12 +43,25 @@ function githubWords(what, name) {
   return name;
 }
 
+// the words of a meeting that is soon: its title (or "Meeting" when the title is hidden) and the minutes until its start, counted on this phone from the
+// PC's start time (`atMs`): "Team call in 10 min", "Team call now" from the start on.
+function calendarWords(name, atMs, pcNow) {
+  const who = name || 'Meeting';
+  const start = Number(atMs);
+  if (!(start > 0)) return who;
+  const left = start - pcNow;
+  if (left <= 0) return `${who} now`;
+  return `${who} in ${Math.ceil(left / MIN)} min`;
+}
+
 /** The words of one alert on one line: "Claude waits for your answer", "OpenCode is done", "Claude has failed". A chat's
  *  title follows after a colon; a button is its name and what happened: "Back up failed". A script says its words; GitHub
- *  says what waits or failed on which project. "" when there is nothing to say (see shownAlerts). */
-export function alertWords(alert) {
+ *  says what waits or failed on which project; a meeting says its title and the minutes to its start (`pcNow` is this
+ *  phone's clock, set to the PC's). "" when there is nothing to say (see shownAlerts). */
+export function alertWords(alert, pcNow = Date.now()) {
   const name = String(alert?.name ?? '').trim();
   const kind = kindOf(alert);
+  if (kind === 'calendar') return calendarWords(name, alert.atMs, pcNow);
   if (kind === 'button') {
     const what = alert.what === 'done' ? 'is done' : 'failed';
     return `${name || 'A button'} ${what}`;
@@ -69,6 +84,7 @@ export function alertLook(alert) {
   if (kind === 'button') return alert.what === 'done' ? { icon: 'check-circle', colour: DONE_COLOUR } : { icon: 'warning', colour: FAILED_COLOUR };
   if (kind === 'script') return { icon: 'terminal-window', colour: SCRIPT_COLOUR };
   if (kind === 'github') return { icon: 'github-logo', colour: alert.what === 'failed' ? FAILED_COLOUR : GITHUB_COLOUR };
+  if (kind === 'calendar') return { icon: 'calendar-blank', colour: CALENDAR_COLOUR };
   return NEUTRAL;
 }
 
@@ -79,8 +95,8 @@ export function shownAlerts(list) {
 }
 
 /** The shorter line of a waiting chat, for a row too narrow for the whole one: "Claude waits for you". The rest is as alertWords. */
-export function alertWordsShort(alert) {
-  if (kindOf(alert) !== 'chat' || alert.what !== 'waits') return alertWords(alert);
+export function alertWordsShort(alert, pcNow = Date.now()) {
+  if (kindOf(alert) !== 'chat' || alert.what !== 'waits') return alertWords(alert, pcNow);
   return `${programOf(alert.source).name} waits for you`;
 }
 
@@ -104,11 +120,11 @@ export function alertsSplit(list) {
 
 /** The calm clock's two lines: the first alert that waits, and under it the next one with "and N more". Nothing in amber
  *  when nothing waits. */
-export function calmAlertLines(list) {
+export function calmAlertLines(list, pcNow = Date.now()) {
   const first = alertsSplit(list).waiting[0];
   if (!first) return { waiting: '', under: '' };
   const rest = list.filter((a) => a !== first);
   const next = rest[0];
-  const under = next ? alertWords(next) + (rest.length > 1 ? `, and ${rest.length - 1} more` : '') : '';
-  return { waiting: alertWords(first), under };
+  const under = next ? alertWords(next, pcNow) + (rest.length > 1 ? `, and ${rest.length - 1} more` : '') : '';
+  return { waiting: alertWords(first, pcNow), under };
 }

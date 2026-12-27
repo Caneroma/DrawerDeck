@@ -7,13 +7,20 @@ use sha2::{Digest, Sha256};
 
 pub mod icon;
 pub mod menu;
+pub mod plain;
 pub mod raise;
 
 #[cfg(target_os = "linux")]
 mod bus;
 
+#[cfg(windows)]
+mod windows;
+
 #[cfg(target_os = "linux")]
 pub use bus::{Messenger, Tray, send_script_alert};
+
+#[cfg(windows)]
+pub use windows::{Messenger, Tray};
 
 /// What the icon needs to know.
 pub struct Config {
@@ -43,8 +50,11 @@ pub fn start(config: Config, on_signal: Box<dyn Fn(Signal) + Send>) -> Start {
     {
         bus::start(config, on_signal)
     }
-    // Windows gets its icon later: it needs more of the `windows` crate than is built in now.
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        windows::start(config, on_signal)
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = (config, on_signal);
         Start::NoBus
@@ -52,7 +62,7 @@ pub fn start(config: Config, on_signal: Box<dyn Fn(Signal) + Send>) -> Start {
 }
 
 /// Where there is no tray, `start` never returns one; this only has to exist.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 pub struct Tray;
 
 /// Where there is no session bus to ask, a script's alert is not there yet.
@@ -62,16 +72,16 @@ pub fn send_script_alert(_data_dir: &Path, _words: &str) -> Result<(bool, String
 }
 
 /// Where there is no tray, nothing is shown: this only has to exist.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 #[derive(Clone)]
 pub struct Messenger;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 impl Messenger {
     pub fn show(&self, _title: &str, _line: &str) {}
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 impl Tray {
     pub fn messenger(&self) -> Messenger {
         Messenger

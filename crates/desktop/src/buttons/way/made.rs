@@ -25,6 +25,11 @@ pub fn needs_name(choice: Choice, form: &MacroForm) -> bool {
     match choice {
         Choice::Keys => !COMMON.iter().any(|keys| form.chord == keys),
         Choice::Script => true,
+        // A tile of days until a date has no name of its own: the person says what it counts.
+        Choice::Info => form
+            .info
+            .as_ref()
+            .is_some_and(|spec| spec.shows == deck_host::macros::info::Shows::Days),
         // A wheel of keys has no name of its own: the person names it.
         Choice::Level => form
             .level
@@ -57,6 +62,13 @@ pub fn fitting(choice: Choice) -> &'static [&'static str] {
             "lightning",
             "star",
             "cursor-click",
+            "game-controller",
+        ],
+        Choice::Steps => &[
+            "list-numbers",
+            "rocket-launch",
+            "lightning",
+            "star",
             "game-controller",
         ],
         Choice::Script => &[

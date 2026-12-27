@@ -14,7 +14,9 @@ use super::find::{Found, Picture, Scope};
 use super::parts::{self, Card, Label, Pic, column_count, row, scrolled};
 use super::results::{self, AMBER, BLUE, CYAN, GREEN, SLATE};
 use super::sheet::Step;
+use super::steps;
 use super::{Page, Tab, Way};
+use crate::buttons::choices::Choice;
 use crate::buttons::programs::Programs;
 use crate::look::colors::{SOFT, TEXT};
 use crate::look::fonts;
@@ -51,6 +53,7 @@ enum Go {
     Keys,
     Pc,
     Script,
+    Steps,
 }
 
 impl Go {
@@ -64,6 +67,7 @@ impl Go {
             }),
             Go::Pc => Step::Forward(Page::Pc),
             Go::Script => Step::Forward(Page::Script),
+            Go::Steps => Step::Take(Choice::Steps, Box::new(steps::fresh_form())),
         }
     }
 }
@@ -100,13 +104,20 @@ const ANSWERS: [(&str, &str, &str, &str, Go); 4] = [
         Go::Pc,
     ),
 ];
-/// The answer under the four, as wide as both columns.
+/// The answer under the four: a script beside several steps, the two as wide as both columns.
 const SCRIPT: (&str, &str, &str, &str, Go) = (
     "file-code",
     SLATE,
     "Run a script",
     "If you write your own",
     Go::Script,
+);
+const STEPS: (&str, &str, &str, &str, Go) = (
+    "list-numbers",
+    BLUE,
+    "Several steps",
+    "One press, one thing after another",
+    Go::Steps,
 );
 
 /// Draws the title of a page and its search field, and returns the list under
@@ -202,10 +213,14 @@ fn cards(ui: &mut Ui, list: Rect, compact: bool) -> Step {
             }
             ui.add_space(CARD_GAP);
         }
-        let cells = row(ui, 1, SMALL_HEIGHT, CARD_GAP);
+        let cells = row(ui, 2, SMALL_HEIGHT, CARD_GAP);
         let id = Id::NULL.with(("way-card", ANSWERS.len()));
         if card(ui, cells[0], id, &SCRIPT, Card::Small) {
             step = SCRIPT.4.step();
+        }
+        let id = Id::NULL.with(("way-card", ANSWERS.len() + 1));
+        if card(ui, cells[1], id, &STEPS, Card::Small) {
+            step = STEPS.4.step();
         }
         step
     })

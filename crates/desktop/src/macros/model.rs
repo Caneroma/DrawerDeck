@@ -7,10 +7,12 @@ use std::collections::BTreeMap;
 
 use deck_host::macros::few::FewSpec;
 use deck_host::macros::icon::valid_icon;
+use deck_host::macros::info::InfoSpec;
 use deck_host::macros::level::LevelSpec;
 use deck_host::macros::places::Placed;
-use deck_host::macros::registry::{MacroDefinition, MacroKind, MacroRegistry, url_host};
+use deck_host::macros::registry::{MacroDefinition, MacroKind, MacroRegistry, WhileHeld, url_host};
 use deck_host::macros::script::{Interpreter, MAX_SCRIPT_BYTES};
+use deck_host::macros::steps::{OnFail, Step};
 use deck_host::macros::{KeysTo, MacroError, Switch};
 
 use super::address::stored_address;
@@ -102,6 +104,17 @@ pub struct MacroForm {
     /// The provider an AI limits tile shows. Kept as it is, so that a change made
     /// in the window does not drop it.
     pub limits: Option<String>,
+    /// The table `[macros.info]` of an info tile. Kept as it is, so that a change made
+    /// in the window does not drop what the tile shows.
+    pub info: Option<InfoSpec>,
+    /// What the mic of a talk tile is while held. Kept as it is, so that a change
+    /// made in the window does not reset it.
+    pub while_held: Option<WhileHeld>,
+    /// The steps of a button of several steps, in order. Kept as they are, so that a change
+    /// made in the window does not drop them.
+    pub steps: Vec<Step>,
+    /// What the button does when a step fails, kept with the steps.
+    pub if_a_step_fails: OnFail,
     /// Where the button stands in the grids, kept on save.
     pub place: Placed,
 }
@@ -135,6 +148,10 @@ impl Default for MacroForm {
             level: None,
             few: None,
             limits: None,
+            info: None,
+            while_held: None,
+            steps: Vec::new(),
+            if_a_step_fails: OnFail::default(),
             place: Placed::default(),
         }
     }
@@ -172,6 +189,10 @@ impl MacroForm {
             level: definition.level.clone(),
             few: definition.few.clone(),
             limits: definition.limits.clone(),
+            info: definition.info.clone(),
+            while_held: definition.while_held,
+            steps: definition.steps.clone(),
+            if_a_step_fails: definition.if_a_step_fails,
             place: definition.place,
         }
     }
@@ -199,6 +220,8 @@ impl MacroForm {
             color: self.colour.trim().to_string(),
             confirm: self.confirm,
             kind: self.kind,
+            steps: Vec::new(),
+            if_a_step_fails: Default::default(),
             command: String::new(),
             args: Vec::new(),
             cwd: None,
@@ -217,6 +240,8 @@ impl MacroForm {
             level: None,
             few: None,
             limits: None,
+            info: None,
+            while_held: self.while_held,
             place: self.place,
         };
         match self.kind {
@@ -247,6 +272,14 @@ impl MacroForm {
             MacroKind::Level => definition.level = self.level.clone(),
             MacroKind::Few => definition.few = self.few.clone(),
             MacroKind::Limits => definition.limits = self.limits.clone(),
+            // The table of an info tile is written as the window made it (`info_page`).
+            MacroKind::Info => definition.info = self.info.clone(),
+            MacroKind::Talk => definition.of = self.of.clone(),
+            MacroKind::Steps => {
+                definition.steps = self.steps.clone();
+                definition.if_a_step_fails = self.if_a_step_fails;
+            }
+            // A tile that only shows has no table of its own here.
             MacroKind::Music | MacroKind::Timer => {}
         }
         definition
@@ -318,7 +351,10 @@ impl MacroForm {
             | MacroKind::Few
             | MacroKind::Music
             | MacroKind::Limits
-            | MacroKind::Timer => {}
+            | MacroKind::Info
+            | MacroKind::Timer
+            | MacroKind::Talk
+            | MacroKind::Steps => {}
             MacroKind::Command => match split_line(&self.program) {
                 Err(message) => add(Field::Program, message),
                 Ok(words) if words.first().is_none_or(String::is_empty) => {

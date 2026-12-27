@@ -104,6 +104,20 @@ impl MediaService {
         snapshot
     }
 
+    /// The PC's state read now from the backend, never the last published sample: for a caller
+    /// that has just set something and must see that it took. While somebody watches, the result
+    /// is published as the newest sample, so that the phones see it at once.
+    pub async fn snapshot_now(&self) -> MediaSnapshotData {
+        let shared = &self.inner.shared;
+        let ticket = shared.next_ticket.fetch_add(1, Ordering::SeqCst) + 1;
+        let mut snapshot = shared.backend.snapshot_now().await;
+        snapshot.timestamp_ms = now_ms();
+        if *shared.watchers.borrow() > 0 {
+            publish(shared, ticket, snapshot.clone());
+        }
+        snapshot
+    }
+
     pub fn subscribe(&self) -> watch::Receiver<Option<MediaSnapshotData>> {
         self.inner.shared.tx.subscribe()
     }
@@ -190,6 +204,11 @@ async fn sample_and_publish(shared: &Shared) {
     let ticket = shared.next_ticket.fetch_add(1, Ordering::SeqCst) + 1;
     let mut snapshot = shared.backend.snapshot().await;
     snapshot.timestamp_ms = now_ms();
+    publish(shared, ticket, snapshot);
+}
+
+/// Publishes a snapshot read under `ticket`, unless a newer read was published already.
+fn publish(shared: &Shared, ticket: u64, snapshot: MediaSnapshotData) {
     let mut published = lock(&shared.published_ticket);
     if ticket <= *published {
         return;

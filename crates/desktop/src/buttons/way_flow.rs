@@ -6,8 +6,8 @@
 
 use std::time::Duration;
 
-use deck_host::macros::MacroStore;
 use deck_host::macros::registry::MacroKind;
+use deck_host::macros::{MacroError, MacroStore};
 use eframe::egui::{Context, Id, Rect};
 use tokio::runtime::Handle;
 
@@ -21,6 +21,7 @@ use super::files::Purpose;
 use super::model::{self, Item};
 use super::ops;
 use super::overlay::Search;
+use super::steps_start;
 use super::switch_form;
 use super::way::change::{self, Change};
 use super::way::choose;
@@ -272,7 +273,16 @@ impl ButtonsView {
         if way.page() != &Page::Last {
             end_try(handles, &mut way);
         }
+        // The answer of a start under way is taken as soon as it is in; until then, the window asks again.
+        if let Tried::Starting(start) = &way.tried {
+            match start.poll() {
+                Some(Ok(run_id)) => way.tried = Tried::Run(run_id),
+                Some(Err(error)) => way.tried = Tried::Refused(refused_outcome(error)),
+                None => ctx.request_repaint_after(Duration::from_millis(30)),
+            }
+        }
         way.shown = self.way_outcome(&way, snap);
+        way.run_rows = self.way_run_rows(&way, snap);
         way.here = self.music_on_open_deck(snap);
         let mic = way
             .made
@@ -304,6 +314,16 @@ impl ButtonsView {
                 end_try(handles, &mut way);
                 self.close_way(ctx, &way);
             }
+            Step::Section(section) => {
+                end_try(handles, &mut way);
+                self.close_way(ctx, &way);
+                self.go_to = Some(section);
+            }
+            // A page's answer while a step is made or changed: it is the step, and the list comes back.
+            Step::Take(_, form) if way.stepping.is_some() => {
+                way.take_step(&form);
+                self.way = Some(way);
+            }
             Step::Take(choice, form) => match way.change.clone() {
                 // A change is made at once, and the sheet closes with "Saved" in the column.
                 Some(change) => {
@@ -318,6 +338,12 @@ impl ButtonsView {
                     if matches!(way.page(), Page::WheelLeft(_)) && way.under() == Some(&Page::Last)
                     {
                         way.back();
+                    } else if choice == Choice::Talk {
+                        // A hold-to-talk tile is first asked what holding does, then "This is your button" is not needed.
+                        way.forward(Page::Talk);
+                    } else if choice == Choice::Steps {
+                        // Several steps are made on their list first; "This is your button" comes after Next.
+                        way.forward(Page::Steps);
                     } else {
                         way.forward(Page::Last);
                     }
@@ -447,7 +473,7 @@ impl ButtonsView {
                 }
             }
             Step::Try(confirmed) => {
-                self.try_made(handles, runtime, snap, &mut way, confirmed);
+                self.try_made(ctx, handles, runtime, snap, &mut way, confirmed);
                 self.way = Some(way);
             }
             Step::Stop => {
@@ -458,7 +484,6 @@ impl ButtonsView {
                 self.way = Some(way);
             }
         }
-        ctx.request_repaint();
     }
 
     /// "Try it" of the made button: it runs without being stored. A button that
@@ -466,12 +491,17 @@ impl ButtonsView {
     /// in the way, and shown under the sentence.
     fn try_made(
         &mut self,
+        ctx: &Context,
         handles: &MacroHandles,
         runtime: Option<&Handle>,
         snap: &Snapshot,
         way: &mut Way,
         confirmed: bool,
     ) {
+        // A start that is under way is not started again: one press, one try.
+        if matches!(way.tried, Tried::Starting(_)) {
+            return;
+        }
         let Some(made) = way.made.clone() else {
             return;
         };
@@ -490,6 +520,23 @@ impl ButtonsView {
         let definition = form.to_definition(&ids);
         // The try before this one is ended first: one try is shown at a time.
         end_try(handles, way);
+        // The steps of a button of several steps are checked and started by the runtime, which is
+        // waited for here; the runtime is not entered, as `block_on` must not run inside it.
+        if made.choice == Choice::Steps {
+            way.tried = match runtime {
+                Some(runtime) => Tried::Starting(steps_start::begin(
+                    runtime,
+                    handles.service.clone(),
+                    definition,
+                    confirmed,
+                    ctx.clone(),
+                )),
+                None => Tried::Refused(refused_outcome(MacroError::Internal(
+                    "the steps cannot start without the runtime".to_string(),
+                ))),
+            };
+            return;
+        }
         // Runs spawn tasks on the host runtime, so it must be entered here.
         let _entered = runtime.map(Handle::enter);
         way.tried = match handles.service.run_unstored(definition, confirmed) {
@@ -498,12 +545,26 @@ impl ButtonsView {
         };
     }
 
+    /// The steps of the last try of a button of several steps, with their states, while the try
+    /// is shown: nothing for another button.
+    fn way_run_rows(&self, way: &Way, snap: &Snapshot) -> Vec<crate::buttons::way::steps::RunRow> {
+        match &way.tried {
+            Tried::Run(run_id) => snap
+                .runs
+                .iter()
+                .find(|run| run.run_id == *run_id)
+                .map(crate::buttons::way::steps::run_rows)
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        }
+    }
+
     /// What the last try shows now: the run that was started, read from the
     /// runs of the service, or why it did not start.
     fn way_outcome(&self, way: &Way, snap: &Snapshot) -> Option<Outcome> {
         let made = way.made.as_ref()?;
         match &way.tried {
-            Tried::Nothing | Tried::Asking => None,
+            Tried::Nothing | Tried::Asking | Tried::Starting(_) => None,
             Tried::Refused(outcome) => Some(outcome.clone()),
             Tried::Run(run_id) => {
                 let program = made.form.kind == MacroKind::Command;
@@ -587,7 +648,11 @@ impl ButtonsView {
                     if on_path {
                         way.back();
                     }
+                    // A step being made or changed takes the file as its answer, even of a stored button.
                     match way.change.clone() {
+                        _ if way.stepping.is_some() => {
+                            way.take_step(&form);
+                        }
                         Some(change) => {
                             self.apply_change(ctx, store, snap, &change, choice, &form);
                             self.close_way(ctx, &way);
@@ -737,8 +802,10 @@ pub(crate) fn sheet_area(area: Rect) -> Rect {
 /// button is added, or a newer try starts) is ended with its run. A script
 /// stops; a program or a website stays open, as the host keeps it.
 fn end_try(handles: &MacroHandles, way: &mut Way) {
-    if let Tried::Run(run_id) = std::mem::take(&mut way.tried) {
-        handles.service.stop_run(&run_id);
+    match std::mem::take(&mut way.tried) {
+        Tried::Run(run_id) => handles.service.stop_run(&run_id),
+        Tried::Starting(start) => start.cancel(),
+        _ => {}
     }
 }
 

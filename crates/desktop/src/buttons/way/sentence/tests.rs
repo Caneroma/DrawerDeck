@@ -433,3 +433,33 @@ fn recorded_keys_are_named_on_the_keys_page() {
         "When you press it, Pretend Call gets Ctrl + C."
     );
 }
+
+/// One more step runs, and two or more run: the verb agrees with the count of the rest.
+#[test]
+fn the_steps_sentence_agrees_its_verb_with_the_count_of_the_rest() {
+    use deck_host::macros::steps::{Action, Step};
+    let step = || Step {
+        name: String::new(),
+        program: String::new(),
+        action: Action::Wait { seconds: 1 },
+    };
+    let words = |steps: &[Step]| -> String {
+        super::steps_said(steps)
+            .iter()
+            .map(|piece| match piece {
+                super::Piece::Plain(text) | super::Piece::Strong(text) => text.clone(),
+                super::Piece::Gap => String::new(),
+            })
+            .collect()
+    };
+    assert!(
+        words(&[step(), step()]).ends_with("then 1 more step runs, one after another."),
+        "{}",
+        words(&[step(), step()])
+    );
+    assert!(
+        words(&[step(), step(), step()]).ends_with("then 2 more steps run, one after another."),
+        "{}",
+        words(&[step(), step(), step()])
+    );
+}

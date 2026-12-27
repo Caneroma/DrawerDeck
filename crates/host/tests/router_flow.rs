@@ -504,6 +504,7 @@ async fn enforces_scopes() {
             request::Body::RunMacro(deck_protocol::RunMacroRequest {
                 macro_id: "anything".to_string(),
                 confirm_acknowledged: true,
+                from_step: 0,
             }),
         )
         .await;
@@ -583,6 +584,7 @@ async fn enforces_scopes() {
             request::Body::RunMacro(deck_protocol::RunMacroRequest {
                 macro_id: "anything".to_string(),
                 confirm_acknowledged: false,
+                from_step: 0,
             }),
         )
         .await;
@@ -846,6 +848,7 @@ async fn run_macro_flow() {
             request::Body::RunMacro(deck_protocol::RunMacroRequest {
                 macro_id: "confirm_echo".to_string(),
                 confirm_acknowledged: false,
+                from_step: 0,
             }),
         )
         .await;
@@ -859,6 +862,7 @@ async fn run_macro_flow() {
             request::Body::RunMacro(deck_protocol::RunMacroRequest {
                 macro_id: "confirm_echo".to_string(),
                 confirm_acknowledged: true,
+                from_step: 0,
             }),
         )
         .await;
@@ -888,6 +892,7 @@ async fn run_macro_flow() {
             request::Body::RunMacro(deck_protocol::RunMacroRequest {
                 macro_id: "missing".to_string(),
                 confirm_acknowledged: true,
+                from_step: 0,
             }),
         )
         .await;
@@ -947,6 +952,7 @@ async fn run_output_never_reaches_phones() {
             request::Body::RunMacro(deck_protocol::RunMacroRequest {
                 macro_id: "loud_failure".to_string(),
                 confirm_acknowledged: false,
+                from_step: 0,
             }),
         )
         .await;
@@ -1014,6 +1020,7 @@ timeout_secs = 10
             request::Body::RunMacro(deck_protocol::RunMacroRequest {
                 macro_id: "fanout".to_string(),
                 confirm_acknowledged: false,
+                from_step: 0,
             }),
         )
         .await;

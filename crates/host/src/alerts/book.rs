@@ -23,6 +23,8 @@ pub enum What {
     Says,
     /// Somebody mentioned the person on GitHub: an alert that does not wait.
     Mentioned,
+    /// A meeting of the calendar starts soon (or started just now): an alert that does not wait.
+    Soon,
 }
 
 impl What {
@@ -34,6 +36,7 @@ impl What {
             Self::Done => "done",
             Self::Says => "says",
             Self::Mentioned => "mentioned",
+            Self::Soon => "soon",
         }
     }
 }
@@ -59,6 +62,8 @@ pub struct Alert {
     pub name: String,
     pub right: Right,
     pub since_ms: u64,
+    /// When the matter's time is, in milliseconds: the start of a meeting. 0 for the others.
+    pub at_ms: u64,
 }
 
 impl Alert {
@@ -87,6 +92,14 @@ pub enum Change {
     Settle {
         key: String,
     },
+    /// A meeting that is soon, by its key. `new` raises it when it is not in the list; a
+    /// meeting that is not there (cleared, or raised before) is never raised by a rename.
+    Soon {
+        key: String,
+        name: String,
+        at_ms: u64,
+        new: bool,
+    },
 }
 
 impl Book {
@@ -101,7 +114,43 @@ impl Book {
                 right,
             } => self.raise(&key, &source, what, &name, right, now_ms),
             Change::Settle { key } => self.settle(&key),
+            Change::Soon {
+                key,
+                name,
+                at_ms,
+                new,
+            } => self.soon(&key, &name, at_ms, new, now_ms),
         }
+    }
+
+    /// A meeting that is soon: a new one is raised when `new`; one that is listed takes the
+    /// new name. True when the list changed.
+    fn soon(&mut self, key: &str, name: &str, at_ms: u64, new: bool, now_ms: u64) -> bool {
+        if let Some(index) = self.alerts.iter().position(|a| a.key == key) {
+            if self.alerts[index].name == name {
+                return false;
+            }
+            self.alerts[index].name = name.to_string();
+            return true;
+        }
+        if !new {
+            return false;
+        }
+        self.next_id += 1;
+        self.alerts.push(Alert {
+            id: self.next_id,
+            key: key.to_string(),
+            source: "Calendar".to_string(),
+            what: What::Soon,
+            name: name.to_string(),
+            right: Right::Connection(crate::connections::CALENDAR),
+            since_ms: now_ms,
+            at_ms,
+        });
+        while self.alerts.len() > MAX_ALERTS {
+            self.drop_oldest();
+        }
+        true
     }
 
     /// Raises the matter `key`. The same matter is one alert: nothing changes when it
@@ -136,6 +185,7 @@ impl Book {
             name: name.to_string(),
             right,
             since_ms: now_ms,
+            at_ms: 0,
         });
         while self.alerts.len() > MAX_ALERTS {
             self.drop_oldest();

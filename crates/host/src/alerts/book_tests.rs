@@ -1,7 +1,7 @@
 //! The list of alerts: what waits comes first, at most 30, a day, a tap, and one
 //! alert for each matter. Made-up times in milliseconds; no file, no device.
 
-use super::{Book, DAY_MS, MAX_ALERTS, Right, What};
+use super::{Book, Change, DAY_MS, MAX_ALERTS, Right, What};
 
 const T0: u64 = 1_000_000;
 
@@ -166,4 +166,85 @@ fn a_mention_is_told_as_mentioned_and_does_not_wait() {
     let alert = &book.list()[0];
     assert_eq!(alert.what.word(), "mentioned");
     assert!(!alert.needs_you());
+}
+
+#[test]
+fn a_meeting_soon_does_not_wait_and_carries_the_time_it_starts() {
+    let mut book = Book::default();
+    let change = Change::Soon {
+        key: "calendar:u1:1".to_string(),
+        name: "Team call".to_string(),
+        at_ms: T0 + 600_000,
+        new: true,
+    };
+    assert!(book.apply(change, T0));
+    let list = book.list();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].what.word(), "soon");
+    assert!(!list[0].needs_you());
+    assert_eq!(list[0].at_ms, T0 + 600_000);
+    assert_eq!(list[0].source, "Calendar");
+    assert_eq!(list[0].right, Right::Connection("calendar"));
+}
+
+#[test]
+fn a_renamed_meeting_keeps_its_place_and_a_cleared_one_stays_cleared() {
+    let mut book = Book::default();
+    let key = "calendar:u1:1".to_string();
+    book.apply(
+        Change::Soon {
+            key: key.clone(),
+            name: "Team call".into(),
+            at_ms: T0 + 1,
+            new: true,
+        },
+        T0,
+    );
+    let id = book.list()[0].id;
+    book.apply(
+        Change::Soon {
+            key: key.clone(),
+            name: "Busy".into(),
+            at_ms: T0 + 1,
+            new: false,
+        },
+        T0,
+    );
+    assert_eq!(book.list()[0].name, "Busy");
+    assert_eq!(book.list()[0].id, id);
+    assert!(book.clear(&[id]));
+    assert!(!book.apply(
+        Change::Soon {
+            key: key.clone(),
+            name: "Busy".into(),
+            at_ms: T0 + 1,
+            new: false
+        },
+        T0
+    ));
+    assert!(
+        book.list().is_empty(),
+        "a cleared meeting is not raised again by a rename"
+    );
+}
+
+#[test]
+fn a_meeting_that_is_moved_or_cancelled_is_settled_by_its_key() {
+    let mut book = Book::default();
+    book.apply(
+        Change::Soon {
+            key: "calendar:u1:1".into(),
+            name: "Call".into(),
+            at_ms: T0 + 1,
+            new: true,
+        },
+        T0,
+    );
+    assert!(book.apply(
+        Change::Settle {
+            key: "calendar:u1:1".into()
+        },
+        T0
+    ));
+    assert!(book.list().is_empty());
 }

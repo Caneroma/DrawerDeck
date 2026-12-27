@@ -193,20 +193,23 @@ available on this PC."
 
 ### Background running, start at login and settings
 
-- **The X, where the desktop has a tray** (Linux with a StatusNotifierItem tray, such as KDE Plasma or Xfce, and GNOME
-  with an AppIndicator extension): with **Keep running** or **Start with the PC** on, the window closes, the host keeps
-  running and an icon stands beside the clock. The first time, the system shows the message "DrawerDeck is still
+- **The X, where the desktop has a tray** (Windows, and Linux with a StatusNotifierItem tray, such as KDE Plasma or Xfce,
+  and GNOME with an AppIndicator extension): with **Keep running** or **Start with the PC** on, the window closes, the host
+  keeps running and an icon stands beside the clock. On Windows the window leaves the taskbar too. The first time, the system shows the message "DrawerDeck is still
   running". With both switches off, the X quits. Minimise only minimises.
 - **On KDE** the window is brought to the front through KWin when you ask for it, or when a device or a failure brings
   it up, also with focus stealing prevention set higher than usual.
 - **The icon** is there as long as the app runs. A click on it, or **Open DrawerDeck** in its menu, opens the window in
-  the section it showed last. The menu's first line says how many devices are connected, and each connected device
+  the section it showed last. On Windows the icon is in the notification area by the clock; Windows may keep it under the
+  arrow first, and it can be dragged out to stay in view. A left click or Enter opens the window; a right click or the
+  menu key opens the menu. The menu's first line says how many devices are connected, and each connected device
   stands below it with **Disconnect**, which ends its connection until you open the page there again. **Quit** in the
   menu stops the host at once. A device that asks to connect while there is no window opens the window in Devices, and so does a
   failure to start.
-- **The X without a tray** (plain GNOME, and Windows for now): with **Keep running** on, the window is minimised and the
+- **The X without a tray** (plain GNOME): with **Keep running** on, the window is minimised and the
   host keeps running. Turn it off and closing the window stops the host and releases TCP 47653.
-- **Starting DrawerDeck again** (Linux) with the same data directory opens the window of the running one and ends.
+- **Starting DrawerDeck again** (Linux and Windows) with the same data directory opens the window of the running one and
+  ends. Only one copy runs for each data directory, for this user's session.
   A start with another `--data-dir` is a separate app with its own icon.
 - **Quit** in the sidebar stops the host. It asks first when a device is connected or a timer runs, and names the timer.
 - **Start at login** is off by default. Turn it on in **Settings** and the window applies it
@@ -226,8 +229,8 @@ available on this PC."
 
 ### The PC window: sections and notices
 
-The window has four sections in the sidebar: **Your Decks**, **Devices**, **Pages** and **Settings**.
-Ctrl+1 to Ctrl+4 open them in that order, and the section you were in is remembered as `last_section`.
+The window has five sections in the sidebar: **Your Decks**, **Devices**, **Pages**, **Connections** and **Settings**.
+Ctrl+1 to Ctrl+5 open them in that order, and the section you were in is remembered as `last_section`.
 
 - **Your Decks** holds the decks and their buttons. The decks are tabs; click one to open it, and change its name or
   place, or delete it, in the column on the right. Drag a tab to move its deck. **New deck** stands at the end of the
@@ -244,8 +247,23 @@ Ctrl+1 to Ctrl+4 open them in that order, and the section you were in is remembe
 - **Pages** chooses which pages the phone and tablet show. The Deck is always there; Music, Touchpad (with the
   keyboard) and PC (the readings, the AI limits and the power buttons) each have a switch. The choice is saved to
   `layout.toml`, and the phones follow it live.
+- **Connections** says what may send alerts and what may be used on the devices. A click anywhere on a row opens it in place,
+  and the line under its name says how it stands. Nothing reaches a device until you switch it on.
+  - **Claude Code, OpenCode, Antigravity:** a table with your devices and two switches for each. **Sees the chats** shows the
+    chats and their alerts there. **Can answer** lets the device allow, deny and answer what Claude Code or OpenCode asks; it
+    counts for all AI programs that are on, and the first one asks you once. **Tell me when**: it waits for your answer, it is
+    done, it stopped with an error. **What was answered** lists the last answers.
+  - **GitHub** has **Sign in**, which shows the code to type on github.com. Once signed in it has **Tell me when** (a review
+    waits for you, a build fails, somebody mentions you) and **From** (all projects, or chosen ones). DrawerDeck only reads.
+    The tool `gh` keeps the sign-in; to sign out, run `gh auth logout`.
+  - **Google Calendar** takes the calendar's secret address, see [Google Calendar alerts](#google-calendar-alerts).
+  - **Your own scripts** shows the line that works on this PC (inside an AppImage, the path of the AppImage file), with
+    **Copy**, **Try it** and the last three alerts.
+  - GitHub, Google Calendar and your own scripts have **Show on**, a switch for each device. A new device is in none of them.
+- A phone or tablet that may not answer yet says so when you tap "Claude waits for your answer". **Show me on the PC** there
+  opens the window at the right switch.
 - **Settings** holds Start with the PC, Keep running (the phone stays connected when the window closes), Power
-  buttons (one switch for all paired devices), Touchpad and keyboard (they need your permission once), Updates, and
+  buttons (one switch for all paired devices; AI chats are under Connections), Touchpad and keyboard (they need your permission once), Updates, and
   the **PC name**. The PC name defaults to the computer's own name, and a new name applies at once; a phone shows it
   the next time it connects.
 
@@ -264,7 +282,7 @@ The white frame shows where the keyboard is. None of these keys acts while you t
 | N | New button |
 | Delete | Delete the button or the deck, with Undo |
 
-Every key of the window is in **Shortcuts**, the row above **Quit** (or **?** or **F1**), which also lists the gestures of the phone and the tablet. This table leaves out Ctrl+1 to Ctrl+4, Ctrl+Q, **?**, **F1**, Tab and Shift+Tab, Space, and the keys of wheels, sliders, one of a few and of making a button, which only **Shortcuts** lists.
+Every key of the window is in **Shortcuts**, the row above **Quit** (or **?** or **F1**), which also lists the gestures of the phone and the tablet. This table leaves out Ctrl+1 to Ctrl+5, Ctrl+Q, **?**, **F1**, Tab and Shift+Tab, Space, and the keys of wheels, sliders, one of a few and of making a button, which only **Shortcuts** lists.
 
 Above **Quit**, the sidebar shows the version and **Check for updates**, which does what **Check now** in Settings
 does and shows the same state.
@@ -277,9 +295,48 @@ by itself when its reason is gone. **Later** hides a notice until the next start
 The network check does not read `advertised_addrs` from `config.toml`. It uses the detected LAN
 addresses only.
 
+### Alerts from your own scripts
+
+`drawerdeck alert "Backup is done"` puts that line on the phones and tablets in the list of the **Your own scripts** connection.
+The connection is off until you switch it on in the window, and a device gets its
+alerts only while it is in the connection's list.
+
+- The command needs DrawerDeck to be running on this PC. On Linux it hands the line to the running app over the session
+  bus, the same way a second start does. It does not start DrawerDeck, opens no window and writes no log. The Linux
+  packages put `drawerdeck` on the PATH; an AppImage takes the same words: `./DrawerDeck-x86_64.AppImage alert "Backup is done"`.
+- It prints one line and exits with 0 when the alert was taken, or 1 when it was not:
+  - `Taken: it shows on the devices that get alerts from scripts.`
+  - `DrawerDeck is not running on this PC.`
+  - `Alerts from scripts are off in DrawerDeck.`: switch Your own scripts on in the window.
+  - `Say what the alert is about, in quotes.`: the words were empty.
+  - `Too many alerts from scripts: wait a minute.`: more than 20 in one minute.
+  - `Alerts from scripts are not on Windows yet.`: Windows has no such command yet.
+- The words are one line: control characters are dropped, the ends are trimmed, and at most 120 characters are kept.
+- A script can act on the exit code, for example `drawerdeck alert "Backup failed" || echo "not shown"`.
+- Nothing is written to a log. The alert stays on the list until a device clears it, or for a day; quitting DrawerDeck
+  clears the list.
+
+### Google Calendar alerts
+
+Connections, **Google Calendar**: the meetings that are soon, on the phones and tablets
+in the connection's list. It is off until you paste the calendar's secret address in the window and switch it on.
+
+1. In Google Calendar, open the calendar's **Settings and sharing** (the three dots beside the calendar's name).
+2. Under **Integrate calendar**, copy the **Secret address in iCal format**. It ends in `basic.ics`.
+3. In DrawerDeck, Connections, Google Calendar: paste it under **Paste the address here** and press **Connect**.
+
+- The address is a password for your calendar. It stays on this PC, in a file only your user can read, and it is never
+  written to a log or shown again. **Disconnect** deletes it. Only an `https://` or `webcal://` address is taken, with no
+  user or password in it.
+- DrawerDeck only reads the calendar: about every 10 minutes, and only while a device in the list watches the alerts.
+  Nothing is changed in Google Calendar.
+- **Tell me before a meeting** chooses 5, 10 or 30 minutes; **Hide what it is about** makes the alert say only
+  "Meeting in 10 min.", without the title.
+- Meetings that were already running when DrawerDeck started are not announced.
+
 ### Updates
 
-The window checks GitHub for a newer release. **Updates**, in **Settings** (Ctrl+4), shows a
+The window checks GitHub for a newer release. **Updates**, in **Settings** (Ctrl+5), shows a
 dot when a release that has `SHA256SUMS` and `SHA256SUMS.sig` is known. The section shows:
 
 - the running version and when the last check ran;
@@ -342,6 +399,7 @@ its live connection, and makes its next sign-in fail. The phone's page then says
 ### Power buttons and Wake-on-LAN
 
 The PC window's **Settings** section has one switch, **Power buttons**, for sleep, restart and turn off from a device.
+The AI chats right is not decided there: each device gets it or loses it in **Connections**, and the power switch leaves it alone.
 Turning it on gives that right to every paired phone or tablet, and turning it off takes the right from each of them.
 A phone paired while the switch is on gets the right too. The phone's PC page shows the power keys (Lock, Sleep,
 Restart and Turn off) only while the right is there; Sleep, Restart and Turn off ask first.
@@ -625,6 +683,8 @@ The rules below describe the file format. Every macro has a `kind`. The default 
 | `level` | table `[macros.level]` | A wheel or a slider for a level of this PC, or a wheel that presses keys. |
 | `few` | table `[macros.few]` | Two to four sound outputs side by side. A tap makes one the default output. |
 | `timer` | none | A timer: one tile. Its name and time are set on a phone or tablet, and the PC rings. |
+| `talk` | none; optional `while_held`, table `[macros.of]` | Hold to talk: the mic is open only while a finger is on the tile. With `while_held = "muted"` it is muted only while it is held. One tile. |
+| `info` | table `[macros.info]` | A tile that shows a short text or number and does nothing: one tile, or two wide. |
 | `music` | none | The music the PC plays, with its cover and buttons: four tiles wide, two high. |
 | `limits` | `limits`: `claude`, `opencode` or `antigravity` | The limits of one AI service and when they reset: two tiles wide. |
 | `sleep` | none | Puts this PC to sleep. Its button asks first when the editor sets `confirm`. Restart and turn off are not kinds: the file refuses them. |
@@ -634,8 +694,8 @@ or `keys` on a command macro stops the host from starting.
 
 A `hotkey` may have a `[macros.to]` table and a `mic` a `[macros.of]` table, each with `command` and optional `args`:
 the one program that the button is for. An older version of the app does not read a file with these tables, or with the
-kinds `level`, `few`, `timer`, `music` and `limits`. The last three have a `label`, a `group` and a place, and no `icon`
-or `color`.
+kinds `level`, `few`, `timer`, `music`, `limits`, `talk` and `info`. `timer`, `music`, `limits` and `info` have a `label`, a `group`
+and a place, and no `icon` or `color`.
 
 Common fields for every kind:
 
@@ -745,6 +805,30 @@ One of a few (`kind = "few"`) has the table `[macros.few]` with `outputs`, two t
 - `label` is the word on the button, 1 to 14 characters, never the same twice. `icon` is its picture.
 - A tap changes the default output and nothing else: what plays follows, unless it was tied to an output elsewhere.
 - An output that is not connected says so and cannot be chosen. It works on Linux only for now.
+
+An info tile (`kind = "info"`) has the table `[macros.info]`. `shows` says what it is; a field of another one is an error:
+
+| `shows` | Fields | What the tile shows |
+|---|---|---|
+| `disk` | optional `path`, `warn_over` | How full the disk of `path` is; without `path` the system's disk. |
+| `limit` | `provider` (`claude`, `opencode`, `antigravity`), `period` (`five_hours`, `week`, `month`), optional `warn_over` | How much of an AI limit is used. |
+| `days` | `date` (`YYYY-MM-DD`) | The days until that date, or since it. |
+| `city` | `zone`, such as `Europe/Paris` | The time there. |
+| `reviews` | none | How many pull requests on GitHub wait for your review. |
+| `build` | none | Whether the builds of your open pull requests on GitHub passed, failed or are running. |
+| `meeting` | none | When your next meeting starts, and its title. |
+| `script` | `interpreter`, `script`, optional `every` (`10`, `60` or `300` seconds; without it 60), optional `warn_over` | The last line your script prints, at most 60 characters. |
+
+`warn_over` is a percentage from 1 to 100: above it the tile is amber. For a script it is a whole number from 0 to 1000000,
+and the first number in the line counts ("3 new mails" is 3).
+
+Everything is read only while a device has the buttons open: the disk every 30 seconds, GitHub every 3 minutes, the
+calendar every 10 minutes. `reviews` and `build` need GitHub under **Connections**, `meeting` needs Google Calendar there;
+only the devices that are switched on for that connection see the tile's value. A device that may not see a value says
+"Off on this device". A value that could not be read again says from when it is, for example "From 14:02".
+
+A script runs like a script button's, for at most 10 seconds, and at most four run at once. When it fails or prints
+nothing, the tile keeps the last value and says from when it is; after three failures in a row it is tried every 5 minutes. The window has no page for making an info tile yet; its name can be changed there.
 
 The complete runnable examples are
 [examples/macros.example.toml](../examples/macros.example.toml).
@@ -911,6 +995,15 @@ clock sensors come from a **user-run** LibreHardwareMonitor (LHM) web server:
    sensors exist either). Keep the LHM web server bound to localhost; it has no
    authentication. On Linux, LHM is only fetched if configured and native hwmon sensors are
    appended alongside it; macOS and systems with no sensors show the honest no-sensor state.
+
+### Answering OpenCode's asks from a device
+
+Off at first and for every device. In the window it goes on when OpenCode is on under Connections and a device
+there has **Can answer**. Without the window: `opencode = true` in the `[asks]` section of the config file; each
+device also needs the right to answer the AI chats. The PC only asks OpenCode while a device with both
+rights has the asks open, and only after `opencode service status` says the service runs: the PC never starts it.
+Nothing is written into OpenCode's files. A device is shown OpenCode's asks as it is shown Claude Code's; a
+command that cannot be shown whole, or a change of several files, can only be denied there.
 
 ## 4. Windows Firewall (private network only)
 

@@ -182,6 +182,28 @@ export function ringingOf(timers, ringing, { canRun = true, online = true, recei
   return list.sort((a, b) => a.since - b.since);
 }
 
+/**
+ * Teaches the registry what the PC's list says: each timer that is up starts its ringing (once: a list that says up again does not
+ * start it anew), and a timer the list no longer has, or that is not up, is forgotten. `timers` is null while the stream is not
+ * watched or has not come: then nothing is learnt, so a page change that drops the list does not start the ringing again.
+ */
+export function learnRinging(ringing, timers, { receivedAt = 0, nowAt = 0 } = {}) {
+  if (!timers) return;
+  ringing.keep(timers.map((t) => t.macroId));
+  for (const t of timers) ringing.seen(t.macroId, timerView(t, { receivedAt, nowAt }).state === 'up');
+}
+
+/**
+ * A tap on the key of ringing timers (the row, the side column and the header key): one stop for each timer that rings, the
+ * registry ends its ringing and the PC is asked to stop it.
+ */
+export function stopRinging(ids, { ringing, store }) {
+  for (const id of ids) {
+    ringing.stop(id);
+    store.stopTimer(id);
+  }
+}
+
 /** The words of a ringing timer's key in the row and the side column: "Tea: tap to stop", "Timer: tap to stop" without a name. */
 export function ringKeyWords(name) {
   const who = name || 'Timer';

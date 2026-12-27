@@ -28,6 +28,7 @@ import { createStateBox } from "./state-box.js";
 import { initialState, STREAM_NAMES } from "./state-shape.js";
 import { t } from "../ui/copy.js";
 import { shownAlerts } from "../deck/alert-words.js";
+import { alertsWithAsks } from "../deck/ask-alert.js";
 
 export { initialState, STREAM_NAMES };
 
@@ -64,6 +65,11 @@ function rememberArtwork(cache, id, value) {
  * Creates a store. `deps` exists for tests: storage, keys, clock, location, history,
  * eventTarget, socketFactory, url, random, deviceName. The app uses `store` below.
  */
+/** The name a device has for its PC: `pairName` (the name it paired with) when there is one, else what `computed()` gives. */
+export function ownNameOf(pairName, computed) {
+  return String(pairName || (typeof computed === "function" ? computed() : "") || "").trim();
+}
+
 export function createStore(deps = {}) {
   const clock = deps.clock ?? defaultClock;
   const storage = deps.storage ?? browserStorage();
@@ -226,10 +232,16 @@ export function createStore(deps = {}) {
     });
     lastToken = null;
     startLayoutFallback();
-    set({ chatsRight: null });
+    set({ chatsRight: null, chatAsks: null, chatAsksAt: null, alerts: alertsState(state().pcAlerts, null) });   // the asks of the last connection are not answered from the list
     for (const key of watchCounts.keys()) sendWatch(key);
     sendWatch("config");
   }
+
+  // The alerts to show: the PC's alerts, with a waiting ask's own alert while an ask waits (deck/ask-alert.js).
+  const alertsState = (pcAlerts, chatAsks) => {
+    const list = alertsWithAsks(pcAlerts, chatAsks);
+    return list ? { alerts: list } : null;
+  };
 
   function onEvent(event) {
     if (event.usage) set({ usage: event.usage });
@@ -238,7 +250,16 @@ export function createStore(deps = {}) {
     else if (event.media) set({ media: event.media, mediaReceivedAtMs: clock.now() });
     else if (event.chatList) set({ chats: event.chatList });
     else if (event.timerList) set({ timers: event.timerList, timersAt: perfNow() });
-    else if (event.alertList) set({ alerts: { ...event.alertList, alerts: shownAlerts(event.alertList.alerts) } });   // what says nothing is left out
+    else if (event.alertList) {   // what says nothing is left out
+      const pcAlerts = shownAlerts(event.alertList.alerts);
+      set({ pcAlerts, alerts: alertsState(pcAlerts, state().chatAsks) });
+    } else if (event.chatAsks) set({ chatAsks: event.chatAsks, chatAsksAt: perfNow(), alerts: alertsState(state().pcAlerts, event.chatAsks) });
+    else if (event.micLevel) {
+      // a level comes ten times a second and is read on the Deck's own timer: only a level that turns known or unknown is news
+      const was = typeof state().micLevel?.level === "number", is = typeof event.micLevel.level === "number";
+      if (was === is) box.quiet({ micLevel: event.micLevel });
+      else set({ micLevel: event.micLevel });
+    }
     else if (event.hostConfig) acceptLayout(event.hostConfig);
   }
 
@@ -387,6 +408,8 @@ export function createStore(deps = {}) {
     const cleared = { [key]: null, watchErrors: withoutKey(state().watchErrors, key) };
     if (key === "media") cleared.mediaReceivedAtMs = null;
     if (key === "timers") cleared.timersAt = null;
+    if (key === "chatAsks") { cleared.chatAsksAt = null; cleared.alerts = alertsState(state().pcAlerts, null); }
+    if (key === "alerts") { cleared.pcAlerts = null; cleared.alerts = alertsState(null, state().chatAsks); }
     set(cleared);
     if (isReady()) connection.request({ unwatch: { stream: STREAM_NAMES[key] } });
   }
@@ -416,24 +439,32 @@ export function createStore(deps = {}) {
     return failed ? { ok: false, message: failed.message } : { ok: true, message: null };
   }
 
-  async function runMacro(macroId, confirmAcknowledged = false) {
+  // `fromStep` starts a button of several steps at that step (counted from 1); 0 or 1 is the first step. A refusal says its
+  // code too: NOT_READY means a step cannot work and nothing ran.
+  async function runMacro(macroId, confirmAcknowledged = false, fromStep = 0) {
     const result = await connection.request({
-      runMacro: { macroId, confirmAcknowledged: confirmAcknowledged === true },
+      runMacro: { macroId, confirmAcknowledged: confirmAcknowledged === true, fromStep: Math.max(0, Math.trunc(Number(fromStep)) || 0) },
     });
-    if (!result.ok) return { ok: false, message: result.message, runId: null };
+    if (!result.ok) return { ok: false, message: result.message, runId: null, code: result.code };
     return { ok: true, message: null, runId: result.response.runAck?.runId ?? "" };
   }
 
   // of these the page needs only whether the PC did it, and the code when it did not
-  async function ask(body) {
-    const result = await connection.request(body);
+  async function ask(body, opts) {
+    const result = await connection.request(body, opts);
     return result.ok ? { ok: true, code: null } : { ok: false, code: result.code };
+  }
+  // the keys of a talk tile: the PC's own words come with a refusal, for the tile to show
+  async function askKeys(body) {
+    const result = await connection.request(body);
+    return result.ok ? { ok: true, code: null, message: null } : { ok: false, code: result.code, message: result.message ?? null };
   }
   /** Ends the running script of a button. */
   const stopMacro = (macroId) => ask({ stopMacro: { macroId } });
   /** Presses the keys of a button that holds them; with `again` it only keeps them down. */
-  const holdKeys = (macroId, again = false) => ask({ holdKeys: { macroId, again: again === true } });
-  const releaseKeys = (macroId) => ask({ releaseKeys: { macroId } });
+  const holdKeys = (macroId, again = false) => askKeys({ holdKeys: { macroId, again: again === true } });
+  /** Lets go of the keys (a talk tile's mic) of this connection; `keep` leaves the mic open until the next tap. */
+  const releaseKeys = (macroId, keep = false) => askKeys({ releaseKeys: { macroId, keep: keep === true } });
 
   // Levels (a wheel or a slider, one of a few). A value that is not finite is never sent; the rest is clamped as the PC
   // clamps it. The PC refuses a level that cannot be read or moved with a code (NOT_PLAYING, NOT_THERE, ...).
@@ -455,6 +486,10 @@ export function createStore(deps = {}) {
   const stopTimer = (macroId) => ask({ stopTimer: { macroId } });
   // Takes alerts that do not wait (no ids: every one that does not wait). A waiting alert is never taken by a tap.
   const clearAlerts = (ids = []) => ask({ clearAlerts: { ids: [...ids] } });
+  // Answers an ask of an AI chat once: `answer` is { allow: {} }, { deny: {} } or { answers: { answers: [...] } }. The PC checks
+  // it again; a refusal comes back as its code (ASK_GONE, PERMISSION_DENIED, INVALID_ARGUMENT). Nothing is sent when not ready.
+  // `opts.timeoutMs` gives the PC longer for an answer of OpenCode (20 s; the connection's 15 s otherwise)
+  const answerChat = (askId, answer, opts) => ask({ answerChat: { askId: String(askId), ...answer } }, opts);
 
   async function mediaControl(request) {
     const body = { ...request };
@@ -470,6 +505,17 @@ export function createStore(deps = {}) {
   async function systemPower(action) {
     const result = await connection.request({ systemPower: { action } });
     return result.ok ? { ok: true, message: null, code: null } : { ok: false, message: result.message, code: result.code };
+  }
+
+  /** The name this device has for the PC: the one it paired with, else the browser's own name now (read when asked, so a
+   *  better name that comes later is used by the next sheet). Empty when neither is known. */
+  const ownDeviceName = () => ownNameOf(state().pairName, deviceName);
+
+  /** Asks the PC to open its window at the place (PC_PLACE_CHATS_ANSWER: Connections, with the chat that waits). Changes
+   *  nothing. Needs the chats right; a PC without a window, or an older PC, refuses, and the refusal comes back as its code. */
+  async function showOnPc(place = "PC_PLACE_CHATS_ANSWER") {
+    const result = await connection.request({ showOnPc: { place } });
+    return result.ok ? { ok: true, code: null, message: null } : { ok: false, code: result.code, message: result.message ?? null };
   }
 
   function setVolume(percent) {
@@ -567,10 +613,13 @@ export function createStore(deps = {}) {
     setTimer,
     stopTimer,
     clearAlerts,
+    answerChat,
     mediaControl,
     setVolume,
     setMute,
     systemPower,
+    showOnPc,
+    ownDeviceName,
     getMediaArtwork,
     getMacroIcon,
     sendInput,

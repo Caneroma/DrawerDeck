@@ -22,7 +22,7 @@ use eframe::egui::{Event, RawInput};
 /// Which code takes a key. The test calls that code with the key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum By {
-    /// `sections::take_shortcut`: Ctrl with 1 to 4.
+    /// `sections::take_shortcut`: Ctrl with 1 to 5.
     Section,
     /// `take_quit`: Ctrl with Q.
     Quit,
@@ -103,12 +103,12 @@ pub const LEFT: [Group; 2] = [
         name: "Everywhere",
         lines: &[
             Line {
-                words: "Go to Your Decks, Devices, Pages, Settings",
+                words: "Go to Your Decks, Devices, Pages, Connections, Settings",
                 parts: &[
                     Part::Mods(CTRL),
                     Part::Key(Key::Num1, By::Section),
                     Part::Dash,
-                    Part::Key(Key::Num4, By::Section),
+                    Part::Key(Key::Num5, By::Section),
                 ],
             },
             Line {
@@ -314,8 +314,8 @@ pub struct GestureGroup {
     pub gestures: &'static [Gesture],
 }
 
-/// The gestures, in two columns: the first three groups at the left, the others at
-/// the right (the tablet's split; the phone shows them as one list).
+/// The gestures, in two columns as the tablet's list lays them: Deck, Numpad and Calm clock at the left, Touchpad and
+/// Keyboard at the right (the phone shows them as one list, in the web list's order).
 pub const GESTURES_LEFT: [GestureGroup; 3] = [
     GestureGroup {
         name: "Deck",
@@ -333,23 +333,25 @@ pub const GESTURES_LEFT: [GestureGroup; 3] = [
                 words: "Slide on a wheel or a slider: change it",
             },
             Gesture {
+                drawing: Drawing::Hold,
+                words: "Hold to talk: the mic is open while you hold",
+            },
+            Gesture {
+                drawing: Drawing::Icon("lock-simple"),
+                words: "Slide up while you hold: it stays open",
+            },
+            Gesture {
                 drawing: Drawing::List,
                 words: "A tile with an arrow: opens a list",
             },
         ],
     },
     GestureGroup {
-        name: "Keyboard",
-        gestures: &[
-            Gesture {
-                drawing: Drawing::Icon("keyboard"),
-                words: "Type, then Send: the text goes to the PC",
-            },
-            Gesture {
-                drawing: Drawing::Icon("keyboard"),
-                words: "The keys and shortcuts under it: one tap each",
-            },
-        ],
+        name: "Numpad",
+        gestures: &[Gesture {
+            drawing: Drawing::Icon("arrow-clockwise"),
+            words: "Hold a key: it repeats",
+        }],
     },
     GestureGroup {
         name: "Calm clock",
@@ -387,11 +389,17 @@ pub const GESTURES_RIGHT: [GestureGroup; 2] = [
         ],
     },
     GestureGroup {
-        name: "Numpad",
-        gestures: &[Gesture {
-            drawing: Drawing::Icon("arrow-clockwise"),
-            words: "Hold a key: it repeats",
-        }],
+        name: "Keyboard",
+        gestures: &[
+            Gesture {
+                drawing: Drawing::Icon("keyboard"),
+                words: "Type, then Send: the text goes to the PC",
+            },
+            Gesture {
+                drawing: Drawing::Icon("keyboard"),
+                words: "The keys and shortcuts under it: one tap each",
+            },
+        ],
     },
 ];
 
@@ -404,6 +412,7 @@ fn key_cap(key: Key) -> Cap {
         Key::ArrowDown => Cap::Icon("arrow-down"),
         Key::Num1 => Cap::Word("1"),
         Key::Num4 => Cap::Word("4"),
+        Key::Num5 => Cap::Word("5"),
         Key::Q => Cap::Word("Q"),
         Key::N => Cap::Word("N"),
         Key::F1 => Cap::Word("F1"),
@@ -687,7 +696,7 @@ mod tests {
         let range = LEFT[0].lines[0];
         assert_eq!(
             caps(range.parts),
-            [Cap::Word("Ctrl"), Cap::Word("1"), Cap::Dash, Cap::Word("4")]
+            [Cap::Word("Ctrl"), Cap::Word("1"), Cap::Dash, Cap::Word("5")]
         );
 
         let list = LEFT[0].lines[5];
@@ -716,7 +725,9 @@ mod tests {
         unique.dedup();
         assert_eq!(unique.len(), words.len(), "a gesture is named twice");
         assert!(words.contains(&"Two-finger tap: right click"));
-        assert_eq!(words.len(), 13, "the gestures of the paper: 13 lines");
+        assert_eq!(words.len(), 15, "the gestures of the paper: 15 lines");
         assert!(words.contains(&"Hold a key: it repeats"));
+        assert!(words.contains(&"Hold to talk: the mic is open while you hold"));
+        assert!(words.contains(&"Slide up while you hold: it stays open"));
     }
 }

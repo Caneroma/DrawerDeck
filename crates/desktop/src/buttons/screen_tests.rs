@@ -71,6 +71,8 @@ pub(super) struct Screen {
     pub(super) outlines: Vec<Rect>,
     pub(super) path: PathBuf,
     pub(super) _dir: tempfile::TempDir,
+    /// Whether the last frame asked for a frame at once (not after a delay): at rest, a page asks for none.
+    pub(super) repaint_now: bool,
 }
 
 impl Screen {
@@ -113,6 +115,7 @@ impl Screen {
             outlines: Vec::new(),
             path,
             _dir: dir,
+            repaint_now: false,
         };
         screen.settle();
         screen
@@ -135,6 +138,10 @@ impl Screen {
                 view.show(ui, handles, runtime, "Your Decks", LINE);
             });
         });
+        self.repaint_now = output
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .is_some_and(|viewport| viewport.repaint_delay.is_zero());
         self.names.clear();
         self.boxes.clear();
         if let Some(update) = output.platform_output.accesskit_update.take() {
@@ -310,7 +317,7 @@ impl Screen {
     pub(super) fn read_order(&self) -> Vec<String> {
         let ids: Vec<String> = self
             .view
-            .page_items(&super::Snapshot::read(&self.handles, 0.0))
+            .page_items(&super::Snapshot::read(&self.handles, None, 0.0))
             .into_iter()
             .map(|Item::Stored(id)| id)
             .collect();
@@ -389,7 +396,9 @@ pub(super) fn collect(shape: &Shape, clip: Rect, words: &mut Vec<(String, Rect)>
         Shape::Text(text) => {
             let rect = text.visual_bounding_rect();
             if clip.intersects(rect) {
-                words.push((text.galley.text().to_owned(), rect));
+                // A text cut to its room is shown with "…" at its end, as the screen shows it.
+                let elided = if text.galley.elided { "…" } else { "" };
+                words.push((format!("{}{elided}", text.galley.text()), rect));
             }
         }
         Shape::Vec(shapes) => shapes.iter().for_each(|s| collect(s, clip, words)),

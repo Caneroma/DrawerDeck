@@ -25,10 +25,8 @@ fn the_code_is_found_in_the_words_of_the_tool() {
 
 #[cfg(unix)]
 fn fake(dir: &std::path::Path, body: &str) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let path = dir.join("gh");
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).expect("written");
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    crate::connections::github::test_program::write_program(&path, &format!("#!/bin/sh\n{body}\n"));
     path
 }
 

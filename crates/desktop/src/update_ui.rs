@@ -285,6 +285,8 @@ pub fn open_release_page(url: &str) -> bool {
         command.arg(url);
         command
     };
+    // No console window for the `cmd` that starts the browser on Windows.
+    deck_host::process_tree::quiet(&mut command);
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())

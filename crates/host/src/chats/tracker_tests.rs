@@ -467,3 +467,49 @@ fn at_most_thirty_chats_leave_the_pc_and_they_are_the_most_urgent() {
     );
     assert!(!views.iter().any(|view| view.title == "Working 0"));
 }
+
+#[test]
+fn a_program_that_is_off_leaves_at_once_with_every_chat_of_it() {
+    let start = Instant::now();
+    let mut tracker = Tracker::default();
+    tracker.apply(
+        P,
+        &[
+            chat("a", "Working", Some(ChatState::Working)),
+            chat("b", "Asking", Some(ChatState::NeedsYou)),
+        ],
+        start,
+        0,
+    );
+    assert_eq!(states(&tracker).len(), 2);
+    tracker.forget(P);
+    assert!(states(&tracker).is_empty());
+}
+
+#[test]
+fn a_chats_title_is_found_by_its_session_id_and_the_id_never_leaves_the_tracker() {
+    let mut tracker = Tracker::default();
+    let start = Instant::now();
+    tracker.apply(
+        "Claude Code",
+        &[chat("s1", "Fix the build", Some(ChatState::Working))],
+        start,
+        1,
+    );
+    assert_eq!(
+        tracker.title_of("Claude Code", "s1").as_deref(),
+        Some("Fix the build")
+    );
+    assert_eq!(tracker.title_of("Claude Code", "s2"), None);
+    assert_eq!(
+        tracker.title_of("OpenCode", "s1"),
+        None,
+        "the program is part of the key"
+    );
+    let shown = format!("{:?}", tracker.views());
+    assert!(shown.contains("Fix the build"));
+    assert!(
+        !shown.contains("s1"),
+        "the session id is not in the list: {shown}"
+    );
+}

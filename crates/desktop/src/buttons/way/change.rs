@@ -59,8 +59,14 @@ pub fn page_of(choice: Choice) -> (Page, Option<Tab>) {
         // The Music tile is made on "Sound and mic"; the AI limits tile's provider is asked on "Which one?".
         Choice::Music => (Page::Sound, None),
         Choice::Limits => (Page::Limits, None),
+        // An info tile is made and changed on its page, where its kind and answers are.
+        Choice::Info => (Page::Info(None), None),
         // The timer is set up on "Control this PC", where its card is; its name is changed in its column.
         Choice::Timer => (Page::Pc, None),
+        // The hold-to-talk tile is changed on its own page, where its two switches are.
+        Choice::Talk => (Page::Talk, None),
+        // A button of several steps is changed on its list.
+        Choice::Steps => (Page::Steps, None),
     }
 }
 

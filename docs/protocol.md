@@ -189,20 +189,23 @@ are protocol violations and close the connection.
 - `Request { id, oneof body }` with a client-chosen `uint64 id`; `Response { id, ok, error,
   oneof result }` correlates by `id`. Errors carry `ProtocolError { code, message, retryable }`.
 - Stable error codes: `PERMISSION_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`,
-  `CONFIRM_REQUIRED`, `BUSY`, `RATE_LIMITED`, `INTERNAL`.
+  `CONFIRM_REQUIRED`, `BUSY`, `RATE_LIMITED`, `INTERNAL`, `NOT_HELD`, `NOT_READY` (added in version 1 with the
+  several-steps buttons; see `RunMacro`).
 
 | Request body | Required scope | Success result | Errors (code, retryable, message) |
 |---|---|---|---|
 | `Watch { stream }` | stream's scope: `USAGE`→`USAGE_READ`, `SYSTEM`→`SYSTEM_READ`, `MACROS`→`MACROS_READ`, `MEDIA`→`SYSTEM_READ`, `TIMERS`→`MACROS_READ`, `ALERTS`→none (each device gets what its rights allow), `CONFIG`→none (any paired device) | `Ack` first, then current `Event` | `INVALID_ARGUMENT` (false, "Invalid stream"); `PERMISSION_DENIED` (false, "Permission denied") |
 | `Unwatch { stream }` | stream's scope (same mapping; `CONFIG` needs none) | `Ack` | `INVALID_ARGUMENT`; `PERMISSION_DENIED` |
 | `RefreshUsage { provider_id }` | `USAGE_READ` | `Ack` after the refresh attempt | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Provider not found") for unknown id; `RATE_LIMITED` (true, "Refresh rate limited; try again in Ns.") during the per-provider manual cooldown (`manual_cooldown_secs`, default 60 s), or while the provider is backing off; `INTERNAL` (true, "Provider refresh failed") when a named provider fetch fails; `INTERNAL` (false, "Internal error") |
-| `RunMacro { macro_id, confirm_acknowledged }` | `MACROS_RUN` | `MacroRunAck { run_id }` once accepted | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Macro not found"); `CONFIRM_REQUIRED` (false, "Macro requires confirmation"); `BUSY` (true, "Macro is busy") for same-macro or concurrency limit; `INTERNAL` |
+| `RunMacro { macro_id, confirm_acknowledged, from_step }` | `MACROS_RUN` | `MacroRunAck { run_id }` once accepted | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Macro not found"); `CONFIRM_REQUIRED` (false, "Macro requires confirmation"); `BUSY` (true, "Macro is busy") for same-macro or concurrency limit; `INVALID_ARGUMENT` (false) for a talk or info tile; `NOT_READY` (false, "Not ready: <name> is not on this PC.") when a step of a several-steps button cannot work; `INTERNAL` |
 | `StopMacro { macro_id }` | `MACROS_RUN` | `Ack`, also when nothing of the button is running | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Macro not found") |
+| `AnswerChat { ask_id, allow \| deny \| answers }` | `CHATS_ANSWER` (and `CHATS_READ`) | `Ack` once the PC has the answer; the ask is then answered and no longer waits | `PERMISSION_DENIED`; `ASK_GONE` (false, "That question is no longer waiting."), for an id that is not there, was answered, or was shown to another device; `INVALID_ARGUMENT` (false, "Invalid answer"), for a choice out of range, a deny or allow on a question with choices, or a second answer; `ASK_FAILED` (true, "The answer did not reach the program. Nothing was sent again."), when the program did not take the answer: the ask keeps waiting. None repeats the content of the ask |
 | `ClearAlerts { ids }` | none: a device clears only what its rights let it see | `Ack`; empty `ids` takes every alert that does not wait, and a waiting alert is never taken by a tap | none; an id that is not there or not seen is skipped |
+| `ShowOnPc { place }` | `CHATS_READ` | `Ack` when the PC's window was told (the AI chats are read first: at once when they are read already, else up to 3 s for the first read); also when this device asked less than 3 s before, and then nothing opens | `PERMISSION_DENIED`; `INVALID_ARGUMENT` (false, "Invalid place") for an unspecified or unknown place; `INTERNAL` (false, "The PC cannot show its window.") when this PC has no window to show it in |
 | `SetTimer { macro_id, name, length_ms }` | `MACROS_RUN` | `Ack` once the timer runs (again when it runs or is up) | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Macro not found"); `INVALID_ARGUMENT` (false, "Not a timer tile") for another kind; `INVALID_ARGUMENT` (false, "A timer runs from 1 second to 24 hours") for a length outside 1000 to 86400000 ms |
 | `StopTimer { macro_id }` | `MACROS_RUN` | `Ack`, also when the timer rests already; a ringing timer stops ringing | `PERMISSION_DENIED`; `NOT_FOUND`; `INVALID_ARGUMENT` (false, "Not a timer tile") |
 | `HoldKeys { macro_id, again }` | `MACROS_RUN` | `Ack`: the keys are down | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Macro not found") for a button that does not hold keys; `NOT_HELD` (false, "Those keys are not held") for `again` when this connection holds nothing for the button; `INTERNAL` (false, "Couldn't press the keys on this PC") |
-| `ReleaseKeys { macro_id }` | `MACROS_RUN` | `Ack`, also when nothing is held | `PERMISSION_DENIED` |
+| `ReleaseKeys { macro_id, keep }` | `MACROS_RUN` | `Ack`, also when nothing is held | `PERMISSION_DENIED` |
 | `MediaControl { action, ... }` | `INPUT_CONTROL` | `Ack` after the backend call | `PERMISSION_DENIED`; `INVALID_ARGUMENT` (false, "Invalid media control.") for an unspecified action, a missing repeat mode or player id, or a non-finite volume; `INVALID_ARGUMENT` (false, "This media action is not supported on this PC.") when the backend cannot do the action; `NOT_FOUND` (false, "Media player not found.") for an unknown player id; `RATE_LIMITED` (true, "Too many media controls. Slow down.") above 20 controls per second on one connection; `INTERNAL` (true, "Media is not available right now.") |
 | `GetMediaArtwork { artwork_id }` | `SYSTEM_READ` | `MediaArtwork { artwork_id, mime_type, data }` | `PERMISSION_DENIED`; `INVALID_ARGUMENT` (false, "Invalid artwork id") for an empty id; `NOT_FOUND` (false, "Artwork not found.") for an unknown id; `INTERNAL` (true, "Artwork is not available right now.") |
 | `GetMacroIcon { macro_id }` | `MACROS_READ` | `MacroIcon { mime_type, data }` | `PERMISSION_DENIED`; `INVALID_ARGUMENT` (false, "Invalid macro id") for an empty id; `NOT_FOUND` (false, "Icon not found.") for an unknown macro or one with no site icon; `INTERNAL` (true, "Icon is not available right now.") |
@@ -225,7 +228,11 @@ Details:
   `INTERNAL` retryable while still updating provider state. If no usage stream is watched,
   the snapshot still updates and is returned on the next watch.
 - `RunMacro` validates existence and `confirm_acknowledged` (when `confirm = true`) before
-  accepting. Accepted runs publish `RUNNING` first, then `SUCCEEDED` / `FAILED` / `TIMED_OUT`
+  accepting. `from_step` (request field 3, added in version 1) is only for a button of several steps: the run
+  starts at that step, counted from 1 as the steps are named; 0 and 1 start at the first step, and a request
+  without it does the same. Every step is checked before the first one runs (the same check again, also when a
+  run starts from a later step): a step that cannot work refuses the run with `NOT_READY`, and nothing runs.
+  The steps of a run are sent in `MacroRun.steps` (see the macro stream). Accepted runs publish `RUNNING` first, then `SUCCEEDED` / `FAILED` / `TIMED_OUT`
   through the `MacroList` stream; `run_id` is a UUID v4. A client need not watch macros to
   run them, though state transitions are only pushed while watched.
 - `StopMacro` (added in version 1, request field 19) ends the running script of a button, as a person asked.
@@ -241,6 +248,23 @@ Details:
   connections or two buttons hold goes up when the last one lets go, and a `KeyChord` or a button press does
   not lift a held key. With `again` nothing is ever pressed, so a late message after a release changes nothing.
   The page sends `HoldKeys` with `again` once a second while the finger is on the button.
+  For a talk button (`CONTROL_TALK`) they open the mic while the finger is on it, or mute it when the button
+  is set to mute while held. `ReleaseKeys` puts the mic back to its other state at once, unless `keep` is set:
+  then the mic stays open after the finger has gone (slide up while held) until the next `HoldKeys` without
+  `again` (a tap: the mic closes at once) or the next `ReleaseKeys`. `HoldKeys` with `again` only says the finger
+  is still there, kept or not, so the page sends it once a second while the mic is kept. Five seconds without a
+  word from the connection, or five minutes with the finger on it (a kept mic has no such limit), close the mic;
+  so do the connection's end, the device's right taken, the button deleted or changed, and its program quitting.
+  When the host ends, every held or kept mic is muted before it stops (at most 2 s). `MacroState.closed_by_link` is
+  true when the connection's end closed the mic and no one holds it since. One microphone, not one button: every
+  hold and talk button on the same mic counts together, from any connection. While held, a `muted` hold wins over
+  an `open` one; with nothing held, the mic rests muted when one of its talk buttons is `open`. A change of the
+  mic that does not work is tried again after 200 ms, 1 s and 3 s; then the state is UNKNOWN and nothing is claimed.
+- Talk and info tiles (added in version 1 as additive values): a talk tile has `holds_keys` set, so a page that
+  knows only `holds_keys` holds it like any button of that kind, and the mic follows the finger as described
+  above. An info tile has no keys: a page that does not know `CONTROL_INFO` shows it as a button, and pressing it
+  sends a `RunMacro`, which is refused with `INVALID_ARGUMENT` and changes nothing. A talk tile is never run
+  either; its `RunMacro` is refused the same way.
 - `MediaControl` and `GetMediaArtwork` are awaited in connection order, so controls reach the
   player in the order the phone sent them. `GetMediaArtwork` runs in its own task like
   `RunMacro`. The `RATE_LIMITED` guard is a token bucket per connection: it starts with 20
@@ -369,7 +393,7 @@ Details:
 #### Macro stream (`STREAM_MACROS`)
 
 - `MacroList { macros[], runs[], states[] }`. `Macro { id, label, description, group, icon, color,
-  confirm, icon_hash, is_switch, on_word, off_word, warn_when_off, holds_keys, stoppable }` never includes command, args, cwd, env, keys,
+  confirm, icon_hash, is_switch, on_word, off_word, warn_when_off, holds_keys, stoppable, info_of (24), held_mutes (25), step_names (26) }` never includes command, args, cwd, env, keys,
   an audio device, or a program a state is read from. `icon_hash` is empty when the
   macro has no site icon; otherwise it is the id to pass to `GetMacroIcon` (see the icon flow below). `icon` is a short symbol of at most 4
   characters (an emoji or a short symbol), or `:` and a picture name such as `:youtube-logo` (1 to 30
@@ -381,7 +405,18 @@ Details:
   macro_label, state (RUNNING, SUCCEEDED, FAILED, TIMED_OUT), optional exit_code,
   started_at_ms, finished_at_ms, output_tail, error, stopped }`. `holds_keys` (field 13) says the button's keys
   stay down while it is pressed, `stoppable` (field 14) that its run can be ended with `StopMacro`, and
-  `stopped` (`MacroRun` field 10) that a person ended the run. A PC that does not know these fields never sets
+  `stopped` (`MacroRun` field 10) that a person ended the run. `MacroRun.steps` (field 11) lists the steps of a
+  several-steps button in order: `RunStep { name, state (WAITING, RUNNING, DONE, FAILED, SKIPPED), reason }`; `reason`
+  is one plain line for a step that failed or was skipped. A run that never started its steps has none. The reason is
+  one of these fixed sentences: "The keys could not be pressed.", "The program could not be started.", "The link could
+  not be opened.", "The sound could not be set.", "The script ended with an error.", "It took too long.", "Stopped by a
+  person.", "Not run again." (a step before a start from a later step), "Not pressed here." (keys of a try, which
+  presses no keys without a program), and "<program> was not in front, so the keys were not pressed.", where the program
+  is the name the button gives or else its file name (a launcher such as `flatpak` or `sh` is "a program"). Never a
+  word of a program or script, a path, a key text, a command or an address. A step that was stopped by a person is
+  FAILED with "Stopped by a person."; the steps after it are SKIPPED and the run is FAILED with `stopped` and "Stopped".
+  With `from_step` the steps before the start are SKIPPED. A run of a steps button also ends at once, as stopped, when
+  the button is changed or deleted. A page that does not know them shows the run as before. A PC that does not know these fields never sets
   them, so a newer page neither holds nor stops there; a page that does not know them presses a button that
   holds as any other, and the host taps its keys once. The host always sends `output_tail` empty to
   phones: what a program printed stays on the PC, and only the PC window reads it. `error` is sent.
@@ -389,7 +424,16 @@ Details:
   state is published as a `MacroList` event on every run state change; subscribers see
   ordered updates.
 - States (added in version 1 as additive fields; `states` is `MacroList` field 3, the switch fields are
-  `Macro` fields 9 to 12). `MacroState { macro_id, state (UNKNOWN, ON, OFF), since_ms, closed_at_ms, opening }`.
+  `Macro` fields 9 to 12). `MacroState { macro_id, state (UNKNOWN, ON, OFF), since_ms, closed_at_ms, opening,
+  value, chosen, gone, closed_by_link (9), info (10) }`.
+  - A talk button: `state` is ON while the mic is open. `closed_by_link` (field 9) is true when the PC closed
+    the mic because the connection that held it ended; a page says "Mic closed, no connection" while it is seen.
+  - An info button: `info` (`InfoValue`, field 10) is what it shows now, and it is not sent when nothing is known,
+    so nothing is shown. `InfoValue { value, line, meter (optional, 0 to 1, for the 2x1 tile), warn (amber),
+    at_ms (the PC's clock, as since_ms), kind (OK, OLD, NO_ANSWER), zone }`. `value` is short text or a number and
+    `line` is one short line under it. `OLD` means the reading is older than it should be; `NO_ANSWER` means there
+    is no answer. `zone` is an IANA time zone name, only for the time in another city: the device counts that time
+    itself from its own clock. A PC that does not know `info` never sends it, and nothing is shown for it.
   There is one for every switch and for every `command` button that opens a program (not one that only
   hands a folder or a file to the desktop, such as `xdg-open`). `UNKNOWN` is 0: the PC cannot tell, and a
   device claims nothing. Times are the PC's clock in milliseconds.
@@ -460,10 +504,21 @@ Details:
 - `Macro.control` (field 15) says what a button is: `CONTROL_BUTTON`, `CONTROL_WHEEL`, `CONTROL_SLIDER` or
   `CONTROL_ONE_OF_A_FEW`, `CONTROL_MUSIC` (4, the Music tile: cover, title, artist and the music bar's buttons),
   `CONTROL_LIMITS` (5, the AI limits tile: it only shows) or `CONTROL_TIMER` (6, the timer tile: set, stopped and rung
-  by the PC; a `RunMacro` for it is refused). `Macro.blind` (16) marks a wheel without a number: it presses keys.
+  by the PC; a `RunMacro` for it is refused), `CONTROL_TALK` (7, the talk tile: holding it opens or mutes the PC's
+  mic, by `HoldKeys` and `ReleaseKeys`; never run) or `CONTROL_INFO` (8, the info tile: shows `MacroState.info`,
+  nothing to press; never run). `Macro.blind` (16) marks a wheel without a number: it presses keys.
   `Macro.choices` (17) are the parts of one of a few: `Choice { id, label, icon }`, where `id` is the place in the button's list, from 1.
   `Macro.limits_of` (23) names the provider an AI limits tile shows (`claude`, `opencode` or `antigravity`); empty for the
-  other buttons. Both tiles are never run: a `RunMacro` for them is refused with `INVALID_ARGUMENT`.
+  other buttons. `Macro.info_of` (24) names the ready-made value an info tile shows: `disk`, `limit`, `reviews`,
+  `build`, `meeting`, `days`, `city`, or `script` for the button's own script; empty for the other buttons. The
+  tiles are never run: a `RunMacro` for them is refused with `INVALID_ARGUMENT`.
+  A talk tile that mutes the mic while it is held has `Macro.held_mutes` (25) set; at rest its mic is open. A device that
+  does not know the field shows it as one that opens the mic.
+  A button of several steps has `Macro.step_names` (26): the names of its steps in order, as the PC makes them (the
+  name the person gave, or the PC's own sentence such as "Press Ctrl + 1"); empty for the other buttons. The names are
+  sent before any run, so that the steps can be listed before the first one. A device that does not know the field
+  shows the button without its list. A program's name in a step is the name the person gave it (`program`, in the file),
+  else its file name; a launcher such as `flatpak` or `sh` is "a program" unless a name is given.
 - `MacroState` of a level: `ON` with `value` (field 6, 0 to 1) when it works, `OFF` without `value` when there is
   nothing to turn (the program is not playing), `UNKNOWN` without `value` when it cannot be read. A blind wheel is `ON`
   without `value`. For one of a few: `ON` with `chosen` (field 7), or without it when something else is in use; `gone`
@@ -485,6 +540,16 @@ Details:
   providers are `claude`, `opencode` and `antigravity`) take only a label, group, colour, place and no command, keys or press.
   `kind = "timer"` (the timer tile, 1x1) takes only a label, description, group, colour and place: no command, icon,
   confirm, keys or press. Its countdown is the PC's own, not the file's.
+  `kind = "info"` (the info tile, 1x1 or 2x1) has the table `[macros.info]` with `shows` (`disk`, `limit`, `days`, `city`,
+  `reviews`, `build`, `meeting` or `script`) and the fields of that one (`path`, `provider`, `period`, `date`, `zone`,
+  `interpreter`, `script`, `every`, `warn_over`). Only `shows` is sent, as `info_of`; a path, an interpreter and a script's
+  text never are, a zone only in the value of a city.
+- The values of info tiles are made only while at least one device watches `STREAM_MACROS`, and are filtered for each
+  connection: `disk` needs `SYSTEM_READ`, `limit` needs `USAGE_READ`; `reviews` and `build` need the device in GitHub's list
+  and `meeting` in the calendar's, while that connection is on. A change of a list counts within a second. A device that may
+  not see a value gets an empty one of kind `INFO_KIND_OLD` with the line "Off on this device", also before anything was
+  read. For a device that may see it, a value that was never read is not sent. A list is not sent again
+  when only `at_ms` would differ.
 
 #### Tiles: places and sizes in a deck
 
@@ -517,6 +582,52 @@ Details:
   `opencode api permission.request.list` while its service runs already) and Antigravity (its summary table, opened
   read-only) every two seconds, and only while a device watches the stream.
 
+#### Asks stream (`STREAM_CHAT_ASKS`)
+
+- Added in version 1 as an additive change: `SCOPE_CHATS_ANSWER` (8), `STREAM_CHAT_ASKS` (9), `Event.chat_asks` (9) and
+  `Request.answer_chat` (28). A PC that predates it answers the `Watch` with an error.
+- It needs `SCOPE_CHATS_ANSWER`, and `SCOPE_CHATS_READ` as well. Both are given on the PC per device, off at first, and a
+  device added later has neither; giving or taking one ends the device's connection, as for the chats stream.
+- `ChatAskList { asks[] }`: what waits first, then what ended in the last ten seconds, the oldest first. Each `ChatAsk`
+  has a random `id` good for one answer, `source` ("Claude"), `title`, `project` (the name of the project's folder only,
+  empty when unknown), `since_ms`, `left_ms` (the time the device still has before the PC asks on its own), and one kind:
+  - `CommandAsk { command, says }`: the whole command (up to 16 KB) and Claude's own one-line description.
+  - `FileAsk { file, lines[], more, note }`: a change of a file (`file` relative to the project); each line is `GONE`, `NEW`
+    or `SAME`. `note` is one sentence from the PC about what the change does beyond its lines ("Changes every place in the
+    file that matches.", "Writes the whole file."), empty when there is nothing to add. Up to 600 lines and 64 KB together are sent whole; only beyond that does `more` count the lines left out. A
+    new file (a write) is shown with all its lines, within the same limit.
+  - `ToolAsk { tool, detail }`: anything else. `detail` is the tool's whole input as readable lines "name: value", up to
+    8 KB. Beyond that the detail is "Too long to show. Answer on the PC.". A command over 16 KB comes the same way. A
+    shortened command or input is never sent.
+  - `choices_only` (on the ask): true when only the listed choices can be answered; an answer of one's own is refused (OpenCode's questions).
+  - `deny_only` (on the ask): true when anything was left out (see above). Such an ask can only be denied; the PC refuses
+    an allow for it, whatever the device sends.
+  - Permission suggestions that Claude Code offers for a lasting permission are never sent, and no answer ever makes one.
+  - Nothing that cannot be seen is hidden: the page shows each control and format character (Unicode `Cc`, `Cf`, `Zl`, `Zp`
+    and `Default_Ignorable_Code_Point`, except tab and line feed) and each space other than U+0020 (`Zs`) as a visible mark
+    such as `[U+202E]`, so that what is allowed is what is read.
+  - `QuestionAsk { questions[] }`: one to four questions, each with two to four `QuestionChoice { name, explains }`,
+    `several` for more than one choice, and `header`.
+  - `AskEnded { outcome }`: the ask ended and stays ten seconds, without its content. `outcome` is `ASK_ALLOWED`,
+    `ASK_DENIED`, `ASK_ANSWERED` (a device answered), `ASK_ELSEWHERE` (Claude Code got its answer on the PC) or
+    `ASK_TOO_LATE` (the time was over).
+- `AnswerChat { ask_id, allow | deny | answers }`: `allow` and `deny` are empty messages; `answers` has one
+  `QuestionAnswer { chosen[], own_text }` for each question in order, `chosen` the indexes of the choices and `own_text`
+  the answer of one's own. The PC checks each answer again (the right, that the ask still waits, that it was shown to this
+  device, that it comes once). Errors are in the table above.
+- Nothing of an ask is written to a log or a file on the PC. The list is sent to a device only while it watches the stream.
+
+#### Showing a place on the PC (`ShowOnPc`)
+
+- Added in version 1 as an additive change: `Request.show_on_pc` (29), `PcPlace` (`PC_PLACE_CHATS_ANSWER` (1) is the only place).
+  A PC that predates it answers with an error, which the page must stand.
+- `ShowOnPc { place }` asks the PC's window to open at Connections, with the AI program that waits open and this device's
+  "Can answer" framed. The program is that of the chat that has waited longest for the person among the AI chats this device
+  is shown (its state is needs you): "Claude Code" or "OpenCode". Antigravity chats, and chats that work or are done, do not
+  count; with none, "Claude Code". It changes nothing: no switch, no answer, no right.
+- A device gets one window wish each 3 seconds; a wish that comes sooner is answered with `Ack` and opens nothing. The wish
+  carries no content of a chat: only the program and the device's id, which the PC logs at debug level.
+
 #### Timers stream (`STREAM_TIMERS`)
 
 - Added in version 1 as an additive change: `STREAM_TIMERS` (7), `Event.timer_list` (7), `Request.set_timer` (25) and
@@ -541,15 +652,22 @@ Details:
 - Added in version 1 as an additive change: `STREAM_ALERTS` (8), `Event.alert_list` (8) and `Request.clear_alerts` (27).
   A PC that predates it answers the `Watch` with an error. The stream needs no scope: each device gets what its rights
   allow, and what the connections' device lists give it: a device with neither right and in no list gets an empty list.
-- `AlertList { alerts[] }`, `Alert { id, source, what, name, needs_you, since_ms }`. `source` is who says it: the chat's
-  program (`Claude Code`, `OpenCode`, `Antigravity`), `Button`, `Script` (the person's own `drawerdeck alert`), or
-  `GitHub`. `what` is the matter as a word for the page to write: `waits` (the chat asks, or reviews wait; `needs_you` is
+- `AlertList { alerts[] }`, `Alert { id, source, what, name, needs_you, since_ms, at_ms }`. `source` is who says it: the chat's
+  program (`Claude Code`, `OpenCode`, `Antigravity`), `Button`, `Script` (the person's own `drawerdeck alert`), `GitHub`, or
+  `Calendar`. `what` is the matter as a word for the page to write: `waits` (the chat asks, or reviews wait; `needs_you` is
   true), `failed` (a chat or a button failed, or a pull request's checks failed), `done`, `says` (the words of a script),
-  or `mentioned` (somebody mentioned the person on GitHub); all but `waits` have `needs_you` false. `name` is the chat's
+  `mentioned` (somebody mentioned the person on GitHub), or `soon` (a meeting starts within the minutes the person chose);
+  all but `waits` have `needs_you` false. `at_ms` is the start of a meeting (`soon`) in milliseconds since 1970, and 0 for
+  the others (field 7, added later as an additive change: an older page ignores it). The page counts the minutes itself
+  from `at_ms` against its clock, shifted by the PC's clock offset, and says "in 10 min", then "now". `name` is the chat's
   title, the button's name, the script's words, the project of a GitHub matter, or a count of reviews with their project
   (`2 reviews in acme/site`), and may be empty. Nothing else of a chat or of a run leaves the PC: no output, command, path or error text.
 - A chat alert needs `SCOPE_CHATS_READ`, a button alert `SCOPE_MACROS_READ`. The chats are read only while a device with
   the chats right watches the alerts, so with the AI chats switch off nothing is read for the alerts.
+- A calendar alert (`Calendar`, `soon`) needs no scope either: the Google Calendar connection is on and the device is in its
+  list. Its `name` is the meeting's title, or `Busy` when the person chose to say only that. It is raised once, 5, 10 or 30
+  minutes before the start (the person's choice), and settled five minutes after the start, or when the meeting is moved or
+  gone. A meeting that is already on when it is first read is not raised.
 - A GitHub alert needs no scope either: the GitHub connection is on and the device is in its list. Its matters are the
   reviews asked for (one alert, `waits`), a failed build of the person's own open pull request (one for each), and each
   unread mention. The first look after switching on raises at most five; a matter that is gone is settled.
@@ -563,6 +681,20 @@ Details:
   failed or timed out, and not when a person stopped it; a later run that succeeds takes the alert away.
 - A script's `says` alert stays until a tap takes it or after a day, as the others do. At most 120 characters are kept,
   and at most 20 script alerts are taken in a minute; a refused one is never sent to a device.
+
+#### Mic level stream (`STREAM_MIC_LEVEL`)
+
+- Added in version 1 as an additive change: `STREAM_MIC_LEVEL` (10), `Event.mic_level` (10), `MicLevel { level }` and
+  `Macro.shows_mic_level` (27). A PC that predates it answers the `Watch` with an error, and a button without the flag
+  shows no level.
+- It needs `SCOPE_MACROS_READ`. The PC opens its mic only while a device watches this stream, a button with
+  `shows_mic_level` is on the PC and the mic is not muted; a Bluetooth mic only while another program records from it.
+- `MicLevel { level }`: how loud the PC's mic is, from 0 to 1. `level` is not set when it cannot be read, the mic is off or
+  nothing is heard from it; nothing is claimed then. Only this number leaves the PC, never the sound. The first event
+  after a `Watch` is the current state; after that a change is sent at most every 100 ms, and a change is one that moved
+  the level by 0.02 or more, or set or unset it.
+- `shows_mic_level` is true for a mic button of the PC's own mic and for a switch that reads it; false for a named mic,
+  a mic of one program and a talk tile.
 
 #### Config stream (`STREAM_CONFIG`)
 

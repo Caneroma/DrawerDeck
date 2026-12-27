@@ -63,6 +63,8 @@ pub enum Card {
     Big,
     Compact,
     Small,
+    /// A ready-made choice of the info tile page: a picture of 36, a name of 15 and a line of 13.
+    Ready,
 }
 
 impl Card {
@@ -72,8 +74,42 @@ impl Card {
             Card::Big => (56.0, 16.0, 18.0, 15.0),
             Card::Compact => (44.0, 12.0, 16.0, 14.0),
             Card::Small => (42.0, 12.0, 15.0, 13.0),
+            Card::Ready => (36.0, 14.0, 15.0, 13.0),
         }
     }
+
+    /// The room the words have beside the ball, as `card` sets it, for a card `cell` wide.
+    pub fn words_width(self, cell: f32) -> f32 {
+        let (ball, ..) = self.sizes();
+        let (pad, gap) = if self == Card::Small {
+            (11.0, 12.0)
+        } else {
+            (18.0, 16.0)
+        };
+        cell - 2.0 * pad - ball - gap
+    }
+}
+
+/// How high the words of a card are in `width`: the name and the line under it.
+pub fn card_words_height(painter: &Painter, kind: Card, width: f32, words: &Label) -> f32 {
+    let (_, _, title_size, line_size) = kind.sizes();
+    let title = painter
+        .layout(
+            words.title.to_owned(),
+            fonts::medium(title_size),
+            TEXT,
+            width,
+        )
+        .size()
+        .y;
+    let line = words.line.map_or(0.0, |line| {
+        painter
+            .layout(line.to_owned(), fonts::text(line_size), SOFT, width)
+            .size()
+            .y
+    });
+    let gap = if kind == Card::Small { 2.0 } else { 4.0 };
+    title + gap + line
 }
 
 /// The words of a card or a tile: the name, the line under it, and the word of
@@ -137,34 +173,40 @@ pub fn card(
     );
     paint_ball(painter, ball, picture, tint_of(colour), ball_size);
     let left = ball.right() + if kind == Card::Small { 12.0 } else { 16.0 };
-    // A word at the right, such as "Now", leaves its room to the title.
+    // A word at the right, such as "Now", leaves its room to the words. On a ready-made card it sits on
+    // the row of the name and the line keeps the whole width; the other cards keep their place in the middle.
+    let ready = kind == Card::Ready;
+    let words_width = face_at.right() - pad - left;
     let key_room = words.key.map_or(0.0, |_| KEY_WORD_ROOM);
-    let width = face_at.right() - pad - left - key_room;
-    if let Some(word) = words.key {
-        painter.text(
-            pos2(face_at.right() - pad, face_at.center().y),
-            Align2::RIGHT_CENTER,
-            word,
-            fonts::text(14.0),
-            SOFT,
-        );
-    }
     let title_galley = painter.layout(
         words.title.to_owned(),
         fonts::medium(title_size),
         TEXT,
-        width,
+        words_width - key_room,
     );
+    let line_width = if ready {
+        words_width
+    } else {
+        words_width - key_room
+    };
     let line_galley = painter.layout(
         words.line.unwrap_or("").to_owned(),
         fonts::text(line_size),
         SOFT,
-        width,
+        line_width,
     );
     let gap = if kind == Card::Small { 2.0 } else { 4.0 };
     let line_height = line_galley.size().y;
     let block = title_galley.size().y + gap + line_height;
     let top = face_at.center().y - block / 2.0;
+    if let Some(word) = words.key {
+        let at = if ready {
+            pos2(face_at.right() - pad, top + title_galley.size().y / 2.0)
+        } else {
+            pos2(face_at.right() - pad, face_at.center().y)
+        };
+        painter.text(at, Align2::RIGHT_CENTER, word, fonts::text(14.0), SOFT);
+    }
     painter.galley(pos2(left, top), title_galley, TEXT);
     painter.galley(pos2(left, top + block - line_height), line_galley, SOFT);
     let name = format!("{}, {}", words.title, words.line.unwrap_or(""));

@@ -379,6 +379,34 @@ impl TestClient {
         read_envelope(&mut self.ws).await
     }
 
+    /// The next event, or none when no event comes within `within`: a silence is an answer
+    /// here, not a failure (a list that changes only after a script's ten seconds, say).
+    pub async fn event_within(&mut self, within: Duration) -> Option<Event> {
+        if let Some(event) = self.pending_events.pop_front() {
+            return Some(event);
+        }
+        let deadline = tokio::time::Instant::now() + within;
+        loop {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            let message = tokio::time::timeout(remaining, self.ws.next())
+                .await
+                .ok()??
+                .expect("websocket receive");
+            match message {
+                Message::Binary(data) => {
+                    let envelope =
+                        Envelope::decode(data.as_ref()).expect("valid envelope protobuf");
+                    match envelope.body {
+                        Some(envelope::Body::Event(event)) => return Some(event),
+                        other => panic!("expected event, got {other:?}"),
+                    }
+                }
+                Message::Close(_) => panic!("connection closed while waiting for an event"),
+                _ => continue,
+            }
+        }
+    }
+
     /// Sends `count` pings and reads no answer. Returns whether all of them went
     /// out: a host that has stopped reading stops this end from sending too.
     pub async fn flood(&mut self, count: u64) -> bool {
@@ -602,6 +630,9 @@ pub struct HostOptions {
     pub adapters: Option<Vec<Box<dyn UsageAdapter>>>,
     pub usage_settings: UsageSettings,
     pub macros: Option<MacroRegistry>,
+    /// The actions of the buttons (keys, links, the opener). `None` presses nothing: the
+    /// PC's own actions without input.
+    pub macro_actions: Option<Arc<dyn deck_host::macros::MacroActions>>,
     pub system_interval: Duration,
     pub pre_paired: Option<PrePairedDevice>,
     /// More paired devices, after `pre_paired`, in this order.
@@ -626,8 +657,17 @@ pub struct HostOptions {
     pub levels: Option<std::sync::Arc<dyn deck_host::levels::LevelTools>>,
     /// The AI chats of the test host. `None` uses the pretended programs, never this PC's.
     pub chats: Option<deck_host::chats::ChatService>,
+    /// The sources of the info tiles. `None` uses this PC's disks and the test usage.
+    pub infos: Option<std::sync::Arc<dyn deck_host::infos::service::InfoSources>>,
     /// The `gh` the GitHub connection runs. None: a path that does not exist, so that no real tool runs.
     pub github: Option<deck_host::connections::github::Program>,
+    /// The mic the levels are read from, and the PC's mute of it. `None`: a mic that is never opened.
+    pub mic: Option<(
+        Arc<dyn deck_host::mic::MicSource>,
+        Arc<dyn deck_host::macros::StateProbes>,
+    )>,
+    /// The window the devices' wishes go to. `None`: a PC without a window.
+    pub window: Option<std::sync::mpsc::Sender<deck_host::show_on_pc::ShowOnPc>>,
 }
 
 impl Default for HostOptions {
@@ -643,6 +683,7 @@ impl Default for HostOptions {
                 jitter: || 0.0,
             },
             macros: None,
+            macro_actions: None,
             system_interval: Duration::from_millis(25),
             pre_paired: None,
             also_paired: Vec::new(),
@@ -656,7 +697,10 @@ impl Default for HostOptions {
             write_limit: None,
             levels: None,
             chats: None,
+            infos: None,
             github: None,
+            mic: None,
+            window: None,
         }
     }
 }
@@ -679,6 +723,8 @@ pub struct Harness {
     pub admin: deck_host::server::DeviceAdmin,
     /// The alerts of this host: the same service the devices watch.
     pub alerts: deck_host::alerts::service::AlertService,
+    /// The asks of this host: the same service the devices watch and answer.
+    pub asks: deck_host::asks::service::AskService,
     task: JoinHandle<()>,
 }
 
@@ -783,7 +829,10 @@ pub async fn start_harness(options: HostOptions) -> Harness {
     let macros = MacroService::with_icon_dir(
         options.macros.unwrap_or_else(MacroRegistry::empty),
         MacroSettings::default(),
-        Arc::new(SystemMacroActions::without_input(Arc::clone(&power))),
+        options
+            .macro_actions
+            .clone()
+            .unwrap_or_else(|| Arc::new(SystemMacroActions::without_input(Arc::clone(&power)))),
         data_dir.path().join("macro-icons"),
     );
     let input_sink = Arc::new(MockInputSink::new());
@@ -794,6 +843,12 @@ pub async fn start_harness(options: HostOptions) -> Harness {
         .media
         .unwrap_or_else(|| Arc::new(MockMediaBackend::new()));
     let media = MediaService::start(media_backend, MediaSettings::default());
+    // The sound of the volume steps: the pretended tools unless a test gives its own.
+    let sound: Arc<dyn deck_host::levels::LevelTools> =
+        options.levels.clone().unwrap_or_else(|| {
+            deck_host::levels::tools_for(true, media.clone(), input_for_levels.clone())
+        });
+    // The server gives its macros this sound (`Server::new`).
 
     let layout = Arc::new(LayoutStore::load(data_dir.path().join("layout.toml")));
     let pairing = PairingManager::new(options.ttl, SystemTime::now());
@@ -811,6 +866,14 @@ pub async fn start_harness(options: HostOptions) -> Harness {
                 .unwrap_or_else(|| std::path::PathBuf::from("/nonexistent-deck-test/gh")),
         ),
     );
+    // The mic level: the test's mic and mute, or a mic that is never opened.
+    let (mic_source, mic_probes) = options.mic.clone().unwrap_or_else(|| {
+        (
+            Arc::new(deck_host::mic::NoMic) as Arc<dyn deck_host::mic::MicSource>,
+            deck_host::macros::probes::pretended(Arc::new(MockMediaBackend::new())),
+        )
+    });
+    let mic = deck_host::mic::MicService::start(mic_probes, mic_source, macros.clone());
     let server = Server::new(ServerDeps {
         identity: identity.clone(),
         devices,
@@ -824,18 +887,22 @@ pub async fn start_harness(options: HostOptions) -> Harness {
         layout: Arc::clone(&layout),
         power: Arc::clone(&power),
         // The harness never touches this PC's sound: the pretended tools unless a test gives its own.
-        levels: options.levels.clone().unwrap_or_else(|| {
-            deck_host::levels::tools_for(true, media.clone(), input_for_levels.clone())
-        }),
+        levels: sound,
         // The pretended chats unless a test gives its own: never this PC's programs.
         chats: chats.clone(),
         alerts: alerts.clone(),
+        mic,
         // The timers make no sound and show no message in the harness.
         timers: deck_host::timers::TimerService::quiet(macros.clone()),
         web: options.web.unwrap_or_default(),
+        show_on_pc: options.window,
     })
     .with_approval_timeout(options.approval_timeout)
     .with_hold_times(options.hold_times);
+    let server = match options.infos.clone() {
+        Some(sources) => server.with_info_sources(sources),
+        None => server,
+    };
     let server = match options.button_silence {
         Some(silence) => server.with_button_silence(silence),
         None => server,
@@ -846,6 +913,7 @@ pub async fn start_harness(options: HostOptions) -> Harness {
     };
     let pairing = server.pairing();
     let admin = server.device_admin();
+    let asks = server.asks();
     let listener = if options.narrow {
         // Accepted connections take their buffer sizes from the listener.
         let socket = TcpSocket::new_v4().expect("test socket");
@@ -882,6 +950,7 @@ pub async fn start_harness(options: HostOptions) -> Harness {
         also_paired,
         admin,
         alerts,
+        asks,
         task,
     }
 }
@@ -1024,4 +1093,29 @@ pub async fn pair_and_authenticate(
     let auth = authenticate_client(&mut client, &creds, &device_id).await;
     assert!(auth.ok, "authentication ok: {}", auth.reason);
     (client, creds, device_id)
+}
+
+/// Writes an executable program through a shell, so that this process never holds it open for
+/// writing: a fork of another test would keep it busy ("text file busy") when it runs.
+#[cfg(unix)]
+pub fn write_program(path: &std::path::Path, text: &str) {
+    use std::io::Write;
+    let mut shell = std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg("cat > \"$1\" && chmod 755 \"$1\"")
+        .arg("sh")
+        .arg(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .expect("sh starts");
+    shell
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(text.as_bytes())
+        .expect("written");
+    assert!(
+        shell.wait().expect("sh ends").success(),
+        "the program is written"
+    );
 }

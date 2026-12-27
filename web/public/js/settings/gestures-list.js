@@ -12,6 +12,8 @@ export const GESTURE_GROUPS = Object.freeze([
       Object.freeze({ drawing: 'swipe', words: 'Swipe sideways: next deck' }),
       Object.freeze({ drawing: 'hold', words: 'Hold a running script: it stops' }),
       Object.freeze({ drawing: 'wheel', words: 'Slide on a wheel or a slider: change it' }),
+      Object.freeze({ drawing: 'hold', words: 'Hold to talk: the mic is open while you hold' }),
+      Object.freeze({ drawing: 'lock', words: 'Slide up while you hold: it stays open' }),
       Object.freeze({ drawing: 'list', words: 'A tile with an arrow: opens a list' }),
     ]),
   }),

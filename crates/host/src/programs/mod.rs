@@ -162,9 +162,9 @@ pub fn choose_file(folder: bool, title: &str) -> Result<Option<PathBuf>, NoFileW
     }
 }
 
-/// A name as it is shown: one line, without control characters or signs that
-/// turn or hide text, and not longer than `NAME_CHARS`.
-pub fn clean_name(text: &str) -> String {
+/// A text as it is shown on one line: without control characters or signs that turn or
+/// hide text, with its words joined by one space. Not cut: see `clean_name`.
+pub fn clean_text(text: &str) -> String {
     let turns_or_hides = |c: char| matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}');
     let shown: String = text
         .chars()
@@ -172,8 +172,13 @@ pub fn clean_name(text: &str) -> String {
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
     let words: Vec<&str> = shown.split_whitespace().collect();
-    words
-        .join(" ")
+    words.join(" ")
+}
+
+/// A name as it is shown: one line, without control characters or signs that
+/// turn or hide text, and not longer than `NAME_CHARS`.
+pub fn clean_name(text: &str) -> String {
+    clean_text(text)
         .chars()
         .take(NAME_CHARS)
         .collect::<String>()

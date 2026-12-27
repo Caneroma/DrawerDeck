@@ -14,7 +14,6 @@ use serde_json::{Value, json};
 use deck_host::config::HostConfig;
 
 use crate::buttons::model::EmptyDeck;
-use crate::switches::CHATS_START_ON;
 
 pub const SETTINGS_FILE_NAME: &str = "desktop.json";
 /// Section shown when the file names none or an unknown one.
@@ -37,14 +36,14 @@ pub struct DesktopSettings {
     /// The first notice that closing the window only hides it has been read: it is
     /// not shown again after that.
     pub kept_running_told: bool,
+    /// The offer "You can answer Claude from your phone" was answered with Not now or Show me:
+    /// it is not shown again after that.
+    pub answer_offer_told: bool,
     /// The decks without a button, which the file of the buttons does not know.
     pub empty_decks: Vec<EmptyDeck>,
     /// How many buttons the way has added so far. The first few get a tip under
     /// the title; a file from an older version has none, which counts as 0.
     pub buttons_made: u32,
-    /// The AI chats switch: whether the phones may see the title and state of the
-    /// chats. Off at first, and a file without the key is off.
-    pub ai_chats: bool,
 }
 
 impl Default for DesktopSettings {
@@ -56,9 +55,9 @@ impl Default for DesktopSettings {
             auto_update_check: true,
             power_buttons: None,
             kept_running_told: false,
+            answer_offer_told: false,
             empty_decks: Vec::new(),
             buttons_made: 0,
-            ai_chats: CHATS_START_ON,
         }
     }
 }
@@ -91,12 +90,12 @@ pub fn load(data_dir: &Path) -> DesktopSettings {
         auto_update_check: flag("auto_update_check", defaults.auto_update_check),
         power_buttons: value.get("power_buttons").and_then(Value::as_bool),
         kept_running_told: flag("kept_running_told", defaults.kept_running_told),
+        answer_offer_told: flag("answer_offer_told", defaults.answer_offer_told),
         empty_decks: empty_decks(value.get("empty_decks")),
         buttons_made: value
             .get("buttons_made")
             .and_then(Value::as_u64)
             .map_or(0, |made| u32::try_from(made).unwrap_or(u32::MAX)),
-        ai_chats: flag("ai_chats", defaults.ai_chats),
     }
 }
 
@@ -148,8 +147,8 @@ pub fn save(data_dir: &Path, settings: &DesktopSettings) -> Result<(), String> {
         "auto_update_check": settings.auto_update_check,
         "power_buttons": settings.power_buttons,
         "kept_running_told": settings.kept_running_told,
+        "answer_offer_told": settings.answer_offer_told,
         "buttons_made": settings.buttons_made,
-        "ai_chats": settings.ai_chats,
         "empty_decks": settings
             .empty_decks
             .iter()
@@ -229,9 +228,9 @@ mod tests {
             auto_update_check: false,
             power_buttons: None,
             kept_running_told: false,
+            answer_offer_told: false,
             empty_decks: Vec::new(),
             buttons_made: 0,
-            ai_chats: false,
         };
         save(dir.path(), &settings).expect("save");
         assert_eq!(load(dir.path()), settings);
@@ -248,10 +247,21 @@ mod tests {
         let on = DesktopSettings {
             power_buttons: Some(true),
             kept_running_told: false,
+            answer_offer_told: false,
             ..DesktopSettings::default()
         };
         save(dir.path(), &on).expect("save");
         assert_eq!(load(dir.path()).power_buttons, Some(true));
+    }
+
+    #[test]
+    fn the_answer_offer_counts_as_answered_once_stored_and_an_old_file_has_not() {
+        assert!(!DesktopSettings::default().answer_offer_told);
+        let dir = tempfile::tempdir().expect("temp dir");
+        fs::write(settings_path(dir.path()), r#"{"start_at_login": true}"#).expect("write");
+        assert!(!load(dir.path()).answer_offer_told);
+        fs::write(settings_path(dir.path()), r#"{"answer_offer_told": true}"#).expect("write");
+        assert!(load(dir.path()).answer_offer_told);
     }
 
     #[test]
@@ -281,6 +291,7 @@ mod tests {
             auto_update_check: false,
             power_buttons: None,
             kept_running_told: false,
+            answer_offer_told: false,
             ..DesktopSettings::default()
         };
         save(dir.path(), &off).expect("save");
@@ -337,9 +348,9 @@ mod tests {
                 auto_update_check: true,
                 power_buttons: None,
                 kept_running_told: false,
+                answer_offer_told: false,
                 empty_decks: Vec::new(),
                 buttons_made: 0,
-                ai_chats: false,
             }
         );
 
@@ -359,9 +370,9 @@ mod tests {
                 auto_update_check: true,
                 power_buttons: None,
                 kept_running_told: false,
+                answer_offer_told: false,
                 empty_decks: Vec::new(),
                 buttons_made: 0,
-                ai_chats: false,
             },
         )
         .expect("first save");
@@ -374,9 +385,9 @@ mod tests {
                 auto_update_check: true,
                 power_buttons: None,
                 kept_running_told: false,
+                answer_offer_told: false,
                 empty_decks: Vec::new(),
                 buttons_made: 0,
-                ai_chats: false,
             },
         )
         .expect("second save");
@@ -389,9 +400,9 @@ mod tests {
                 auto_update_check: true,
                 power_buttons: None,
                 kept_running_told: false,
+                answer_offer_told: false,
                 empty_decks: Vec::new(),
                 buttons_made: 0,
-                ai_chats: false,
             }
         );
     }
@@ -452,24 +463,24 @@ mod tests {
         assert!(load(dir.path()).empty_decks.is_empty());
     }
 
-    /// A file from before the AI chats switch: the switch is off, and every other
-    /// value loads as it was written.
+    /// Every key a file from before has loads as it was written. The AI chats key of an
+    /// earlier version is no longer read: the rights are on each device now.
     #[test]
-    fn an_old_file_without_the_chats_switch_loads_as_it_was_and_the_switch_is_off() {
+    fn an_old_file_loads_as_it_was_written_and_an_old_chats_key_is_ignored() {
         let dir = tempfile::tempdir().expect("temp dir");
         fs::write(
             settings_path(dir.path()),
             r#"{"keep_running_on_close": false, "start_at_login": true,
                 "last_section": "devices", "auto_update_check": false,
-                "power_buttons": true, "kept_running_told": true,
+                "power_buttons": true, "kept_running_told": true, "ai_chats": true,
                 "buttons_made": 4, "empty_decks": [{"name": "Music", "place": 1}]}"#,
         )
         .expect("write");
         let loaded = load(dir.path());
-        assert!(!loaded.ai_chats, "no key, the switch is off");
         assert_eq!(
             loaded,
             DesktopSettings {
+                answer_offer_told: false,
                 keep_running_on_close: false,
                 start_at_login: true,
                 last_section: "devices".to_string(),
@@ -481,13 +492,12 @@ mod tests {
                     place: 1,
                 }],
                 buttons_made: 4,
-                ai_chats: false,
             }
         );
     }
 
-    /// Saving a file from before the switches keeps every older key with its value; the
-    /// only new key is the chats switch. An old "deck_grid" is ignored and not written.
+    /// Saving a file from before keeps every older key with its value, and adds no key.
+    /// An old "deck_grid" is ignored and not written.
     #[test]
     fn saving_keeps_every_older_key_and_adds_only_the_new_one() {
         let dir = tempfile::tempdir().expect("temp dir");
@@ -506,52 +516,13 @@ mod tests {
         for (key, value) in before.as_object().expect("object") {
             assert_eq!(after.get(key), Some(value), "{key} keeps its value");
         }
-        assert_eq!(after.get("ai_chats"), Some(&Value::Bool(false)));
         assert_eq!(after.get("deck_grid"), None);
         assert_eq!(
             after.as_object().expect("object").len(),
             before.as_object().expect("object").len() + 1,
-            "no other new key"
+            "one new key: the answer offer's flag"
         );
-    }
-
-    #[test]
-    fn a_stored_chats_switch_is_read_back_as_a_plain_boolean() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let on = DesktopSettings {
-            ai_chats: true,
-            ..DesktopSettings::default()
-        };
-        save(dir.path(), &on).expect("save");
-        assert!(load(dir.path()).ai_chats);
-        let text = fs::read_to_string(settings_path(dir.path())).expect("read");
-        assert!(text.contains("\"ai_chats\": true"), "{text}");
-    }
-
-    /// A value of the wrong type is passed over; the other keys still load.
-    #[test]
-    fn a_chats_switch_that_is_not_a_boolean_is_off_and_the_rest_loads() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        for text in [
-            r#"{"ai_chats": "yes", "start_at_login": true}"#,
-            r#"{"ai_chats": 1, "start_at_login": true}"#,
-        ] {
-            fs::write(settings_path(dir.path()), text).expect("write");
-            let loaded = load(dir.path());
-            assert!(!loaded.ai_chats, "{text}");
-            assert!(loaded.start_at_login, "{text}");
-        }
-    }
-
-    #[test]
-    fn the_chats_switch_starts_off_and_is_undecided_by_the_power_buttons() {
-        assert!(!DesktopSettings::default().ai_chats);
-        let dir = tempfile::tempdir().expect("temp dir");
-        fs::write(settings_path(dir.path()), r#"{"power_buttons": true}"#).expect("write");
-        assert!(
-            !load(dir.path()).ai_chats,
-            "power on does not turn the chats on"
-        );
+        assert_eq!(after.get("answer_offer_told"), Some(&Value::Bool(false)));
     }
 
     #[cfg(unix)]

@@ -2,6 +2,8 @@
 // and which of them show now. Alerts always stands first: it can be switched off, not moved. Pure: no DOM. The row is in
 // deck/row.js and its sheet in deck/row-edit.js. Tested in web/test/deck/row-model.test.js.
 import { parseOrder, mergeOrder, moveIn, setOnIn } from './order-model.js';
+import { pendingAsks } from './answer-model.js';
+import { ASK_ALERT_ID } from './ask-alert.js';
 
 // a finger on the row or the column this recently: it stays where the finger left it, and a new waiting thing waits for it
 export const RECENT_TOUCH_MS = 5000;
@@ -86,10 +88,13 @@ export function listedCells(order, facts) {
 
 // ---- the start of the row when a new waiting thing comes ----
 
-/** The keys of what waits now: each PC alert that needs the person ("alert:<id>"), and each ringing timer ("ring:<id>"). */
-export function waitingKeys(alerts) {
+/** The keys of what waits now: each PC alert that needs the person ("alert:<id>"), and each ask that waits ("ask:<id>"). The
+ *  ask's own alert (ASK_ALERT_ID) is left out, since the asks are counted by their own ids. A ringing timer is added by the
+ *  row and the column as "ring:<id>". */
+export function waitingKeys(alerts, chatAsks) {
   const keys = new Set();
-  for (const a of alerts ?? []) if (a.needsYou) keys.add(`alert:${a.id}`);
+  for (const a of alerts ?? []) if (a.needsYou && a.id !== ASK_ALERT_ID) keys.add(`alert:${a.id}`);
+  for (const ask of pendingAsks(chatAsks)) keys.add(`ask:${ask.id}`);
   return keys;
 }
 

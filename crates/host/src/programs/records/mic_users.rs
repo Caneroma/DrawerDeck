@@ -5,7 +5,9 @@
 
 use super::super::running::{self, Process};
 use super::super::{MicUser, Program, clean_name, runs_as, webapp};
-use super::{Block, Proc, Sources, blocks, counts, line_of, prop, same_name, stream_pid};
+use super::{
+    Block, Proc, Sources, blocks, counts, is_own_level, line_of, prop, same_name, stream_pid,
+};
 #[cfg(target_os = "linux")]
 use super::{linux_process, needs_monitors, pactl, parse_monitors, parse_short_sources, pid_of};
 
@@ -24,7 +26,7 @@ pub fn mic_users_in(
         .unwrap_or_default();
     let mut found: Vec<MicUser> = Vec::new();
     for stream in blocks(streams, "Source Output #") {
-        if stream.corked || !counts(stream.source, sources) {
+        if stream.corked || is_own_level(&stream) || !counts(stream.source, sources) {
             continue;
         }
         let Some(user) = user_of(&stream, &clients, lookup, programs) else {

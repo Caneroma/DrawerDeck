@@ -6,10 +6,12 @@
 //! There is no Save button: a change is stored a moment after the last key, and
 //! at once when a choice is made or a field is left (`edit_save.rs`).
 
+use super::way::steps;
 use deck_host::macros::MacroDefinition;
 use deck_host::macros::MacroKind;
 use deck_host::macros::MacroStore;
 use deck_host::macros::script::Interpreter;
+use deck_host::macros::steps::name_of;
 use deck_host::media::mute::Side;
 use deck_protocol::MacroRunState;
 use eframe::egui::{self, Event, Frame, Id, Key, Margin, Rect, ScrollArea, Ui, pos2, vec2};
@@ -88,6 +90,11 @@ const SAVED_LINE: f32 = 17.0;
 /// The line under the sentence of a program's mic that is not recording now.
 const NOTE_TOP: f32 = 8.0;
 const NOTE_LINE: f32 = 20.0;
+/// A line of the steps of a button of several steps, under its sentence.
+const STEP_LINE: f32 = 22.0;
+const STEP_SIZE: f32 = 14.0;
+/// The most step lines the card shows; the rest are said as a count.
+const STEP_LINES: usize = 5;
 const NOTE_SIZE: f32 = 15.0;
 /// The pictures the column offers: four, and "More".
 const COLUMN_PICTURES: usize = 4;
@@ -156,6 +163,8 @@ pub struct EditState {
     /// The run that Try it started, and the outcome when it could not start.
     pub run_id: Option<String>,
     pub refused: Option<Outcome>,
+    /// The steps of a button of several steps being checked and started on the runtime.
+    pub starting: Option<super::steps_start::Start>,
     /// The interpreters this PC has, read when a script is first shown.
     pub interpreters: Vec<(Interpreter, bool)>,
     pub menu: Option<Menu>,
@@ -166,8 +175,32 @@ pub struct EditState {
 }
 
 impl EditState {
+    /// Takes the answer of a start under way, once it is in: the run it began, or why it did not begin.
+    pub fn poll_start(&mut self, ctx: &eframe::egui::Context) {
+        let Some(start) = self.starting.clone() else {
+            return;
+        };
+        match start.poll() {
+            Some(Ok(run_id)) => {
+                self.starting = None;
+                self.run_id = Some(run_id);
+                self.refused = None;
+            }
+            Some(Err(error)) => {
+                self.starting = None;
+                self.run_id = None;
+                self.refused = Some(super::edit_try::refused_outcome(error));
+            }
+            None => ctx.request_repaint_after(std::time::Duration::from_millis(30)),
+        }
+    }
+
     /// Reads `item` into the form: a stored button from the snapshot.
     pub fn load(&mut self, item: Option<Item>, snap: &Snapshot) {
+        // A start for the button before is forgotten: a run it began is ended.
+        if let Some(start) = self.starting.take() {
+            start.cancel();
+        }
         *self = Self {
             item: item.clone(),
             interpreters: std::mem::take(&mut self.interpreters),
@@ -366,15 +399,24 @@ impl ButtonsView {
                         ui.add_space(GAP);
                     }
                     // A tile that only shows has a name only as an AI limits tile does; so has the timer tile.
-                    let media = matches!(
-                        self.edit.form.kind,
-                        MacroKind::Music | MacroKind::Limits | MacroKind::Timer
-                    );
-                    if self.edit.form.kind != MacroKind::Music {
+                    // The hold-to-talk tile has its name by itself, and its two rows instead of the options.
+                    let talk = self.edit.form.kind == MacroKind::Talk;
+                    let info = self.edit.form.kind == MacroKind::Info;
+                    let media = talk
+                        || info
+                        || matches!(
+                            self.edit.form.kind,
+                            MacroKind::Music | MacroKind::Limits | MacroKind::Timer
+                        );
+                    if self.edit.form.kind != MacroKind::Music && !talk {
                         let touch = self.name_field(ui);
                         self.apply_touch(store, snap, touch);
                     }
-                    if !media {
+                    if talk {
+                        self.talk_rows(ui, store, snap);
+                    } else if info {
+                        self.info_rows(ui, store, snap);
+                    } else if !media {
                         ui.add_space(GAP);
                         let touch = self.picture_and_colour(ui, store, snap);
                         self.apply_touch(store, snap, touch);
@@ -397,6 +439,7 @@ impl ButtonsView {
         runtime: Option<&Handle>,
         saved: bool,
     ) {
+        self.edit.poll_start(ui.ctx());
         let say = Say {
             size: CARD_SAY_SIZE,
             line: CARD_SAY_LINE,
@@ -423,10 +466,22 @@ impl ButtonsView {
         // A button for one program says it may not work in every program, under the sentence.
         let experimental = options::is_for_one_program(self.edit.choice, &self.edit.form)
             .then(|| parts::experimental_galley(ui.painter(), inner_width, NOTE_SIZE));
+        // A button of several steps lists its steps, one short line each, under the sentence, with the
+        // state of each in the last try while that is shown.
+        let rows = self
+            .edit
+            .run_id
+            .as_ref()
+            .and_then(|id| snap.runs.iter().find(|run| run.run_id == *id))
+            .map(steps::run_rows)
+            .unwrap_or_default();
+        let step_names = step_lines_of(&self.edit.form, &rows);
         let note_height = if note.is_some() {
             NOTE_TOP + NOTE_LINE
         } else if let Some(galley) = &experimental {
             NOTE_TOP + galley.size().y
+        } else if !step_names.is_empty() {
+            NOTE_TOP + step_names.len() as f32 * STEP_LINE
         } else {
             0.0
         };
@@ -435,7 +490,7 @@ impl ButtonsView {
         // A tile that only shows has no buttons under its sentence.
         let media = matches!(
             self.edit.form.kind,
-            MacroKind::Music | MacroKind::Limits | MacroKind::Timer
+            MacroKind::Music | MacroKind::Limits | MacroKind::Timer | MacroKind::Talk
         );
         let buttons_height = if media {
             0.0
@@ -484,6 +539,31 @@ impl ButtonsView {
             );
         }
 
+        for (index, (name, word)) in step_names.iter().enumerate() {
+            let at = pos2(
+                inner.left(),
+                inner.top() + say_height + NOTE_TOP + index as f32 * STEP_LINE,
+            );
+            let painter = ui.painter();
+            match word {
+                Some((words, colour)) => {
+                    let words_width = inner_width * 0.4;
+                    let galley = crate::look::key::cut_galley(
+                        painter,
+                        words,
+                        fonts::text(STEP_SIZE),
+                        *colour,
+                        words_width,
+                    );
+                    let words_at = pos2(inner.left() + inner_width - galley.size().x, at.y);
+                    let name_width = inner_width - galley.size().x - 12.0;
+                    cut_line(painter, at, name_width, name, SOFT);
+                    painter.galley(words_at, galley, *colour);
+                }
+                None => cut_line(painter, at, inner_width, name, SOFT),
+            }
+        }
+
         let buttons = Rect::from_min_size(
             pos2(
                 inner.left(),
@@ -493,13 +573,15 @@ impl ButtonsView {
         );
         let running = self.running_script(handles, snap);
         // A wheel, a slider, one of a few or a tile that only shows is not pressed, so it has no Try it.
-        let control = matches!(self.edit.form.kind, MacroKind::Level | MacroKind::Few) || media;
+        let control = matches!(self.edit.form.kind, MacroKind::Level | MacroKind::Few)
+            || media
+            || self.edit.form.kind == MacroKind::Info;
         let mut child = place(ui, buttons);
         child.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             if !control {
-                match edit_try::try_stop(ui, running.is_some()) {
-                    edit_try::Foot::Try => self.try_edit(handles, snap, runtime),
+                match edit_try::try_stop(ui, running.is_some(), self.edit.starting.is_some()) {
+                    edit_try::Foot::Try => self.try_edit(handles, snap, runtime, ui.ctx()),
                     edit_try::Foot::Stop => {
                         if let Some((id, run_id)) = running {
                             // The result box says how this run ends, whoever started it.
@@ -553,7 +635,7 @@ impl ButtonsView {
             match edit_try::ask(&mut place(ui, at), at, &name, fresh) {
                 edit_try::Asked::Yes => {
                     self.edit.asking = false;
-                    self.run_edit(handles, runtime);
+                    self.run_edit(handles, runtime, ui.ctx());
                 }
                 edit_try::Asked::No => {
                     self.edit.asking = false;
@@ -751,6 +833,134 @@ impl ButtonsView {
             }
         }
         touch
+    }
+
+    /// The warning row of a stored info tile whose kind has one: a switch and its number.
+    /// What the row shows is kept with this tile (by its id), and starts anew when the stored warning
+    /// is another one. A switch on with a number out of range says why under the row and stores no
+    /// warning; a typed number is stored after the debounce, the switch at once.
+    fn info_rows(&mut self, ui: &mut Ui, store: &MacroStore, snap: &Snapshot) {
+        ui.add_space(GAP);
+        let Some(spec) = self.edit.form.info.clone() else {
+            return;
+        };
+        let pick = super::way::info_page::Pick::of_spec(&spec);
+        if !pick.warns() {
+            return;
+        }
+        let (low, high, out_of_range) = super::way::info_page::warn_range(spec.shows);
+        let id = Id::NULL.with(("column-info-warn", self.edit.form.id.clone()));
+        // The draft belongs to the warning it was made from: when the stored warning is another
+        // (changed through Change, undone, or edited in the file), the draft starts anew.
+        let stored = spec.warn_over;
+        let mut draft = ui
+            .memory(|memory| memory.data.get_temp::<WarnDraft>(id))
+            .filter(|draft| draft.written == stored)
+            .unwrap_or_else(|| WarnDraft {
+                on: stored.is_some(),
+                words: stored.map_or_else(
+                    || super::way::info_page::warn_default(spec.shows).to_string(),
+                    |warn| warn.to_string(),
+                ),
+                written: stored,
+            });
+        let number = draft
+            .words
+            .trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|value| (low..=high).contains(value));
+        let mut shown_on = draft.on && number.is_some();
+        let mut text = draft.words.clone();
+        let width = ui.available_width();
+        let percent = pick.shows != Some(deck_host::macros::info::Shows::Script);
+        let (switched, _typed) = super::way::info_page::warn_row_ui(
+            ui,
+            width,
+            &mut shown_on,
+            &mut text,
+            percent,
+            (
+                Id::NULL.with(("column-info", "warn", id)),
+                Id::NULL.with(("column-info", "warn-field", id)),
+            ),
+        );
+        if switched {
+            draft.on = shown_on;
+        }
+        draft.words = text;
+        if draft.on && number.is_none() {
+            let (line, _) = ui.allocate_exact_size(vec2(width, 22.0), egui::Sense::hover());
+            ui.painter().text(
+                line.left_top(),
+                egui::Align2::LEFT_TOP,
+                out_of_range,
+                fonts::text(14.0),
+                crate::look::colors::RUNNING,
+            );
+        }
+        let want = if draft.on { number } else { None };
+        if want != stored {
+            draft.written = want;
+        }
+        ui.memory_mut(|memory| memory.data.insert_temp(id, draft.clone()));
+        if want != stored {
+            if let Some(table) = self.edit.form.info.as_mut() {
+                table.warn_over = want;
+            }
+            let touch = if switched {
+                Touch {
+                    now: true,
+                    ..Touch::default()
+                }
+            } else {
+                Touch {
+                    typed: true,
+                    ..Touch::default()
+                }
+            };
+            self.apply_touch(store, snap, touch);
+        }
+    }
+
+    /// The hold-to-talk tile's two rows: "While I hold it" and "Where it works". A change is stored at once.
+    fn talk_rows(&mut self, ui: &mut Ui, store: &MacroStore, snap: &Snapshot) {
+        ui.add_space(GAP);
+        let one = self.edit.form.of.is_some();
+        let offered = super::way::reach::now().mic || one;
+        let did = super::way::talk::rows(
+            ui,
+            ui.available_width(),
+            &self.edit.form,
+            offered,
+            one,
+            self.programs.list(),
+            "column-talk",
+        );
+        let now = |edit: &mut Self| {
+            edit.apply_touch(
+                store,
+                snap,
+                Touch {
+                    now: true,
+                    ..Touch::default()
+                },
+            );
+        };
+        match did {
+            super::way::talk::Row::Nothing => {}
+            super::way::talk::Row::Muted(muted) => {
+                super::way::talk::set_muted(&mut self.edit.form, muted);
+                now(self);
+            }
+            super::way::talk::Row::Everywhere => {
+                self.edit.form.of = None;
+                now(self);
+            }
+            super::way::talk::Row::OneProgram => {
+                self.open_way_program(ui.ctx(), store, snap, super::way::OneOf::Talk);
+            }
+        }
     }
 
     /// "If you want": the options of the kind, as sentences that say what happens.
@@ -1199,4 +1409,56 @@ mod tests {
         assert!(escape_pressed(&[escape]));
         assert!(!escape_pressed(&[Event::Copy]));
     }
+}
+
+/// The warning row's own state while its tile is in the column: the switch as the person left
+/// it, the number text, and the warning it last wrote (or started from).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct WarnDraft {
+    on: bool,
+    words: String,
+    written: Option<u32>,
+}
+
+/// The lines of a button's steps under its sentence: its first steps, five at most, each with the
+/// words of its state in the last try (if any), then how many more there are.
+fn step_lines_of(
+    form: &MacroForm,
+    rows: &[steps::RunRow],
+) -> Vec<(String, Option<(String, egui::Color32)>)> {
+    if form.kind != MacroKind::Steps {
+        return Vec::new();
+    }
+    let mut lines: Vec<(String, Option<(String, egui::Color32)>)> = form
+        .steps
+        .iter()
+        .take(STEP_LINES)
+        .enumerate()
+        .map(|(index, step)| {
+            let word = rows
+                .get(index)
+                .map(steps::state_words)
+                .filter(|(words, _)| !words.is_empty());
+            (name_of(step), word)
+        })
+        .collect();
+    if form.steps.len() > STEP_LINES {
+        lines.push((format!("and {} more", form.steps.len() - STEP_LINES), None));
+    }
+    lines
+}
+
+/// One line of text, cut with an ellipsis where the width ends it.
+fn cut_line(
+    painter: &egui::Painter,
+    at: egui::Pos2,
+    width: f32,
+    text: &str,
+    colour: egui::Color32,
+) {
+    painter.galley(
+        at,
+        crate::look::key::cut_galley(painter, text, fonts::text(STEP_SIZE), colour, width),
+        colour,
+    );
 }

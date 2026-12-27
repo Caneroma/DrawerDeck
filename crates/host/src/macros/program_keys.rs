@@ -123,6 +123,23 @@ fn open_pids(command: &str, args: &[String]) -> Vec<u32> {
         .unwrap_or_default()
 }
 
+/// Where a keys step looks for the program it goes to: the processes of that program that
+/// are open now, and how their windows are matched to them. This PC's is the real one; a
+/// test gives its own.
+pub(crate) trait ProgramLook: Send + Sync {
+    fn open(&self, to: &KeysTo) -> Option<(Vec<u32>, Arc<dyn Processes + Send + Sync>)>;
+}
+
+/// This PC's programs, as they are open now.
+pub(crate) struct ThisPcLook;
+
+impl ProgramLook for ThisPcLook {
+    fn open(&self, to: &KeysTo) -> Option<(Vec<u32>, Arc<dyn Processes + Send + Sync>)> {
+        let processes = shown_windows::this_pc_processes()?;
+        Some((open_pids(&to.command, &to.args), processes))
+    }
+}
+
 /// The desk of this PC, when a program can be brought forward on it.
 pub fn this_pc_desk() -> Option<Arc<dyn Desk>> {
     #[cfg(target_os = "linux")]

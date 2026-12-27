@@ -18,13 +18,16 @@ use super::book::{Alert, Book, Change, Right, What};
 use super::button_source::{ButtonAlerts, ButtonInput};
 use super::chat_source::ChatAlerts;
 use crate::chats::ChatService;
+use crate::connections::calendar::service::{self as calendar_loop, Calendar};
 use crate::connections::github::{self, Github};
 use crate::connections::rules;
 use crate::connections::scripts::{
     NO_WORDS_LINE, NOT_READY_LINE, OFF_LINE, Pace, TOO_MANY_LINE, clean_words,
 };
 use crate::connections::store::{ConnectionsStore, SaveError};
-use crate::connections::{CHATS, Connections, GITHUB, SCRIPTS, chat_choice};
+use crate::connections::{
+    CHAT_PROGRAMS, CHATS, Connections, GITHUB, PROGRAM_SWITCH, SCRIPTS, chat_choice,
+};
 use crate::macros::{MacroKind, MacroService};
 
 /// How many alerts from scripts the window is shown.
@@ -69,10 +72,14 @@ struct Inner {
     connections: Arc<ConnectionsStore>,
     /// GitHub through its tool: the state the window shows, and the looks.
     github: Arc<Github>,
+    /// Google Calendar: its address, the meetings read last, and the alerts made from them.
+    calendar: Arc<Calendar>,
     /// The alerts from scripts taken lately, for the limit of a minute.
     pace: Mutex<Pace>,
     /// How many watches each device holds: a device with one watches the alerts.
     watchers: Mutex<HashMap<String, usize>>,
+    /// How many tiles of a connection's kind each device watches, by connection id.
+    tile_watchers: Mutex<HashMap<(&'static str, String), usize>>,
     /// The last three alerts from scripts, for the window.
     recent: Mutex<VecDeque<(u64, String)>>,
     /// Numbers the alerts from scripts, so that each one is a matter of its own.
@@ -81,6 +88,28 @@ struct Inner {
 
 /// The one service of this PC: the command's words over the session bus reach it.
 static SCRIPT_SINK: OnceLock<AlertService> = OnceLock::new();
+
+/// The watcher name of a preview on this PC (the window's page before a tile is added). No
+/// device has this id, so it counts only for the connection's own use.
+pub const PREVIEW_WATCHER: &str = "\u{0}preview";
+
+/// A device's watch of a tile of a connection's kind, held while the tile is watched.
+pub struct TilesWatch {
+    inner: Arc<Inner>,
+    key: (&'static str, String),
+}
+
+impl Drop for TilesWatch {
+    fn drop(&mut self) {
+        let mut watchers = lock(&self.inner.tile_watchers);
+        if let Some(count) = watchers.get_mut(&self.key) {
+            *count -= 1;
+            if *count == 0 {
+                watchers.remove(&self.key);
+            }
+        }
+    }
+}
 
 /// One device's watch of the alerts: the list as it changes, and the chats' demand while held.
 pub struct AlertWatch {
@@ -123,6 +152,9 @@ impl AlertService {
     ) -> Self {
         let (changes, _) = watch::channel(0);
         let (chat_demand, _) = watch::channel(0);
+        let calendar_path = connections
+            .folder()
+            .map(|folder| folder.join(crate::connections::calendar::address::FILE_NAME));
         let inner = Arc::new(Inner {
             book: Mutex::new(Book::default()),
             changes,
@@ -133,8 +165,10 @@ impl AlertService {
             macros,
             connections: Arc::new(connections),
             github: Arc::new(Github::new(github)),
+            calendar: Arc::new(Calendar::new(calendar_path)),
             pace: Mutex::new(Pace::default()),
             watchers: Mutex::new(HashMap::new()),
+            tile_watchers: Mutex::new(HashMap::new()),
             recent: Mutex::new(VecDeque::new()),
             alerts_from_scripts: AtomicU64::new(0),
         });
@@ -146,8 +180,36 @@ impl AlertService {
             service.clone(),
             Arc::clone(&service.inner.github),
         ));
+        tokio::spawn(calendar_loop::run(
+            service.clone(),
+            Arc::clone(&service.inner.calendar),
+        ));
         let _ = SCRIPT_SINK.set(service.clone());
+        service.sync_chat_programs();
         service
+    }
+
+    /// The device `device` watches a tile of the kind of connection `connection` (its
+    /// buttons are watched and such a tile is among them). While it is held, the connection
+    /// is in use for the devices of its list, as a watch of the alerts makes it.
+    pub fn watch_tiles(&self, connection: &'static str, device: &str) -> TilesWatch {
+        let key = (connection, device.to_string());
+        *lock(&self.inner.tile_watchers)
+            .entry(key.clone())
+            .or_insert(0) += 1;
+        TilesWatch {
+            inner: Arc::clone(&self.inner),
+            key,
+        }
+    }
+
+    /// The devices that watch a tile of the kind of `connection` now, in no order.
+    pub fn watching_tiles(&self, connection: &str) -> Vec<String> {
+        lock(&self.inner.tile_watchers)
+            .keys()
+            .filter(|(id, _)| *id == connection)
+            .map(|(_, device)| device.clone())
+            .collect()
     }
 
     /// The device `device` watches the alerts with these rights.
@@ -240,8 +302,27 @@ impl AlertService {
         let next = self.inner.connections.update(|connections| {
             connections.get_mut(id).choices.insert(name.to_string(), on);
         })?;
+        self.recount_github(id, &next);
+        if id == CHATS {
+            self.sync_chat_programs();
+        }
         self.changed();
         Ok(next)
+    }
+
+    /// The chats' reader is told which programs are off: each one's switch "on" is a choice.
+    fn sync_chat_programs(&self) {
+        let chats = self.inner.connections.current().get(CHATS);
+        let off = CHAT_PROGRAMS
+            .into_iter()
+            .filter(|program| !chats.choice(&chat_choice(program, PROGRAM_SWITCH)))
+            .collect();
+        self.inner.chats.set_off(off);
+    }
+
+    /// The AI chats reader, for the window's count of chats and for the programs it finds.
+    pub fn chats(&self) -> ChatService {
+        self.inner.chats.clone()
     }
 
     /// Devices removed from the PC leave every connection's list. Nothing changes when the
@@ -356,6 +437,20 @@ impl AlertService {
         Arc::clone(&self.inner.github)
     }
 
+    /// Google Calendar as the window and the alerts see it.
+    pub fn calendar(&self) -> Arc<Calendar> {
+        Arc::clone(&self.inner.calendar)
+    }
+
+    /// Sets the minutes before a meeting that a calendar's alert comes (`None` until chosen).
+    pub fn set_lead(&self, id: &str, minutes: Option<u32>) -> Result<Connections, SaveError> {
+        let next = self.inner.connections.update(|connections| {
+            connections.get_mut(id).lead = minutes;
+        })?;
+        self.changed();
+        Ok(next)
+    }
+
     /// GitHub's state now, as the window reads it.
     pub fn github_status(&self) -> crate::connections::github::state::Status {
         self.inner.github.status()
@@ -378,8 +473,31 @@ impl AlertService {
         let next = self.inner.connections.update(|connections| {
             connections.get_mut(id).projects = projects;
         })?;
+        self.recount_github(id, &next);
         self.changed();
         Ok(next)
+    }
+
+    /// A change of GitHub's choices or projects counts at once, from its last reading.
+    fn recount_github(&self, id: &str, next: &Connections) {
+        if id == GITHUB {
+            let connection = next.get(GITHUB);
+            if connection.on {
+                self.inner
+                    .github
+                    .recount(self, github::settings_of(&connection));
+            }
+        }
+    }
+
+    /// One tick of GitHub's connection, as its loop makes it.
+    pub async fn github_tick(&self) {
+        github::tick(self, &self.inner.github).await;
+    }
+
+    /// Checks GitHub's sign-in alone, at most every 30 seconds (see `Github::check_sign_in`).
+    pub fn check_github_sign_in(&self) {
+        self.inner.github.check_sign_in(self.clone());
     }
 
     pub(crate) fn apply(&self, changes: Vec<Change>) {

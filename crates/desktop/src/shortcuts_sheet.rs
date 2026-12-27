@@ -31,7 +31,14 @@ const CAP_SIZE: f32 = 14.0;
 const WORDS_SIZE: f32 = 15.0;
 const HEAD_SIZE: f32 = 13.0;
 const ROW_HEIGHT: f32 = 31.0;
-const GESTURE_ROW: f32 = 44.0;
+/// A gesture's row is 40 points: the six of "Deck" and the two columns fit the rows' room at 1000 by 640 (a test below).
+const GESTURE_ROW: f32 = 40.0;
+/// A group's heading: its line (taken as 20 points, the 14-point label) and the 4 below it; the gap above a heading after the
+/// first is `HEADING_GAP`. Only the height rule of the test below reads them.
+#[cfg(test)]
+const HEADING_HEIGHT: f32 = 24.0;
+#[cfg(test)]
+const HEADING_GAP: f32 = 12.0;
 const GESTURE_WELL: f32 = 34.0;
 /// The space between the two columns of the sheet.
 const COLUMN_GAP: f32 = 28.0;
@@ -108,6 +115,25 @@ pub fn take_keys(ctx: &egui::Context, sheet: &mut Sheet, blocked: bool) {
     }
 }
 
+/// The room the rows of a half have in a sheet of `max_height`: what the head, the segments and the note take is left out.
+fn rows_room(max_height: f32) -> f32 {
+    (max_height - 40.0 - 46.0 - 10.0 - SEGMENT_HEIGHT - 10.0 - 40.0).max(120.0)
+}
+
+/// The height of one column of gestures, as `group_gestures` draws it: each group's heading (the first has no gap above it)
+/// and its rows.
+#[cfg(test)]
+fn column_height(groups: &[GestureGroup]) -> f32 {
+    groups
+        .iter()
+        .enumerate()
+        .map(|(index, group)| {
+            let gap = if index == 0 { 0.0 } else { HEADING_GAP };
+            gap + HEADING_HEIGHT + group.gestures.len() as f32 * GESTURE_ROW
+        })
+        .sum()
+}
+
 /// Draws the sheet while it is open, over the dimmed window.
 pub fn show(ctx: &egui::Context, sheet: &mut Sheet) {
     if !sheet.open {
@@ -136,11 +162,8 @@ pub fn show(ctx: &egui::Context, sheet: &mut Sheet) {
                     ui.add_space(10.0);
                     let half = segments(ui, sheet);
                     ui.add_space(10.0);
-                    // What the head and the note take, the rest is the rows' room.
-                    let body =
-                        (max_height - 40.0 - 46.0 - 10.0 - SEGMENT_HEIGHT - 10.0 - 40.0).max(120.0);
                     ScrollArea::vertical()
-                        .max_height(body)
+                        .max_height(rows_room(max_height))
                         .auto_shrink([false, true])
                         .show(ui, |ui| match half {
                             Half::OnThisPc => on_this_pc(ui),
@@ -515,6 +538,23 @@ mod tests {
         assert!(sheet.open);
         take_keys(&pressed(Key::Escape, Modifiers::NONE), &mut sheet, false);
         assert!(!sheet.open);
+    }
+
+    /// The devices' half fits the sheet at 1000 by 640 without a scroll: each of its two columns is no taller than the rows'
+    /// room there (the rule: the groups' headings and their rows, see `column_height`).
+    #[test]
+    fn the_gestures_fit_the_sheet_at_1000_by_640_without_scrolling() {
+        let room = rows_room(MAX_HEIGHT.min(640.0 - 2.0 * EDGE));
+        for (side, groups) in [
+            ("left", &shortcuts::GESTURES_LEFT[..]),
+            ("right", &shortcuts::GESTURES_RIGHT[..]),
+        ] {
+            let height = column_height(groups);
+            assert!(
+                height <= room,
+                "the {side} column is {height} points high, the rows have {room}"
+            );
+        }
     }
 
     /// While something is blocked, ? and F1 do nothing and the sheet stays shut.

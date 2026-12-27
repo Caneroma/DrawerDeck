@@ -3,6 +3,7 @@
 // What the PC does not allow is not built or shown, and nothing is watched that the page does not show.
 import { h, setText, deckKey } from '../look/core.js';
 import { askSheet } from '../deck/ask.js';
+import { openChatTap } from '../deck/chat-tap.js';
 import { createRunMemory, keyView } from '../deck/model.js';
 import { limitsOf, powerOf, powerOutcome, POWER, aiService, batteryOf } from './model.js';
 import { createReadings, paintLimit } from './parts.js';
@@ -51,18 +52,23 @@ export function createPc({ root, store, kept, chats }) {
     batteryHealth.hidden = !b.health;
   }
 
-  // ---- AI chats: each one in full, above the AI limits. Nothing is pressed here; the chats are only read.
-  const chatKeys = createChatKeys({ full: true });
+  // ---- AI chats: each one in full, above the AI limits. A chat that waits is a button (its sheet: deck/chat-tap.js); the
+  // others lie flat and cannot be pressed.
+  // a chat that waits is a button (its sheet: deck/chat-tap.js); the others lie flat and cannot be pressed
+  const chatKeys = createChatKeys({ full: true, tap: (v) => openChatTap({ root, store, program: v.name }), pressable: (v) => v.state === 'needs' });
   const say = createChatSay(root);
   const chatHead = h('h2', {}, 'AI chats');
+  const chatOff = h('div', { class: 'chat-off', hidden: true }, h('b', {}, 'AI chats are off for this device.'), h('p', {}, 'On the PC: Connections, Claude Code, Sees the chats.'));
   const chatQuiet = h('p', { class: 'well quiet soft', hidden: true });
   const chatGrid = h('div', { class: 'chatgrid' });
-  const chatsBox = h('section', { class: 'chats', hidden: true }, chatHead, chatQuiet, chatGrid);
+  const chatsBox = h('section', { class: 'chats', hidden: true }, chatHead, chatOff, chatQuiet, chatGrid);
   // the words under the chats: the right is off (how to switch it on), the PC is away, or nothing is working
   function paintChats(right, views, on) {
     if (right !== 'given' && right !== 'missing') { chatsBox.hidden = true; chatKeys.arrange(chatGrid, []); return; }
     chatsBox.hidden = false;
-    const words = right === 'missing' ? 'Turn on AI chats in Settings on the PC to see them here.'
+    // no right: the device is told where to switch it on (the look of the box of the PC page's off state)
+    chatOff.hidden = right !== 'missing';
+    const words = right === 'missing' ? ''
       : !on ? 'AI chats show again when the PC is back.'
       : views.length === 0 ? 'No AI chats are working right now.' : '';
     setText(chatQuiet, words);

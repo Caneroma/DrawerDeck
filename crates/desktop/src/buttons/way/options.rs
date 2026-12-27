@@ -71,7 +71,7 @@ pub fn wishes_of_at(choice: Choice, form: &MacroForm, reach: Reach) -> Vec<Wish>
     let shows = form.switch.is_some();
     let words = shows.then_some(Wish::Words);
     match choice {
-        Choice::Mic => {
+        Choice::Mic | Choice::Talk => {
             if reach.mic || form.of.is_some() {
                 list.push(Wish::OneProgram);
             }
@@ -670,7 +670,7 @@ fn small_button(ui: &mut Ui, salt: &'static str, id: &str, words: &str) -> bool 
 /// Sets the program a keys button goes to, or the program a mic is for.
 pub fn set_program(kind: OneOf, form: &mut MacroForm, to: Option<KeysTo>) {
     match kind {
-        OneOf::Mic => form.of = to,
+        OneOf::Mic | OneOf::Talk => form.of = to,
         OneOf::Keys => form.to = to,
     }
 }

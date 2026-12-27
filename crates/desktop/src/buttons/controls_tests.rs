@@ -48,6 +48,8 @@ fn state(state: SwitchState, value: Option<f64>) -> MacroState {
         value,
         chosen: None,
         gone: Vec::new(),
+        closed_by_link: false,
+        info: None,
     }
 }
 
@@ -65,6 +67,8 @@ fn few(chosen: Option<u32>, gone: &[u32], default_known: bool) -> MacroState {
         value: None,
         chosen,
         gone: gone.to_vec(),
+        closed_by_link: false,
+        info: None,
     }
 }
 

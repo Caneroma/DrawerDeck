@@ -11,6 +11,7 @@ import { sampleMacros, sampleMedia, sampleState, sampleSystem, sampleUsage } fro
 import { initialState } from "./state-shape.js";
 import { createStateBox } from "./state-box.js";
 import { cleanName } from "../deck/timer-model.js";
+import { alertsWithAsks } from "../deck/ask-alert.js";
 
 const PROVIDER_COOLDOWN_MS = 60000;
 const PAIR_MS = 900;   // how long the PC takes to answer a pairing in the mock
@@ -20,6 +21,13 @@ const SAMPLE_FOR_STREAM = {
   system: sampleSystem,
   macros: sampleMacros,
   media: sampleMedia,
+  micLevel: () => ({}),   // no level until the pretended voice starts (startMicLevel)
+};
+
+// The stream a watch names: the store's key ("micLevel") or the PC's name ("STREAM_MIC_LEVEL"), else the name without its prefix.
+const keyOf = (stream) => {
+  if (stream === "micLevel" || stream === "STREAM_MIC_LEVEL") return "micLevel";
+  return typeof stream === "string" ? stream.replace(/^STREAM_/, "").toLowerCase() : "";
 };
 
 function clamp(value, min, max) {
@@ -32,10 +40,18 @@ function clamp(value, min, max) {
  * request, default none), `now` (clock, for tests).
  */
 export function createMockStore(options = {}) {
-  const { runMs = 1200, artwork = null, now = () => Date.now(), levelMs = 40 } = options;
+  const { runMs = 1200, artwork = null, now = () => Date.now(), levelMs = 40, steps: stepsPlan = null } = options;
   const box = createStateBox({ ...initialState(), ...sampleState(now()), ...(options.state ?? {}) });
   const state = () => box.get();
   const set = (patch) => box.set(patch);
+  // The PC's alerts as the PC sent them; the shown alerts add a waiting ask's own alert while an ask waits (as the real store).
+  let pcAlerts = state().alerts?.alerts ?? null;
+  // (the asks are passed in: the set below is made from the new list, not the one the state still holds)
+  const alertsFor = (chatAsks = state().chatAsks) => {
+    const list = alertsWithAsks(pcAlerts, chatAsks);
+    return list ? { alerts: list } : null;
+  };
+  set({ alerts: alertsFor() });
   const watchCounts = new Map();
   const inputs = [];
   const mediaLog = [];
@@ -54,9 +70,28 @@ export function createMockStore(options = {}) {
     }, run.endsInMs);
   }
 
+  // The asks that come after an answer: the next one of `asksNext` is put in `nextAfterMs` after each answer (checks of the row).
+  const asksNext = [...(options.asksNext ?? [])];
+  const nextAfterMs = options.nextAfterMs ?? 1000;
+  const appendAsk = (ask) => {
+    const chatAsks = { asks: [...(state().chatAsks?.asks ?? []), ask] };
+    set({ chatAsks, alerts: alertsFor(chatAsks) });
+  };
+  // The asks that end on the PC by themselves, as a PC does when another device or the PC itself answers (pictures only).
+  for (const end of options.asksEnd ?? []) {
+    setTimeout(() => {
+      const list = state().chatAsks;
+      if (!list) return;
+      const chatAsks = { asks: list.asks.map((item) => (item.id === end.id ? { id: end.id, ended: { outcome: end.outcome } } : item)) };
+      set({ chatAsks, alerts: alertsFor(chatAsks) });
+    }, end.afterMs);
+  }
+
   function fillStream(key) {
     queueMicrotask(() => {
-      if (watchCounts.get(key) > 0 && state()[key] === null) set({ [key]: SAMPLE_FOR_STREAM[key](now()) });
+      // the buttons a preset starts with come back when the stream is watched again, as the PC sends its own
+      const sample = key === "macros" && options.state?.macros ? options.state.macros : SAMPLE_FOR_STREAM[key](now());
+      if (watchCounts.get(key) > 0 && state()[key] === null) set({ [key]: sample });
     });
   }
 
@@ -64,6 +99,36 @@ export function createMockStore(options = {}) {
     const patch = { [key]: null };
     if (key === "media") patch.mediaReceivedAtMs = null;
     set(patch);
+  }
+
+  // The pretended mic level while it is watched (`micVoice`): 'voice' hears sentences with pauses and a quiet room now and then,
+  // 'silent' hears nothing, 'none' never sends a level (an older PC). The level is set only while a mic button is on, as the PC does.
+  const micVoice = options.micVoice ?? "voice";
+  const voice = { talkUntil: 0, quietUntil: 0, syllable: 0.5 };
+  let micTimer = null;
+  function voiceLevel(at) {
+    if (at > voice.talkUntil && at > voice.quietUntil) {
+      voice.quietUntil = at + 500 + Math.random() * 2200;
+      voice.talkUntil = voice.quietUntil + 900 + Math.random() * 3000;
+    }
+    if (Math.random() < 0.35) voice.syllable = 0.25 + Math.random() * (Math.random() < 0.12 ? 0.8 : 0.5);
+    return at < voice.quietUntil ? (Math.random() < 0.1 ? 0.14 : 0) : voice.syllable * (0.6 + Math.random() * 0.4);
+  }
+  function startMicLevel() {
+    if (micVoice === "none" || micTimer !== null) return;
+    micTimer = setInterval(() => {
+      const micIds = (state().macros?.macros ?? []).filter((m) => m.showsMicLevel).map((m) => m.id);
+      const on = (state().macros?.states ?? []).some((st) => micIds.includes(st.macroId) && st.state === "SWITCH_STATE_ON");
+      // as the store does: a level is read without telling the subscribers; only a level that turns known or unknown is news
+      const patch = { micLevel: on ? { level: micVoice === "silent" ? 0 : voiceLevel(now()) } : {} };
+      const was = typeof state().micLevel?.level === "number", is = typeof patch.micLevel.level === "number";
+      if (was === is) box.quiet(patch);
+      else set(patch);
+    }, 100);
+  }
+  function stopMicLevel() {
+    clearInterval(micTimer);
+    micTimer = null;
   }
 
   function lockProviders(ids, untilMs) {
@@ -134,12 +199,65 @@ export function createMockStore(options = {}) {
     return { ok: false, message: requestErrorText("NOT_CONNECTED"), code: "NOT_CONNECTED" };
   }
 
-  async function runMacro(macroId, confirmAcknowledged = false) {
+  // the name this page has for the PC when it did not pair in this page (a reload): the pictures' own device name
+  const ownDeviceName = () => state().pairName || "Pixel 9";
+
+  // the picture of the sheet's "Show me on the PC": the PC's window is not there in the pictures, so it says so
+  async function showOnPc() {
+    return { ok: true, code: null, message: null };
+  }
+
+  // A button of several steps (options.steps: macroId, names, failAt (the step that stops the first run, counted from 1; 0 for
+  // none), notReady, stepMs). Its run has the steps as the PC sends them: each one waits, runs, then is done or failed; the
+  // steps after a failed one are not run. A run fails at its step once: a try after that goes through.
+  let stepsFailed = false;
+  const STEP = { WAITING: "RUN_STEP_STATE_WAITING", RUNNING: "RUN_STEP_STATE_RUNNING", DONE: "RUN_STEP_STATE_DONE", FAILED: "RUN_STEP_STATE_FAILED", SKIPPED: "RUN_STEP_STATE_SKIPPED" };
+  function runSteps(macro, fromStep) {
+    if (stepsPlan.notReady) return { ok: false, code: "NOT_READY", message: "Not ready: OBS is not on this PC.", runId: null };
+    const names = stepsPlan.names, first = Math.min(names.length, Math.max(1, Number(fromStep) || 1));
+    runCounter += 1;
+    const runId = `mock-run-${runCounter}`;
+    // a run that starts at a later step (Try step N again) does not run the steps before it: the PC says they are skipped
+    const steps = names.map((name, i) => (i + 1 < first ? { name, state: STEP.SKIPPED, reason: "Not run again." } : { name, state: STEP.WAITING, reason: "" }));
+    const put = (patch) => {
+      if (!state().macros) return;
+      const runs = state().macros.runs.map((run) => (run.runId === runId ? { ...run, ...patch } : run));
+      set({ macros: { ...state().macros, runs } });
+    };
+    const setStep = (i, stepState, reason = "") => {
+      const run = state().macros?.runs.find((item) => item.runId === runId);
+      if (run) put({ steps: run.steps.map((step, n) => (n === i ? { ...step, state: stepState, reason } : step)) });
+    };
+    const alive = () => state().macros?.runs.find((item) => item.runId === runId)?.state === "MACRO_RUN_STATE_RUNNING";
+    set({ macros: { ...state().macros, runs: [{ runId, macroId: macro.id, macroLabel: macro.label, state: "MACRO_RUN_STATE_RUNNING", exitCode: null, startedAtMs: now(), finishedAtMs: 0, outputTail: "", error: "", stopped: false, steps }, ...state().macros.runs].slice(0, 20) } });
+    const failAt = stepsPlan.failAt && !stepsFailed && first <= stepsPlan.failAt ? stepsPlan.failAt : 0;
+    const go = (i) => {
+      if (!alive()) return;
+      if (i >= names.length) { put({ state: "MACRO_RUN_STATE_SUCCEEDED", finishedAtMs: now() }); return; }
+      setStep(i, STEP.RUNNING);
+      setTimeout(() => {
+        if (!alive()) return;
+        if (failAt === i + 1) {
+          stepsFailed = true;
+          setStep(i, STEP.FAILED, "OBS was not in front, so the keys did not reach it.");
+          put({ state: "MACRO_RUN_STATE_FAILED", finishedAtMs: now() });
+          return;
+        }
+        setStep(i, STEP.DONE);
+        go(i + 1);
+      }, stepsPlan.stepMs ?? 2500);
+    };
+    go(first - 1);
+    return { ok: true, message: null, runId };
+  }
+
+  async function runMacro(macroId, confirmAcknowledged = false, fromStep = 0) {
     const macro = state().macros?.macros.find((item) => item.id === macroId);
     if (!macro) return { ok: false, message: "Macro not found", runId: null };
     if (macro.confirm && !confirmAcknowledged) {
       return { ok: false, message: requestErrorText("CONFIRM_REQUIRED"), runId: null };
     }
+    if (stepsPlan && macroId === stepsPlan.macroId) return runSteps(macro, fromStep);
     runCounter += 1;
     const runId = `mock-run-${runCounter}`;
     const startedAtMs = now();
@@ -169,13 +287,48 @@ export function createMockStore(options = {}) {
   // the pretended PC ends the run at once, and holds nothing
   async function stopMacro(macroId) {
     if (!state().macros) return { ok: true, code: null };
+    // a stopped run leaves its running step failed ("Stopped by a person."), and the steps not yet run skipped, as the PC does
     const runs = state().macros.runs.map((run) => (run.macroId === macroId && run.state === "MACRO_RUN_STATE_RUNNING"
-      ? { ...run, state: "MACRO_RUN_STATE_FAILED", stopped: true, finishedAtMs: now() } : run));
+      ? {
+          ...run,
+          state: "MACRO_RUN_STATE_FAILED",
+          stopped: true,
+          finishedAtMs: now(),
+          ...(run.steps?.length ? { steps: run.steps.map((step) => (step.state === STEP.RUNNING ? { ...step, state: STEP.FAILED, reason: "Stopped by a person." }
+            : step.state === STEP.WAITING ? { ...step, state: STEP.SKIPPED, reason: "" } : step)) } : {}),
+        }
+      : run));
     set({ macros: { ...state().macros, runs } });
     return { ok: true, code: null };
   }
-  const holdKeys = async () => ({ ok: true, code: null });
-  const releaseKeys = async () => ({ ok: true, code: null });
+  // Keys: a talk tile's mic opens while a finger holds it and is shut when the hold is let go, as the PC does (`keep` leaves it
+  // open). The other buttons that hold keys press nothing here.
+  const talkHolds = new Map();   // talk button id -> { kept }
+  const isTalk = (macroId) => macroOf(macroId)?.control === "CONTROL_TALK";
+  async function holdKeys(macroId, again = false) {
+    if (!isTalk(macroId)) return { ok: true, code: null, message: null };
+    if (again && !talkHolds.has(macroId)) return { ok: false, code: "NOT_HELD", message: "Those keys are not held" };
+    if (!again) {
+      talkHolds.set(macroId, { kept: false });
+      // a tile that mutes while held shuts the mic while the finger is on it; the others open it
+      const open = !macroOf(macroId)?.heldMutes;
+      setTimeout(() => { if (talkHolds.has(macroId) && stateOf(macroId)) setStateOf(macroId, { state: open ? "SWITCH_STATE_ON" : "SWITCH_STATE_OFF", closedByLink: false }); }, levelMs);
+    }
+    return answerLater({ ok: true, code: null, message: null });
+  }
+  async function releaseKeys(macroId, keep = false) {
+    if (!isTalk(macroId)) return { ok: true, code: null, message: null };
+    if (keep) {
+      if (talkHolds.has(macroId)) talkHolds.get(macroId).kept = true;
+      return answerLater({ ok: true, code: null, message: null });
+    }
+    if (talkHolds.has(macroId)) {
+      talkHolds.delete(macroId);
+      const open = macroOf(macroId)?.heldMutes === true;
+      if (stateOf(macroId)) setStateOf(macroId, { state: open ? "SWITCH_STATE_ON" : "SWITCH_STATE_OFF", closedByLink: false });
+    }
+    return answerLater({ ok: true, code: null, message: null });
+  }
 
   // Levels: the pretended PC keeps a wheel's or a slider's value in its state and answers after `levelMs`, as a PC does.
   // A level with no state is "not here", one that is off is "not playing"; the same codes as the real PC.
@@ -251,7 +404,40 @@ export function createMockStore(options = {}) {
   function clearAlerts(ids = []) {
     if (!state().alerts) return answerLater({ ok: true, code: null });
     const takes = (a) => !a.needsYou && (ids.length === 0 || ids.includes(a.id));
-    set({ alerts: { alerts: state().alerts.alerts.filter((a) => !takes(a)) } });
+    pcAlerts = (pcAlerts ?? []).filter((a) => !takes(a));
+    set({ alerts: alertsFor() });
+    return answerLater({ ok: true, code: null });
+  }
+
+  // The asks of the AI chats: an answer ends the ask as the PC would (the ask stays as ended, without its content). A
+  // shortened ask (denyOnly) is never allowed, and an ask that is gone is refused, as on the PC.
+  function answerChat(askId, answer) {
+    const list = state().chatAsks;
+    const ask = list?.asks.find((item) => item.id === askId && item.ended === undefined);
+    if (!ask) return answerLater({ ok: false, code: "ASK_GONE" });
+    if (answer.allow !== undefined && ask.denyOnly) return answerLater({ ok: false, code: "INVALID_ARGUMENT" });
+    // a pretended answer the program takes long over (mockSlowMs), or one whose link drops on the way (mockLost: LOST, and the
+    // connection is down) — the answer on its way, as the page sees it
+    if (ask.mockSlowMs || ask.mockLost) {
+      const outcome = answer.allow !== undefined ? "ASK_ALLOWED" : answer.deny !== undefined ? "ASK_DENIED" : "ASK_ANSWERED";
+      if (ask.mockLost) {
+        return new Promise((resolve) => setTimeout(() => { set({ connection: "offline" }); resolve({ ok: false, code: "LOST" }); }, 1200));
+      }
+      return new Promise((resolve) => setTimeout(() => {
+        const after = { chatAsks: { asks: state().chatAsks.asks.map((item) => (item.id === askId ? { id: askId, ended: { outcome } } : item)) } };
+        set(after);
+        resolve({ ok: true, code: null });
+      }, ask.mockSlowMs));
+    }
+    // a pretended answer that the program does not take the first time: ASK_FAILED, the ask keeps waiting (mockFail, once)
+    if (ask.mockFail) {
+      set({ chatAsks: { asks: list.asks.map((item) => (item.id === askId ? { ...item, mockFail: false } : item)) } });
+      return answerLater({ ok: false, code: "ASK_FAILED" });
+    }
+    const outcome = answer.allow !== undefined ? "ASK_ALLOWED" : answer.deny !== undefined ? "ASK_DENIED" : "ASK_ANSWERED";
+    const chatAsks = { asks: list.asks.map((item) => (item.id === askId ? { id: askId, ended: { outcome } } : item)) };
+    set({ chatAsks, alerts: alertsFor(chatAsks) });
+    if (asksNext.length) setTimeout(() => appendAsk(asksNext.shift()), nextAfterMs);
     return answerLater({ ok: true, code: null });
   }
 
@@ -288,6 +474,8 @@ export function createMockStore(options = {}) {
   return {
     getState: state,
     subscribe: (listener) => box.subscribe(listener),
+    // the screenshot harness only: a step the PC would take (the connection going, for one), as an EVAL step sets it
+    mockSet: set,
     init() {},
     async pairFromLink(input) {
       const token = parsePairingInput(input);
@@ -322,13 +510,14 @@ export function createMockStore(options = {}) {
       return { ok: true, message: null };
     },
     async watch(stream) {
-      const key = typeof stream === "string" ? stream.replace(/^STREAM_/, "").toLowerCase() : "";
+      const key = keyOf(stream);
       if (!SAMPLE_FOR_STREAM[key]) return;
       watchCounts.set(key, (watchCounts.get(key) ?? 0) + 1);
-      if (watchCounts.get(key) === 1) fillStream(key);
+      if (key === "micLevel") startMicLevel();   // its own timer says the level (none from an older PC: nothing is set)
+      else if (watchCounts.get(key) === 1) fillStream(key);
     },
     async unwatch(stream) {
-      const key = typeof stream === "string" ? stream.replace(/^STREAM_/, "").toLowerCase() : "";
+      const key = keyOf(stream);
       if (!SAMPLE_FOR_STREAM[key] || !watchCounts.has(key)) return;
       const count = watchCounts.get(key) - 1;
       if (count > 0) {
@@ -336,6 +525,7 @@ export function createMockStore(options = {}) {
         return;
       }
       watchCounts.delete(key);
+      if (key === "micLevel") stopMicLevel();
       clearStream(key);
     },
     refreshUsage,
@@ -349,7 +539,10 @@ export function createMockStore(options = {}) {
     setTimer,
     stopTimer,
     clearAlerts,
+    answerChat,
     systemPower,
+    showOnPc,
+    ownDeviceName,
     mediaControl,
     setVolume(percent) {
       const number = Number(percent);
