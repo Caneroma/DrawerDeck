@@ -15,7 +15,6 @@
 <p align="center">
   Free and open source. No account, no cloud, nothing to install on the phone.<br>
   DrawerDeck is an <b>alpha</b>: it works, and it still changes a lot from one version to the next.<br>
-  <a href="https://pecularity.com/apps/drawerdeck"><b>Website</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
   <a href="#what-you-can-do"><b>What you can do</b></a> ·
   <a href="#questions"><b>Questions</b></a> ·
