@@ -25,6 +25,12 @@ use super::switch_form::ProgramFor;
 pub enum Purpose {
     /// A program that is not in the list, for the part of the button `ProgramFor` names.
     Program(Item, ProgramFor),
+    /// A program that is not in the list, for a deck that shows itself when it is in front.
+    Follow(String),
+    /// A program that is not in the list, for a row of "Add this deck?".
+    Another(usize),
+    /// A deck file, for "New deck: From a file".
+    NewDeck,
     /// The folder or file a button opens.
     /// A program or a folder found by its file for the way of making a button,
     /// which stays open until its file is chosen.

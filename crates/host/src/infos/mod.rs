@@ -3,6 +3,8 @@
 //! sources and keeps the values for the devices that watch the buttons. This module
 //! says what a device may see of a value.
 
+pub mod open;
+pub mod project_values;
 pub mod script;
 pub mod service;
 pub mod values;
@@ -13,14 +15,36 @@ use crate::macros::info::Shows;
 
 /// What a connection may see of the sources of the info tiles: the disks need the system
 /// right, an AI limit needs the usage right, GitHub's tiles need that connection on and the
-/// device in its list, the calendar's the same for the calendar. The days, the cities and
-/// the scripts need nothing more.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// device in its list, the calendar's the same for the calendar, the AI chats' the chats
+/// right, the alert of the own scripts the same for the scripts' connection. The days, the
+/// cities and the scripts need nothing more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct InfoRights {
     pub system: bool,
     pub usage: bool,
     pub github: bool,
     pub calendar: bool,
+    pub chats: bool,
+    pub scripts: bool,
+}
+
+/// Whether a device with `rights` may see a tile of the kind `shows` at all: the right of
+/// the kind's source (see `InfoRights`). The days, the cities and the scripts need none.
+pub fn allowed(shows: Shows, rights: InfoRights) -> bool {
+    match shows {
+        Shows::Disk | Shows::Internet => rights.system,
+        Shows::Limit => rights.usage,
+        Shows::Days | Shows::City | Shows::Script => true,
+        Shows::Reviews
+        | Shows::Build
+        | Shows::Pulls
+        | Shows::Release
+        | Shows::Workflow
+        | Shows::Inbox => rights.github,
+        Shows::Meeting | Shows::Today => rights.calendar,
+        Shows::Chats | Shows::NewestChat => rights.chats,
+        Shows::Alert => rights.scripts,
+    }
 }
 
 /// What a device with `rights` gets for a tile of the kind `shows` (its word, as the
@@ -28,18 +52,15 @@ pub struct InfoRights {
 /// the right gets "Off on this device" even with no value, and nothing of the value; a kind
 /// it does not know is off too. With the right, the value is as it is, none included.
 pub fn for_device(shows: &str, value: Option<InfoValue>, rights: InfoRights) -> Option<InfoValue> {
-    let allowed = match Shows::parse(shows) {
-        Some(Shows::Disk) => rights.system,
-        Some(Shows::Limit) => rights.usage,
-        Some(Shows::Days | Shows::City | Shows::Script) => true,
-        Some(Shows::Reviews | Shows::Build) => rights.github,
-        Some(Shows::Meeting) => rights.calendar,
-        None => false,
-    };
-    if allowed {
+    if Shows::parse(shows).is_some_and(|shows| allowed(shows, rights)) {
         return value;
     }
-    Some(InfoValue {
+    Some(off_on_device())
+}
+
+/// What a device not allowed to see a value gets: "Off on this device", and nothing of the value.
+pub fn off_on_device() -> InfoValue {
+    InfoValue {
         value: String::new(),
         line: "Off on this device".to_string(),
         meter: None,
@@ -47,12 +68,13 @@ pub fn for_device(shows: &str, value: Option<InfoValue>, rights: InfoRights) -> 
         at_ms: 0,
         kind: InfoKind::Old as i32,
         zone: String::new(),
-    })
+        ..Default::default()
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use deck_protocol::{InfoKind, InfoValue};
+    use deck_protocol::{InfoKind, InfoRow, InfoTone, InfoValue};
 
     use super::{InfoRights, for_device};
 
@@ -65,6 +87,17 @@ mod tests {
             at_ms: 42,
             kind: InfoKind::Ok as i32,
             zone: String::new(),
+            tone: InfoTone::Waits as i32,
+            rows: vec![InfoRow {
+                title: "owner/notes #3".into(),
+                line: "Waits for review".into(),
+                tone: InfoTone::Waits as i32,
+                ..Default::default()
+            }],
+            rows_title: "Pull requests".into(),
+            rows_hint: "Tap to open".into(),
+            opens: true,
+            ..Default::default()
         })
     }
 
@@ -74,6 +107,16 @@ mod tests {
             usage,
             github,
             calendar,
+            ..InfoRights::default()
+        }
+    }
+
+    /// The rights of one connection: the chats or the scripts, and nothing else.
+    fn only(chats: bool, scripts: bool) -> InfoRights {
+        InfoRights {
+            chats,
+            scripts,
+            ..InfoRights::default()
         }
     }
 
@@ -167,6 +210,68 @@ mod tests {
         assert_eq!(
             for_device("reviews", None, rights(false, false, true, false)),
             None
+        );
+    }
+
+    #[test]
+    fn each_new_kind_needs_only_its_own_right() {
+        let github = rights(false, false, true, false);
+        let calendar = rights(false, false, false, true);
+        for shows in ["pulls", "release", "workflow", "inbox"] {
+            assert_eq!(for_device(shows, shown(), github), shown(), "{shows}");
+            assert_eq!(
+                for_device(shows, shown(), calendar).map(|v| v.line),
+                Some("Off on this device".to_string()),
+                "{shows}"
+            );
+        }
+        assert_eq!(for_device("today", shown(), calendar), shown());
+        assert_eq!(
+            for_device("today", shown(), github).map(|v| v.line),
+            Some("Off on this device".to_string())
+        );
+        for shows in ["chats", "newest_chat"] {
+            assert_eq!(
+                for_device(shows, shown(), only(true, false)),
+                shown(),
+                "{shows}"
+            );
+            assert_eq!(
+                for_device(shows, shown(), only(false, true)).map(|v| v.line),
+                Some("Off on this device".to_string()),
+                "{shows}"
+            );
+        }
+        assert_eq!(for_device("alert", shown(), only(false, true)), shown());
+        assert_eq!(
+            for_device("alert", shown(), only(true, false)).map(|v| v.line),
+            Some("Off on this device".to_string())
+        );
+    }
+
+    #[test]
+    fn a_hidden_new_kind_holds_no_row_and_no_title_or_tone() {
+        let hidden = for_device("pulls", shown(), rights(true, true, false, true)).unwrap();
+        assert!(hidden.rows.is_empty());
+        assert!(hidden.rows_title.is_empty());
+        assert!(hidden.rows_hint.is_empty());
+        assert_eq!(hidden.tone, InfoTone::Unspecified as i32);
+        assert!(!hidden.opens);
+        assert!(!format!("{hidden:?}").contains("owner/notes"));
+        assert!(!format!("{hidden:?}").contains("Pull requests"));
+        let hidden_alert = for_device("alert", shown(), only(true, false)).unwrap();
+        assert!(hidden_alert.rows.is_empty());
+    }
+
+    #[test]
+    fn internet_needs_the_system_right_only() {
+        assert_eq!(
+            for_device("internet", shown(), rights(true, false, false, false)),
+            shown()
+        );
+        assert_eq!(
+            for_device("internet", shown(), rights(false, true, true, true)).map(|v| v.line),
+            Some("Off on this device".to_string())
         );
     }
 

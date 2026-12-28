@@ -182,6 +182,8 @@ struct HostSlots {
     timers: OnceLock<deck_host::timers::TimerService>,
     /// The connections' handle for the Connections section.
     connections: OnceLock<deck_host::connections::handle::Handle>,
+    /// The links of OBS, Docker and Steam, for the window's rows and their pictures.
+    apps: OnceLock<deck_host::apps::AppLinks>,
     asks: OnceLock<deck_host::asks::handle::AskHandle>,
     /// OpenCode's asks switch: the host's one function binds the program and sets the switch.
     opencode: OnceLock<deck_host::asks::opencode_switch::OpenCodeSwitch>,
@@ -280,6 +282,11 @@ impl HostRuntime {
     /// The connections as the window handles them (the list, the switches, the sign-in). None until the host runs.
     pub fn connections(&self) -> Option<deck_host::connections::handle::Handle> {
         self.slots.connections.get().cloned()
+    }
+
+    /// The links of OBS, Docker and Steam as the window uses them. None until the host runs.
+    pub fn apps(&self) -> Option<deck_host::apps::AppLinks> {
+        self.slots.apps.get().cloned()
     }
 
     /// Answering the AI chats from a device, as the window handles it. None until the host
@@ -493,6 +500,7 @@ async fn run_host(
     } else {
         Arc::new(SystemMacroActions::new(input.clone(), Arc::clone(&power)))
     };
+    let apps_actions = Arc::clone(&actions);
     let macros = MacroService::with_icon_dir(
         registry,
         MacroSettings::default(),
@@ -566,8 +574,11 @@ async fn run_host(
     if let Ok(mut wishes) = slots.wishes.lock() {
         *wishes = Some(wish_rx);
     }
+    let apps =
+        deck_host::apps::AppLinks::for_host(dev, alerts.clone(), data_dir.clone(), apps_actions);
     let deps = ServerDeps {
         identity: identity.clone(),
+        apps: apps.clone(),
         devices,
         pairing,
         approver,
@@ -586,23 +597,67 @@ async fn run_host(
         web: WebConfig::embedded(config.web.enabled),
         show_on_pc: Some(wish_tx),
     };
-    let server = Server::new(deps);
+    let server = Server::new(deps).with_speed(deck_host::speed::SpeedService::this_pc(Some(
+        data_dir.join("speed-tests.json"),
+    )));
     // A dev host shows pretended disks for the info tiles only: never this PC's, as the command-line host.
     let server = if dev {
-        server.with_info_sources(Arc::new(deck_host::infos::service::NativeSources::pretend(
-            usage_for_infos.clone(),
-        )))
+        server.with_info_sources(Arc::new(
+            deck_host::infos::service::NativeSources::pretend(usage_for_infos.clone())
+                .with_alerts(connections_alerts.clone())
+                .with_apps(apps.clone()),
+        ))
     } else {
         server
     };
     let pairing = server.pairing();
     let _ = slots.admin.set(server.device_admin());
-    let _ = slots
-        .connections
-        .set(deck_host::connections::handle::Handle::new(
-            connections_alerts,
-            server.device_admin(),
+    let connections =
+        deck_host::connections::handle::Handle::new(connections_alerts, server.device_admin());
+    // Codex: its hook's entry in its hooks file (a folder of its own for a dev host, never the
+    // real one), and its answers. Both as the connections store has them, read at the start.
+    let codex_book = chats
+        .codex_book()
+        .unwrap_or_else(deck_host::chats::codex::CodexBook::new);
+    let codex_home = if dev {
+        data_dir.join("codex-home")
+    } else {
+        deck_host::codex_hooks::codex_home()
+    };
+    let codex = Arc::new(deck_host::codex_switch::CodexSwitch::new(
+        codex_home,
+        data_dir.clone(),
+        codex_book,
+        server.asks(),
+        tokio::runtime::Handle::current(),
+    ));
+    connections.bind_codex(Arc::clone(&codex));
+    // Your own scripts: their door on Windows, open while the connection is on.
+    #[cfg(windows)]
+    {
+        let door = Arc::new(deck_host::connections::scripts_door::ScriptDoorSwitch::new(
+            data_dir.clone(),
+            tokio::runtime::Handle::current(),
         ));
+        connections.bind_scripts_door(Arc::clone(&door));
+        let scripts_on = connections
+            .list()
+            .iter()
+            .any(|listed| listed.id == deck_host::connections::SCRIPTS && listed.on);
+        door.set_on(scripts_on);
+    }
+    let codex_on = connections
+        .programs()
+        .iter()
+        .any(|program| program.name == deck_host::connections::CODEX && program.on);
+    // The listener runs again when the hooks file holds our entry; a switch saved on also has the entry.
+    if codex_on {
+        codex.resume();
+        let _ = codex.set_on(true, &deck_host::codex_hooks::own_program());
+    }
+    connections.bind_apps(apps.clone());
+    let _ = slots.apps.set(apps);
+    let _ = slots.connections.set(connections);
     if let Some(config_dir) = deck_host::asks::handle::default_config_dir() {
         let asks = deck_host::asks::handle::AskHandle::new(
             server.asks(),
@@ -613,6 +668,9 @@ async fn run_host(
         // After a restart the switch stands as Claude Code's settings file has it: our entry
         // there keeps the listener on its port, so the window shows Working, not Off, until then.
         asks.resume();
+        // Codex's answers follow the rights the devices hold now, while Codex is on.
+        let any_right = asks.devices().iter().any(|device| device.answers);
+        codex.set_answers(codex_on && any_right);
         let _ = slots.asks.set(asks);
     }
     let opencode = deck_host::asks::opencode_switch::start_opencode_switch(

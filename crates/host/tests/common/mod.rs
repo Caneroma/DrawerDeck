@@ -666,8 +666,17 @@ pub struct HostOptions {
         Arc<dyn deck_host::mic::MicSource>,
         Arc<dyn deck_host::macros::StateProbes>,
     )>,
+    /// The network the system stream reads. `None`: a network that answers 12 ms over a wifi link.
+    pub network: Option<deck_host::network::NetworkService>,
+    /// On air: what the PC shows of the mic and the cameras. `None`: a PC where nothing is in use.
+    pub on_air: Option<deck_host::on_air::OnAirService>,
+    /// The PC's probes of the mic, for the mute of the mic. `None`: a PC without a mic to change.
+    pub probes: Option<Arc<dyn deck_host::macros::StateProbes>>,
+    /// The speed test of the host. `None`: a test that never moves anything.
+    pub speed: Option<deck_host::speed::SpeedService>,
     /// The window the devices' wishes go to. `None`: a PC without a window.
     pub window: Option<std::sync::mpsc::Sender<deck_host::show_on_pc::ShowOnPc>>,
+    pub apps: deck_host::apps::AppLinks,
 }
 
 impl Default for HostOptions {
@@ -700,7 +709,12 @@ impl Default for HostOptions {
             infos: None,
             github: None,
             mic: None,
+            network: None,
+            speed: None,
+            on_air: None,
+            probes: None,
             window: None,
+            apps: deck_host::apps::AppLinks::default(),
         }
     }
 }
@@ -874,6 +888,9 @@ pub async fn start_harness(options: HostOptions) -> Harness {
         )
     });
     let mic = deck_host::mic::MicService::start(mic_probes, mic_source, macros.clone());
+    if let Some(probes) = options.probes.clone() {
+        macros.watch_states(probes);
+    }
     let server = Server::new(ServerDeps {
         identity: identity.clone(),
         devices,
@@ -896,6 +913,7 @@ pub async fn start_harness(options: HostOptions) -> Harness {
         timers: deck_host::timers::TimerService::quiet(macros.clone()),
         web: options.web.unwrap_or_default(),
         show_on_pc: options.window,
+        apps: options.apps,
     })
     .with_approval_timeout(options.approval_timeout)
     .with_hold_times(options.hold_times);
@@ -903,6 +921,25 @@ pub async fn start_harness(options: HostOptions) -> Harness {
         Some(sources) => server.with_info_sources(sources),
         None => server,
     };
+    let server = server.with_on_air(options.on_air.clone().unwrap_or_else(|| {
+        deck_host::on_air::OnAirService::new(Arc::new(deck_host::on_air::NoPrograms))
+    }));
+    let server = server.with_speed(options.speed.clone().unwrap_or_else(|| {
+        deck_host::speed::SpeedService::new(deck_host::speed::SpeedConfig {
+            link: Arc::new(deck_host::speed::NoTraffic),
+            answer: Arc::new(deck_host::network::FixedAnswer(Some(12.0))),
+            metered: Arc::new(deck_host::speed::NotKnown),
+            results: None,
+            limits: deck_host::speed::Limits::this_pc(),
+        })
+    }));
+    let server = server.with_network(options.network.clone().unwrap_or_else(|| {
+        deck_host::network::NetworkService::start(
+            Arc::new(deck_host::network::FixedAnswer(Some(12.0))),
+            Arc::new(deck_host::network::FixedLink(deck_protocol::LinkKind::Wifi)),
+            Duration::from_secs(10),
+        )
+    }));
     let server = match options.button_silence {
         Some(silence) => server.with_button_silence(silence),
         None => server,

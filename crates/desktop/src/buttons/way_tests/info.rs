@@ -4,9 +4,8 @@
 //! off with the way to it. The disks and the connections are given by the test.
 
 use super::*;
-use crate::buttons::way::info_page::{self, DiskChoice, Links};
+use crate::buttons::way::info_page::{self, DiskChoice};
 use crate::buttons::way::reach::{Reach, answer_for_this_test};
-use crate::sections::Section;
 use deck_host::levels::Offers;
 
 const DECK: &[(&str, &str)] = &[("aa", "One"), ("bb", "One")];
@@ -254,44 +253,6 @@ fn your_own_script_needs_text_and_asks_how_often_it_runs() {
             screen.shown()
         );
     }
-}
-
-#[test]
-fn a_connection_that_is_off_says_so_and_leads_to_connections() {
-    info_page::answer_for_this_test(
-        Some(Links {
-            github: false,
-            calendar: true,
-        }),
-        Vec::new(),
-    );
-    let mut screen = page_with("Reviews (GitHub)");
-    assert!(
-        shows(&screen, "GitHub is off. Switch it on under Connections."),
-        "{:?}",
-        screen.shown()
-    );
-    screen.click_on("Connections");
-    screen.settle();
-    assert_eq!(screen.view.go_to, Some(Section::Connections));
-    assert!(screen.view.way.is_none(), "the way closes for the section");
-}
-
-#[test]
-fn a_connection_that_is_on_says_nothing_about_it() {
-    info_page::answer_for_this_test(
-        Some(Links {
-            github: true,
-            calendar: true,
-        }),
-        Vec::new(),
-    );
-    let screen = page_with("Build (GitHub)");
-    assert!(
-        !shows(&screen, "Switch it on under Connections."),
-        "{:?}",
-        screen.shown()
-    );
 }
 
 /// The left side of the page: the tile with its name, "One moment" while the value is asked for, and what it shows.
@@ -926,10 +887,11 @@ fn the_warning_row_says_what_it_is() {
     );
 }
 
-/// The deck shows an info tile without a picture: its name at the top, its value under it, a red lamp
-/// only when the value needs a look, and at every size of a tile the same.
+/// The deck shows an info tile without a picture: its name at the top and its value under it on a wider
+/// tile, its value at the top and its name under it on a 1x1 tile as on the phone, and a red lamp only
+/// when the value needs a look.
 #[test]
-fn an_info_tile_on_the_deck_has_no_picture_and_the_name_above_the_value() {
+fn an_info_tile_on_the_deck_has_no_picture_and_its_words_in_the_layout_of_its_size() {
     let text = "[[macros]]\nid = \"disk\"\nlabel = \"Disk\"\ngroup = \"One\"\nkind = \"info\"\n[macros.info]\nshows = \"disk\"\nwarn_over = 90\n\n[[macros]]\nid = \"other\"\nlabel = \"Other\"\ngroup = \"One\"\ncommand = \"prog\"\n\n";
     let screen = Screen::with_text(text);
     let tile = screen
@@ -960,10 +922,18 @@ fn an_info_tile_on_the_deck_has_no_picture_and_the_name_above_the_value() {
         .find(|(words, _)| words == "No value yet")
         .map(|(_, at)| *at)
         .expect("the value says No value yet");
-    assert!(
-        name.top() < value.top(),
-        "the name is not above the value: {name:?} {value:?}"
-    );
+    // A 1x1 tile is at most 128 points wide (see `look::key`): there the value is on top.
+    if tile.width() <= 128.0 {
+        assert!(
+            value.top() < name.top(),
+            "a 1x1 tile has the value above the name: {name:?} {value:?}"
+        );
+    } else {
+        assert!(
+            name.top() < value.top(),
+            "the name is not above the value: {name:?} {value:?}"
+        );
+    }
     assert!(
         tile.contains_rect(name) && tile.contains_rect(value),
         "{tile:?} {name:?} {value:?}"

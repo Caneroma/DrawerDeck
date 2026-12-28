@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use deck_protocol::{HostConfig, PageConfig};
+use deck_protocol::{DeckProgram, HostConfig, PageConfig};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
@@ -35,6 +35,7 @@ pub fn default_layout() -> HostConfig {
                 enabled: true,
             })
             .collect(),
+        chat_programs: Vec::new(),
     }
 }
 
@@ -43,6 +44,7 @@ pub struct LayoutStore {
     path: PathBuf,
     tx: watch::Sender<HostConfig>,
     write_lock: Mutex<()>,
+    follows: Mutex<Vec<DeckProgram>>,
 }
 
 impl LayoutStore {
@@ -51,10 +53,12 @@ impl LayoutStore {
     pub fn load(path: PathBuf) -> Self {
         let initial = load_config(&path);
         let (tx, _receiver) = watch::channel(initial);
+        let follows = load_follows(&path);
         Self {
             path,
             tx,
             write_lock: Mutex::new(()),
+            follows: Mutex::new(follows),
         }
     }
 
@@ -79,10 +83,73 @@ impl LayoutStore {
         let next = HostConfig {
             revision: self.current().revision.saturating_add(1),
             pages: normalised,
+            chat_programs: Vec::new(),
         };
-        write_atomic(&self.path, &file_text(&next)).map_err(|_| LayoutError::Save)?;
+        write_atomic(&self.path, &file_text(&next, &self.follows()))
+            .map_err(|_| LayoutError::Save)?;
         self.tx.send_replace(next.clone());
         Ok(next)
+    }
+
+    /// The decks that follow a program, as saved.
+    pub fn follows(&self) -> Vec<DeckProgram> {
+        self.follows
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Makes `deck` follow `program` and saves it. A program belongs to one deck: when it
+    /// followed another, that deck is returned and the program moves here. Nothing changes
+    /// when the save fails.
+    pub fn set_follow(&self, deck: &str, program: &str) -> Result<Option<String>, LayoutError> {
+        valid_follow(deck, program)?;
+        let _guard = self.lock_writes();
+        let current = self.follows();
+        if current
+            .iter()
+            .any(|follow| follow.deck == deck && follow.program == program)
+        {
+            return Ok(None);
+        }
+        let left = current
+            .iter()
+            .find(|follow| follow.program == program)
+            .map(|follow| follow.deck.clone());
+        let mut next: Vec<DeckProgram> = current
+            .into_iter()
+            .filter(|follow| follow.program != program)
+            .collect();
+        next.push(DeckProgram {
+            deck: deck.to_string(),
+            program: program.to_string(),
+        });
+        self.save_follows(next)?;
+        Ok(left)
+    }
+
+    /// Takes `program` off `deck`, when it follows it. Nothing is written when it does not.
+    pub fn remove_follow(&self, deck: &str, program: &str) -> Result<(), LayoutError> {
+        let _guard = self.lock_writes();
+        let current = self.follows();
+        if !current
+            .iter()
+            .any(|follow| follow.deck == deck && follow.program == program)
+        {
+            return Ok(());
+        }
+        let next: Vec<DeckProgram> = current
+            .into_iter()
+            .filter(|follow| !(follow.deck == deck && follow.program == program))
+            .collect();
+        self.save_follows(next)
+    }
+
+    fn save_follows(&self, next: Vec<DeckProgram>) -> Result<(), LayoutError> {
+        write_atomic(&self.path, &file_text(&self.current(), &next))
+            .map_err(|_| LayoutError::Save)?;
+        *self.follows.lock().unwrap_or_else(PoisonError::into_inner) = next;
+        Ok(())
     }
 
     fn lock_writes(&self) -> MutexGuard<'_, ()> {
@@ -125,6 +192,15 @@ struct LayoutFile {
     revision: u64,
     #[serde(default)]
     pages: Vec<FilePage>,
+    /// Which deck follows which program; a missing list is none.
+    #[serde(default)]
+    deck_programs: Vec<FileDeckProgram>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct FileDeckProgram {
+    deck: String,
+    program: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -138,7 +214,45 @@ fn enabled_by_default() -> bool {
     true
 }
 
-fn file_text(config: &HostConfig) -> String {
+const MAX_DECK_CHARS: usize = 64;
+const MAX_PROGRAM_CHARS: usize = 256;
+
+/// A deck and a program are named, with no control characters, and not too long.
+fn valid_follow(deck: &str, program: &str) -> Result<(), LayoutError> {
+    let named = |text: &str, max: usize| {
+        !text.is_empty() && text.chars().count() <= max && !text.chars().any(char::is_control)
+    };
+    if named(deck, MAX_DECK_CHARS) && named(program, MAX_PROGRAM_CHARS) {
+        Ok(())
+    } else {
+        Err(LayoutError::Invalid("a deck and a program need a name"))
+    }
+}
+
+/// The follows in the file. Broken or repeated entries are left out.
+fn load_follows(path: &Path) -> Vec<DeckProgram> {
+    let Ok(text) = fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let Ok(file) = toml::from_str::<LayoutFile>(&text) else {
+        return Vec::new();
+    };
+    let mut follows: Vec<DeckProgram> = Vec::new();
+    for entry in file.deck_programs {
+        if valid_follow(&entry.deck, &entry.program).is_err()
+            || follows.iter().any(|kept| kept.program == entry.program)
+        {
+            continue;
+        }
+        follows.push(DeckProgram {
+            deck: entry.deck,
+            program: entry.program,
+        });
+    }
+    follows
+}
+
+fn file_text(config: &HostConfig, follows: &[DeckProgram]) -> String {
     let file = LayoutFile {
         revision: config.revision,
         pages: config
@@ -147,6 +261,13 @@ fn file_text(config: &HostConfig) -> String {
             .map(|page| FilePage {
                 id: page.id.clone(),
                 enabled: page.enabled,
+            })
+            .collect(),
+        deck_programs: follows
+            .iter()
+            .map(|follow| FileDeckProgram {
+                deck: follow.deck.clone(),
+                program: follow.program.clone(),
             })
             .collect(),
     };
@@ -182,6 +303,7 @@ fn load_config(path: &Path) -> HostConfig {
         Ok(pages) => HostConfig {
             revision: file.revision.max(1),
             pages,
+            chat_programs: Vec::new(),
         },
         Err(_) => {
             tracing::warn!("layout file has no enabled page; using the default layout");

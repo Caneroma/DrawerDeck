@@ -98,6 +98,15 @@ message Request {
     ClearAlertsRequest clear_alerts = 27;
     AnswerChatRequest answer_chat = 28;
     ShowOnPcRequest show_on_pc = 29;
+    OpenInfoRequest open_info = 30;
+    StartSpeedTestRequest start_speed_test = 31;
+    StopSpeedTestRequest stop_speed_test = 32;
+    MuteMicRequest mute_mic = 33;
+    RunRowRequest run_row = 34;
+    JoinVoiceRequest join_voice = 35;
+    SetVoiceRequest set_voice = 36;
+    GetVoicePictureRequest get_voice_picture = 37;
+    SetVoicePersonRequest set_voice_person = 38;
   }
 }
 
@@ -128,6 +137,21 @@ enum Stream {
   // How loud the PC's mic is: a MicLevel, sent at most 10 times a second while watched; needs
   // SCOPE_MACROS_READ. The PC listens to the mic only while somebody watches this and the mic is on.
   STREAM_MIC_LEVEL = 10;
+  // The network's speed test: a SpeedTest, sent at each change while watched; needs SCOPE_SYSTEM_READ.
+  // Only a device that watches it may start a test.
+  STREAM_SPEED_TEST = 11;
+  // The programs that use the PC's mic or a camera now: an OnAir, sent at each change while watched;
+  // needs SCOPE_SYSTEM_READ. The app's own microphone is never listed.
+  STREAM_ON_AIR = 12;
+  // The internet of this PC: a NetworkReading, sent at each change while watched; needs SCOPE_SYSTEM_READ.
+  // The PC asks the internet only while a device watches this stream or an Internet tile is shown.
+  STREAM_NETWORK = 13;
+  // The program in front of the PC, as the decks that follow it: a FrontDeck, sent at most once a
+  // second and only on change while watched; needs SCOPE_MACROS_READ. Empty when none is known.
+  STREAM_FRONT = 14;
+  // The Discord voice channel of this PC: a Voice, sent at each change while watched; needs
+  // SCOPE_MACROS_READ. Only a device on Discord's own list of devices gets it; the PC sends it to no other.
+  STREAM_VOICE = 15;
 }
 
 message RefreshUsageRequest {
@@ -141,6 +165,9 @@ message RunMacroRequest {
   // are named. 0 and 1 start at the first step. Every step is checked again before the
   // first one runs.
   uint32 from_step = 3;
+  // The question the person saw and confirmed (the info value's `ask`, or the row's): empty when
+  // none was asked. The PC refuses when it is not the question now.
+  string asked = 4;
 }
 
 // Ends the running script of a button, as a person asked. Needs the scope that
@@ -243,6 +270,7 @@ message Response {
     MediaArtwork media_artwork = 13;
     MacroIcon macro_icon = 14;
     SystemPowerResult system_power_result = 15;
+    VoicePicture voice_picture = 16;
   }
 }
 
@@ -275,7 +303,18 @@ message Event {
     AlertList alert_list = 8;
     ChatAskList chat_asks = 9;
     MicLevel mic_level = 10;
+    SpeedTest speed_test = 11;
+    OnAir on_air = 12;
+    NetworkReading network = 13;
+    FrontDeck front = 14;
+    Voice voice = 15;
   }
+}
+
+// The deck that goes with the program in front: both empty when no deck does.
+message FrontDeck {
+  string deck = 1;
+  string program = 2;
 }
 
 message UsageSnapshot {
@@ -352,6 +391,33 @@ message SystemSnapshot {
   optional PowerReadings power = 16;
 }
 
+// The connection of this PC and how it answers. `answer_ms` is not set when the last answer did not
+// come; `offline_since_ms` is the PC time of the first of the failed answers when the state is
+// OFFLINE, 0 otherwise.
+message NetworkReading {
+  LinkKind link = 1;
+  NetworkState state = 2;
+  optional double answer_ms = 3;
+  uint64 offline_since_ms = 4;
+}
+
+enum LinkKind {
+  LINK_KIND_UNSPECIFIED = 0;
+  LINK_KIND_CABLE = 1;
+  LINK_KIND_WIFI = 2;
+  LINK_KIND_OTHER = 3;
+}
+
+enum NetworkState {
+  NETWORK_STATE_UNSPECIFIED = 0;
+  // An answer came, at 150 ms or less.
+  NETWORK_STATE_WORKS = 1;
+  // An answer came, slower than 150 ms.
+  NETWORK_STATE_SLOW = 2;
+  // Two answers in a row did not come.
+  NETWORK_STATE_OFFLINE = 3;
+}
+
 message PowerReadings {
   optional double processor_watts = 1;  // the processor's chip, with graphics built into it
   optional double graphics_watts = 2;   // a graphics card of its own
@@ -410,6 +476,14 @@ message MacroList {
   // What is known now about the buttons that show a state: every switch, and
   // every button that opens a program.
   repeated MacroState states = 3;
+  // Which deck follows which program. A program belongs to one deck only.
+  repeated DeckProgram deck_programs = 4;
+}
+
+// A deck and the program that brings it to the front (`deck` is the deck's id).
+message DeckProgram {
+  string deck = 1;
+  string program = 2;
 }
 
 message Macro {
@@ -468,6 +542,11 @@ message Macro {
   // A button that mutes the PC's own mic: a device may show how loud the mic is on it
   // (STREAM_MIC_LEVEL). False for a mic of one program or a named one.
   bool shows_mic_level = 27;
+  // A button the person has not allowed yet (a deck added from a file): it is shown dimmed and the
+  // PC refuses to run it. False for every other button.
+  bool not_allowed = 28;
+  // An info tile whose tap runs the button.
+  bool acts = 29;
 }
 
 // A place in a deck's grid, counted from 0.
@@ -493,6 +572,8 @@ enum Control {
   CONTROL_TALK = 7;
   // The info tile: shows a short text or number (MacroState.info). Nothing to press; never run.
   CONTROL_INFO = 8;
+  // The Discord voice tile: shows Voice (STREAM_VOICE) and its own buttons (Mute, Deafen, Leave, Join).
+  CONTROL_VOICE = 9;
 }
 
 // One output of a one-of-a-few button. The id is a number of the PC's own; the
@@ -557,6 +638,60 @@ message InfoValue {
   // An IANA time zone name, only for the time in another city: the device shows the time
   // there itself, from its own clock.
   string zone = 7;
+  // The colour of the tile's picture, and of its outline for WAITS and FAILED.
+  InfoTone tone = 8;
+  // What a tap opens: a short list of rows, at most 10.
+  repeated InfoRow rows = 9;
+  // The title over the rows, for example "Pull requests".
+  string rows_title = 10;
+  // A short hint under the rows.
+  string rows_hint = 11;
+  // The PC can open the page of this tile (OpenInfo).
+  bool opens = 12;
+  // A question the device asks before a tap runs the row or the button. Empty: no question.
+  string ask = 13;
+  // A short line under the question.
+  string ask_line = 14;
+  // The tile is lit (a running app or a state that is on).
+  bool lit = 15;
+  // The tile is dimmed (the app is closed, or the connection is off).
+  bool dimmed = 16;
+  // PC time when the running state started; the device counts the time itself.
+  uint64 started_ms = 17;
+  // The name of the button while it is set, for example "Go live" or "Open OBS"; empty: the button's own name.
+  string label = 18;
+  // The word on the question's key, for example "Go live" or "Stop"; empty: "Yes".
+  string ask_key = 19;
+}
+
+// One line of the list an info tile opens on a device.
+message InfoRow {
+  string title = 1;
+  string line = 2;
+  InfoTone tone = 3;
+  // The row's id, used by RunRow.
+  string id = 4;
+  // What a tap on the row can do now.
+  RowCan can = 5;
+  // A question before the row runs; empty: none.
+  string ask = 6;
+}
+
+// What a row of an info tile can do. NONE is 0: a device that does not know the field shows no action.
+enum RowCan {
+  ROW_CAN_NONE = 0;
+  ROW_CAN_START = 1;
+  ROW_CAN_STOP = 2;
+}
+
+// The colour of an info tile's picture. WAITS and FAILED also colour its outline.
+enum InfoTone {
+  INFO_TONE_UNSPECIFIED = 0;
+  INFO_TONE_GOOD = 1;
+  INFO_TONE_WAITS = 2;
+  INFO_TONE_FAILED = 3;
+  INFO_TONE_RUNNING = 4;
+  INFO_TONE_LATER = 5;
 }
 
 enum InfoKind {
@@ -776,9 +911,17 @@ message PageConfig {
 
 // Page layout owned by the PC. Pages are listed in the order they are shown.
 // Watching STREAM_CONFIG needs no scope: the message holds no secrets.
+// An AI program found on this PC and whether it is on under Connections. Names only.
+message ChatProgram {
+  string name = 1;
+  bool on = 2;
+}
+
 message HostConfig {
   uint64 revision = 1;
   repeated PageConfig pages = 2;
+  // The AI programs found on this PC. Empty from a PC that does not send them.
+  repeated ChatProgram chat_programs = 3;
 }
 
 // The state of an AI chat as the PC shows it. Working and NeedsYou are live; Done,
@@ -867,6 +1010,119 @@ message ChatAskList {
 // nothing is claimed then.
 message MicLevel {
   optional double level = 1;
+}
+
+// The speed test of this PC (STREAM_SPEED_TEST). `down_mbit`, `up_mbit` and `answer_ms` are the
+// numbers of the test that is running or was the last one; `progress` runs from 0 to 1 in its phase.
+// `words` is one plain sentence about the result, or the failure. `last` is the last three results,
+// the newest first. `metered` is true only when the PC knows that its connection counts its data.
+message SpeedTest {
+  SpeedPhase phase = 1;
+  double down_mbit = 2;
+  double up_mbit = 3;
+  double answer_ms = 4;
+  double progress = 5;
+  string words = 6;
+  repeated SpeedResult last = 7;
+  bool metered = 8;
+}
+
+enum SpeedPhase {
+  SPEED_PHASE_UNSPECIFIED = 0;
+  SPEED_PHASE_IDLE = 1;
+  SPEED_PHASE_DOWN = 2;
+  SPEED_PHASE_UP = 3;
+  SPEED_PHASE_DONE = 4;
+  SPEED_PHASE_FAILED = 5;
+}
+
+// One finished test. `at_ms` is the PC time when it ended.
+message SpeedResult {
+  uint64 at_ms = 1;
+  double down_mbit = 2;
+  double up_mbit = 3;
+  double answer_ms = 4;
+}
+
+// The programs that use the PC's mic (`mic`) and its cameras (`camera`) now, each with the PC time
+// since the first look that saw it. `mic_muted` is the mic's own mute, when it can be read.
+message OnAir {
+  repeated OnAirUse mic = 1;
+  repeated OnAirUse camera = 2;
+  bool mic_muted = 3;
+}
+
+// One program that uses the mic or a camera. `program` is the name as the programs list writes it.
+message OnAirUse {
+  string program = 1;
+  uint64 since_ms = 2;
+}
+
+// The state of the Discord link. CLOSED: Discord is not open on the PC. NOT_CONNECTED: this PC has no
+// connection to it (not signed in, or disconnected). LOOKING: the PC is trying to reach it again.
+// ALONE: connected, in no voice channel. IN_CHANNEL: connected and in one.
+enum VoiceState {
+  VOICE_STATE_UNSPECIFIED = 0;
+  VOICE_STATE_CLOSED = 1;
+  VOICE_STATE_NOT_CONNECTED = 2;
+  VOICE_STATE_LOOKING = 3;
+  VOICE_STATE_ALONE = 4;
+  VOICE_STATE_IN_CHANNEL = 5;
+}
+
+// The Discord voice state of this PC, on STREAM_VOICE. `channel` and `server` are empty and `people`
+// is empty unless the state is IN_CHANNEL. `since_ms` is the PC time the person joined it. `muted` and
+// `deafened` are the person's own state in Discord. `channels` lists the voice channels that have a
+// button or are listed in the sheet while this device watches. Never messages, history or ids of people.
+message Voice {
+  VoiceState state = 1;
+  string channel = 2;
+  string server = 3;
+  uint64 since_ms = 4;
+  // The people in the channel the person is in. `talks` is true while the person speaks; `me` marks the person.
+  message Person {
+    string name = 1;
+    bool talks = 2;
+    bool muted = 3;
+    bool me = 4;
+    // The picture of the person (a wire id, see GetVoicePicture); empty when there is none.
+    string picture = 6;
+    // The PC's own id of the person (a wire id, never Discord's); empty for `me`.
+    string id = 7;
+    // The person's volume on this PC, 0 to 200 (100 is normal).
+    uint32 volume = 8;
+    // True when the person is muted for this PC only (not for the others).
+    bool hushed = 9;
+  }
+  repeated Person people = 5;
+  bool muted = 6;
+  bool deafened = 7;
+  // A voice channel. `id` is an id of this PC's own, not Discord's; the device sends it back in JoinVoice. `inside` counts
+  // the people in it; `here` is true for the channel the person is in.
+  message VoiceChannel {
+    string id = 1;
+    string name = 2;
+    string server = 3;
+    uint32 inside = 4;
+    bool here = 5;
+  }
+  repeated VoiceChannel channels = 8;
+  // True when the person has switched off "Who is in my channel": nobody is counted or listed, and the
+  // devices show no count, no faces and no "nobody inside" at all.
+  bool people_hidden = 9;
+  // True when the person has switched off "Mic and sound" (`mute_off`) or "Join and leave channels"
+  // (`join_off`): the devices show no Mic or Sound keys, and no Join or Leave keys and no caret on the channel.
+  bool mute_off = 10;
+  bool join_off = 11;
+  // The mic and the sound of the PC. Sent only while "Mic and sound" is on and the values are known.
+  VoiceSound sound = 12;
+}
+
+message VoiceSound {
+  uint32 mic_level = 1;
+  uint32 sound_level = 2;
+  reserved 3, 4;
+  bool push_to_talk = 5;
 }
 
 // One question of an AI chat that waits for an answer from the person. `id` is random and is
@@ -1010,4 +1266,75 @@ message ShowOnPcRequest {
 enum PcPlace {
   PC_PLACE_UNSPECIFIED = 0;
   PC_PLACE_CHATS_ANSWER = 1;
+}
+
+// Opens the page of an info tile on the PC, in the PC's browser (GitHub's page for a GitHub tile).
+// The PC makes the address itself; a device sends none. Needs SCOPE_MACROS_RUN and the right of
+// the tile's connection. The answer is an Ack when the page was opened; an error otherwise.
+message OpenInfoRequest {
+  string macro_id = 1;
+}
+
+// Runs one row of an info tile's list (start or stop of an app's item). Needs SCOPE_MACROS_RUN.
+message RunRowRequest {
+  string macro_id = 1;
+  string row_id = 2;
+  bool confirm_acknowledged = 3;
+  // The question the person saw and confirmed; empty when none was asked.
+  string asked = 4;
+  // What the row offered when the person tapped (RowCan). The PC refuses when it is not what the row offers now.
+  RowCan can = 5;
+}
+
+// Starts a speed test of this PC. Needs SCOPE_MACROS_RUN and a watch of STREAM_SPEED_TEST on this
+// connection. The answer is an Ack when the test started or one is already running; an error otherwise.
+message StartSpeedTestRequest {}
+
+// Stops the speed test that runs, at once. Needs SCOPE_MACROS_RUN. An Ack even when none runs.
+message StopSpeedTestRequest {}
+
+// Mutes or opens the PC's mic, as the mic button does. Needs SCOPE_MACROS_RUN. The answer is an Ack
+// when the mic is in the asked state; an error when the PC cannot change it.
+message MuteMicRequest {
+  bool muted = 1;
+}
+
+// Joins the Discord voice channel with this id (VoiceChannel.id of the Voice event). Needs SCOPE_MACROS_RUN
+// and a device on Discord's own list. The answer is an Ack when the join is asked; an error otherwise.
+message JoinVoiceRequest {
+  string channel_id = 1;
+}
+
+// Mutes or deafens the person's Discord, or leaves its channel. Needs SCOPE_MACROS_RUN and a device on
+// Discord's own list. A field that is not set stays as it is. `leave` ends the channel the person is in.
+// `show` brings Discord to the front on the PC, and opens it when it is closed.
+message SetVoiceRequest {
+  optional bool muted = 1;
+  optional bool deafened = 2;
+  bool leave = 3;
+  bool show = 4;
+  // The mic level, 0 to 100, and the sound level, 0 to 200, of the PC's Discord.
+  optional uint32 mic_level = 5;
+  optional uint32 sound_level = 6;
+  reserved 7, 8;
+  optional bool push_to_talk = 9;
+}
+
+// Sets the volume of one person in the channel, or mutes them for this PC only. Needs SCOPE_MACROS_RUN
+// and a device on Discord's own list. `person` is Voice.Person.id; a field not set stays as it is.
+message SetVoicePersonRequest {
+  string person = 1;
+  optional uint32 volume = 2;
+  optional bool hushed = 3;
+}
+
+// The picture of a person in the voice channel, by Voice.Person.picture. Needs SCOPE_MACROS_READ.
+message GetVoicePictureRequest {
+  string picture = 1;
+}
+
+message VoicePicture {
+  string picture = 1;
+  string mime = 2;
+  bytes data = 3;
 }

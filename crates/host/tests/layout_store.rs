@@ -200,3 +200,51 @@ async fn subscribers_see_each_saved_change() {
     assert_eq!(seen.revision, 2);
     assert!(!enabled(&seen, "system"));
 }
+
+#[test]
+fn a_program_belongs_to_one_deck_and_choosing_it_again_moves_it() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let store = store_in(&dir);
+    assert_eq!(store.set_follow("obs", "OBS Studio"), Ok(None));
+    assert_eq!(store.set_follow("obs", "OBS Studio"), Ok(None));
+    assert_eq!(
+        store.set_follow("music", "OBS Studio"),
+        Ok(Some("obs".to_string()))
+    );
+    let follows = store.follows();
+    assert_eq!(follows.len(), 1);
+    assert_eq!(follows[0].deck, "music");
+    assert_eq!(follows[0].program, "OBS Studio");
+}
+
+#[test]
+fn follows_survive_a_restart_and_a_page_change_keeps_them() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let store = store_in(&dir);
+    store.set_follow("obs", "obs").expect("saved");
+    store
+        .set_pages(vec![page("usage", true)])
+        .expect("pages saved");
+    let again = store_in(&dir);
+    assert_eq!(again.follows().len(), 1);
+    assert_eq!(again.follows()[0].deck, "obs");
+}
+
+#[test]
+fn a_follow_with_control_characters_or_no_name_is_refused_and_nothing_changes() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let store = store_in(&dir);
+    assert!(store.set_follow("", "obs").is_err());
+    assert!(store.set_follow("obs", "").is_err());
+    assert!(store.set_follow("obs", "OBS\u{7}").is_err());
+    assert!(store.follows().is_empty());
+}
+
+#[test]
+fn removing_a_follow_takes_it_out() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let store = store_in(&dir);
+    store.set_follow("obs", "obs").expect("saved");
+    store.remove_follow("obs", "obs").expect("removed");
+    assert!(store_in(&dir).follows().is_empty());
+}

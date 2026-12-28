@@ -98,6 +98,15 @@ fn parse_cli() -> Cli {
 
 #[tokio::main]
 async fn main() {
+    // Codex's hook runs before anything else: no log, no config, no window.
+    if std::env::args().nth(1).as_deref() == Some(deck_host::codex_hooks::ARGUMENT) {
+        deck_host::codex_hook::run_client(
+            &default_data_dir(),
+            &mut std::io::stdin().lock(),
+            &mut std::io::stdout().lock(),
+        );
+        std::process::exit(0);
+    }
     let cli = parse_cli();
     init_tracing();
     ensure_crypto_provider();
@@ -128,6 +137,10 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 
     let dev = cli.dev || config.host.dev;
     config.host.dev = dev;
+    if dev {
+        // A pretended PC has a program in front, so a deck that follows it can be seen.
+        deck_host::follow::pretend_front(Some("OBS Studio".to_string()));
+    }
     let bind = match cli.bind {
         Some(bind) => bind,
         None if dev && config.host.bind == DEFAULT_BIND => DEV_BIND.to_string(),
@@ -183,6 +196,7 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     } else {
         Arc::new(SystemMacroActions::new(input.clone(), Arc::clone(&power)))
     };
+    let apps_actions = Arc::clone(&actions);
     let macros = MacroService::with_icon_dir(
         registry,
         MacroSettings::default(),
@@ -252,11 +266,26 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         )),
     );
     // A dev host shows pretended disks for the info tiles only: never this PC's.
-    let info_sources = dev.then(|| {
-        Arc::new(deck_host::infos::service::NativeSources::pretend(
-            usage.clone(),
-        )) as Arc<dyn deck_host::infos::service::InfoSources>
+    // A dev host pretends the network too: it asks no address of the internet. The info tiles and the
+    // network stream read the same pretended one.
+    let dev_network = dev.then(|| {
+        deck_host::network::NetworkService::start(
+            Arc::new(deck_host::network::FixedAnswer(Some(12.0))),
+            Arc::new(deck_host::network::FixedLink(deck_protocol::LinkKind::Wifi)),
+            deck_host::network::EVERY,
+        )
     });
+    let apps =
+        deck_host::apps::AppLinks::for_host(dev, alerts.clone(), data_dir.clone(), apps_actions);
+    let info_sources = dev_network.clone().map(|network| {
+        Arc::new(
+            deck_host::infos::service::NativeSources::pretend(usage.clone())
+                .with_network(network)
+                .with_alerts(alerts.clone())
+                .with_apps(apps.clone()),
+        ) as Arc<dyn deck_host::infos::service::InfoSources>
+    });
+    let on_air_macros = macros.clone();
     let deps = ServerDeps {
         identity: identity.clone(),
         devices,
@@ -277,8 +306,38 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         web: WebConfig::embedded(config.web.enabled),
         // The command-line host has no window.
         show_on_pc: None,
+        apps,
     };
     let server = Server::new(deps);
+    // The speed test: a dev host pretends it and sends nothing. This PC's keeps its last results in
+    // the data folder.
+    let server = if dev {
+        server.with_speed(deck_host::speed::SpeedService::new(
+            deck_host::speed::SpeedConfig {
+                link: Arc::new(deck_host::speed::PretendLink),
+                answer: Arc::new(deck_host::network::FixedAnswer(Some(12.0))),
+                metered: Arc::new(deck_host::speed::NotKnown),
+                results: None,
+                limits: deck_host::speed::Limits::this_pc(),
+            },
+        ))
+    } else {
+        server.with_speed(deck_host::speed::SpeedService::this_pc(Some(
+            data_dir.join("speed-tests.json"),
+        )))
+    };
+    // On air: a dev host pretends a program on the mic and one with a camera; this PC's is read as it is.
+    let server = if dev {
+        server.with_on_air(deck_host::on_air::OnAirService::new(Arc::new(
+            deck_host::on_air::PretendReader::new(on_air_macros),
+        )))
+    } else {
+        server
+    };
+    let server = match dev_network {
+        Some(network) => server.with_network(network),
+        None => server,
+    };
     let server = match info_sources {
         Some(sources) => server.with_info_sources(sources),
         None => server,

@@ -194,7 +194,7 @@ are protocol violations and close the connection.
 
 | Request body | Required scope | Success result | Errors (code, retryable, message) |
 |---|---|---|---|
-| `Watch { stream }` | stream's scope: `USAGE`→`USAGE_READ`, `SYSTEM`→`SYSTEM_READ`, `MACROS`→`MACROS_READ`, `MEDIA`→`SYSTEM_READ`, `TIMERS`→`MACROS_READ`, `ALERTS`→none (each device gets what its rights allow), `CONFIG`→none (any paired device) | `Ack` first, then current `Event` | `INVALID_ARGUMENT` (false, "Invalid stream"); `PERMISSION_DENIED` (false, "Permission denied") |
+| `Watch { stream }` | stream's scope: `USAGE`→`USAGE_READ`, `SYSTEM`→`SYSTEM_READ`, `MACROS`→`MACROS_READ`, `MEDIA`→`SYSTEM_READ`, `SPEED_TEST`→`SYSTEM_READ`, `ON_AIR`→`SYSTEM_READ`, `NETWORK`→`SYSTEM_READ`, `VOICE`→`MACROS_READ` (and only for a device on Discord's own list), `TIMERS`→`MACROS_READ`, `ALERTS`→none (each device gets what its rights allow), `CONFIG`→none (any paired device) | `Ack` first, then current `Event` | `INVALID_ARGUMENT` (false, "Invalid stream"); `PERMISSION_DENIED` (false, "Permission denied") |
 | `Unwatch { stream }` | stream's scope (same mapping; `CONFIG` needs none) | `Ack` | `INVALID_ARGUMENT`; `PERMISSION_DENIED` |
 | `RefreshUsage { provider_id }` | `USAGE_READ` | `Ack` after the refresh attempt | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Provider not found") for unknown id; `RATE_LIMITED` (true, "Refresh rate limited; try again in Ns.") during the per-provider manual cooldown (`manual_cooldown_secs`, default 60 s), or while the provider is backing off; `INTERNAL` (true, "Provider refresh failed") when a named provider fetch fails; `INTERNAL` (false, "Internal error") |
 | `RunMacro { macro_id, confirm_acknowledged, from_step }` | `MACROS_RUN` | `MacroRunAck { run_id }` once accepted | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Macro not found"); `CONFIRM_REQUIRED` (false, "Macro requires confirmation"); `BUSY` (true, "Macro is busy") for same-macro or concurrency limit; `INVALID_ARGUMENT` (false) for a talk or info tile; `NOT_READY` (false, "Not ready: <name> is not on this PC.") when a step of a several-steps button cannot work; `INTERNAL` |
@@ -202,6 +202,8 @@ are protocol violations and close the connection.
 | `AnswerChat { ask_id, allow \| deny \| answers }` | `CHATS_ANSWER` (and `CHATS_READ`) | `Ack` once the PC has the answer; the ask is then answered and no longer waits | `PERMISSION_DENIED`; `ASK_GONE` (false, "That question is no longer waiting."), for an id that is not there, was answered, or was shown to another device; `INVALID_ARGUMENT` (false, "Invalid answer"), for a choice out of range, a deny or allow on a question with choices, or a second answer; `ASK_FAILED` (true, "The answer did not reach the program. Nothing was sent again."), when the program did not take the answer: the ask keeps waiting. None repeats the content of the ask |
 | `ClearAlerts { ids }` | none: a device clears only what its rights let it see | `Ack`; empty `ids` takes every alert that does not wait, and a waiting alert is never taken by a tap | none; an id that is not there or not seen is skipped |
 | `ShowOnPc { place }` | `CHATS_READ` | `Ack` when the PC's window was told (the AI chats are read first: at once when they are read already, else up to 3 s for the first read); also when this device asked less than 3 s before, and then nothing opens | `PERMISSION_DENIED`; `INVALID_ARGUMENT` (false, "Invalid place") for an unspecified or unknown place; `INTERNAL` (false, "The PC cannot show its window.") when this PC has no window to show it in |
+| `OpenInfo { macro_id }` | `MACROS_RUN` and the right of the tile's connection (see the info tiles' rights in `infos/mod.rs`) | `Ack` once the PC's opener has handed the page over (the PC makes the address itself from the checked project and the number of the run; a device sends none); a device that opened a page less than 2 s ago gets `Ack` and nothing opens | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Macro not found") for an unknown button; `INVALID_ARGUMENT` (false, "Not an info tile") for another kind; `INVALID_ARGUMENT` (false, "Nothing to open") while the tile has no page; `INTERNAL` (true, "The page did not open on this PC.") when the opener failed |
+| `RunRow { macro_id, row_id, confirm_acknowledged }` | `MACROS_RUN` and the connection of the tile (see the apps' rights in `apps/mod.rs`) | `Ack` once the row has started or stopped | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Macro not found"); `INVALID_ARGUMENT` (false, "Nothing to run") for a row the PC does not list now; `CONFIRM_REQUIRED` when the row asks first and `confirm_acknowledged` is false |
 | `SetTimer { macro_id, name, length_ms }` | `MACROS_RUN` | `Ack` once the timer runs (again when it runs or is up) | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Macro not found"); `INVALID_ARGUMENT` (false, "Not a timer tile") for another kind; `INVALID_ARGUMENT` (false, "A timer runs from 1 second to 24 hours") for a length outside 1000 to 86400000 ms |
 | `StopTimer { macro_id }` | `MACROS_RUN` | `Ack`, also when the timer rests already; a ringing timer stops ringing | `PERMISSION_DENIED`; `NOT_FOUND`; `INVALID_ARGUMENT` (false, "Not a timer tile") |
 | `HoldKeys { macro_id, again }` | `MACROS_RUN` | `Ack`: the keys are down | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Macro not found") for a button that does not hold keys; `NOT_HELD` (false, "Those keys are not held") for `again` when this connection holds nothing for the button; `INTERNAL` (false, "Couldn't press the keys on this PC") |
@@ -210,6 +212,13 @@ are protocol violations and close the connection.
 | `GetMediaArtwork { artwork_id }` | `SYSTEM_READ` | `MediaArtwork { artwork_id, mime_type, data }` | `PERMISSION_DENIED`; `INVALID_ARGUMENT` (false, "Invalid artwork id") for an empty id; `NOT_FOUND` (false, "Artwork not found.") for an unknown id; `INTERNAL` (true, "Artwork is not available right now.") |
 | `GetMacroIcon { macro_id }` | `MACROS_READ` | `MacroIcon { mime_type, data }` | `PERMISSION_DENIED`; `INVALID_ARGUMENT` (false, "Invalid macro id") for an empty id; `NOT_FOUND` (false, "Icon not found.") for an unknown macro or one with no site icon; `INTERNAL` (true, "Icon is not available right now.") |
 | `SystemPower { action }` | `SYSTEM_POWER` | `SystemPowerResult { action }` after the backend call | `PERMISSION_DENIED`; `INVALID_ARGUMENT` (false, "Invalid power action") for an unspecified or unknown action; `INTERNAL` (false) with one of the fixed plain messages "Power controls are off in development mode.", "The system did not allow this power action.", "Power controls are not available right now.", "The PC did not accept the power action." when the backend refuses or fails (never system output) |
+| `StartSpeedTest {}` | `MACROS_RUN`, and a watch of `STREAM_SPEED_TEST` on this connection | `Ack` when the test started or one already runs (a second device's start joins it) | `PERMISSION_DENIED`; `INVALID_ARGUMENT` (false, "Open the speed test first") when this connection does not watch the stream |
+| `StopSpeedTest {}` | `MACROS_RUN` | `Ack`, also when no test runs | `PERMISSION_DENIED` |
+| `MuteMic { muted }` | `MACROS_RUN` | `Ack` when the mic is in the asked state, the way the mic button does it | `PERMISSION_DENIED`; `INTERNAL` (false, "The PC did not change the mic.") when the PC cannot change it |
+| `JoinVoice { channel_id }` | `MACROS_RUN`, and a device on Discord's own list | `Ack` once the join is asked | `PERMISSION_DENIED`; `INVALID_ARGUMENT` (false, "Nothing to join") for an id the PC does not list now; `INTERNAL` (true, "Discord did not answer.") when Discord is not connected |
+| `SetVoice { muted?, deafened?, leave, show, mic_level?, sound_level?, push_to_talk? }` | `MACROS_RUN`, and a device on Discord's own list | `Ack` when the asked state is set; a field not set stays as it is | `PERMISSION_DENIED`; `INVALID_ARGUMENT` (false, "Nothing to change") for no field set; `INTERNAL` (true, "Discord did not answer.") when Discord is not connected |
+| `SetVoicePerson { person, volume?, hushed? }` | `MACROS_RUN`, and a device on Discord's own list | `Ack` when the asked state is set; `person` is `Voice.Person.id` | `PERMISSION_DENIED`; `INVALID_ARGUMENT` (false, "They are not in your channel anymore.") for an id not in the channel now, and for oneself; `INTERNAL` (true, "Discord did not answer.") when Discord is not connected |
+| `GetVoicePicture { picture }` | `MACROS_READ` | `VoicePicture { picture, mime, data }`, the picture of a person in the voice channel (`mime` is `image/png`) | `PERMISSION_DENIED`; `NOT_FOUND` (false, "Picture not found") for a picture the PC does not have now |
 | `Ping { client_time_ms }` | any non-unspecified granted scope | `Pong { client_time_ms, server_time_ms }` | `PERMISSION_DENIED` |
 
 Details:
@@ -506,11 +515,13 @@ Details:
   `CONTROL_LIMITS` (5, the AI limits tile: it only shows) or `CONTROL_TIMER` (6, the timer tile: set, stopped and rung
   by the PC; a `RunMacro` for it is refused), `CONTROL_TALK` (7, the talk tile: holding it opens or mutes the PC's
   mic, by `HoldKeys` and `ReleaseKeys`; never run) or `CONTROL_INFO` (8, the info tile: shows `MacroState.info`,
-  nothing to press; never run). `Macro.blind` (16) marks a wheel without a number: it presses keys.
+  nothing to press; never run) or `CONTROL_VOICE` (9, the Discord voice tile: shows `Voice` from `STREAM_VOICE` and its own
+  buttons). `Macro.blind` (16) marks a wheel without a number: it presses keys.
   `Macro.choices` (17) are the parts of one of a few: `Choice { id, label, icon }`, where `id` is the place in the button's list, from 1.
   `Macro.limits_of` (23) names the provider an AI limits tile shows (`claude`, `opencode` or `antigravity`); empty for the
-  other buttons. `Macro.info_of` (24) names the ready-made value an info tile shows: `disk`, `limit`, `reviews`,
-  `build`, `meeting`, `days`, `city`, or `script` for the button's own script; empty for the other buttons. The
+  other buttons. `Macro.info_of` (24) names the value an info tile shows: the word of its `shows` (`disk`, `limit`, `reviews`,
+  `build`, `meeting`, `days`, `city`, `script`, `pulls`, `release`, `workflow`, `inbox`, `today`, `chats`, `newest_chat` or
+  `alert`); empty for the other buttons. The
   tiles are never run: a `RunMacro` for them is refused with `INVALID_ARGUMENT`.
   A talk tile that mutes the mic while it is held has `Macro.held_mutes` (25) set; at rest its mic is open. A device that
   does not know the field shows it as one that opens the mic.
@@ -541,8 +552,10 @@ Details:
   `kind = "timer"` (the timer tile, 1x1) takes only a label, description, group, colour and place: no command, icon,
   confirm, keys or press. Its countdown is the PC's own, not the file's.
   `kind = "info"` (the info tile, 1x1 or 2x1) has the table `[macros.info]` with `shows` (`disk`, `limit`, `days`, `city`,
-  `reviews`, `build`, `meeting` or `script`) and the fields of that one (`path`, `provider`, `period`, `date`, `zone`,
-  `interpreter`, `script`, `every`, `warn_over`). Only `shows` is sent, as `info_of`; a path, an interpreter and a script's
+  `reviews`, `build`, `meeting`, `script`, `pulls`, `release`, `workflow`, `inbox`, `today`, `chats`, `newest_chat` or `alert`)
+  and the fields of that one (`path`, `provider`, `project` (`owner/name`, for `release` and `workflow`), `workflow` (a file
+  name ending in `.yml` or `.yaml`, for `workflow`; none: every one), `period`, `date`, `zone`, `interpreter`, `script`,
+  `every`, `warn_over`). `chats` and `newest_chat` take a `provider` (`claude`, `opencode` or `antigravity`). Only `shows` is sent, as `info_of`; a path, an interpreter and a script's
   text never are, a zone only in the value of a city.
 - The values of info tiles are made only while at least one device watches `STREAM_MACROS`, and are filtered for each
   connection: `disk` needs `SYSTEM_READ`, `limit` needs `USAGE_READ`; `reviews` and `build` need the device in GitHub's list
@@ -628,6 +641,41 @@ Details:
 - A device gets one window wish each 3 seconds; a wish that comes sooner is answered with `Ack` and opens nothing. The wish
   carries no content of a chat: only the program and the device's id, which the PC logs at debug level.
 
+#### Opening an info tile on the PC (`OpenInfo`)
+
+- Added in version 1 as an additive change: `Request.open_info` (30), `OpenInfoRequest { macro_id }`. A PC that predates it
+  answers with an error, which the page must stand.
+- The tile's `InfoValue` may carry `tone` (8: the colour of the picture, and of the outline for `INFO_TONE_WAITS` and
+  `INFO_TONE_FAILED`), `rows` (9: what a tap opens, `InfoRow { title, line, tone }`, at most 10), `rows_title` (10),
+  `rows_hint` (11) and `opens` (12: the PC can open the page of this tile). A PC that does not know them sends none, and a
+  page shows the tile as before. A device without the tile's right gets no `tone`, no `rows` and no title: only "Off on this device".
+- `InfoTone`: `INFO_TONE_GOOD` (1), `WAITS` (2), `FAILED` (3), `RUNNING` (4), `LATER` (5); 0 is unspecified.
+- The GitHub tiles (`pulls`, `release`, `workflow`, `inbox`, `reviews`) list their rows at most 10 at a time; a row
+  is `title`, `line` and `tone`. A device without the tile's right gets no rows. `opens` is set when the PC has a page
+  for the tile: GitHub's pages are built from the checked project and the number of the run only.
+
+#### Apps: row lists and actions (`Macro.acts`, `InfoRow`, `RunRow`)
+
+- Added in version 1 as an additive change: `Macro.acts` (29), `InfoValue.ask` (13), `ask_line` (14), `lit` (15), `dimmed` (16),
+  `started_ms` (17), `label` (18), `ask_key` (19), `InfoRow.id` (4), `can` (5, `RowCan`: `ROW_CAN_NONE` 0, `START` 1, `STOP` 2), `ask` (6), and `Request.run_row` (34,
+  `RunRowRequest { macro_id, row_id, confirm_acknowledged }`, needs `SCOPE_MACROS_RUN`). A PC that predates them sends none of
+  them, and a page shows the tile as before; a request is answered with an error.
+- `acts` is set for an info tile whose tap runs its button. `ask` is a question the device shows before the tap; the PC checks
+  `confirm_acknowledged` against the value it has now, not the one the device saw. `started_ms` is the PC time when a running
+  state began: the device counts the time itself. `lit` and `dimmed` say how the tile looks; a dimmed tile refuses a run.
+- `InfoValue.label` (18) is the button's name while it is set ("Open OBS"); empty: its own name. `ask_key` (19) is the
+  word on the question's key ("Go live"); empty: "Yes".
+- A whole project's row ids are fixed: `all:start` and `all:stop` (a container cannot have these names).
+- Tones of a container's state: running is `lit`; "Starting" is `INFO_TONE_RUNNING`; "Stopped by itself" is `INFO_TONE_WAITS`;
+  stopped shows no tone.
+- `RunMacro.asked` (4) and `RunRow.asked` (4) carry the question the person confirmed; `RunRow.can` (5) is what the row offered when tapped. The PC refuses with "It changed meanwhile. Look again." (`INVALID_ARGUMENT`) when `asked` is not the question now, or `can` is not what the row offers now. An empty `asked` while a question is asked now is `CONFIRM_REQUIRED`, as before.
+- An app button (`acts`) has a state in `MacroList` like an info tile: `info` is its value (`dimmed` when its program is closed
+  or its connection is off; the value is \"Off on the PC\" then, and the PC asks nothing of the program). A `scenes` button
+  (`CONTROL_ONE_OF_A_FEW`) has `chosen` (the choice's id, from 1) and `Choose` picks a scene; a `sound` button (`CONTROL_WHEEL`)
+  has `value` (0 to 1) and `SetLevel` sets it. A `sound` button is `lit` while its input is not muted. A `source_mute` button (`does = "source_mute"`, an input of OBS) shows `value` "On" (`lit`) or "Muted" (tone `INFO_TONE_FAILED`); a tap on it, or on a `sound` button, toggles the mute of the input. The same scope and checks as a tap apply, and a refusal is one plain sentence.
+- `RunRow` runs one row of the list of an info tile. Only a row the PC lists now can run, with the same checks as `RunMacro`.
+  Errors are one plain sentence each.
+
 #### Timers stream (`STREAM_TIMERS`)
 
 - Added in version 1 as an additive change: `STREAM_TIMERS` (7), `Event.timer_list` (7), `Request.set_timer` (25) and
@@ -656,8 +704,10 @@ Details:
   program (`Claude Code`, `OpenCode`, `Antigravity`), `Button`, `Script` (the person's own `drawerdeck alert`), `GitHub`, or
   `Calendar`. `what` is the matter as a word for the page to write: `waits` (the chat asks, or reviews wait; `needs_you` is
   true), `failed` (a chat or a button failed, or a pull request's checks failed), `done`, `says` (the words of a script),
-  `mentioned` (somebody mentioned the person on GitHub), or `soon` (a meeting starts within the minutes the person chose);
-  all but `waits` have `needs_you` false. `at_ms` is the start of a meeting (`soon`) in milliseconds since 1970, and 0 for
+  `mentioned` (somebody mentioned the person on GitHub), `approval` (a release waits for the person's approval on GitHub;
+  its `name` is the project and the release, e.g. `drawer-shop 0.3.0`), or `soon` (a meeting starts within the minutes the person chose);
+  all but `waits` and `approval` have `needs_you` false. A page opens the tile of the release's project for an `approval` when
+  the deck has one whose name is in the alert's `name`, and the alerts otherwise. `at_ms` is the start of a meeting (`soon`) in milliseconds since 1970, and 0 for
   the others (field 7, added later as an additive change: an older page ignores it). The page counts the minutes itself
   from `at_ms` against its clock, shifted by the PC's clock offset, and says "in 10 min", then "now". `name` is the chat's
   title, the button's name, the script's words, the project of a GitHub matter, or a count of reviews with their project
@@ -696,6 +746,65 @@ Details:
 - `shows_mic_level` is true for a mic button of the PC's own mic and for a switch that reads it; false for a named mic,
   a mic of one program and a talk tile.
 
+#### Network, speed test and On air (`STREAM_SPEED_TEST`, `STREAM_ON_AIR`)
+
+- Added in version 1 as additive changes: `STREAM_SPEED_TEST` (11), `STREAM_ON_AIR` (12), `STREAM_NETWORK` (13),
+  `Event.speed_test` (11), `Event.on_air` (12), `Event.network` (13), `Request.start_speed_test` (31), `Request.stop_speed_test` (32),
+  `Request.mute_mic` (33). A PC that predates them answers a `Watch` or a request with an error, and a page shows nothing.
+- `NetworkReading { link, state, optional answer_ms, offline_since_ms }` on `STREAM_NETWORK` (13, `Event.network`), needs
+  `SCOPE_SYSTEM_READ`. The PC asks the internet only while a device watches this stream or an info tile "Internet" is shown
+  on the PC; watching `STREAM_SYSTEM` asks nothing. `link` is `LINK_KIND_WIFI`, `CABLE` or
+  `OTHER`; `state` is `NETWORK_STATE_WORKS` (an answer at 150 ms or less), `SLOW` (more), or `OFFLINE` (two answers in a
+  row did not come; `offline_since_ms` is the PC time of the first of them). Nothing is sent over the connection that
+  answers: the PC only opens it.
+- `SpeedTest { phase, down_mbit, up_mbit, answer_ms, progress, words, last[], metered }` on `STREAM_SPEED_TEST`, needs
+  `SCOPE_SYSTEM_READ`. Only one test runs on the PC at a time and every device watching sees it. `phase` is
+  `SPEED_PHASE_IDLE`, `DOWN`, `UP`, `DONE` or `FAILED`; `progress` runs from 0 to 1 in the phase and is sent at most five
+  times a second. `last` holds the last three results (`SpeedResult { at_ms, down_mbit, up_mbit, answer_ms }`), the newest
+  first. `metered` is true only when the PC knows that its connection counts its data. A test ends when a device stops it,
+  when the last watching device leaves, or by its own limits (8 s or 80 MB down, 8 s or 20 MB up).
+- `OnAir { mic[], camera[], mic_muted }` on `STREAM_ON_AIR`, needs `SCOPE_SYSTEM_READ`. Each `OnAirUse { program, since_ms }`
+  names a program of the PC that uses the mic or a camera now, with the PC time since the first look that saw it. The app's
+  own microphone is never listed. The PC looks only while a device watches, at most every 2 seconds, and sends a change only.
+
+#### Deck that follows a program (`STREAM_FRONT`, decks as files)
+
+- Added in version 1 as additive changes: `STREAM_FRONT` (14), `Event.front` (14), `MacroList.deck_programs` (field 4),
+  `Macro.not_allowed` (field 28).
+- `FrontDeck { deck, program }` on `STREAM_FRONT` (14, `Event.front`), needs `SCOPE_MACROS_READ`. `deck` is the id of the
+  deck that goes with the program in front, `program` the name of that program as the programs list writes it (never a command or path); both empty when no deck does. DrawerDeck's own window in front is no change: nothing is sent.
+  The first event after a `Watch` is the current state; after that a change is sent, looked at at most once a second.
+  A PC that cannot tell the program in front sends the empty event and promises nothing.
+- `DeckProgram { deck, program }` in `MacroList.deck_programs`: which deck follows which program. A program belongs to one deck.
+  Filled only for a connection that watches `STREAM_FRONT`; empty for the others.
+- `Macro.not_allowed` is true for a button of a deck added from a file that the person has not allowed yet. The PC refuses
+  to run such a button; a device shows it dimmed with "Not allowed yet". False for every other button.
+
+#### Voice stream (`STREAM_VOICE`)
+
+- Added in version 1 as an additive change: `STREAM_VOICE` (15), `Event.voice` (15), `CONTROL_VOICE` (9), `Request.join_voice` (35),
+  `Request.set_voice` (36), `Request.get_voice_picture` (37), `Request.set_voice_person` (38), `Response.voice_picture` (16), `Voice.Person.picture` (6), `id` (7), `volume` (8), `hushed` (9) and `Voice.sound` (12). A PC that predates them answers a `Watch` or a request with an error, and a page shows nothing.
+- `Voice { state, channel, server, since_ms, people[], muted, deafened, channels[], people_hidden, mute_off, join_off }` on `STREAM_VOICE`, needs `SCOPE_MACROS_READ`,
+  and only a device on Discord's own list of devices gets it (the PC sends it to no other device, as for the AI chats). `state` is
+  `VOICE_STATE_CLOSED`, `NOT_CONNECTED`, `LOOKING`, `ALONE` or `IN_CHANNEL`. `people[]` holds `Voice.Person { name, talks, muted, me, picture }`
+  of the channel the person is in; `channels[]` holds `Voice.VoiceChannel { id, name, server, inside, here }`, the channels with a
+  button or listed in the sheet while the device watches. The `id` of a channel is the PC's own, not Discord's.
+  `picture` is a wire id of the person's picture, empty when there is none; a device asks `GetVoicePicture { picture }` for it once and keeps the answer while it is open. The wire id is not Discord's id.
+  `people_hidden` is true when the person has switched off "Who is in my channel": then `people[]` is empty, every `inside` is 0, and
+  the devices show no count, no faces and no "nobody inside".
+  `mute_off` is true when "Mic and sound" is switched off on the PC: the devices show no Mic and no Sound keys. `join_off` is true when
+  "Join and leave channels" is switched off: the devices show no Leave and no Join keys, and a channel's name is plain text that opens nothing.
+  `Voice.Person.id` is the PC's own id (never Discord's; empty for `me`). `volume` is 0 to 200 (100 normal) and `hushed` is true when the person is muted for this PC only.
+  `sound` (`VoiceSound { mic_level 0 to 100, sound_level 0 to 200, push_to_talk }`) is sent only while "Mic and sound" is on and the values are known; device names are never sent.
+- `JoinVoice { channel_id }` and `SetVoice { optional muted, optional deafened, leave, show }` need `SCOPE_MACROS_RUN` and the same device
+  on Discord's own list. `show` brings Discord to the front on the PC and opens it when it is closed. Nothing joins by itself; a join is always asked by the person.
+- `SetVoice` also takes `mic_level` (0 to 100), `sound_level` (0 to 200) and `push_to_talk`, each optional; they need "Mic and sound" on. Numbers 3 and 4 of `VoiceSound` and 7 and 8 of `SetVoice` are reserved. `SetVoicePerson { person, optional volume (0 to 200), optional hushed }` needs `SCOPE_MACROS_RUN` and the same device; it works on a person of the channel the PC is in, never on oneself.
+- Alerts from Discord are `Alert` with `source` `Discord`, `name` the whole line as the PC wrote it ("Sam mentioned you", "Message from Alex", with ": text" when the person allowed it), and `what` `mentioned` or `says`. When the person
+  allowed "Show what was written" on the PC, `name` ends with ": text" (at most 60 letters); `what` stays as it is. The device shows `name` as it is.
+- `channels[]` lists the voice channels in the PC's order: its first two are the last two used, the buttons of a tile with no channel.
+- The keys of Discord (Mute, Deafen, Leave, a channel's Join) are ordinary app buttons (`CONTROL_INFO`, `acts`): their words and lamps
+  come in `MacroState.info`, and a press runs the button on the PC, as for the other programs.
+
 #### Config stream (`STREAM_CONFIG`)
 
 - Added in version 1 as an additive change. It needs no scope: the message holds no secrets,
@@ -712,6 +821,9 @@ Details:
 - A PC that predates this stream answers the `Watch` with an error. The phone then shows all six
   pages in the default order, enabled. It does this after 3 seconds without a `HostConfig`, even when
   the phone has a stored layout for that PC.
+- `HostConfig.chat_programs[]` (field 3): `ChatProgram { name, on }` for each AI program found on this PC, and whether it is on
+  under Connections. Names only, no chat. Sent again when a switch changes or the PC finds another program. A PC that sends none
+  gives an empty list, and the phone shows the chats as before.
 - The phone keeps the last `HostConfig` it received for each paired PC, so its tabs are right at launch
   and while the PC is offline. A newer live value replaces it.
 
@@ -823,3 +935,9 @@ The media key names and the numpad names were added to wire version 1 without a 
 (records calls for tests) and `PretendDesktop` (counts the actions, presses nothing); non-Windows production builds use `UnsupportedInputSink`; Windows
 uses `WindowsInputSink` (`SendInput`). Input injection cannot target the Windows secure
 desktop, UAC prompts, or elevated windows (UIPI).
+
+## Codex
+
+No wire change. The AI limits of Codex are a usage provider with the id `codex` (after `opencode`), and its chats
+are the chat program `Codex`; both are plain strings the protocol already carries. Codex's hook is not part of this
+protocol: it is a local command with its own loopback listener (see `docs/security.md`).

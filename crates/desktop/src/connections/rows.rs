@@ -52,6 +52,14 @@ pub enum Answering {
     Many(usize),
 }
 
+/// Said under Codex until its first event came: the hook is switched on but not yet trusted in Codex.
+pub const CODEX_TRUST_LINE: &str = "One step in Codex: type /hooks and trust DrawerDeck.";
+
+/// The line of a row that is still experimental, such as Discord's: not yet fully tested.
+pub fn experimental(line: &str) -> String {
+    format!("Experimental. {line}")
+}
+
 /// The line under an AI program's name. Off, it says what is inside; on, who can answer.
 /// Antigravity has no answer switch, so on it says "Alerts only".
 /// Which devices see the AI chats: no device is paired, paired but none sees them, or some do.

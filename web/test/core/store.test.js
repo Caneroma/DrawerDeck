@@ -422,6 +422,19 @@ test("show on PC sends the place, reports Ack as ok, and a refusal with its code
   assert.equal(typeof result.message, "string");
 });
 
+test("open info sends the tile's id as OpenInfo; an Ack is ok, and a refusal comes with the PC's words", async () => {
+  const h = await readyStore();
+  const opened = h.store.openInfo("tile-pulls");
+  const request = lastRequest(h.socket, "openInfo");
+  assert.equal(request.openInfo.macroId, "tile-pulls");
+  h.socket.serverSend(serverFrame({ response: { id: request.id, ok: true, ack: {} } }));
+  assert.deepEqual(await opened, { ok: true, code: null, message: null });
+  const refused = h.store.openInfo("tile-pulls");
+  const again = lastRequest(h.socket, "openInfo");
+  h.socket.serverSend(serverFrame({ response: { id: again.id, ok: false, error: { code: "INVALID_ARGUMENT", message: "Nothing to open", retryable: false } } }));
+  assert.deepEqual(await refused, { ok: false, code: "INVALID_ARGUMENT", message: "Nothing to open" });
+});
+
 test("media artwork is fetched once and then served from the cache", async () => {
   const h = await readyStore();
   const first = h.store.getMediaArtwork("0123456789abcdef");
@@ -442,6 +455,31 @@ test("media artwork is fetched once and then served from the cache", async () =>
   assert.equal(await second, value);
   assert.equal(await h.store.getMediaArtwork("0123456789abcdef"), value);
   assert.equal(requestsOf(h.socket).filter((r) => r.getMediaArtwork).length, 1);
+});
+
+test("a voice picture is asked once while it waits; a failed question is asked again after 60 s", async (t) => {
+  let now = 1_000_000;
+  t.mock.method(Date, "now", () => now);
+  const h = await readyStore();
+  const first = h.store.getVoicePicture("pic-1");
+  const second = h.store.getVoicePicture("pic-1");
+  const request = lastRequest(h.socket, "getVoicePicture");
+  assert.equal(request.getVoicePicture.picture, "pic-1");
+  h.socket.serverSend(serverFrame({ response: { id: request.id, ok: false, error: { code: "NOT_FOUND", message: "Picture not found", retryable: false } } }));
+  assert.equal(await first, null);
+  assert.equal(await second, null);
+  // at once after the failure: no new question
+  assert.equal(await h.store.getVoicePicture("pic-1"), null);
+  assert.equal(requestsOf(h.socket).filter((r) => r.getVoicePicture).length, 1);
+  // 60 s on: asked again, and this time it comes and is kept
+  now += 60_000;
+  const retry = h.store.getVoicePicture("pic-1");
+  const again = lastRequest(h.socket, "getVoicePicture");
+  assert.notEqual(again.id, request.id);
+  h.socket.serverSend(serverFrame({ response: { id: again.id, ok: true, voicePicture: { picture: "pic-1", mime: "image/png", data: new Uint8Array([137, 80, 78, 71]) } } }));
+  assert.equal((await retry).mime, "image/png");
+  assert.equal((await h.store.getVoicePicture("pic-1")).mime, "image/png");
+  assert.equal(requestsOf(h.socket).filter((r) => r.getVoicePicture).length, 2);
 });
 
 test("macro icons are requested per icon hash, cached, and answered by the PC", async () => {
@@ -1273,4 +1311,63 @@ test("twenty mic levels tell the subscribers once at most; only a level that tur
   h.socket.serverSend(serverFrame({ event: { micLevel: { level: 0.3 } } }));
   await flush();
   assert.equal(heard, 2, "and a level that comes back is news too");
+});
+
+test("the speed test and On air are watched by their own streams, kept as the PC sent them, and dropped with the last watcher", async () => {
+  const h = await readyStore();
+  await h.store.watch("speedTest");
+  await h.store.watch("onAir");
+  assert.equal(lastRequest(h.socket, "watch").watch.stream, "STREAM_ON_AIR");
+  assert.ok(requestsOf(h.socket).some((r) => r.watch?.stream === "STREAM_SPEED_TEST"));
+
+  h.socket.serverSend(serverFrame({ event: { speedTest: { phase: "SPEED_PHASE_DOWN", downMbit: 41.5, progress: 0.25, metered: true, last: [{ atMs: 9, downMbit: 40, upMbit: 4, answerMs: 12 }] } } }));
+  const speed = h.store.getState().speedTest;
+  assert.equal(speed.phase, "SPEED_PHASE_DOWN");
+  assert.equal(speed.downMbit, 41.5);
+  assert.equal(speed.last[0].downMbit, 40);
+  assert.equal(speed.metered, true);
+
+  h.socket.serverSend(serverFrame({ event: { onAir: { mic: [{ program: "Discord", sinceMs: 5 }], camera: [], micMuted: true } } }));
+  assert.equal(h.store.getState().onAir.mic[0].program, "Discord");
+  assert.equal(h.store.getState().onAir.micMuted, true);
+
+  await h.store.unwatch("speedTest");
+  assert.equal(h.store.getState().speedTest, null);
+  assert.ok(h.store.getState().onAir, "the On air watch is still on");
+  await h.store.unwatch("onAir");
+  assert.equal(lastRequest(h.socket, "unwatch").unwatch.stream, "STREAM_ON_AIR");
+  assert.equal(h.store.getState().onAir, null);
+});
+
+test("start and stop the speed test and mute the mic send their requests and report the refusal", async () => {
+  const h = await readyStore();
+  const started = h.store.startSpeedTest();
+  const start = lastRequest(h.socket, "startSpeedTest");
+  assert.deepEqual(start.startSpeedTest, {});
+  h.socket.serverSend(serverFrame({ response: { id: start.id, ok: true } }));
+  assert.deepEqual(await started, { ok: true, code: null, message: null });
+
+  const stopped = h.store.stopSpeedTest();
+  const stop = lastRequest(h.socket, "stopSpeedTest");
+  h.socket.serverSend(serverFrame({ response: { id: stop.id, ok: false, error: { code: "PERMISSION_DENIED", message: "", retryable: false } } }));
+  const refused = await stopped;
+  assert.equal(refused.ok, false);
+  assert.equal(refused.code, "PERMISSION_DENIED");
+
+  const muted = h.store.muteMic(true);
+  const mute = lastRequest(h.socket, "muteMic");
+  assert.deepEqual(mute.muteMic, { muted: true });
+  h.socket.serverSend(serverFrame({ response: { id: mute.id, ok: true } }));
+  assert.equal((await muted).ok, true);
+});
+
+test("the network reading is its own stream: watched on its own, kept as the PC sent it, and dropped with the last watcher", async () => {
+  const h = await readyStore();
+  await h.store.watch("network");
+  assert.equal(lastRequest(h.socket, "watch").watch.stream, "STREAM_NETWORK");
+  h.socket.serverSend(serverFrame({ event: { network: { link: "LINK_KIND_CABLE", state: "NETWORK_STATE_SLOW", answerMs: 240 } } }));
+  assert.equal(h.store.getState().network.state, "NETWORK_STATE_SLOW");
+  await h.store.unwatch("network");
+  assert.equal(lastRequest(h.socket, "unwatch").unwatch.stream, "STREAM_NETWORK");
+  assert.equal(h.store.getState().network, null);
 });

@@ -2,6 +2,7 @@
 
 pub mod antigravity;
 pub mod claude;
+pub mod codex;
 pub mod mock;
 pub mod opencode;
 
@@ -23,6 +24,7 @@ use crate::watchers::{WatcherCount, new_watcher_count};
 pub use crate::watchers::WatcherGuard;
 pub use antigravity::AntigravityAdapter;
 pub use claude::ClaudeAdapter;
+pub use codex::CodexAdapter;
 pub use mock::MockUsageAdapter;
 pub use opencode::OpenCodeAdapter;
 
@@ -31,10 +33,13 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// Default poll intervals, in seconds.
 pub const DEFAULT_CLAUDE_POLL_SECS: u64 = 300;
 pub const DEFAULT_OPENCODE_POLL_SECS: u64 = 120;
+pub const DEFAULT_CODEX_POLL_SECS: u64 = 300;
 pub const DEFAULT_ANTIGRAVITY_POLL_SECS: u64 = 180;
 /// Lowest poll intervals a config file can request; smaller values are raised to these.
 pub const CLAUDE_MIN_POLL_SECS: u64 = 120;
 pub const OPENCODE_MIN_POLL_SECS: u64 = 30;
+/// Codex is asked at most every five minutes, and only while a device watches.
+pub const CODEX_MIN_POLL_SECS: u64 = 300;
 pub const ANTIGRAVITY_MIN_POLL_SECS: u64 = 60;
 /// Defaults and minimums for the `[usage]` timing settings, in seconds.
 pub const DEFAULT_MANUAL_COOLDOWN_SECS: u64 = 60;
@@ -102,6 +107,31 @@ impl OpenCodeConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
+pub struct CodexConfig {
+    pub enabled: bool,
+    pub poll_secs: u64,
+    pub command: String,
+}
+
+impl Default for CodexConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            poll_secs: DEFAULT_CODEX_POLL_SECS,
+            command: "codex".into(),
+        }
+    }
+}
+
+impl CodexConfig {
+    /// Configured poll interval, raised to the Codex minimum.
+    pub fn poll_interval(&self) -> Duration {
+        Duration::from_secs(self.poll_secs.max(CODEX_MIN_POLL_SECS))
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AntigravityConfig {
     pub enabled: bool,
     pub poll_secs: u64,
@@ -130,6 +160,7 @@ impl AntigravityConfig {
 pub struct UsageConfig {
     pub claude: ClaudeConfig,
     pub opencode: OpenCodeConfig,
+    pub codex: CodexConfig,
     pub antigravity: AntigravityConfig,
     /// Seconds between two manual refreshes of one provider. Raised to 30 at least.
     pub manual_cooldown_secs: u64,
@@ -144,6 +175,7 @@ impl Default for UsageConfig {
         Self {
             claude: ClaudeConfig::default(),
             opencode: OpenCodeConfig::default(),
+            codex: CodexConfig::default(),
             antigravity: AntigravityConfig::default(),
             manual_cooldown_secs: DEFAULT_MANUAL_COOLDOWN_SECS,
             idle_retry_secs: DEFAULT_IDLE_RETRY_SECS,
@@ -169,6 +201,12 @@ impl UsageConfig {
                 self.opencode.credentials_db.clone(),
                 usage_url,
                 self.opencode.poll_interval(),
+            )));
+        }
+        if self.codex.enabled {
+            adapters.push(Box::new(CodexAdapter::new(
+                self.codex.command.clone(),
+                self.codex.poll_interval(),
             )));
         }
         if self.antigravity.enabled {
@@ -199,9 +237,10 @@ impl UsageConfig {
 
 /// The providers whose AI limits are read, by the id each one gives itself
 /// (`UsageAdapter::provider_id`). A button of the AI limits tile names one of them.
-pub const PROVIDER_IDS: [&str; 3] = [
+pub const PROVIDER_IDS: [&str; 4] = [
     claude::PROVIDER_ID,
     opencode::PROVIDER_ID,
+    codex::PROVIDER_ID,
     antigravity::PROVIDER_ID,
 ];
 

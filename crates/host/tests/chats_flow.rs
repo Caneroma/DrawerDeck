@@ -311,6 +311,25 @@ async fn a_phone_that_has_stopped_reading_does_not_hold_up_the_end_of_its_connec
         chats: ChatService::pretend(),
         timers: deck_host::timers::TimerService::quiet(harness.macros.clone()),
         show_on_pc: deck_host::show_on_pc::WindowWishes::default(),
+        apps: deck_host::apps::AppLinks::default(),
+        front: deck_host::follow::FrontService::new(None, Arc::clone(&harness.layout)),
+        on_air: deck_host::on_air::OnAirService::new(std::sync::Arc::new(
+            deck_host::on_air::NoPrograms,
+        )),
+        speed: deck_host::speed::SpeedService::new(deck_host::speed::SpeedConfig {
+            link: std::sync::Arc::new(deck_host::speed::NoTraffic),
+            answer: std::sync::Arc::new(deck_host::network::FixedAnswer(None)),
+            metered: std::sync::Arc::new(deck_host::speed::NotKnown),
+            results: None,
+            limits: deck_host::speed::Limits::this_pc(),
+        }),
+        network: deck_host::network::NetworkService::start(
+            std::sync::Arc::new(deck_host::network::FixedAnswer(None)),
+            std::sync::Arc::new(deck_host::network::FixedLink(
+                deck_protocol::LinkKind::Other,
+            )),
+            std::time::Duration::from_secs(10),
+        ),
         asks: deck_host::asks::service::AskService::start(),
         mic: deck_host::mic::MicService::start(
             deck_host::macros::probes::pretended(Arc::new(

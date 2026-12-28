@@ -33,7 +33,33 @@ const WIDE_HEADING_TOP: f32 = 18.0;
 /// Space between a section's head and its body (the mock's 16px).
 const HEADER_GAP: f32 = 16.0;
 
+/// Whether the window holds the info tiles' watch: while Your Decks is shown and the window is visible.
+pub(crate) fn holds_info_watch(section: Section, visible: bool) -> bool {
+    visible && section == Section::Decks
+}
+
 impl DeckApp {
+    /// Holds the info tiles' watch while `holds_info_watch` says so, and lets it go when it does not.
+    pub(crate) fn hold_info_watch(&mut self, visible: bool) {
+        // The links of the Connections page are held by it, and only while it is seen.
+        if !visible || self.section != Section::Connections {
+            self.connections.watch.clear();
+        }
+        if !holds_info_watch(self.section, visible) {
+            self.info_watch = None;
+            return;
+        }
+        if self.info_watch.is_some() {
+            return;
+        }
+        let service = self.host.as_ref().and_then(HostRuntime::infos);
+        let runtime = self.runtime_handle();
+        if let (Some(service), Some(runtime)) = (service, runtime) {
+            let _enter = runtime.enter();
+            self.info_watch = Some(service.watch_here());
+        }
+    }
+
     /// The page for the state: the starting words, the not-running words, or the section.
     pub(crate) fn render_content(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         match &self.screen {
@@ -108,8 +134,19 @@ impl DeckApp {
         let levels = self.host.as_ref().and_then(HostRuntime::levels);
         self.buttons.attach_levels(ui.ctx(), levels);
         self.buttons.infos = self.host.as_ref().and_then(HostRuntime::infos);
+        // The lists and the games' pictures are read from the programs' links once the host runs.
+        if let (Some(links), Some(runtime)) = (
+            self.host.as_ref().and_then(HostRuntime::apps),
+            self.runtime_handle(),
+        ) {
+            crate::buttons::way::app_pick::join(links, runtime, ui.ctx().clone());
+        }
+        self.buttons.layout = self.host.as_ref().and_then(HostRuntime::layout).cloned();
         if self.buttons.info_page_open() {
             self.refresh_info_page(ui.ctx());
+        }
+        if self.buttons.way_open() {
+            self.refresh_connections(ui.ctx());
         }
         if let Some(handles) = self.host.as_ref().and_then(HostRuntime::macros) {
             self.buttons
@@ -118,6 +155,30 @@ impl DeckApp {
         }
         if let Some(section) = self.buttons.go_to.take() {
             self.show_section(section);
+        }
+    }
+
+    /// The connections that are on, for the first page of the New button sheet: read while the sheet is open.
+    fn refresh_connections(&mut self, ctx: &egui::Context) {
+        use crate::buttons::way::connection;
+        let handle = self.host.as_ref().and_then(HostRuntime::connections);
+        let linked = self
+            .host
+            .as_ref()
+            .and_then(HostRuntime::apps)
+            .is_some_and(|apps| apps.discord_linked());
+        let active = handle
+            .as_ref()
+            .map(|handle| connection::active_of(&handle.list(), &handle.programs(), linked))
+            .unwrap_or_default();
+        connection::set_active(active);
+        // The preview of a release or workflow tile on its page reads the host's values.
+        let service = self.host.as_ref().and_then(HostRuntime::infos);
+        let runtime = self.runtime_handle();
+        self.buttons
+            .attach_info(service.as_ref(), runtime.as_ref(), ctx);
+        if let (Some(handle), Some(runtime)) = (handle, self.runtime_handle()) {
+            crate::connections::lists::join(handle, runtime, ctx.clone());
         }
     }
 
@@ -218,7 +279,9 @@ impl DeckApp {
                     Some(notices::Choice::ShowMe) => {
                         self.settings.mark_answer_offer_told();
                         self.connections.wanted = Some(crate::connections::wanted::Wanted {
-                            program: "Claude Code",
+                            program: facts
+                                .answer_offer
+                                .map_or(notices::ANSWER_PROGRAMS[0], |offer| offer.program),
                             device: None,
                         });
                         self.select_section(Section::Connections);
@@ -230,19 +293,19 @@ impl DeckApp {
         }
     }
 
-    /// The offer to let a device answer Claude Code: Claude Code is on this PC and on, a device
-    /// is paired, no device can answer yet, and the offer was not answered before.
+    /// The offer to let a device answer an AI chat: one of Claude Code, OpenCode and Codex is found on this PC and on, a
+    /// device is paired, no device can answer yet, and the offer was not answered before.
     fn answer_offer(&self) -> Option<notices::AnswerOffer> {
         if self.settings.answer_offer_told() || self.devices.devices.is_empty() {
             return None;
         }
         let handle = self.host.as_ref().and_then(HostRuntime::connections)?;
-        let claude_on = handle.programs().iter().any(|program| {
-            program.name == "Claude Code" && program.on && program.found != Some(false)
-        });
-        if !claude_on {
-            return None;
-        }
+        let programs = handle.programs();
+        let program = notices::offer_program(|name| {
+            programs
+                .iter()
+                .any(|p| p.name == name && p.on && p.found != Some(false))
+        })?;
         let asks = self.host.as_ref().and_then(HostRuntime::asks)?;
         if asks.devices().iter().any(|device| device.answers) {
             return None;
@@ -252,7 +315,10 @@ impl DeckApp {
             .devices
             .iter()
             .all(|device| crate::device_model::picture_for(&device.name) == "device-tablet");
-        Some(notices::AnswerOffer { tablets_only })
+        Some(notices::AnswerOffer {
+            tablets_only,
+            program,
+        })
     }
 
     /// What the notices are about right now, from the host, the checks, the
@@ -364,12 +430,17 @@ impl DeckApp {
         };
         let asks = self.host.as_ref().and_then(HostRuntime::asks);
         let opencode = self.host.as_ref().and_then(HostRuntime::opencode);
+        let apps = self.host.as_ref().and_then(HostRuntime::apps);
+        // The sign-in and Disconnect of Discord spawn on the host's runtime from this frame.
+        let runtime = self.runtime_handle();
+        let _entered = runtime.as_ref().map(tokio::runtime::Handle::enter);
         if crate::connections::show(
             ui,
             ctx,
             &handle,
             asks.as_ref(),
             opencode.as_ref(),
+            apps.as_ref(),
             &mut self.connections,
         ) == Some(crate::connections::Go::Devices)
         {
@@ -420,4 +491,26 @@ fn scroll_area<R>(
         )
         .show(ui, add_contents)
         .inner
+}
+
+#[cfg(test)]
+mod watch_tests {
+    use super::*;
+
+    #[test]
+    fn the_watch_is_held_on_your_decks_while_the_window_is_visible_and_let_go_otherwise() {
+        assert!(holds_info_watch(Section::Decks, true));
+        assert!(
+            !holds_info_watch(Section::Decks, false),
+            "minimized or closed to the icon"
+        );
+        assert!(
+            !holds_info_watch(Section::Connections, true),
+            "another section"
+        );
+        assert!(
+            !holds_info_watch(Section::Settings, true),
+            "another section"
+        );
+    }
 }

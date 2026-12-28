@@ -32,6 +32,10 @@ import { createTall } from './tall.js';
 import { createRinging, learnRinging } from '../deck/timer-model.js';
 import { createRingHead } from './ring-head.js';
 import { ringHeadOnPage, ringHeadList, ringHeadView, stopRinging, createTimerWatch, switchPage, settingsFocusTarget } from './ring-head-model.js';
+import { onAirLine } from './on-air-model.js';
+import { openOnAirSheet } from './on-air-sheet.js';
+import { createSignChoice } from './on-air-sign.js';
+import { followLine } from '../deck/follow-line.js';
 
 export function mountShell({ root, store, homeScreen, win = globalThis.window, doc = globalThis.document }) {
   root.classList.add('new');
@@ -66,7 +70,7 @@ export function mountShell({ root, store, homeScreen, win = globalThis.window, d
   const touch = createTouch({ store });
   const pc = createPc({ root, store, kept, chats });
   const hostName = h('h1', { class: 'top-name' });
-  const linkDot = h('i', { class: 'dot' }), linkText = h('span');
+  const linkDot = h('i', { class: 'dot' }), linkText = h('span', { class: 'lw', 'aria-live': 'polite' });   // the line is read once when its words change
   // opened after this tap is over, so the tap's own clicks do not land on the sheet that opens under them
   const gear = button({ icon: 'gear-six', square: true, title: 'Settings', tap: () => setTimeout(openSettings, 0), cls: 'gear-top' });
   // the device's time, left of Settings (at the right end where the Settings button is not in the header); it is kept only while the page is on show
@@ -80,7 +84,15 @@ export function mountShell({ root, store, homeScreen, win = globalThis.window, d
     onGone: () => settingsFocusTarget({ gearShown: gear.getClientRects().length > 0, gear, rail: gearRail }).focus(),
     announce: (text) => { say.textContent = text; },
   });
-  const top = h('header', { class: 'top' }, h('div', { class: 'who' }, hostName, h('p', { class: 'link soft' }, linkDot, linkText)), headKey.el, deck.names2, timeNode, gear);
+  // the line under the PC's name: the connection's words, or what is on air (paintLink); a tap on it opens the On air sheet
+  const link = h('p', { class: 'link soft' }, linkDot, linkText);
+  const top = h('header', { class: 'top' }, h('div', { class: 'who' }, hostName, link), headKey.el, deck.names2, timeNode, gear);
+  let shutOnAir = null;
+  const openOnAir = () => { if (!shutOnAir) shutOnAir = openOnAirSheet({ root, store, onClosed: () => { shutOnAir = null; } }); };
+  press(link, { tap: () => { if (link.classList.contains('air')) openOnAir(); } });
+  link.addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && link.classList.contains('air')) { e.preventDefault(); openOnAir(); }
+  });
 
   let activeTab = 'deck';
   const tabEls = TABS.map((tab) => {
@@ -116,6 +128,8 @@ export function mountShell({ root, store, homeScreen, win = globalThis.window, d
   // the calm clock: after five minutes without a touch the page is covered by a dim clock. While it covers, the pages behind
   // take their streams off; the song and the chats stay watched by the clock itself. Waking shows the tab again.
   const calmChoice = createCalmChoice();
+  // the Settings switch "Large On air sign": the calm clock shows On air in place of the time (ui/on-air-sign.js)
+  const signChoice = createSignChoice();
   let calmCovered = false;   // the calm clock covers the page now (the header key is not shown then)
   // the page's watch on the timers, counted: the Deck watches its own (deck/deck.js), the calm clock its own
   const timerWatch = createTimerWatch(store);
@@ -125,6 +139,7 @@ export function mountShell({ root, store, homeScreen, win = globalThis.window, d
     chats,
     player,
     choice: calmChoice,
+    sign: signChoice,
     onCover: () => { calmCovered = true; deck.hide(); music.hide(); touch.hide(); pc.hide(); asks.setCovered(true); syncTimerWatch(); paintHead(); },
     onWake: () => { calmCovered = false; asks.setCovered(false); if (!onJoin) showTab(activeTab); syncTimerWatch(); paintHead(); },
   });
@@ -135,6 +150,7 @@ export function mountShell({ root, store, homeScreen, win = globalThis.window, d
     homeScreen,
     keepAwake,
     calm: calmChoice,
+    sign: signChoice,
     onClose: () => { if (win.location.hash === '#/settings') win.location.hash = routeHash(''); },
   });
 
@@ -173,7 +189,19 @@ export function mountShell({ root, store, homeScreen, win = globalThis.window, d
     const state = store.getState();
     return ringHeadOnPage({ tab: activeTab, covered: calmCovered, joining: onJoin, online: state.connection === 'ready', paired: Boolean(state.deviceId) });
   }
-  function syncTimerWatch() { timerWatch.sync(onRingPage()); }
+  function syncTimerWatch() { timerWatch.sync(onRingPage()); syncOnAir(); }
+  // On air is watched on every page while the app is on screen and the device may read the PC's system (SYSTEM_READ); the calm
+  // clock watches it itself while it covers the page (ui/calm.js)
+  let onAirWatched = false;
+  function syncOnAir() {
+    const state = store.getState();
+    const want = !onJoin && !calmCovered && Boolean(state.deviceId) && (state.scopes ?? []).includes('SCOPE_SYSTEM_READ') && doc.visibilityState !== 'hidden';
+    if (want === onAirWatched) return;
+    onAirWatched = want;
+    if (want) store.watch('onAir');
+    else store.unwatch('onAir');
+  }
+  doc.addEventListener('visibilitychange', syncOnAir);
   // what rings: the registry learns the moment each timer went up (here too, so the 30 seconds do not wait for the Deck)
   function learnTimers(state) {
     learnRinging(ringing, state.timers ? state.timers.timers : null, { receivedAt: state.timersAt ?? 0, nowAt: performance.now() });
@@ -309,9 +337,22 @@ export function mountShell({ root, store, homeScreen, win = globalThis.window, d
     setTextIfChanged(hostName, (state.hostName ?? '').trim() || copy.header.unnamedPc);
     // the PC ended this device's connection: nothing looks for it until "Connect again", so the line does not say it does
     const word = online ? copy.header.connected : state.connectWord === 'disconnected' ? copy.header.disconnected : copy.header.looking;
-    setTextIfChanged(linkText, word);
-    linkDot.classList.toggle('off', !online);
+    paintLink(state, word);
     return { paired, ids: paired ? pagesFromLayout(state.layout) : [] };
+  }
+  // the connection's words, or what is on air while the PC is there (ui/on-air-model.js); a tap opens the On air sheet
+  // "Follows OBS Studio" for 3 s in place of the rest (deck/follow-line.js); the On air line comes back after it
+  function paintLink(state, word) {
+    const online = state.connection === 'ready';
+    const follow = online ? followLine.current() : null;
+    const air = follow ? null : onAirLine(state.onAir, { online });
+    setTextIfChanged(linkText, follow ?? (air ? air.words : word));
+    linkDot.classList.toggle('off', !online);
+    linkDot.classList.toggle('air', air?.lamp === 'on');
+    linkDot.classList.toggle('hollow', air?.lamp === 'muted');
+    link.classList.toggle('air', Boolean(air));
+    if (air) { link.setAttribute('role', 'button'); link.setAttribute('tabindex', '0'); }
+    else { link.removeAttribute('role'); link.removeAttribute('tabindex'); }
   }
   function setTextIfChanged(node, text) {
     if (node.textContent !== text) node.textContent = text;
@@ -358,6 +399,7 @@ export function mountShell({ root, store, homeScreen, win = globalThis.window, d
   win.addEventListener('hashchange', route);
   win.addEventListener('popstate', onPop);
   store.subscribe(onStoreChange);
+  followLine.subscribe(() => renderChrome(store.getState()));
   // a page of an older build than the PC's loads again at a quiet moment (core/fresh.js); read when it opens and each
   // time the connection comes back. A failed read changes nothing.
   const hands = watchHands(win, doc);
@@ -389,6 +431,9 @@ export function mountShell({ root, store, homeScreen, win = globalThis.window, d
       headKey.paint(null);
       chats.destroy();
       asks.stop();
+      doc.removeEventListener('visibilitychange', syncOnAir);
+      if (onAirWatched) store.unwatch('onAir');
+      onAirWatched = false;
       deck.hide();
       music.hide();
       touch.hide();

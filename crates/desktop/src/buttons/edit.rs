@@ -50,6 +50,9 @@ const CORNER: f32 = 18.0;
 /// The body starts this far under the panel's top and stops this short of its
 /// right side, so that its scroll bar stays inside the round corner.
 const BODY_TOP: f32 = 10.0;
+/// The band of "Not allowed yet": 8px under the column's top, and 14px to the parts below it.
+const BAND_TOP: f32 = 8.0;
+const BAND_GAP: f32 = 14.0;
 const BODY_RIGHT: f32 = 4.0;
 /// The room around the column's parts inside the body: 18px at the
 /// top and the sides (the body starts 10px under the panel's top).
@@ -305,8 +308,21 @@ impl ButtonsView {
         edit_parts::look(ui);
 
         let line_y = rect.bottom() - FOOT_HEIGHT;
+        let top = rect.top() + BODY_TOP;
+        // The band of a button not allowed yet keeps the column's sides and stands apart from the parts below.
+        let band_top = top + BAND_TOP;
+        let band = Rect::from_min_max(
+            pos2(rect.left() + BODY_MARGIN.left as f32, band_top),
+            pos2(rect.right() - BODY_RIGHT - BODY_MARGIN.right as f32, line_y),
+        );
+        let used = self.allow_band(ui, snap, store, band);
+        let body_top = if used > 0.0 {
+            band_top + used + BAND_GAP
+        } else {
+            top
+        };
         let body = Rect::from_min_max(
-            pos2(rect.left(), rect.top() + BODY_TOP),
+            pos2(rect.left(), body_top),
             pos2(rect.right() - BODY_RIGHT, line_y),
         );
         self.edit_body(&mut place(ui, body), snap, handles, runtime);
@@ -462,7 +478,8 @@ impl ButtonsView {
             .of
             .as_ref()
             .and_then(|of| handles.service.program_mic_now(of));
-        let note = edit_model::mic_note(self.edit.form.of.as_ref(), mic, self.programs.list());
+        let note = edit_model::mic_note(self.edit.form.of.as_ref(), mic, self.programs.list())
+            .or_else(|| super::way::app_pick::unchosen(&self.edit.form));
         // A button for one program says it may not work in every program, under the sentence.
         let experimental = options::is_for_one_program(self.edit.choice, &self.edit.form)
             .then(|| parts::experimental_galley(ui.painter(), inner_width, NOTE_SIZE));
@@ -573,9 +590,17 @@ impl ButtonsView {
         );
         let running = self.running_script(handles, snap);
         // A wheel, a slider, one of a few or a tile that only shows is not pressed, so it has no Try it.
+        // A button not allowed yet has no Try it: the host would refuse it anyway.
+        let allowed = match &self.edit.item {
+            Some(Item::Stored(id)) => snap.definition(id).is_none_or(|def| def.allowed),
+            None => true,
+        };
         let control = matches!(self.edit.form.kind, MacroKind::Level | MacroKind::Few)
             || media
-            || self.edit.form.kind == MacroKind::Info;
+            || self.edit.form.kind == MacroKind::Info
+            // An app button runs through its program's link, never from here.
+            || self.edit.form.kind == MacroKind::App
+            || !allowed;
         let mut child = place(ui, buttons);
         child.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;

@@ -237,7 +237,7 @@ struct Asked {
     open: Option<String>,
     rename: Option<String>,
     pressed: Option<TabDrag>,
-    new_deck: bool,
+    new_deck: Option<Rect>,
     all_decks: Option<Rect>,
 }
 
@@ -305,7 +305,9 @@ impl ButtonsView {
         ui.scope_builder(UiBuilder::new().max_rect(new_at), |ui| {
             let hit = key::button(ui, &new_deck);
             key::keep_arrows(ui, &hit.response);
-            asked.new_deck = hit.acted;
+            if hit.acted {
+                asked.new_deck = Some(hit.response.rect);
+            }
         });
         if crowded {
             let at = Rect::from_min_size(
@@ -338,14 +340,15 @@ impl ButtonsView {
         if let Some(drag) = asked.pressed {
             self.tabs.drag = Some(drag);
         }
-        if asked.new_deck {
-            self.new_page();
+        if let Some(anchor) = asked.new_deck {
+            self.new_deck_menu = Some(anchor);
         }
         if let Some(anchor) = asked.all_decks {
             self.all_decks = Some(anchor);
         }
         self.drag_tab(ui, &names, &tab_widths, snap, store);
         self.all_decks_list(ui, snap);
+        self.new_deck_choice(ui);
     }
 
     fn draw_tabs(

@@ -25,6 +25,9 @@ pub enum What {
     Mentioned,
     /// A meeting of the calendar starts soon (or started just now): an alert that does not wait.
     Soon,
+    /// A release or a workflow run waits for the person's approval on GitHub, which this account
+    /// may give: an alert that waits. The name is the project and the version, `drawer-shop 0.3.0`.
+    Approval,
 }
 
 impl What {
@@ -37,6 +40,7 @@ impl What {
             Self::Says => "says",
             Self::Mentioned => "mentioned",
             Self::Soon => "soon",
+            Self::Approval => "approval",
         }
     }
 }
@@ -68,7 +72,7 @@ pub struct Alert {
 
 impl Alert {
     pub fn needs_you(&self) -> bool {
-        self.what == What::Waits
+        matches!(self.what, What::Waits | What::Approval)
     }
 }
 

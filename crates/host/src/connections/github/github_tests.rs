@@ -35,7 +35,7 @@ fn fake_gh(dir: &Path) -> PathBuf {
          case \"$*\" in\n\
            \"auth status --json hosts\") cat \"{d}/status.json\" ;;\n\
            \"api graphql\"*) cat \"{d}/graph.json\"; if [ -f \"{d}/graph.exit\" ]; then exit $(cat \"{d}/graph.exit\"); fi ;;\n\
-           \"api notifications\") cat \"{d}/notifications.json\" ;;\n\
+           \"api notifications --jq\"*) cat \"{d}/notifications.json\" ;;\n\
            \"auth login\"*) echo '! First copy your one-time code: ABCD-1234' >&2; read line; exit 0 ;;\n\
            *) echo 'unexpected call' >&2; exit 2 ;;\n\
          esac\n"
@@ -345,4 +345,122 @@ async fn a_preview_on_this_pc_keeps_github_in_use_while_it_is_on_and_asks_nothin
         .expect("on");
     tick(&alerts, &github).await;
     assert_eq!(github.looks(), 1, "on: the preview counts as a watch");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn settling_forgets_the_projects_their_gone_marks_the_reads_due_and_the_lists() {
+    use super::lock;
+    use super::projects::ProjectReading;
+    use std::collections::BTreeMap;
+    let dir = tempfile::tempdir().expect("temp dir");
+    answers(dir.path(), STATUS, NOTHING, NO_MENTIONS);
+    let alerts = service(fake_gh(dir.path()));
+    let github = alerts.github();
+    let reading = ProjectReading {
+        project: "acme/site".to_string(),
+        read_at_ms: 1,
+        runs: Vec::new(),
+        jobs: BTreeMap::new(),
+        approvals: BTreeMap::new(),
+        release: None,
+    };
+    lock(&github.projects).insert("acme/site".to_string(), reading);
+    lock(&github.gone).insert("acme/gone".to_string());
+    lock(&github.project_looks).insert("acme/site".to_string(), std::time::Instant::now());
+    let epoch = github.epoch.load(std::sync::atomic::Ordering::SeqCst);
+
+    github.settle_all(&alerts);
+
+    assert!(github.project_readings().is_empty());
+    assert!(github.gone_projects().is_empty());
+    assert!(lock(&github.project_looks).is_empty());
+    assert!(
+        github.epoch.load(std::sync::atomic::Ordering::SeqCst) > epoch,
+        "a read under way sees the change"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_held_project_is_read_in_the_rounds_while_the_hold_is_kept() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    answers(dir.path(), STATUS, NOTHING, NO_MENTIONS);
+    let alerts = service(fake_gh(dir.path()));
+    let github = alerts.github();
+    assert!(github.held_projects().is_empty());
+    let first = github.hold_project("acme/site");
+    let second = github.hold_project("acme/site");
+    assert_eq!(github.held_projects(), vec!["acme/site".to_string()]);
+    drop(first);
+    assert_eq!(
+        github.held_projects(),
+        vec!["acme/site".to_string()],
+        "one hold is still kept"
+    );
+    drop(second);
+    assert!(github.held_projects().is_empty());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_project_read_that_makes_a_run_wait_raises_its_approval_at_the_next_count() {
+    use super::projects::ProjectReading;
+    let dir = tempfile::tempdir().expect("temp dir");
+    answers(dir.path(), STATUS, NOTHING, NO_MENTIONS);
+    let d = dir.path().display();
+    std::fs::write(dir.path().join("runs.json"), r#"{"workflow_runs": [{"id": 9001, "name": "Release", "path": ".github/workflows/release.yml", "event": "push", "head_branch": "v0.3.0", "status": "waiting", "conclusion": "", "run_number": 41, "run_started_at": "2026-12-28T10:00:00Z", "updated_at": "2026-12-28T10:05:00Z", "display_title": "Publish 0.3.0"}]}"#).unwrap();
+    std::fs::write(
+        dir.path().join("release.json"),
+        r#"{"tag_name": "v0.2.9", "published_at": "2026-12-27T10:21:00Z"}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("pending.json"),
+        r#"[{"environment": {"name": "production"}, "current_user_can_approve": true}]"#,
+    )
+    .unwrap();
+    let script = format!(
+        "#!/bin/sh\n\
+         echo \"$*\" >> \"{d}/calls.log\"\n\
+         case \"$*\" in\n\
+           \"auth status --json hosts\") cat \"{d}/status.json\" ;;\n\
+           \"api graphql\"*) cat \"{d}/graph.json\" ;;\n\
+           \"api notifications\"*) cat \"{d}/notifications.json\" ;;\n\
+           \"api repos/acme/site/actions/runs?per_page=30 --jq\"*) cat \"{d}/runs.json\" ;;\n\
+           \"api repos/acme/site/releases/latest --jq\"*) cat \"{d}/release.json\" ;;\n\
+           \"api repos/acme/site/actions/runs/9001/pending_deployments --jq\"*) cat \"{d}/pending.json\" ;;\n\
+           \"api repos/acme/site/actions/runs/9001/jobs --jq\"*) echo '{{\"total_count\": 0, \"jobs\": []}}' ;;\n\
+           *) echo 'unexpected call' >&2; exit 2 ;;\n\
+         esac\n"
+    );
+    let program = dir.path().join("gh");
+    write_program(&program, &script);
+    let alerts = service(program);
+    alerts
+        .set_connection(GITHUB, true, &phone_list())
+        .expect("on");
+    let _watch = alerts.watch("phone", Rights::default());
+    alerts.look_github_now().await;
+    assert!(
+        github_alerts(&alerts).is_empty(),
+        "no run waits before the projects are read"
+    );
+
+    // The project is read (the tile of its release asks for it), then the alerts count it at once.
+    let github = alerts.github();
+    github
+        .look_projects(&["acme/site".to_string()], 1_000)
+        .await;
+    let read: Option<ProjectReading> = github.project_readings().get("acme/site").cloned();
+    assert_eq!(read.map(|reading| reading.runs.len()), Some(1));
+    github.recount(
+        &alerts,
+        super::settings_of(&alerts.connections().get(GITHUB)),
+    );
+
+    let raised = github_alerts(&alerts);
+    assert_eq!(raised.len(), 1, "{raised:?}");
+    assert_eq!(raised[0].what, crate::alerts::book::What::Approval);
+    assert_eq!(raised[0].name, "site 0.3.0");
 }

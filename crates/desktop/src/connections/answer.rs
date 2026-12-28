@@ -9,6 +9,7 @@ use deck_host::asks::book::Outcome;
 use deck_host::asks::handle::AskHandle;
 use deck_host::asks::opencode_switch::OpenCodeSwitch;
 use deck_host::asks::service::RecentAnswer;
+use deck_host::codex_switch::CodexSwitch;
 use deck_host::connections::CHATS;
 use deck_host::connections::handle::Handle;
 use eframe::egui::{self, CornerRadius, Frame, Id, Modal, RichText, Ui};
@@ -143,12 +144,15 @@ pub fn question(
         view.asking = None;
         return;
     };
+    let programs = handle.programs();
     let claude_on = answering::names_claude_settings(
-        handle
-            .programs()
+        programs
             .iter()
             .any(|program| program.name == "Claude Code" && program.on),
     );
+    let codex_on = programs
+        .iter()
+        .any(|program| program.name == "Codex" && program.on);
     let response = Modal::new(Id::NULL.with("connections-answer-question"))
         .backdrop_color(DIM)
         .frame(Frame::NONE)
@@ -172,6 +176,9 @@ pub fn question(
                     ui.add_space(8.0);
                     if claude_on {
                         column::line(ui, words::ANSWER_SETTINGS_LINE, 13.0);
+                    }
+                    if codex_on {
+                        column::line(ui, words::ANSWER_CODEX_LINE, 13.0);
                     }
                     ui.add_space(18.0);
                     ui.horizontal(|ui| {
@@ -217,10 +224,12 @@ pub fn program_state(
     name: &str,
     asks: Option<&AskHandle>,
     opencode: Option<&OpenCodeSwitch>,
+    codex: Option<&CodexSwitch>,
     view: &ConnectionsView,
 ) -> Option<Option<bool>> {
     match name {
         "Claude Code" => asks.map(<AskHandle as AnswerSwitch>::state),
+        "Codex" => codex.map(|switch| Some(switch.answers_on())),
         "OpenCode" => opencode.map(|switch| {
             OpenCodeState {
                 switch,
@@ -284,12 +293,14 @@ pub fn follow_all(
     view: &mut ConnectionsView,
 ) {
     let programs = handle.programs();
+    let codex = handle.codex();
     let on_of = |name: &str| programs.iter().any(|p| p.name == name && p.on);
     let any = asks.is_some_and(|asks| asks.devices().iter().any(|device| device.answers));
     let writing = view.opencode.writing.is_some() || view.opencode.wish.is_some();
     let open_state = opencode.map(|switch| OpenCodeState { switch, writing });
     let claude = asks.map(|asks| asks as &dyn AnswerSwitch);
     let open = open_state.as_ref().map(|state| state as &dyn AnswerSwitch);
+    let codex_switch = codex.as_deref().map(|switch| switch as &dyn AnswerSwitch);
     let rules = [
         Program {
             on: on_of("Claude Code"),
@@ -299,11 +310,18 @@ pub fn follow_all(
             on: on_of("OpenCode"),
             switch: open,
         },
+        Program {
+            on: on_of("Codex"),
+            switch: codex_switch,
+        },
     ];
     for (index, on) in answering::follow(any, &rules) {
         match (index, asks, opencode) {
             (0, Some(asks), _) => asks.set_on(on),
             (1, _, Some(switch)) => start_write(ctx, switch, view, on),
+            (2, _, _) => {
+                let _ = handle.set_codex_answers(on);
+            }
             _ => {}
         }
     }

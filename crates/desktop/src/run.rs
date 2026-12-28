@@ -389,6 +389,7 @@ impl DeckApp {
         if !minimized {
             self.remember_place(ctx);
         }
+        self.hold_info_watch(!minimized && !self.shell.to_tray);
         // A window that stays shows a request or a failure itself. One that is closing
         // does not, so that they bring up the next one.
         if !close_requested {

@@ -9,7 +9,9 @@ use super::{AlertService, Rights};
 use crate::alerts::book::{Alert, Right, What};
 use crate::chats::{ChatService, ChatView};
 use crate::connections::store::ConnectionsStore;
-use crate::connections::{CHATS as CHATS_CONNECTION, SCRIPTS};
+use crate::connections::{
+    CHAT_PROGRAMS, CHATS as CHATS_CONNECTION, PROGRAM_SWITCH, SCRIPTS, chat_choice,
+};
 use crate::macros::{MacroRegistry, MacroService, MacroSettings};
 
 const TEXT: &str = "[[macros]]\nid = \"backup\"\nlabel = \"Back up\"\ncommand = \"backup-tool\"\n";
@@ -333,4 +335,27 @@ async fn a_device_that_watches_is_listed_until_it_lets_go() {
     assert_eq!(alerts.watching_devices(), ["tablet"]);
     drop(tablet);
     assert!(alerts.watching_devices().is_empty());
+}
+
+#[tokio::test]
+async fn the_chat_programs_follow_a_switch_and_hold_names_only() {
+    let alerts = service();
+    let before = alerts.chat_programs();
+    assert!(
+        before.contains(&("Codex", false)),
+        "Codex is off until it is switched on: {before:?}"
+    );
+    assert!(before.contains(&("Claude Code", true)), "{before:?}");
+    assert!(
+        before.iter().all(|(name, _)| CHAT_PROGRAMS.contains(name)),
+        "{before:?}"
+    );
+    alerts
+        .set_choice(
+            CHATS_CONNECTION,
+            &chat_choice("Claude Code", PROGRAM_SWITCH),
+            false,
+        )
+        .expect("saved");
+    assert!(alerts.chat_programs().contains(&("Claude Code", false)));
 }

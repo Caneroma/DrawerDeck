@@ -232,6 +232,16 @@ url = "https://example.com/docs"
 # kind = "volume"
 # volume = 60
 
+# A button of OBS, Docker, Steam or Discord. It works while that program is on under
+# Connections; the window fills in `target` or `targets`.
+# [[macros]]
+# id = "invented_scenes"
+# label = "Scenes"
+# kind = "app"
+# app = "obs"
+# does = "scenes"
+# targets = ["Starting soon", "Game", "Break"]
+
 # The info tile shows a short text or number and does nothing; it is never run.
 # `shows` is `disk` (the free space; `path` is optional, else the system's disk, and
 # `warn_over` marks it for a look above that percent), `limit` (`provider` and

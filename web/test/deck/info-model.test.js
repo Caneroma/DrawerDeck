@@ -3,7 +3,7 @@
 // ago ("2 min ago") counts on from the PC's clock. Pure: tested without a page.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { infoView, agoLine, cityTime } from '../../public/js/deck/info-model.js';
+import { infoView, agoLine, cityTime, infoPictureOf } from '../../public/js/deck/info-model.js';
 
 const PC = 1_800_000_000_000;   // the PC's clock, in ms
 const minutes = (n) => n * 60_000;
@@ -97,4 +97,18 @@ test('out of reach the tile is dimmed, and its words stay as they were', () => {
   const v = infoView({ name: 'Disk', info: { value: '94%', line: 'Almost full', warn: true, kind: 'INFO_KIND_OK', atMs: PC }, pcNow: PC, online: false });
   assert.equal(v.dim, true);
   assert.equal(v.value, '94%');
+});
+
+test('the Internet info tile has the globe picture; the other info tiles have none of their own', () => {
+  assert.equal(infoPictureOf('internet'), 'globe');
+  assert.equal(infoPictureOf('disk'), null);
+  assert.equal(infoPictureOf(undefined), null);
+});
+
+test('a line that only repeats the name of the tile is left out', () => {
+  const same = infoView({ name: 'CI', info: { value: 'Failed: Page tests', line: 'ci', atMs: 0 } });
+  assert.equal(same.line, '');
+  assert.equal(same.value, 'Failed: Page tests');
+  const other = infoView({ name: 'CI', info: { value: 'Failed', line: 'CI runs', atMs: 0 } });
+  assert.equal(other.line, 'CI runs');
 });

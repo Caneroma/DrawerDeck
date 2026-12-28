@@ -187,6 +187,7 @@ async fn shows_a_button(macros: &MacroService) -> bool {
     macros
         .definitions()
         .iter()
+        .filter(|definition| definition.allowed)
         .any(MacroDefinition::shows_mic_level)
 }
 

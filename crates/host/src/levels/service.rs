@@ -46,6 +46,8 @@ pub enum LevelError {
     NotPlaying,
     /// The PC refused, or could not be asked.
     Failed,
+    /// The button is not allowed yet (a deck added from a file): nothing was set.
+    NotAllowed,
     /// The output a person chose is not there now (not listed, or its port is not available).
     NotThere,
 }
@@ -245,7 +247,10 @@ impl LevelService {
     /// Sets a wheel or slider of `spec` to `value`. A value that is not finite is
     /// refused; any other is clamped to 0..1 (brightness: never under 5 %). Returns
     /// when the value that replaced this one, or this one, has been applied.
-    pub async fn set(&self, _macro_id: &str, spec: &LevelSpec, value: f64) -> Answer {
+    pub async fn set(&self, macro_id: &str, spec: &LevelSpec, value: f64) -> Answer {
+        if !self.inner.buttons.allowed(macro_id) {
+            return Err(LevelError::NotAllowed);
+        }
         if spec.of == LevelOf::Keys {
             return Err(LevelError::Invalid("keys are turned, not set"));
         }
@@ -267,6 +272,9 @@ impl LevelService {
     /// one of a few the PC's default output, and its port where it has one. The
     /// newest choice wins, across every such button. Nothing is moved or muted.
     pub async fn choose(&self, macro_id: &str, spec: &FewSpec, choice: u32) -> Answer {
+        if !self.inner.buttons.allowed(macro_id) {
+            return Err(LevelError::NotAllowed);
+        }
         let count = spec.outputs.len();
         let index = match usize::try_from(choice) {
             Ok(number) if (1..=count).contains(&number) => number - 1,
@@ -319,6 +327,9 @@ impl LevelService {
     /// for 300 ms, when the connection `owner` ends, or when the button is changed
     /// or deleted.
     pub async fn turn(&self, owner: u64, macro_id: &str, spec: &LevelSpec, steps: i32) -> Answer {
+        if !self.inner.buttons.allowed(macro_id) {
+            return Err(LevelError::NotAllowed);
+        }
         if spec.of != LevelOf::Keys {
             return Err(LevelError::Invalid("only a wheel of keys is turned"));
         }

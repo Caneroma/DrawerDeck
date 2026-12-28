@@ -13,7 +13,11 @@ fn the_section_opens_with_the_open_deck_chosen() {
     assert_eq!(screen.open(), "One");
     assert!(screen.deck_is_chosen(), "{:?}", screen.view.chosen);
     assert!(screen.find("This deck").is_some(), "{:?}", screen.shown());
-    assert!(screen.find("2 buttons. Click one to change it.").is_some());
+    assert!(
+        screen
+            .find("2 buttons. No passwords, no sign-ins.")
+            .is_some()
+    );
 }
 
 #[test]
@@ -170,7 +174,9 @@ fn deleting_the_only_button_of_a_deck_chooses_the_deck() {
     assert_eq!(screen.view.order, ["One", "Two", "Three"]);
     assert!(screen.deck_is_chosen());
     assert!(
-        screen.find("No buttons yet.").is_some(),
+        screen
+            .find("No buttons. No passwords, no sign-ins.")
+            .is_some(),
         "{:?}",
         screen.shown()
     );
@@ -204,6 +210,7 @@ fn the_buttons_of_the_column_move_the_deck_and_are_grey_at_the_ends() {
 fn a_new_deck_is_opened_chosen_and_its_name_is_ready_to_type() {
     let mut screen = Screen::with(THREE);
     screen.click_on("New deck");
+    screen.click_on("Empty deck");
     assert_eq!(screen.open(), "New deck");
     assert!(screen.deck_is_chosen());
     assert!(screen.text_field_has_the_keyboard());
@@ -472,6 +479,7 @@ fn right_from_the_last_tab_reaches_new_deck_and_enter_makes_one() {
     }
     assert_eq!(screen.open(), "Three");
     screen.press(Key::Enter);
+    screen.click_on("Empty deck");
     assert_eq!(screen.open(), "New deck");
     assert!(screen.text_field_has_the_keyboard());
 }
@@ -551,6 +559,7 @@ fn a_name_typed_just_before_a_quick_tap_on_new_deck_is_kept() {
     };
     screen.frame(vec![press(true), press(false)]);
     screen.settle();
+    screen.click_on("Empty deck");
     assert_eq!(screen.view.order, ["Work", "Two", "Three", "New deck"]);
 }
 
@@ -570,6 +579,7 @@ fn restarted(screen: &mut Screen) {
 fn a_deck_without_buttons_is_there_again_after_a_restart_in_its_place() {
     let mut screen = Screen::with(THREE);
     screen.click_on("New deck");
+    screen.click_on("Empty deck");
     screen.type_text("Music");
     screen.press(Key::Enter);
     screen.click_on("To the left");
@@ -619,4 +629,94 @@ fn a_remembered_deck_that_has_buttons_in_the_file_is_not_shown_twice() {
         .map(|d| d.name.as_str())
         .collect();
     assert_eq!(kept, ["Later"]);
+}
+
+#[test]
+fn a_deck_lists_the_programs_that_bring_it_to_the_front_and_a_click_takes_one_off() {
+    let mut screen = Screen::with(THREE);
+    let layout = std::sync::Arc::new(deck_host::layout::LayoutStore::load(
+        screen.path.with_file_name("layout.toml"),
+    ));
+    layout.set_follow("Two", "OBS Studio").expect("saved");
+    screen.view.layout = Some(layout.clone());
+    screen.click_on("Two");
+    assert!(screen.words.iter().any(|(word, _)| word == "OBS Studio"));
+    screen.click_named("Take it away", egui::Role::Button);
+    assert!(layout.follows().is_empty());
+}
+
+#[test]
+fn a_button_not_allowed_yet_is_dimmed_and_says_so_on_the_deck() {
+    let screen = Screen::with_text(
+        r#"
+[[macros]]
+id = "start"
+label = "Start"
+group = "Stream"
+command = "obs"
+allowed = false
+"#,
+    );
+    assert!(screen.find("Not allowed yet").is_some());
+}
+
+#[test]
+fn allow_in_the_editor_comes_after_seeing_the_whole_command() {
+    let mut screen = Screen::with_text(
+        r#"
+[[macros]]
+id = "start"
+label = "Start"
+group = "Stream"
+command = "obs"
+allowed = false
+"#,
+    );
+    screen.click_on("Start");
+    screen.click_on("See it");
+    screen.click_on("Allow");
+    let kept = screen.handles.store.list();
+    assert!(kept.iter().any(|def| def.id == "start" && def.allowed));
+}
+
+#[test]
+fn a_button_not_allowed_yet_has_no_try_it_and_runs_nothing() {
+    let mut screen = Screen::with_text(
+        r#"
+[[macros]]
+id = "start"
+label = "Start"
+group = "Stream"
+command = "obs"
+allowed = false
+"#,
+    );
+    screen.click_on("Start");
+    assert!(screen.find("Try it").is_none(), "{:?}", screen.shown());
+    assert!(screen.find("Allow").is_some());
+}
+
+#[test]
+fn the_note_that_the_front_is_unknown_keeps_8px_from_the_key_below_at_the_smallest_window() {
+    deck_panel::answer_front_for_this_test(false);
+    let mut screen = Screen::with(THREE);
+    // The smallest size the window can have (run.rs WINDOW_MIN_SIZE).
+    screen.size = vec2(1000.0, 640.0);
+    screen.settle();
+    let note = screen
+        .words
+        .iter()
+        .find(|(text, _)| text.starts_with("This desktop does not tell"))
+        .map(|(_, rect)| *rect)
+        .expect("the note is shown");
+    let key = screen
+        .boxes
+        .iter()
+        .find(|(label, _, _)| label == "Choose a program")
+        .map(|(_, _, rect)| *rect)
+        .expect("the key is shown");
+    assert!(
+        key.top() - note.bottom() >= 8.0,
+        "note {note:?}, key {key:?}"
+    );
 }

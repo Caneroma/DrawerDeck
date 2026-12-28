@@ -1,6 +1,6 @@
 //! What a time is in its zone. A zone is UTC, the PC's own zone (asked for each
-//! instant through a function, so tests choose it), or the rules of a `VTIMEZONE` of
-//! the file. A wall-clock time that is missing at a change (spring) moves forward by
+//! instant through a function, so tests choose it), the rules of a `VTIMEZONE` of
+//! the file, or a name of the table (`named`, from `zones.txt`). A wall-clock time that is missing at a change (spring) moves forward by
 //! the gap; one that is twice (autumn) takes its first, earlier time. The rules of a
 //! file are worked out for the years 1900 to 2100; outside them the nearest change
 //! is used.
@@ -136,6 +136,58 @@ fn part_changes(lines: &[&Prop], found: &mut Vec<(i64, i32, i32)>) {
     for wall in walls {
         found.push((wall - i64::from(from), to, from));
     }
+}
+
+/// The table of zones by name (`scripts/gen-zones.py` writes it): a first line naming the
+/// tz database version, then `L <id> <before> <at>:<to>...` rule lists and `N <name> <id>`
+/// names, lower case, sorted.
+const TABLE: &str = include_str!("zones.txt");
+/// A longer name is nobody's zone; it is not looked up.
+const MAX_NAME_BYTES: usize = 128;
+
+/// The zone the table gives a name: an IANA name or a Windows one. Case does not count, a
+/// leading `/` is left out, and when the whole name is not in the table its last three
+/// and then two parts are tried. None when nobody knows the name. The name is only compared
+/// with the table's lines; it is never a path.
+pub fn named(id: &str) -> Option<Zone> {
+    if id.len() > MAX_NAME_BYTES {
+        return None;
+    }
+    let id = id.trim().trim_start_matches('/').to_ascii_lowercase();
+    let parts: Vec<&str> = id.split('/').collect();
+    let mut tries = vec![id.clone()];
+    for count in [3, 2] {
+        if parts.len() > count {
+            tries.push(parts[parts.len() - count..].join("/"));
+        }
+    }
+    let list = tries.iter().find_map(|name| {
+        TABLE.lines().find_map(|line| {
+            let (key, list) = line.strip_prefix("N ")?.rsplit_once(' ')?;
+            (key == name).then_some(list)
+        })
+    })?;
+    rules(list)
+}
+
+/// The rule list with this id, as a zone; None when the table's line does not read.
+fn rules(list: &str) -> Option<Zone> {
+    let body = TABLE.lines().find_map(|line| {
+        let (number, body) = line.strip_prefix("L ")?.split_once(' ')?;
+        (number == list).then_some(body)
+    })?;
+    let mut numbers = body.split(' ');
+    let before = numbers.next()?.parse().ok()?;
+    let changes = numbers
+        .map(|pair| {
+            let (at, to) = pair.split_once(':')?;
+            Some(Change {
+                at: at.parse().ok()?,
+                to: to.parse().ok()?,
+            })
+        })
+        .collect::<Option<Vec<Change>>>()?;
+    Some(Zone::Rules { changes, before })
 }
 
 #[cfg(test)]

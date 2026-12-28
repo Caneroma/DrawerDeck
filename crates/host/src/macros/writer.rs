@@ -39,6 +39,9 @@ fn write_definition(out: &mut String, definition: &MacroDefinition) {
     if definition.confirm {
         out.push_str("confirm = true\n");
     }
+    if !definition.allowed {
+        out.push_str("allowed = false\n");
+    }
     if let Some(hash) = definition
         .site_icon
         .as_deref()
@@ -48,6 +51,15 @@ fn write_definition(out: &mut String, definition: &MacroDefinition) {
     }
     if definition.kind != MacroKind::Command {
         push_line(out, "kind", &quote(definition.kind.as_str()));
+    }
+    if let Some(spec) = &definition.app {
+        push_line(out, "app", &quote(spec.app.as_str()));
+        push_line(out, "does", &quote(spec.does.as_str()));
+        push_text(out, "target", &spec.target);
+        if !spec.targets.is_empty() {
+            let items = spec.targets.iter().cloned().map(Value::String).collect();
+            push_line(out, "targets", &Value::Array(items).to_string());
+        }
     }
     push_text(out, "command", &definition.command);
     if !definition.args.is_empty() {

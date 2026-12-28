@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use deck_host::health::{HealthCheck, HealthFix, HealthStatus, NO_POLKIT_MESSAGE};
+use deck_host::health::{HealthCheck, HealthFix, HealthStatus};
 
 use crate::checks::FixState;
 use crate::host::HostInfo;
@@ -26,7 +26,7 @@ pub enum Kind {
     Permission,
     /// A newer version, or its download, install or failure.
     Update,
-    /// Claude Code's chats can be answered from a device, and none can yet: once, after the rest.
+    /// An AI chat program's chats can be answered from a device, and none can yet: once, after the rest.
     AnswerOffer,
 }
 
@@ -40,11 +40,20 @@ pub const ORDER: [Kind; 7] = [
     Kind::AnswerOffer,
 ];
 
-/// The offer to let a device answer Claude Code: whether only tablets are paired (the words then
-/// say "tablet").
+/// The AI chat programs a device can answer, in the order the answer offer looks at them.
+pub const ANSWER_PROGRAMS: [&str; 3] = ["Claude Code", "OpenCode", "Codex"];
+
+/// The program the answer offer is for: the first of `ANSWER_PROGRAMS` that `is_on` says is on, or None.
+pub fn offer_program(is_on: impl Fn(&str) -> bool) -> Option<&'static str> {
+    ANSWER_PROGRAMS.into_iter().find(|name| is_on(name))
+}
+
+/// The offer to let a device answer an AI chat: whether only tablets are paired (the words then
+/// say "tablet"), and the program that Show me opens (the first of Claude Code, OpenCode and Codex that is on).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AnswerOffer {
     pub tablets_only: bool,
+    pub program: &'static str,
 }
 
 /// What is wrong right now.
@@ -60,7 +69,7 @@ pub struct Facts {
     pub permission: bool,
     /// The update bar, for the states that have one.
     pub update: Option<BarView>,
-    /// The offer to let a device answer Claude Code, when it is due.
+    /// The offer to let a device answer an AI chat, when it is due.
     pub answer_offer: Option<AnswerOffer>,
 }
 
@@ -129,14 +138,15 @@ pub fn build(kind: Kind, facts: &Facts, fix: &FixState, copied: bool) -> Notice 
         Kind::AnswerOffer => {
             let offer = facts.answer_offer.unwrap_or(AnswerOffer {
                 tablets_only: false,
+                program: "Claude Code",
             });
             return Notice {
                 picture: "asterisk",
                 colour: CORAL.bright,
                 title: if offer.tablets_only {
-                    "You can answer Claude from your tablet".to_string()
+                    "You can answer your AI chats from your tablet".to_string()
                 } else {
-                    "You can answer Claude from your phone".to_string()
+                    "You can answer your AI chats from your phone".to_string()
                 },
                 line: "It is off. You choose which devices may do it.".to_string(),
                 command: None,
@@ -381,8 +391,9 @@ pub fn fake_step(actual: FixState) -> FixState {
         match name {
             "permission-waiting" => return FixState::WaitingForPermission,
             "permission-cancelled" => return FixState::Cancelled,
+            #[cfg(target_os = "linux")]
             "permission-cannot-ask" => {
-                return FixState::Failed(NO_POLKIT_MESSAGE.to_string());
+                return FixState::Failed(deck_host::health::NO_POLKIT_MESSAGE.to_string());
             }
             _ => {}
         }
@@ -421,6 +432,7 @@ mod tests {
         Facts {
             answer_offer: Some(AnswerOffer {
                 tablets_only: false,
+                program: "Claude Code",
             }),
             kept_running: true,
             no_network: true,
@@ -478,9 +490,25 @@ mod tests {
     }
 
     #[test]
+    fn the_offer_is_for_the_first_of_claude_code_opencode_and_codex_that_is_on() {
+        assert_eq!(offer_program(|_| true), Some("Claude Code"));
+        assert_eq!(offer_program(|name| name == "Codex"), Some("Codex"));
+        assert_eq!(
+            offer_program(|name| name == "Codex" || name == "OpenCode"),
+            Some("OpenCode")
+        );
+        assert_eq!(
+            offer_program(|name| name == "Antigravity"),
+            None,
+            "Antigravity cannot be answered"
+        );
+    }
+
+    #[test]
     fn the_answer_offer_comes_last_after_every_other_notice() {
         let offer = AnswerOffer {
             tablets_only: false,
+            program: "Claude Code",
         };
         let facts = Facts {
             answer_offer: Some(offer),
@@ -505,11 +533,12 @@ mod tests {
         let phone = Facts {
             answer_offer: Some(AnswerOffer {
                 tablets_only: false,
+                program: "Claude Code",
             }),
             ..Facts::default()
         };
         let notice = build(Kind::AnswerOffer, &phone, &FixState::Idle, false);
-        assert_eq!(notice.title, "You can answer Claude from your phone");
+        assert_eq!(notice.title, "You can answer your AI chats from your phone");
         assert_eq!(
             notice.line,
             "It is off. You choose which devices may do it."
@@ -517,12 +546,15 @@ mod tests {
         let words: Vec<&str> = notice.buttons.iter().map(|b| b.words).collect();
         assert_eq!(words, ["Not now", "Show me"]);
         let tablet = Facts {
-            answer_offer: Some(AnswerOffer { tablets_only: true }),
+            answer_offer: Some(AnswerOffer {
+                tablets_only: true,
+                program: "Claude Code",
+            }),
             ..Facts::default()
         };
         assert_eq!(
             build(Kind::AnswerOffer, &tablet, &FixState::Idle, false).title,
-            "You can answer Claude from your tablet"
+            "You can answer your AI chats from your tablet"
         );
     }
 
@@ -752,9 +784,10 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn the_manual_line_is_used_only_when_the_pc_cannot_ask() {
-        let failed = FixState::Failed(NO_POLKIT_MESSAGE.to_string());
+        let failed = FixState::Failed(deck_host::health::NO_POLKIT_MESSAGE.to_string());
         let notice = build(Kind::Permission, &all_facts(), &failed, false);
         assert_eq!(notice.command.as_deref(), Some(MANUAL_COMMAND));
         let idle = build(Kind::Permission, &all_facts(), &FixState::Idle, false);

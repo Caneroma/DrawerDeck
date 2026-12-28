@@ -7,6 +7,80 @@ a tag into the GitHub release notes, so each release heading must read `## [X.Y.
 
 ## [Unreleased]
 
+### Added
+- Web: a face of the Discord voice tile opens its sheet: each person's volume (0 to 200, held at 100) and Mute for this PC, and Discord's own Input Volume, Output Volume and Push to Talk.
+
+## [0.3.1] - 2026-12-28
+
+This is an alpha: things still change from one version to the next. OBS, Docker, Steam and Codex were tried with
+stand-ins for these programs, not with the real ones; Discord was tried with the real one on Linux only.
+
+Before you update: 0.3.0 cannot start once a deck has one of the new buttons (OBS, Docker, Steam, Discord, or a new tile
+of GitHub, the calendar, AI chats or your scripts). If you may want to go back, keep a copy of `macros.toml` from the data
+folder first.
+
+### Added
+
+- Codex: its limits in the AI limits tile and info tile, its chats from the hook's events, and answers
+  from the devices that may answer AI chats, off until switched on. Not tested with Codex yet.
+- Claude, OpenCode Go, Codex and Antigravity are alike on the phone: each has its own cell in the row and its own colour;
+  the offer to answer AI chats covers Claude Code, OpenCode and Codex.
+- Buttons from your connections: New button has a part of its own for them, under the general ones. Only what is connected
+  stands there.
+  - GitHub: pull requests with their checks, reviews, a release (building, waiting for your approval, public or failed), a
+    workflow of your choice, issues and mentions, or a project to open. A tap lists what is behind the number; "Open on the
+    PC" opens the page there.
+  - Google Calendar: the next meeting, or how many are left today.
+  - AI chats: how many work and how many wait, or the newest one. Your own scripts: the last alert.
+- An alert when a release or a workflow waits for your approval on GitHub.
+- PC page: a Network box with down, up and whether the internet answers, and a speed test that runs only when you press Start.
+  The test talks to a server of Cloudflare. While the box or an Internet tile is shown, the PC opens a connection to
+  1.1.1.1, 1.0.0.1 or 8.8.8.8 every 10 seconds to measure the answer time; nothing is sent over it.
+- On air: while a program uses your mic or camera, a line at the top of every page says so. A tap shows which program and can
+  mute the mic. The calm clock can show a large "On air" sign.
+- OBS: buttons for scenes, recording, going live (asks first), a source, the sound and the mute of a source, and saving the
+  last minute, with the running time on the button. It uses OBS' own remote control on this PC; switch it on in Connections.
+- Docker: start and stop a container or a whole Compose project. Stopping asks first, and a container that stopped by itself
+  is marked.
+- Steam: a button for each game you choose, with its picture and the progress of an update.
+- Discord (experimental): your voice channel with who is in it and who speaks, buttons for mute, deafen, leave and joining a
+  channel, and an alert when somebody mentions you. You choose what the devices may see and do. You register an app of
+  your own at Discord once; the window leads you through it in four steps. Not tried on Windows yet.
+- Discord: tap a face for that person's volume (0 to 200%) or to mute them only for yourself; tap your own for Input Volume,
+  Output Volume and Push to Talk. Each of your own settings can be a button too, also which mic and headset Discord uses. Tried
+  with the real Discord on Linux.
+- A deck can follow a program: the devices change to it while that program is in front, and back afterwards. After a change by hand
+  it waits 5 seconds and then comes by itself. For Windows and KDE Plasma; tried on KDE Plasma, not on Windows yet.
+- A deck as a file: save one, and add one from somebody else. Before it is added you see what every button does, and
+  a button works only after you allow it.
+- Windows: the battery of a PC that has one (state, charge, watts and time left), shown with the power readings. Not tried on a real Windows PC yet.
+- Windows: the watts of the processor and of the graphics card, read from LibreHardwareMonitor's "Powers" group. Not tried on a real Windows PC yet.
+- Windows: `drawerdeck alert` from your own scripts, while the connection "Your own scripts" is on. Not tried on a real Windows PC yet.
+- Discord: the people in the voice channel show their Discord picture, kept on the PC after the first load (a letter
+  until it has come).
+
+### Changed
+
+- The phone and tablet show that more decks are beyond the visible ones: arrows at the ends of the row, and a key with the number of hidden decks ("+3") that opens the list.
+- An AI program that is switched off under Connections says so on the PC page and on the phone or tablet, instead of "No AI chats are working right now.", and its chat tiles say "Off on the PC".
+
+### Fixed
+
+- A deck that follows Discord comes on Linux: Discord writes its start line in a way DrawerDeck did not read.
+- GitHub tiles and alerts work for accounts with many unread notifications.
+- Calendar times follow a change of the PC's time zone at once, and meetings that name a known zone without its rules keep that zone.
+- On a tablet, the mic's level no longer covers the lamp of its button.
+- In Connections, an open row no longer paints over the heading while the list is scrolled.
+- Names on narrow buttons of a "one of a few" row no longer run under the lamp.
+- Discord: the window lists the voice channels of all your servers, and a join button can be made for any of them.
+- "No internet" shows only when no address of the internet check answers: the check asks 1.1.1.1, 1.0.0.1 and 8.8.8.8, so one
+  address that a router refuses no longer makes a working connection look dead.
+
+### Security
+
+- Linux: `zbus` 6.9.0, against a fault with which another program on the same PC could cut the app off from the system's
+  message bus (RUSTSEC-2026-0724).
+
 ## [0.3.0] - 2026-12-27
 
 This is an alpha: things still change from one version to the next.

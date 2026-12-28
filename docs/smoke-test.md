@@ -98,8 +98,9 @@ Check each page held upright on a phone, and turned sideways.
 - [ ] **Connections:** everything new is off. GitHub signs in through its own tool; a review or a failed build gives an alert
       on the devices chosen, and on no other.
 - [ ] **Google Calendar:** paste the private address: the next meeting is announced ten minutes before it starts, at the
-      right time of day. The address is not shown on any device.
-- [ ] **Your own scripts** (Linux): `drawerdeck alert "Backup is done"` shows the line on the devices chosen.
+      right time of day. The address is not shown on any device. A repeated meeting and one from another time zone
+      stand at the right time too; change the PC's time zone while DrawerDeck runs: the times follow.
+- [ ] **Your own scripts**, on Linux and on Windows: `drawerdeck alert "Backup is done"` shows the line on the devices chosen.
 - [ ] **Connections open in place:** each row opens and closes with a click anywhere on it, one at a time, and is in view as a whole.
       The line under each name is true. In a small window nothing is hidden behind another part.
 - [ ] A device without "Can answer": a tap on "Claude waits for your answer" says how to switch it on. "Show me on the PC" opens the
@@ -107,7 +108,8 @@ Check each page held upright on a phone, and turned sideways.
 - [ ] **Answer Claude Code:** under Connections, Claude Code, switch on "Can answer" for one device. Let a chat ask for a command: that device shows the whole
       command, another one only that a chat waits. Let go of Allow too early: nothing is sent. Hold it: the chat goes on.
       Deny another one. Answer a question with choices. Leave one alone: the PC asks as before.
-- [ ] **Answer OpenCode:** the same. "Can answer" counts for both programs; each only while it is on.
+- [ ] **Answer OpenCode and Codex:** the same. "Can answer" counts for all of them; each only while it is on. In Codex, trust the
+      hook once with `/hooks`; its entries are gone from `hooks.json` after switching off.
 - [ ] Cut the phone's Wi-Fi right after Allow and turn it on again: the page never says that nothing was sent, and then shows
       what became of the answer.
 - [ ] Switch answering off while a request is open: it leaves the device. Claude Code's settings file is as it was before.
@@ -123,6 +125,34 @@ Check each page held upright on a phone, and turned sideways.
 - [ ] **Info tiles:** the disk shows the same as the system; the time of another city is right; a warning lights the lamp.
 - [ ] **Ringing timer:** let it ring while Music, Touchpad or PC is open: a yellow key stands in the header, and a tap on it
       stops the sound. Nothing else in the header moves.
+
+## 4b. Other programs, network, On air and decks
+
+Each program first off, then on, under Connections. Its buttons stand under New button only while it is on.
+
+- [ ] **OBS:** type the port and the password. Scenes change and the lit one is right, also when you change it in OBS. Record shows
+      its time. Go live asks first. The sound wheel and the mute follow OBS. Save the last minute says Saved. Close OBS: the
+      tiles are dim, the first one offers Open OBS. A wrong password is said in the row.
+- [ ] **Docker:** a container and a project start and stop, stopping asks first; one that stops by itself is marked. Without the
+      right to use Docker the row says so.
+- [ ] **Steam:** the list has your games with their pictures; a press starts one, and the button says that it plays.
+- [ ] **Discord:** set it up with the steps in the window. Mute, deafen, join and leave work, and the tile follows what you do
+      in Discord. Who speaks has a green ring. A mention gives an alert without its words. A device that is not in the list
+      says "Off on this device". Close Discord and open it again: the tile comes back. The people show their pictures, also after
+      a restart; a changed picture follows within half a minute. New button lists the voice channels of all your servers.
+- [ ] **A connection without its setup** (Discord, GitHub, calendar): switched on, its row opens by itself with the steps.
+- [ ] **More decks than fit:** an arrow at the edge and "+1" on the key beside the names, on phone and tablet.
+- [ ] **An AI program switched off** under Connections: phone and tablet say so, not "No AI chats are working".
+- [ ] **GitHub and calendar tiles:** the numbers are the ones on the web; a tap lists what is behind them; "Open on the PC" opens the page.
+- [ ] **Network:** pull the PC's cable or turn its Wi-Fi off and on: the box says that the internet does not answer, then that it
+      does. On a network that blocks 1.1.1.1 it still says that the internet works. The speed test runs only after Start, can be stopped, and its result is near that of another speed test.
+- [ ] **On air:** join a call: the line stands on every page and names the program; "Mute my mic" mutes. After the call it goes. The same with the camera.
+- [ ] **A deck that follows a program** (Windows, KDE Plasma): bring the program to the front: the deck comes on the phone, and the one from before
+      afterwards. Change the deck by hand: nothing moves for 5 seconds, then it comes by itself. Switch Follow my PC off on one device: that one stays.
+- [ ] **A deck as a file:** save one, add it on another PC: every button waits for Allow and does nothing before. No sign-in is in the file.
+- [ ] **AI programs:** each one that is on this PC has its limits in the row at the top, the side column, the PC page and as a tile, in
+      its own colour.
+- [ ] **Windows:** the battery of a laptop, and the watts from LibreHardwareMonitor, stand on the PC page.
 
 ## 5. The PC goes away and comes back
 
@@ -176,7 +206,7 @@ back; Quit leaves no icon behind.
 
 ## 8. Platforms
 
-Tick the combinations you have tested. Each one needs sections 1 to 6.
+Tick the combinations you have tested. Each one needs sections 1 to 6, with 4a, 4b and 5a.
 
 - [ ] Linux PC, Android phone (Chrome)
 - [ ] Linux PC, iPhone (Safari)

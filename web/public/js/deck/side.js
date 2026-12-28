@@ -6,6 +6,7 @@ import { h, setText, button, press } from '../look/core.js';
 import { createReadings, paintLimit } from '../pc/parts.js';
 import { limitsOf, limitLines, limitRowWords, untilNextMinute, aiService } from '../pc/model.js';
 import { sideRowsOf } from './chats-model.js';
+import { openChatsOffSheet } from './chats-off-sheet.js';
 import { createChatKeys } from './chats.js';
 import { alertKey } from './alert-key.js';
 import { waitingKeys, freshOf, startStep } from './row-model.js';
@@ -14,6 +15,8 @@ import { tapAlert, openAlertsSheet } from './alerts-sheet.js';
 import { openChatTap } from './chat-tap.js';
 import { timerView, formatLeft, createRinging, stopRinging } from './timer-model.js';
 import { ringKey } from './ring-key.js';
+import { createVoiceTile } from './voice-tile.js';
+import { voiceStatusOf } from './voice-model.js';
 import { openTimerSheet } from './timer-sheet.js';
 import { sideOrderOf, sideShown } from './side-model.js';
 import { openSideEdit, storedSide, SIDE_EVENT } from './side-edit.js';
@@ -27,7 +30,7 @@ const ALERTS_SHOWN = 3;      // the newest three; the rest is "+N more"
  * are the running ones (the PC's Timer entries), counted from `receivedAt` and `nowAt` (timer-model.js). Returns { el, paint,
  * reorder, nextMs }: paint returns the sections shown, nextMs is how soon a timer's line changes.
  */
-export function createSide({ root, kept, store, onPc = () => {}, storage = browserStorage(), ringing = createRinging() }) {
+export function createSide({ root, kept, store, onPc = () => {}, storage = browserStorage(), ringing = createRinging(), openTile = () => false, openVoice = () => {} }) {
   let order = storedSide(storage);
   const readings = createReadings();
   const chatKeys = createChatKeys({ tap: (v) => openChatTap({ root, store, program: v.name, onPc }) });
@@ -36,6 +39,9 @@ export function createSide({ root, kept, store, onPc = () => {}, storage = brows
   const alertList = h('div', { class: 'alslist' });
   const alertMore = press(h('button', { type: 'button', class: 'almore' }), { tap: () => openAlertsSheet({ root, store, onPc }) });
   const alertsBox = h('div', { class: 'well als' }, h('div', { class: 'hd' }, h('h3', {}, 'Alerts'), alertMore), alertList);
+
+  // the Discord voice: the Voice tile in its own section (its channels open the sheet of the Deck's voice channels)
+  const voiceTile = createVoiceTile({ kind: 'side', onOpen: () => openVoice(), onJoin: (id) => store.joinVoice(id), onSet: (change) => store.setVoice(change), onPicture: (picture) => store.getVoicePicture(picture) });
 
   // the AI limits: one box with a line per limit; a line that is out of date is grey
   const lh = h('h3', {}, 'AI limits');
@@ -46,7 +52,8 @@ export function createSide({ root, kept, store, onPc = () => {}, storage = brows
   const head = h('h3', {}, 'AI chats');
   const chatList = h('div', { class: 'chatlist' });
   const more = button({ label: '+0', cls: 'chatmore', tap: () => onPc() });
-  const chatBox = h('div', { class: 'well chatbox', hidden: true }, head, chatList);
+  const offBtn = press(h('button', { type: 'button', class: 'chatoff soft' }, h('span', { class: 'lb' })), { tap: () => openChatsOffSheet({ root, store }) });   // "Off on this device" / "Off on the PC"
+  const chatBox = h('div', { class: 'well chatbox', hidden: true }, head, chatList, offBtn);
 
   // the running timers: a line each, with its name and the time left; a tap opens the timer's list
   const tmHead = h('h3', {}, 'Timers');
@@ -57,7 +64,7 @@ export function createSide({ root, kept, store, onPc = () => {}, storage = brows
   // the timer that rings now, first of the column (it makes a sound, so it shows whatever the sections say)
   const ringBox = h('div', { class: 'ringlist', hidden: true });
   let ringSig = '';
-  const sections = { readings: readings.el, alerts: alertsBox, limits: lim, chats: chatBox, timers: tmBox };
+  const sections = { readings: readings.el, alerts: alertsBox, voice: voiceTile.el, limits: lim, chats: chatBox, timers: tmBox };
   const sidelist = h('div', { class: 'sidelist' });
   const edit = button({ label: 'Edit', cls: 'sidebtn', tap: () => openSideEdit({ root, storage }) });
   const el = h('div', { class: 'side', hidden: true }, sidelist, edit);
@@ -127,7 +134,7 @@ export function createSide({ root, kept, store, onPc = () => {}, storage = brows
   function paintAlerts(alerts, pcNow) {
     const { waiting, others } = alertsSplit(alerts);
     const first = [...waiting, ...others].slice(0, ALERTS_SHOWN);
-    alertList.replaceChildren(...first.map((a) => alertKey(a, { pcNow, onTap: (x) => tapAlert(x, { root, store, onPc }) })));
+    alertList.replaceChildren(...first.map((a) => alertKey(a, { pcNow, onTap: (x) => tapAlert(x, { root, store, onPc, openTile, openList: () => openAlertsSheet({ root, store, onPc }) }) })));
     const rest = alerts.length - first.length;
     alertMore.hidden = rest <= 0;
     setText(alertMore, `+${rest} more`);
@@ -156,8 +163,10 @@ export function createSide({ root, kept, store, onPc = () => {}, storage = brows
   }
 
   // the chats: up to three, or two and the count that leads to the PC page
-  function paintChats(views, online) {
-    chatBox.hidden = views.length === 0;
+  function paintChats(views, online, offLine) {
+    chatBox.hidden = views.length === 0 && !offLine;
+    offBtn.hidden = views.length > 0 || !offLine;
+    setText(offBtn.querySelector('.lb'), offLine);
     if (views.length === 0) { chatKeys.arrange(chatList, []); return; }
     const { keys, rest } = sideRowsOf(views);
     setText(more.querySelector('.lb'), `${rest} more`);
@@ -178,9 +187,9 @@ export function createSide({ root, kept, store, onPc = () => {}, storage = brows
     }
   }
   function paint(args) {
-    const { system, usage, pcNow, online, chatList: views = [], alerts = [], timers = [], receivedAt = 0, nowAt = 0, ringList = [] } = args;
+    const { system, usage, pcNow, online, chatList: views = [], chatsOff = '', alerts = [], timers = [], receivedAt = 0, nowAt = 0, ringList = [], voice = null } = args;
     lastArgs = args;
-    const facts = { system, usage, alerts: alerts.length > 0, chats: views.length > 0, timerRunning: timers.length > 0 };
+    const facts = { system, usage, alerts: alerts.length > 0, voice: voiceStatusOf(voice) !== 'wait', chats: views.length > 0 || chatsOff !== '', timerRunning: timers.length > 0 };
     const shown = sideShown(order, facts);
     // the sections in their order: each one is only hidden or shown
     const ordered = order.map((c) => sections[c.id]);
@@ -189,6 +198,7 @@ export function createSide({ root, kept, store, onPc = () => {}, storage = brows
     for (const [id, node] of Object.entries(sections)) node.hidden = !shown.includes(id);
     if (shown.includes('readings')) readings.paint(kept);
     if (shown.includes('alerts')) paintAlerts(alerts, pcNow);
+    if (shown.includes('voice')) voiceTile.paint({ voice, pcNow, online });
     const keys = waitingKeys(alerts, store.getState().chatAsks);
     for (const r of ringList) keys.add(`ring:${r.macroId}`);
     const fresh = freshOf(waitingNow, keys);
@@ -199,7 +209,7 @@ export function createSide({ root, kept, store, onPc = () => {}, storage = brows
     if (step.goStart) intoView(ringList.length ? ringBox : alertsBox, sidelist);
     minuteWait = null;
     if (shown.includes('limits')) paintLimits(pcNow, kept);
-    if (shown.includes('chats')) paintChats(views, online);
+    if (shown.includes('chats')) paintChats(views, online, chatsOff);
     if (shown.includes('timers')) paintTimers(timers, receivedAt, nowAt); else nextAt = null;
     el.hidden = shown.length === 0 && ringList.length === 0;
     el.classList.toggle('offline', !online);

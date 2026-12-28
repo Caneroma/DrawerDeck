@@ -33,7 +33,7 @@ fn fake_gh(dir: &Path) -> PathBuf {
          case \"$*\" in\n\
            \"auth status --json hosts\") cat \"{d}/status.json\" ;;\n\
            \"api graphql\"*) cat \"{d}/graph.json\" ;;\n\
-           \"api notifications\") cat \"{d}/notifications.json\" ;;\n\
+           \"api notifications\"*) cat \"{d}/notifications.json\" ;;\n\
            *) echo 'unexpected call' >&2; exit 2 ;;\n\
          esac\n"
     );

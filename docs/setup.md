@@ -7,9 +7,10 @@ security model and limitations see [security.md](security.md). For the systems i
 see [compatibility.md](compatibility.md).
 
 > Phone and PC traffic stays on the LAN with no relay or account service. The PC host makes
-> outbound HTTPS requests to the configured Claude and OpenCode provider APIs, and it runs the
-> optional local `agy` CLI and the optional LibreHardwareMonitor web server. The PC needs outbound
-> network access for those providers.
+> outbound HTTPS requests to the configured Claude and OpenCode provider APIs, runs the optional
+> local `agy` and `codex` CLIs, and reads the optional LibreHardwareMonitor web server. GitHub, Google
+> Calendar and Discord are asked only after you switch them on. The PC needs outbound network access
+> for those.
 
 ## 0. Desktop app
 
@@ -58,15 +59,14 @@ SHA-256 at the end.
 | Platform | File | How to use it |
 |---|---|---|
 | Linux | `dist/linux/DrawerDeck-x86_64.AppImage` (+ `.sha256`) | One file. Make it executable and run it. Without FUSE, use `APPIMAGE_EXTRACT_AND_RUN=1 ./DrawerDeck-x86_64.AppImage`. Its launcher (`AppRun`) checks the desktop libraries before it starts the host. |
-| Linux, Debian and Ubuntu family | `dist/linux/drawerdeck_0.1.2_amd64.deb` | `sudo apt install ./drawerdeck_0.1.2_amd64.deb`. Installs the binary, menu entry, icons, the udev rule and the modules-load file. The package declares its library dependencies, so apt installs them. Remove it with `sudo apt remove drawerdeck`. |
-| Linux, any distribution | `dist/linux/drawerdeck-0.1.2-linux-x86_64.tar.gz` | Unpack it, then run `./install.sh`. It installs into `~/.local` (or `--prefix DIR`) without root. `./uninstall.sh` removes the same files. The installer does not check for desktop libraries. |
+| Linux, Debian and Ubuntu family | `dist/linux/drawerdeck_<version>_amd64.deb` | `sudo apt install ./drawerdeck_<version>_amd64.deb`. Installs the binary, menu entry, icons, the udev rule and the modules-load file. The package declares its library dependencies, so apt installs them. Remove it with `sudo apt remove drawerdeck`. |
+| Linux, any distribution | `dist/linux/drawerdeck-<version>-linux-x86_64.tar.gz` | Unpack it, then run `./install.sh`. It installs into `~/.local` (or `--prefix DIR`) without root. `./uninstall.sh` removes the same files. The installer does not check for desktop libraries. |
 | Linux | `dist/linux/drawerdeck` | The plain stripped binary. It needs the desktop libraries already installed, and it does not check for them. Use it only when you know the libraries are present. |
 | Windows 10 and 11 (x64) | `dist/windows/DrawerDeck-Setup.exe` (+ `.sha256`) | Per-user installer. No administrator rights are needed. It installs to `%LOCALAPPDATA%\Programs\Deck Host`, adds a DrawerDeck Start Menu shortcut, and has an unchecked option "Start DrawerDeck when I sign in". Uninstall from Windows Settings, Apps, or run `Uninstall.exe` in the install folder. The uninstaller keeps your data in `%LOCALAPPDATA%\deck`. Silent install: `DrawerDeck-Setup.exe /S`. The installer does not check whether the app is already running. |
 | Windows 10 and 11 (x64) | `dist/windows/DrawerDeck.exe` (+ `.sha256`) | Portable copy with no installer. It is a GUI-subsystem executable, so no console window opens. It embeds the app icon, version information and a per-monitor DPI manifest. |
 
-The Windows resource version is `0.1.2.0`. It is written by hand in
-`packaging/windows/deck-host.rc` and `packaging/windows/deck-host.manifest`. A version change must
-update those two files. The installer version comes from `crates/desktop/Cargo.toml`.
+The version stands in `VERSION`. `scripts/set-version.sh X.Y.Z` writes it into every file that holds it, also the Windows
+resources and the installer, and `scripts/set-version.sh --check` compares them.
 
 ### Linux: what the packages check and install
 
@@ -249,9 +249,9 @@ Ctrl+1 to Ctrl+5 open them in that order, and the section you were in is remembe
   `layout.toml`, and the phones follow it live.
 - **Connections** says what may send alerts and what may be used on the devices. A click anywhere on a row opens it in place,
   and the line under its name says how it stands. Nothing reaches a device until you switch it on.
-  - **Claude Code, OpenCode, Antigravity:** a table with your devices and two switches for each. **Sees the chats** shows the
-    chats and their alerts there. **Can answer** lets the device allow, deny and answer what Claude Code or OpenCode asks; it
-    counts for all AI programs that are on, and the first one asks you once. **Tell me when**: it waits for your answer, it is
+  - **Claude Code, OpenCode, Codex, Antigravity:** a table with your devices and two switches for each. **Sees the chats** shows
+    the chats and their alerts there. **Can answer** lets the device allow, deny and answer what Claude Code, OpenCode or Codex
+    asks (Antigravity cannot be answered); it counts for all AI programs that are on, and the first one asks you once. **Tell me when**: it waits for your answer, it is
     done, it stopped with an error. **What was answered** lists the last answers.
   - **GitHub** has **Sign in**, which shows the code to type on github.com. Once signed in it has **Tell me when** (a review
     waits for you, a build fails, somebody mentions you) and **From** (all projects, or chosen ones). DrawerDeck only reads.
@@ -259,7 +259,9 @@ Ctrl+1 to Ctrl+5 open them in that order, and the section you were in is remembe
   - **Google Calendar** takes the calendar's secret address, see [Google Calendar alerts](#google-calendar-alerts).
   - **Your own scripts** shows the line that works on this PC (inside an AppImage, the path of the AppImage file), with
     **Copy**, **Try it** and the last three alerts.
-  - GitHub, Google Calendar and your own scripts have **Show on**, a switch for each device. A new device is in none of them.
+  - **OBS, Docker, Steam and Discord**, see [OBS, Docker and Steam](#obs-docker-and-steam) and
+    [Discord](#discord-experimental).
+  - GitHub, Google Calendar, Discord and your own scripts have **Show on**, a switch for each device. A new device is in none of them.
 - A phone or tablet that may not answer yet says so when you tap "Claude waits for your answer". **Show me on the PC** there
   opens the window at the right switch.
 - **Settings** holds Start with the PC, Keep running (the phone stays connected when the window closes), Power
@@ -310,7 +312,6 @@ alerts only while it is in the connection's list.
   - `Alerts from scripts are off in DrawerDeck.`: switch Your own scripts on in the window.
   - `Say what the alert is about, in quotes.`: the words were empty.
   - `Too many alerts from scripts: wait a minute.`: more than 20 in one minute.
-  - `Alerts from scripts are not on Windows yet.`: Windows has no such command yet.
 - The words are one line: control characters are dropped, the ends are trimmed, and at most 120 characters are kept.
 - A script can act on the exit code, for example `drawerdeck alert "Backup failed" || echo "not shown"`.
 - Nothing is written to a log. The alert stays on the list until a device clears it, or for a day; quitting DrawerDeck
@@ -333,6 +334,51 @@ in the connection's list. It is off until you paste the calendar's secret addres
 - **Tell me before a meeting** chooses 5, 10 or 30 minutes; **Hide what it is about** makes the alert say only
   "Meeting in 10 min.", without the title.
 - Meetings that were already running when DrawerDeck started are not announced.
+- Times follow the PC's time zone, also when it changes while DrawerDeck runs.
+
+### OBS, Docker and Steam
+
+Each is a row of its own under Connections, off until you switch it on. Its buttons stand under **New button** only while
+it is on. They need no list of devices: a device that may press buttons may press these.
+
+- **OBS.** In OBS, open **Tools**, **WebSocket Server Settings** and switch the server on. **Show Connect Info** there has
+  the port and the password: type both into the row. The password stays on this PC, in a file only your user can read.
+  DrawerDeck connects only to OBS on this PC, and only while an OBS button is shown. **Save the last minute** needs the
+  replay buffer switched on in OBS' output settings.
+- **Docker.** DrawerDeck uses the program `docker` of this PC, so your user must be allowed to use it. It lists, starts and
+  stops containers and does nothing else with them. Stopping asks first.
+- **Steam.** The games come from Steam's own files on this PC, which are only read. A press starts the game through Steam.
+
+### Discord (experimental)
+
+Discord lets another program in only through an app you register yourself. It takes about five minutes, once. Switch Discord on, and its four steps open by themselves:
+
+1. **Make your app.** Press **Open Discord's page**. Sign in with the same account as in the Discord app on this PC. Type a name, for example DrawerDeck. If it asks for a **Team**, leave it on **Personal**. Press **Create**. Press **Next**.
+2. **Allow this PC.** On the left of Discord's page, press **OAuth2**. Under **Redirects** press **Add Redirect** and paste the address `http://127.0.0.1` (**Copy** in the window). Press **Save Changes**. Press **Next**.
+3. **Copy two codes.** On **OAuth2**, both codes are near the top. Under **Client ID** press **Copy** and paste it in the window. Under **Client Secret** press **Reset Secret**, confirm, then **Copy** and paste it in the window. A right code gets a green check; a Client ID with letters, or a secret that is only digits, is said in amber. The secret is shown only once by Discord.
+4. **Connect.** Discord must be open on this PC. Press **Connect**, then **Authorize** in Discord.
+
+- The secret and the sign-in stay on this PC, in a file only your user can read. **Disconnect** deletes them.
+- Only devices in the connection's list see your voice channel and who is in it. An alert says who
+  mentioned you, and for direct messages who wrote if you switch that on; what was written is shown only with a switch of
+  its own. Older messages are never read.
+- The window lists the voice channels of all your servers; the phone's list shows 25, those with a button and the last used first.
+- Discord in the browser and unofficial Discord programs do not let other programs in.
+
+The PC window has a card for each of Discord's buttons: the voice channel, Mute, Deafen, Input Volume, Output Volume, Input Device, Output Device and Push to Talk. On the phone, tap a face in your voice channel to change that person's volume, or to mute them for you.
+
+### A deck that follows a program, and a deck as a file
+
+- **Follow.** In Your Decks, open the deck's panel and choose a program under **Show it by itself**. While that program is
+  in front, the devices show this deck, and the one from before afterwards. After you change the deck by hand on a device,
+  nothing moves there by itself for 5 seconds; then the deck comes by itself, if that program is still in front. This works on Windows and on KDE Plasma; other Linux desktops do not tell which program is
+  in front, and the panel says so.
+- **Save as a file** in the same panel writes a `.deck` file into your Downloads folder. Device names,
+  sign-ins and the variables of a script (`env`) are never in it, and you choose whether the names of your projects are.
+  Commands and scripts go along whole: do not give away one with a password written into it.
+- **New deck, From a file** adds one. First you see every button with what it would do. No button of it works until you
+  allow it on the PC, then or later. Add only decks from people you
+  trust.
 
 ### Updates
 
@@ -406,6 +452,8 @@ Restart and Turn off) only while the right is there; Sleep, Restart and Turn off
 
 A phone cannot wake the PC: a browser cannot send Wake-on-LAN packets.
 
+An AI program that is switched off under **Connections** does not show its chats here, even while it runs. The PC page and the phone say so and name the program to switch on.
+
 A **Lock** or **Sleep** button made in the PC window works without this switch, for every paired device
 that may press buttons. The reason is in `docs/security.md`, "Lock and sleep buttons".
 
@@ -446,7 +494,13 @@ decides:
 | Three fingers: all windows, the desktop, the desktop before or after | Yes | With KDE by its own shortcuts, elsewhere with the usual keys |
 | Timer that rings on the PC | Yes | With PipeWire, PulseAudio or ALSA tools (`pw-play`, `paplay` or `aplay`) |
 | Alerts of AI chats and script buttons | Yes | Yes |
-| Watts of the processor and the graphics card, the battery of a laptop | | Yes, where the PC reports them |
+| The battery of a laptop | Yes, not tried on a real PC yet | Yes |
+| Watts of the processor and the graphics card | With LibreHardwareMonitor, not tried on a real PC yet | Yes, where the PC reports them |
+| Alerts from your own scripts (`drawerdeck alert`) | Yes, not tried on a real PC yet | Yes |
+| Network, speed test, On air | Yes, not tried on a real PC yet | Yes |
+| Buttons of OBS, Docker and Steam | Yes, not tried with the real programs yet | Yes, not tried with the real programs yet |
+| Buttons of Discord | Yes, not tried with the real program yet | Yes |
+| A deck that follows a program | Yes, not tried on a real PC yet | With KDE |
 | Music, volume of the PC, muting the mic and the sound | Yes | Yes |
 | Lock, sleep, restart, turn off | Yes | Yes |
 | Level of the mic, volume or mic of one program, "Speakers or headset", one certain mic or speaker | | With PipeWire or PulseAudio |
@@ -632,6 +686,11 @@ enabled = true
 poll_secs = 180                # min 60
 command = "agy"
 
+[usage.codex]
+enabled = true
+poll_secs = 300                # min 300
+command = "codex"
+
 [system]
 sample_interval_ms = 1000
 # lhm_url = "http://127.0.0.1:8085/data.json"
@@ -686,7 +745,9 @@ The rules below describe the file format. Every macro has a `kind`. The default 
 | `talk` | none; optional `while_held`, table `[macros.of]` | Hold to talk: the mic is open only while a finger is on the tile. With `while_held = "muted"` it is muted only while it is held. One tile. |
 | `info` | table `[macros.info]` | A tile that shows a short text or number and does nothing: one tile, or two wide. |
 | `music` | none | The music the PC plays, with its cover and buttons: four tiles wide, two high. |
-| `limits` | `limits`: `claude`, `opencode` or `antigravity` | The limits of one AI service and when they reset: two tiles wide. |
+| `limits` | `limits`: `claude`, `opencode`, `codex` or `antigravity` | The limits of one AI service and when they reset: two tiles wide. |
+| `app` | `app`, `does`, some with `target` or `targets` | A button of OBS, Docker, Steam or Discord. See below. |
+| `steps` | one `[[macros.step]]` for each | Up to 12 steps, one after another: `open`, `keys`, `volume`, `wait` or `script`. |
 | `sleep` | none | Puts this PC to sleep. Its button asks first when the editor sets `confirm`. Restart and turn off are not kinds: the file refuses them. |
 
 Fields that belong to another kind are an error. For example, `command` on a hotkey macro
@@ -694,7 +755,7 @@ or `keys` on a command macro stops the host from starting.
 
 A `hotkey` may have a `[macros.to]` table and a `mic` a `[macros.of]` table, each with `command` and optional `args`:
 the one program that the button is for. An older version of the app does not read a file with these tables, or with the
-kinds `level`, `few`, `timer`, `music`, `limits`, `talk` and `info`. `timer`, `music`, `limits` and `info` have a `label`, a `group`
+kinds `level`, `few`, `timer`, `music`, `limits`, `talk`, `info`, `steps` and `app`. `timer`, `music`, `limits` and `info` have a `label`, a `group`
 and a place, and no `icon` or `color`.
 
 Common fields for every kind:
@@ -811,24 +872,52 @@ An info tile (`kind = "info"`) has the table `[macros.info]`. `shows` says what 
 | `shows` | Fields | What the tile shows |
 |---|---|---|
 | `disk` | optional `path`, `warn_over` | How full the disk of `path` is; without `path` the system's disk. |
-| `limit` | `provider` (`claude`, `opencode`, `antigravity`), `period` (`five_hours`, `week`, `month`), optional `warn_over` | How much of an AI limit is used. |
+| `limit` | `provider` (`claude`, `opencode`, `codex`, `antigravity`), `period` (`five_hours`, `week`, `month`), optional `warn_over` | How much of an AI limit is used. |
 | `days` | `date` (`YYYY-MM-DD`) | The days until that date, or since it. |
 | `city` | `zone`, such as `Europe/Paris` | The time there. |
 | `reviews` | none | How many pull requests on GitHub wait for your review. |
 | `build` | none | Whether the builds of your open pull requests on GitHub passed, failed or are running. |
+| `pulls` | none | Your open pull requests on GitHub, and their checks. |
+| `release` | `project` (`owner/name`) | The newest release of a project: building, waiting for your approval, public or failed. |
+| `workflow` | `project`, `workflow` (its file name, such as `ci.yml`) | The newest run of that workflow. |
+| `inbox` | none | Your unread issues and mentions on GitHub. |
 | `meeting` | none | When your next meeting starts, and its title. |
+| `today` | none | How many meetings are left today. |
+| `chats`, `newest_chat` | `provider` | How many AI chats of that program work and wait, or the newest one. |
+| `alert` | none | The last alert of your own scripts. |
+| `internet` | none | Whether the internet of this PC answers, and how fast. |
 | `script` | `interpreter`, `script`, optional `every` (`10`, `60` or `300` seconds; without it 60), optional `warn_over` | The last line your script prints, at most 60 characters. |
 
 `warn_over` is a percentage from 1 to 100: above it the tile is amber. For a script it is a whole number from 0 to 1000000,
 and the first number in the line counts ("3 new mails" is 3).
 
 Everything is read only while a device has the buttons open: the disk every 30 seconds, GitHub every 3 minutes, the
-calendar every 10 minutes. `reviews` and `build` need GitHub under **Connections**, `meeting` needs Google Calendar there;
+calendar every 10 minutes. `reviews`, `build`, `pulls`, `release`, `workflow` and `inbox` need GitHub under **Connections**,
+`meeting` and `today` need Google Calendar there, `alert` your own scripts, `chats` and `newest_chat` the AI program;
 only the devices that are switched on for that connection see the tile's value. A device that may not see a value says
 "Off on this device". A value that could not be read again says from when it is, for example "From 14:02".
 
 A script runs like a script button's, for at most 10 seconds, and at most four run at once. When it fails or prints
-nothing, the tile keeps the last value and says from when it is; after three failures in a row it is tried every 5 minutes. The window has no page for making an info tile yet; its name can be changed there.
+nothing, the tile keeps the last value and says from when it is; after three failures in a row it is tried every 5 minutes.
+
+A button of another program (`kind = "app"`) names the program in `app` and what it does in `does`. It works while that program
+is on under **Connections**:
+
+| `app` | `does` | `target` |
+|---|---|---|
+| `obs` | `record`, `live`, `replay` (saves the last minute) | none |
+| `obs` | `scenes` | `targets`: one to four scenes, in the order shown |
+| `obs` | `source` (shows or hides it), `sound` (a wheel for its volume), `source_mute` | the source's name in OBS |
+| `docker` | `container`, `project` | the container's name, or the Compose project's |
+| `steam` | `play` | the game's number at Steam |
+| `discord` | `voice` (the tile of your voice channel), `mute`, `deafen`, `leave` | none |
+| `discord` | `join` | the channel |
+| `discord` | `mic_level` (Input Volume, a wheel; its press mutes the mic), `sound_level` (Output Volume, a wheel; its press turns the sound off and on) | none |
+| `discord` | `mic_device`, `sound_device` (one of a few, lit for the one in use) | `targets`: two to four devices, by the names Discord shows |
+| `discord` | `push_to_talk` (Push to Talk: on and off; off is Voice Activity) | none |
+
+The window fills these in; `target` is at most 200 characters. A button that came with a deck file and is not allowed yet has
+`allowed = false`.
 
 The complete runnable examples are
 [examples/macros.example.toml](../examples/macros.example.toml).
@@ -905,6 +994,23 @@ no credentials are sent to the phone.
    `config.toml`, or ensure it is on PATH before launching DrawerDeck. Missing binary shows
    `Unavailable` with "Antigravity CLI (agy) not found. Install Antigravity CLI 1.5.22+."
    Antigravity CLI versions before 1.5.22 cannot report usage, so the PC page shows them as Not available with a hint to update.
+
+### Codex
+
+It is built against Codex's own descriptions of its hooks and its app-server, and was not tried on a PC with Codex yet.
+
+1. **Limits.** DrawerDeck runs `codex app-server` (its command: `usage.codex.command`, default `codex`) for one
+   question at most every 5 minutes while a device watches the AI limits. The program is ended after 10 seconds, with its
+   whole process tree. A missing program shows "Codex CLI not found. Install Codex, then check again."; a signed-out one
+   asks to sign in to Codex.
+2. **Chats and answers.** In Connections, switch Codex on. DrawerDeck adds one command for each Codex event to
+   `hooks.json` in Codex's home folder (`$CODEX_HOME`, else `~/.codex`). The first change copies the file beside it as
+   `hooks.json.before-drawerdeck`; a file of an unexpected form is refused and not touched. Switching off takes the entries
+   out again and keeps every other entry in its order.
+3. In Codex, type `/hooks` and trust DrawerDeck once. Codex runs a new or changed hook only after that trust, and the command
+   text never changes, so the trust stays. Until the first event arrives, the row says so.
+4. Answers from a device: "Can answer" on Codex's row, off at first, for the devices that may answer AI chats. Codex's questions
+   with choices are not answered from a device: the PC asks as before.
 
 ### Usage polling, rate limits and missing providers
 
@@ -1158,9 +1264,22 @@ The time stands at the top of every page.
 - **Numpad** (in the Touchpad tab). The keys of a number pad, large; a key held down repeats, and the button beside the
   segments gives it the whole screen. A number is always a number: with Num Lock on the PC gets the numpad's own keys,
   with Num Lock off the numbers above the letters. DrawerDeck never switches Num Lock.
-- **PC.** The readings (Processor, Graphics, Memory and Disk; on Linux also watts, and on a laptop the battery), your AI
-  chats, the AI limits with their reset times and whether they last until then, and the power keys. Lock does not ask
+- **PC.** The readings (Processor, Graphics, Memory and Disk, watts where the PC reports them, and on a laptop the battery), a
+  **Network** box, your AI chats, the AI limits with their reset times and whether they last until then, and the power keys. Lock does not ask
   first; Sleep, Restart and Turn off do. The power keys show only while the PC's Power buttons switch is on.
+
+#### Network and the speed test
+
+The Network box shows how much goes in and out, by cable or Wi-Fi, and whether the internet answers and how fast. For that the
+PC opens a connection to 1.1.1.1, 1.0.0.1 or 8.8.8.8 every 10 seconds while the box is shown; nothing is sent over it. **Test speed** opens a
+sheet with **Start**: the test talks to a server of Cloudflare, moves about 100 MB at most, and runs only when you
+press it.
+
+#### On air
+
+While a program on the PC uses the mic or a camera, a line under the PC's name says so on every page. A tap shows which
+program it is, and **Mute my mic**. In the phone's Settings, **Large On air sign** makes the calm clock a red sign for that
+time, for a phone beside the door.
 
 #### Timer
 
@@ -1173,8 +1292,8 @@ first. With no sound tool on Linux the message and the tile still say that the t
 #### Alerts
 
 An alert is one line: an AI chat waits for your answer, is done or has failed, or a script button has failed. What waits
-for you is amber and stands first. A tap opens the AI chats on the PC page, or clears the alert when it only tells you
-something; **Clear** in the list of all alerts clears those too. A device gets only what it may see anyway, and never what
+for you is amber and stands first. Alerts also come from GitHub, your calendar, Discord and your own scripts, when you switched
+them on. A tap opens the AI chats on the PC page, or clears the alert when it only tells you something; **Clear** in the list of all alerts clears those too. A device gets only what it may see anyway, and never what
 a chat or a script says. The PC keeps at most 30, for a day at the longest, and none after it quits.
 
 #### Keep awake and the calm clock
@@ -1189,6 +1308,9 @@ The **Settings** sheet opens over the tabs, from the gear in the header. It has 
 - **Full screen**, where the browser allows it.
 - **Home screen**, with **Add**, on iPhone and iPad and where the browser allows it.
 - **Keep awake** and **Calm clock**, see above.
+- **Large On air sign**, off at first, see above.
+- **Follow my PC**, on at first: a deck may come by itself with its program. See
+  [A deck that follows a program](#a-deck-that-follows-a-program-and-a-deck-as-a-file).
 - **Pointer speed**, for the touchpad.
 - **Three fingers**, what each of their gestures does on this device.
 - **Gestures**, a list of everything your fingers can do.

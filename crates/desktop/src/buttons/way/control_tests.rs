@@ -219,3 +219,40 @@ fn a_pc_wheel_is_still_registered_as_a_control_being_made() {
     let made = Made::new(Choice::Level, level::form_of(&pick, LevelHow::Wheel));
     assert!(hero_control::preview_of(&made, None).is_some());
 }
+
+#[test]
+fn the_discord_buttons_say_what_they_do_in_the_words_of_the_drawing() {
+    use super::app_pick::form;
+    use crate::buttons::choices::Choice;
+    use deck_host::apps::Does;
+    let said = |does, target: &str| {
+        let made = form(does, target, target).expect("a form");
+        text_of(&sentence::sentence(&made, Choice::App, &[], None))
+    };
+    assert_eq!(
+        said(Does::Mute, ""),
+        "When you press it, your mic in Discord is muted or open."
+    );
+    assert_eq!(
+        said(Does::Deafen, ""),
+        "When you press it, you hear Discord or not."
+    );
+    assert_eq!(
+        said(Does::Join, "Game night"),
+        "When you press it, you join Game night."
+    );
+    // The channel is said by its name, never by its id.
+    let work = form(Does::Join, "work", "Work").expect("a form");
+    assert_eq!(
+        text_of(&sentence::sentence(&work, Choice::App, &[], None)),
+        "When you press it, you join Work."
+    );
+    assert_eq!(
+        said(Does::Leave, ""),
+        "When you press it, you leave the voice channel."
+    );
+    assert_eq!(
+        said(Does::Voice, ""),
+        "It shows your voice channel in Discord."
+    );
+}

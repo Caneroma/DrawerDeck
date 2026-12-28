@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { createMockStore } from "../../public/js/core/mock-store.js";
@@ -209,4 +209,61 @@ test("the pretended mic hears a voice only while it is watched and a mic button 
   await new Promise((resolve) => setTimeout(resolve, 260));
   assert.equal(none.getState().micLevel, null, "an older PC never sends a level");
   await none.unwatch("micLevel");
+});
+
+test("the pretended speed test: a start needs the watch, runs down and up, ends with the result; stop and the last watch end it", async () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    let clockMs = 5_000_000;
+    const store = createMockStore({ now: () => clockMs });
+    const refused = await store.startSpeedTest();
+    assert.equal(refused.ok, false, "not watched: no test");
+    assert.equal(refused.code, "INVALID_ARGUMENT");
+
+    await store.watch("speedTest");
+    await flush();
+    assert.equal(store.getState().speedTest.phase, "SPEED_PHASE_IDLE");
+    assert.equal(store.getState().speedTest.last.length, 3);
+    assert.equal((await store.startSpeedTest()).ok, true);
+    assert.equal(store.getState().speedTest.phase, "SPEED_PHASE_DOWN");
+    for (let i = 0; i < 10; i += 1) { clockMs += 250; mock.timers.tick(250); }
+    assert.equal(store.getState().speedTest.phase, "SPEED_PHASE_UP");
+    for (let i = 0; i < 10; i += 1) { clockMs += 250; mock.timers.tick(250); }
+    const done = store.getState().speedTest;
+    assert.equal(done.phase, "SPEED_PHASE_DONE");
+    assert.equal(done.downMbit, 412);
+    assert.equal(done.upMbit, 38);
+    assert.equal(done.words, "Fast enough for everything at once.", "412 Mbit/s down is 100 or more");
+    assert.equal(done.last[0].downMbit, 412, "the newest result comes first");
+    assert.equal(done.last.length, 3);
+
+    await store.startSpeedTest();
+    clockMs += 250;
+    mock.timers.tick(250);
+    await store.stopSpeedTest();
+    assert.equal(store.getState().speedTest.phase, "SPEED_PHASE_IDLE", "stop ends it at once");
+    mock.timers.tick(10_000);
+    assert.equal(store.getState().speedTest.phase, "SPEED_PHASE_IDLE", "and no result comes after it");
+
+    await store.startSpeedTest();
+    await store.unwatch("speedTest");
+    assert.equal(store.getState().speedTest, null, "the last watcher gone: the test ends");
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("the mock refuses a start and a mute without the right to run", async () => {
+  const store = createMockStore({ state: { scopes: ["SCOPE_SYSTEM_READ"] } });
+  await store.watch("speedTest");
+  assert.equal((await store.startSpeedTest()).code, "PERMISSION_DENIED");
+  assert.equal((await store.muteMic(true)).code, "PERMISSION_DENIED");
+});
+
+test("mute my mic sets the mic's mute on the On air list", async () => {
+  const store = createMockStore({ state: { onAir: { mic: [{ program: "Discord", sinceMs: 1 }], camera: [], micMuted: false } } });
+  await store.watch("onAir");
+  assert.equal((await store.muteMic(true)).ok, true);
+  assert.equal(store.getState().onAir.micMuted, true);
+  assert.equal(store.getState().onAir.mic[0].program, "Discord");
 });

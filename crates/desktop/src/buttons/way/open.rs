@@ -250,5 +250,6 @@ fn take(found: Found) -> Step {
     match choose::took(found) {
         Taken::Here(choice, form) => Step::Take(choice, form),
         Taken::Page(page) => Step::Forward(page),
+        Taken::Connections => Step::Section(crate::sections::Section::Connections),
     }
 }

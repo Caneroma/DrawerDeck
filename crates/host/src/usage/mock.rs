@@ -115,6 +115,32 @@ pub fn dev_adapters() -> Vec<Box<dyn UsageAdapter>> {
             Duration::from_secs(30),
         )),
         Box::new(MockUsageAdapter::new(
+            "codex",
+            "Codex",
+            "Dev mock (simulated)",
+            vec![UsageGroup {
+                id: "codex".into(),
+                label: "Codex".into(),
+                windows: vec![
+                    window(
+                        "primary",
+                        "5 hours",
+                        WindowKind::FiveHour,
+                        35.0,
+                        1_800_010_000_000,
+                    ),
+                    window(
+                        "secondary",
+                        "This week",
+                        WindowKind::Weekly,
+                        20.0,
+                        1_800_400_000_000,
+                    ),
+                ],
+            }],
+            Duration::from_secs(300),
+        )),
+        Box::new(MockUsageAdapter::new(
             "antigravity",
             "Antigravity",
             "Dev mock (simulated)",

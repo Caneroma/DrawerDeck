@@ -1,7 +1,10 @@
 // The last media, system, usage and AI chats news the PC sent, kept while their streams are not watched. The store forgets
 // a stream nobody watches, so without this the Deck and the Music page would flash empty when you go between them.
 // One is made in the shell and given to both pages. Tested in web/test/deck/kept.test.js.
-// The graph keeps the last 60 CPU and GPU loads, one per new system news, so the PC page's graphs are there when it opens.
+// The graph keeps the last 60 CPU and GPU loads and the network's down and up rates (Mbit/s), one per new system news, so the
+// PC page's graphs are there when it opens.
+
+import { mbitOf } from '../pc/network-model.js';
 
 const NAMES = ['media', 'system', 'usage', 'chats'];
 const GRAPH_LENGTH = 60;
@@ -9,7 +12,7 @@ const GRAPH_LENGTH = 60;
 /** `store` is the app store: getState() and subscribe(fn). The object returned changes in place.
  *  `mediaEnd` is null while the PC is heard about media, else the moment that stopped. */
 export function createKept(store, { now = () => Date.now(), setTimer = (fn, ms) => globalThis.setTimeout(fn, ms), clearTimer = (id) => globalThis.clearTimeout(id) } = {}) {
-  const kept = { media: null, mediaAt: null, mediaEnd: null, system: null, usage: null, chats: null, graph: { cpu: [], gpu: [] } };
+  const kept = { media: null, mediaAt: null, mediaEnd: null, system: null, usage: null, chats: null, graph: emptyGraph() };
   let deviceSeen;
   let stale;   // the media the store held when the PC was last not heard
   let graphed = null;   // the system news the graph has taken in
@@ -23,7 +26,7 @@ export function createKept(store, { now = () => Date.now(), setTimer = (fn, ms) 
       deviceSeen = s.deviceId;
       for (const name of NAMES) kept[name] = null;
       kept.mediaAt = null;
-      kept.graph = { cpu: [], gpu: [] };
+      kept.graph = emptyGraph();
       graphed = null;
       lastChats = null;
       clearHold();
@@ -36,6 +39,8 @@ export function createKept(store, { now = () => Date.now(), setTimer = (fn, ms) 
       graphed = s.system;
       pushPoint(kept.graph.cpu, s.system.cpuUsagePercent);
       pushPoint(kept.graph.gpu, s.system.gpuUsagePercent);
+      pushPoint(kept.graph.down, mbitOf(s.system.netRxBytesPerSec));
+      pushPoint(kept.graph.up, mbitOf(s.system.netTxBytesPerSec));
     }
     if (s.media && s.mediaReceivedAtMs != null) kept.mediaAt = s.mediaReceivedAtMs;
     // Heard again only with new news: right after a reconnect the store still holds the old one.
@@ -81,6 +86,8 @@ export function createKept(store, { now = () => Date.now(), setTimer = (fn, ms) 
 }
 
 const HOLD_MS = 1500;
+
+const emptyGraph = () => ({ cpu: [], gpu: [], down: [], up: [] });
 
 // a load that is not known is a gap in the graph (null), not a repeat of the last one
 function pushPoint(points, value) {

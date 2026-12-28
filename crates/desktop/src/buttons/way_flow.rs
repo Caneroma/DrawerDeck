@@ -778,7 +778,7 @@ impl ButtonsView {
                 Undo::Added {
                     ids,
                     page: page.clone(),
-                    names: names.join(" and "),
+                    names: format!("{} added", names.join(" and ")),
                 },
                 snap.clock,
             ));

@@ -374,3 +374,34 @@ fn nothing_overlaps_whatever_is_stored() {
         }
     }
 }
+
+#[test]
+fn an_app_button_is_as_wide_as_what_it_shows() {
+    let app = |does: &str, targets: &[&str]| {
+        let app = match does {
+            "play" => "steam",
+            "project" | "container" => "docker",
+            "voice" | "mute" | "deafen" | "join" | "leave" => "discord",
+            _ => "obs",
+        };
+        let mut body =
+            format!("kind = \"app\"\napp = \"{app}\"\ndoes = \"{does}\"\ntarget = \"1\"\n");
+        if !targets.is_empty() {
+            body.push_str(&format!("targets = {targets:?}\n"));
+        }
+        sizes_for(&definition(&body))[0]
+    };
+    assert_eq!(app("sound", &[]), size(2, 1));
+    assert_eq!(app("voice", &[]), size(4, 2));
+    assert_eq!(app("mute", &[]), size(1, 1));
+    assert_eq!(app("join", &[]), size(1, 1));
+    let voice = definition("kind = \"app\"\napp = \"discord\"\ndoes = \"voice\"\ntarget = \"\"\n");
+    assert_eq!(sizes_for(&voice), [size(4, 2), size(2, 1)]);
+    assert_eq!(app("play", &[]), size(2, 1));
+    assert_eq!(app("project", &[]), size(2, 1));
+    assert_eq!(app("container", &[]), size(1, 1));
+    assert_eq!(app("scenes", &["a"]), size(1, 1));
+    assert_eq!(app("scenes", &["a", "b"]), size(2, 1));
+    assert_eq!(app("scenes", &["a", "b", "c"]), size(4, 1));
+    assert_eq!(app("scenes", &["a", "b", "c", "d"]), size(4, 1));
+}

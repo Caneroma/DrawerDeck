@@ -13,6 +13,11 @@ use deck_protocol::Modifier;
 use tokio::runtime::Handle;
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
+use crate::follow::FrontSource;
+#[cfg(windows)]
+use crate::follow::{self, FrontFeed, Look as FrontLook};
+#[cfg(target_os = "linux")]
+use crate::input::desktop::is_kde;
 use crate::input::{HoldTimes, Holding};
 use crate::macros::{KeysTo, MacroActions};
 use crate::programs::shown_windows::{self, Look, Processes, answer};
@@ -33,6 +38,8 @@ pub const NOT_READABLE: &str = "Couldn't look at the windows on this PC";
 /// What a press says when the program did not come to the front in time.
 pub const NOT_FRONT: &str = "Couldn't bring the program to the front on this PC";
 /// What a press says when another button's press or hold has the turn.
+pub const NOT_ALLOWED: &str = "Not allowed yet. Allow it on the PC.";
+
 pub const BUSY: &str = "Another button is being held.";
 /// What a press says when the keys could not be pressed.
 pub const PRESS_FAILED: &str = "Couldn't press the keys on this PC";
@@ -156,6 +163,84 @@ pub fn this_pc_desk() -> Option<Arc<dyn Desk>> {
     }
 }
 
+/// What is in front on this PC, among the candidates: the index of the candidate, or this
+/// process's own window (DrawerDeck's, which counts as no change for a deck that follows).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InFront {
+    Own,
+    Candidate(usize),
+}
+
+/// What is in front now. None when the desk cannot tell, or none of the candidates is in front.
+pub async fn in_front(candidates: &[KeysTo]) -> Option<InFront> {
+    let desk = this_pc_desk()?;
+    let front = desk.front().await.ok()??;
+    in_front_pid(front.pid, candidates).await
+}
+
+/// Which candidate the program with process `pid` is, or this process's own window.
+pub async fn in_front_pid(pid: u32, candidates: &[KeysTo]) -> Option<InFront> {
+    if pid == std::process::id() {
+        return Some(InFront::Own);
+    }
+    for (index, to) in candidates.iter().enumerate() {
+        let turns: Turns = Arc::new(AsyncMutex::new(()));
+        if let Some(target) = open_target(to, turns).await
+            && target.owns(pid)
+        {
+            return Some(InFront::Candidate(index));
+        }
+    }
+    None
+}
+
+/// The feed of the front on this PC: KWin's lasting script on KDE, the foreground window on
+/// Windows. None where the PC does not tell it.
+pub fn this_pc_front() -> Option<Arc<dyn FrontSource>> {
+    #[cfg(target_os = "linux")]
+    {
+        let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+        is_kde(&desktop).then(|| Arc::new(kwin_desk::KWinFront) as Arc<dyn FrontSource>)
+    }
+    #[cfg(windows)]
+    {
+        Some(Arc::new(DeskFront(this_pc_desk()?)))
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        None
+    }
+}
+
+/// The foreground window, read once a second.
+#[cfg(windows)]
+struct DeskFront(Arc<dyn Desk>);
+
+#[cfg(windows)]
+#[async_trait]
+impl FrontSource for DeskFront {
+    async fn start(&self) -> Option<Box<dyn FrontFeed>> {
+        Some(Box::new(DeskFeed(Arc::clone(&self.0))))
+    }
+}
+
+#[cfg(windows)]
+struct DeskFeed(Arc<dyn Desk>);
+
+#[cfg(windows)]
+#[async_trait]
+impl FrontFeed for DeskFeed {
+    async fn next(&mut self) -> FrontLook {
+        tokio::time::sleep(follow::FRONT_EVERY).await;
+        match self.0.front().await {
+            Ok(front) => FrontLook::Pid(front.map(|window| window.pid)),
+            Err(_) => FrontLook::Same,
+        }
+    }
+
+    async fn stop(self: Box<Self>) {}
+}
+
 /// The words for a program that is not open, named for the PC's own window: the
 /// file name of its command, without its extension, with a capital. A phone is
 /// given `NOT_OPEN` instead.
@@ -198,6 +283,8 @@ pub enum Failure {
     Press,
     /// Another button's press or hold has the turn, and did not give it up in time.
     Busy,
+    /// The button is not allowed yet (a deck added from a file).
+    NotAllowed,
 }
 
 impl Failure {
@@ -210,6 +297,7 @@ impl Failure {
             Self::NotFront => NOT_FRONT,
             Self::Press => PRESS_FAILED,
             Self::Busy => BUSY,
+            Self::NotAllowed => NOT_ALLOWED,
         }
     }
 }

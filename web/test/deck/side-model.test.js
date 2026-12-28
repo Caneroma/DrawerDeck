@@ -9,9 +9,9 @@ const on = (order) => order.filter((c) => c.on).map((c) => c.id);
 const FULL = { system: true, usage: true, alerts: true, chats: true, timerRunning: true };
 const NONE = { system: false, usage: false, alerts: false, chats: false, timerRunning: false };
 
-test('the default right side: Readings, Alerts, AI chats, AI limits, Timers; Timers is off', () => {
-  assert.deepEqual(ids(sideDefault()), ['readings', 'alerts', 'chats', 'limits', 'timers']);
-  assert.deepEqual(on(sideDefault()), ['readings', 'alerts', 'chats', 'limits']);
+test('the default right side: Readings, Alerts, Voice, AI chats, AI limits, Timers; Timers is off', () => {
+  assert.deepEqual(ids(sideDefault()), ['readings', 'alerts', 'voice', 'chats', 'limits', 'timers']);
+  assert.deepEqual(on(sideDefault()), ['readings', 'alerts', 'voice', 'chats', 'limits']);
   assert.equal(SIDE_KEY, 'drawerdeck.side');
 });
 

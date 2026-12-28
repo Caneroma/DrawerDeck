@@ -89,7 +89,7 @@ fn ai_limits_is_a_card_of_control_this_pc_and_asks_which_one() {
     screen.click_on("AI limits");
     screen.settle();
     assert!(shows(&screen, WHICH_TITLE), "{:?}", screen.shown());
-    for name in ["Claude", "OpenCode Go", "Antigravity"] {
+    for name in ["Claude", "OpenCode Go", "Codex", "Antigravity"] {
         assert!(shows(&screen, name), "{name}: {:?}", screen.shown());
     }
 }
@@ -210,10 +210,10 @@ fn an_ai_limits_column_has_its_name_and_its_program_which_is_saved() {
     assert!(shows(&screen, "Name"), "{:?}", screen.shown());
     assert!(shows(&screen, "Program"), "{:?}", screen.shown());
     assert!(!shows(&screen, "Try it"), "{:?}", screen.shown());
-    screen.click_on("Antigravity");
+    screen.click_on("Codex");
     screen.settle();
     let text = file(&screen);
-    assert!(text.contains("limits = \"antigravity\""), "{text}");
+    assert!(text.contains("limits = \"codex\""), "{text}");
 }
 
 /// The last page of a Music tile is "This is your tile": it is ready, asks nothing, and

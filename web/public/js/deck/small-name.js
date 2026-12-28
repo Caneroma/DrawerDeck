@@ -2,8 +2,7 @@
 // with the font the name is set in). Called only when the name, the kind of state or the tiles' size changes, never at
 // every paint: deck.js keeps the last result.
 import { h, wordsOf } from '../look/core.js';
-import { splitLines } from './small.js';
-import { stateKind } from './small.js';
+import { fitRows, stateKind } from './small.js';
 
 let measure = null;   // a canvas context: the width of a word in the name's font
 
@@ -16,16 +15,18 @@ export function stateKindOf(key) {
   return stateKind({ word: word.trim(), time: time.trim() });
 }
 
-/** Puts the name of the 1x1 key `key` on `lines` lines (one or two). Returns how many lines it has. */
+/** Puts the name of the 1x1 key `key` on `lines` lines (one or two), in a smaller step where a word needs it. Returns false
+ *  when words had to be left off. */
 export function setSmallName(key, lines) {
   const nm = key.querySelector('.nm');
-  const parts = wordsOf(nm.dataset.words ?? '');
-  const words = parts.filter((part) => !/\s/.test(part));
+  const words = wordsOf(nm.dataset.words ?? '').filter((part) => !/\s/.test(part));
+  nm.style.fontSize = '';
   const style = getComputedStyle(nm);
   measure ??= document.createElement('canvas').getContext('2d');
   measure.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-  const widths = words.map((word) => measure.measureText(word).width);
-  const rows = splitLines(widths, { space: measure.measureText(' ').width, room: nm.clientWidth, lines });
-  nm.replaceChildren(...rows.map((ids) => h('span', { class: 'ln' }, ids.map((i) => words[i]).join(' '))));
-  return rows.length;
+  const width = (text) => measure.measureText(text).width;
+  const fit = fitRows(words.map(width), { space: width(' '), dots: width('…'), room: nm.clientWidth, lines, size: parseFloat(style.fontSize) });
+  if (fit.size < parseFloat(style.fontSize)) nm.style.fontSize = `${fit.size}px`;
+  nm.replaceChildren(...fit.rows.map(({ ids, cut }) => h('span', { class: 'ln' }, ids.map((i) => words[i]).join(' ') + (cut ? '…' : ''))));
+  return fit.rows.every((row) => !row.cut);
 }

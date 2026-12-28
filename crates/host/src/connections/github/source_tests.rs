@@ -2,7 +2,7 @@
 //! count, a failed build for each pull request, a mention for each unread one, the
 //! projects chosen, the first look capped at five, and a settled matter taken away.
 
-use super::{GithubAlerts, Input, Reading, Settings};
+use super::{Approval, GithubAlerts, Input, Reading, Settings};
 use crate::alerts::Source;
 use crate::alerts::book::{Change, Right, What};
 use crate::connections::GITHUB;
@@ -25,14 +25,20 @@ fn all_on() -> Settings {
         review: true,
         build_failed: true,
         mention: true,
+        approval: true,
     }
 }
 
 fn input(reviews: Vec<Pr>, mine: Vec<Pr>, mentions: Vec<Mention>, settings: Settings) -> Input {
     Input {
         reading: Reading {
-            graph: Graph { reviews, mine },
+            graph: Graph {
+                reviews,
+                mine,
+                ..Default::default()
+            },
             mentions,
+            ..Default::default()
         },
         settings,
     }
@@ -200,6 +206,7 @@ fn a_choice_that_is_off_raises_nothing() {
         review: false,
         build_failed: true,
         mention: false,
+        approval: true,
         projects: Vec::new(),
     };
     let changes = source.look(
@@ -265,4 +272,67 @@ fn a_count_that_grows_raises_the_review_again_with_the_new_name() {
             "2 reviews in acme/site"
         )]
     );
+}
+
+fn waiting(run: u64, project: &str, title: &str) -> Approval {
+    Approval {
+        run,
+        project: project.to_string(),
+        title: title.to_string(),
+    }
+}
+
+#[test]
+fn a_release_that_waits_for_approval_raises_one_alert_and_settles_when_it_goes_on() {
+    let mut source = GithubAlerts::default();
+    let mut with = input(Vec::new(), Vec::new(), Vec::new(), all_on());
+    with.reading.approvals = vec![waiting(9003, "acme/drawer-shop", "drawer-shop 0.3.0")];
+    let raised = source.look(&with, T0);
+    assert_eq!(
+        raised,
+        vec![Change::Raise {
+            key: "github:approval:9003".to_string(),
+            source: "GitHub".to_string(),
+            what: What::Approval,
+            name: "drawer-shop 0.3.0".to_string(),
+            right: Right::Connection(GITHUB),
+        }]
+    );
+    assert!(source.look(&with, T0 + 1).is_empty(), "raised once");
+    let gone = input(Vec::new(), Vec::new(), Vec::new(), all_on());
+    assert_eq!(
+        source.look(&gone, T0 + 2),
+        vec![settle("github:approval:9003")]
+    );
+}
+
+#[test]
+fn an_approval_follows_its_choice_and_not_the_projects_chosen() {
+    let mut with = input(
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        Settings {
+            approval: false,
+            ..all_on()
+        },
+    );
+    with.reading.approvals = vec![waiting(9003, "acme/drawer-shop", "drawer-shop 0.3.0")];
+    assert!(
+        GithubAlerts::default().look(&with, T0).is_empty(),
+        "off: nothing is raised"
+    );
+
+    // The person chose the tile itself: an approval of another project of the list still counts.
+    let mut elsewhere = input(
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        Settings {
+            projects: vec!["acme/other".to_string()],
+            ..all_on()
+        },
+    );
+    elsewhere.reading.approvals = vec![waiting(9003, "acme/drawer-shop", "drawer-shop 0.3.0")];
+    assert_eq!(GithubAlerts::default().look(&elsewhere, T0).len(), 1);
 }

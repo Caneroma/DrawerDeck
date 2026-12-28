@@ -13,12 +13,12 @@ use prost::Message as _;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_tungstenite::tungstenite::Message;
 
-use super::{Lists, forward_macros};
+use super::{Lists, forward_macros, with_info_states};
 use crate::alerts::service::AlertService;
 use crate::chats::ChatService;
-use crate::connections::GITHUB;
 use crate::connections::github::parse::Graph;
 use crate::connections::store::ConnectionsStore;
+use crate::connections::{DISCORD, GITHUB};
 use crate::infos::InfoRights;
 use crate::infos::service::{InfoService, InfoSources};
 use crate::infos::values::{CalendarView, GithubState, GithubView};
@@ -122,6 +122,7 @@ impl InfoSources for Sources {
             state: GithubState::SignedIn,
             reading: Some((Graph::default(), self.now_ms())),
             projects: Vec::new(),
+            ..Default::default()
         }
     }
     fn calendar(&self, _now_ms: u64) -> CalendarView {
@@ -186,18 +187,22 @@ async fn a_device_taken_off_the_list_gets_no_value_even_when_the_catalogue_chang
         Arc::new(macros.clone()),
     );
     let levels = LevelService::new(Arc::new(NoTools), Arc::new(NoButtons));
-    let base = InfoRights {
-        system: false,
-        usage: false,
-        github: false,
-        calendar: false,
-    };
-    let lists = Lists::new(alerts.clone(), device.clone(), base);
+    let base = InfoRights::default();
+    let lists = Lists::new(alerts.clone(), device.clone(), base, macros.clone());
     let (catalog_tx, catalog_rx) = watch::channel(macros.catalog());
     let (out_tx, mut out) = mpsc::channel(64);
     let (_cancel_tx, cancel_rx) = oneshot::channel();
     tokio::spawn(forward_macros(
-        catalog_rx, cancel_rx, out_tx, levels, infos, lists,
+        catalog_rx,
+        cancel_rx,
+        out_tx,
+        levels,
+        infos,
+        lists,
+        std::sync::Arc::new(crate::layout::LayoutStore::load(std::path::PathBuf::from(
+            "/nonexistent/layout.toml",
+        ))),
+        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
     ));
 
     // The device is in GitHub's list: the value comes.
@@ -222,4 +227,69 @@ async fn a_device_taken_off_the_list_gets_no_value_even_when_the_catalogue_chang
     assert_eq!(value.kind, InfoKind::Old as i32, "{value:?}");
     assert!(value.value.is_empty(), "{value:?}");
     assert_eq!(value.line, "Off on this device");
+}
+
+const DISCORD_CATALOG: &str = r#"
+[[macros]]
+id = "mute"
+label = "Mute"
+kind = "app"
+app = "discord"
+does = "mute"
+"#;
+
+/// Two devices, one on Discord's list: the device off the list gets only "off" for the Discord
+/// button, the listed device gets the value as it was read.
+#[tokio::test]
+async fn a_discord_button_shows_only_off_to_a_device_off_discords_list() {
+    let macros = MacroService::new(
+        MacroRegistry::from_toml(DISCORD_CATALOG).expect("valid macros"),
+        MacroSettings::default(),
+    );
+    let alerts = AlertService::start(
+        macros.clone(),
+        ChatService::pretend(),
+        ConnectionsStore::load(None),
+    );
+    let listed = "Listed".to_string();
+    alerts
+        .set_connection(DISCORD, true, std::slice::from_ref(&listed))
+        .expect("switched on");
+    let catalog = macros.catalog();
+    let reading = deck_protocol::MacroState {
+        macro_id: "mute".into(),
+        info: Some(InfoValue {
+            value: "Muted".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let shown = |device: &str| {
+        let mut lists = Lists::new(
+            alerts.clone(),
+            device.to_string(),
+            InfoRights::default(),
+            macros.clone(),
+        );
+        lists.hold(&catalog);
+        with_info_states(
+            catalog.clone(),
+            std::slice::from_ref(&reading),
+            lists.rights(),
+            &lists.hidden(),
+        )
+    };
+
+    let on_list = shown(&listed);
+    assert_eq!(on_list.states, vec![reading.clone()]);
+
+    let off_list = shown("Phone");
+    assert_eq!(
+        off_list.states,
+        vec![deck_protocol::MacroState {
+            macro_id: "mute".into(),
+            info: Some(crate::infos::off_on_device()),
+            ..Default::default()
+        }]
+    );
 }

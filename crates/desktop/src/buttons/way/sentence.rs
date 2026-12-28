@@ -2,6 +2,7 @@
 //! words are those of `sentence()`. What is
 //! not answered yet is a gap, never a guess.
 
+use deck_host::apps::{AppSpec, Does};
 use deck_host::macros::KeysTo;
 use deck_host::macros::MacroKind;
 use deck_host::macros::registry::{WhileHeld, url_host};
@@ -9,6 +10,7 @@ use deck_host::macros::script::MAX_SCRIPT_BYTES;
 use deck_host::macros::steps::{self as host, Action, Step};
 use deck_host::programs::{OPENER, Program};
 
+use super::app_pick::is_camera;
 use super::few_pick;
 use super::info_hero;
 use super::info_page;
@@ -28,6 +30,102 @@ pub enum Piece {
     Plain(String),
     Strong(String),
     Gap,
+}
+
+/// What an app button does, in the words of its connection's page.
+fn app_said(spec: &AppSpec, form: &MacroForm) -> Vec<Piece> {
+    // A game's target is its number and a source's is `scene/source`: the sentence says the name.
+    let target = || match spec.does {
+        Does::Play => name(&form.label),
+        _ if spec.target.is_empty() => Piece::Gap,
+        // A channel is named by its name, which the button's label keeps; its id is not for reading.
+        Does::Join => name(&form.label),
+        Does::Source => name(spec.target.rsplit('/').next().unwrap_or_default()),
+        Does::Scenes
+            if let [first @ .., last] = spec.targets.as_slice()
+                && !first.is_empty() =>
+        {
+            name(format!("{} or {last}", first.join(", ")))
+        }
+        _ => name(spec.target.clone()),
+    };
+    match spec.does {
+        Does::Record => vec![text("When you press it, OBS starts or stops recording.")],
+        Does::Live => vec![text("When you press it, OBS asks you, then goes live.")],
+        Does::Replay => vec![text("When you press it, OBS saves the last minute.")],
+        Does::Scenes => vec![
+            text("When you press it, OBS changes to "),
+            target(),
+            text("."),
+        ],
+        Does::Source if is_camera(form) => vec![
+            text("When you press it, "),
+            name(&form.label),
+            text(" turns on or off."),
+        ],
+        Does::Source => vec![
+            text("When you press it, "),
+            target(),
+            text(" shows or hides in OBS."),
+        ],
+        Does::Sound => vec![
+            text("When you turn it, "),
+            target(),
+            text(" gets louder or quieter."),
+        ],
+        Does::SourceMute => vec![text("When you press it, "), target(), text(" is muted.")],
+        Does::MicLevel => vec![text(
+            "When you turn it, Input Volume in Discord gets louder or quieter. When you press it, the mic is muted.",
+        )],
+        Does::SoundLevel => vec![text(
+            "When you turn it, Output Volume in Discord gets louder or quieter. When you press it, the sound is turned off.",
+        )],
+        Does::MicDevice => vec![
+            text("When you press it, Discord uses one of "),
+            target(),
+            text(" as the mic."),
+        ],
+        Does::SoundDevice => vec![
+            text("When you press it, Discord uses one of "),
+            target(),
+            text(" for the sound."),
+        ],
+        Does::PushToTalk => vec![text(
+            "When you press it, Discord changes between Push to Talk and Voice Activity.",
+        )],
+        Does::Container => vec![
+            text("When you press it, "),
+            target(),
+            text(" starts or stops."),
+        ],
+        Does::Project => vec![
+            text("When you press it, all of "),
+            target(),
+            text(" starts or stops."),
+        ],
+        Does::Play => vec![text("When you press it, "), target(), text(" starts.")],
+        Does::Mute => vec![
+            text("When you press it, your mic in Discord is "),
+            name("muted or open"),
+            text("."),
+        ],
+        Does::Deafen => vec![
+            text("When you press it, you hear Discord "),
+            name("or not"),
+            text("."),
+        ],
+        Does::Join => vec![text("When you press it, you join "), target(), text(".")],
+        Does::Leave => vec![
+            text("When you press it, you leave the "),
+            name("voice channel"),
+            text("."),
+        ],
+        Does::Voice => vec![
+            text("It shows your "),
+            name("voice channel"),
+            text(" in Discord."),
+        ],
+    }
 }
 
 fn text(words: &str) -> Piece {
@@ -134,6 +232,7 @@ pub fn sentence(
         Choice::Timer => Some(vec![text("It sets a timer that rings on this PC.")]),
         Choice::Talk => Some(talk_said(&MacroForm::default(), &[], true)),
         Choice::Steps => Some(steps_said(&form.steps)),
+        Choice::App => form.app.as_ref().map(|spec| app_said(spec, form)),
         Choice::Info => form.info.as_ref().map(|spec| {
             info_hero::said(&info_page::Pick::of_spec(spec))
                 .into_iter()
@@ -307,6 +406,10 @@ pub fn unfinished(page: &Page) -> Vec<Piece> {
         Page::Steps => steps_said(&[]),
         Page::Talk => talk_said(&MacroForm::default(), &[], true),
         Page::Info(_) => vec![text("It shows "), Piece::Gap, text(".")],
+        Page::App(_) | Page::Camera => vec![text("When you press it, "), Piece::Gap, text(".")],
+        Page::Connection(_) | Page::Project(_) | Page::Workflow => {
+            vec![text("It shows "), Piece::Gap, text(".")]
+        }
         Page::ProgramOf(OneOf::Mic) => mic_in_gap(),
         Page::ProgramOf(OneOf::Talk) => talk_said(&MacroForm::default(), &[], true),
         Page::ProgramOf(OneOf::Keys) => vec![

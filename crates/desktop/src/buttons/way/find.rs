@@ -42,6 +42,8 @@ pub enum Picture {
 pub enum Lead {
     Form(Box<MacroForm>),
     Page(Page),
+    /// The Connections section: a connection that is off is switched on there.
+    Connections,
 }
 
 /// One result: what to show, and what it leads to.
@@ -140,6 +142,11 @@ pub fn find_counted(
         }
     }
     if scope == Scope::Everything {
+        // An answer from the connections comes after the general ones that fit as well (one step
+        // behind), so "mute" offers "Mute my mic" before "OBS: Mute a source"; a better fit still wins.
+        for (fit, found) in super::connection::found(query, &super::connection::active_now()) {
+            hits.push((rank(fit) + 1, Box::new(move || found)));
+        }
         for thing in &THINGS {
             // "Speakers or headset" is offered only where the PC lists outputs to choose from.
             if thing.make == Make::Few && !reach.levels.few {

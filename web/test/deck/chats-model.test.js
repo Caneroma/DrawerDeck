@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {
   programOf, stateOf, sinceText, chatWord, chatView, chatViews, sideRowsOf,
   createAlerts, MAX_CHATS, nextTextChangeMs,
+  hiddenPrograms, offLineOf, chatOffWords, chatQuietWords,
 } from '../../public/js/deck/chats-model.js';
 
 const PC = 1_800_000_000_000;        // the PC's clock now
@@ -16,6 +17,7 @@ test('the programs have their own names, picture and colour; any other keeps its
   assert.deepEqual(programOf('Claude Code'), { name: 'Claude', icon: 'asterisk', color: '#FF7A66' });
   assert.deepEqual(programOf('OpenCode'), { name: 'OpenCode', icon: 'code', color: '#52CDEB' });
   assert.deepEqual(programOf('Antigravity'), { name: 'Antigravity', icon: 'planet', color: '#AC93FF' });
+  assert.deepEqual(programOf('Codex'), { name: 'Codex', icon: 'brain', color: '#8FD0B0' });
   assert.deepEqual(programOf('Some Tool'), { name: 'Some Tool', icon: 'chat-circle-dots', color: '#52CDEB' });
   assert.equal(programOf('').name, 'AI chat');
 });
@@ -160,4 +162,42 @@ test('the time text changes every minute, so the next change is at the next minu
   assert.equal(nextTextChangeMs({ chats: [] }, PC), null, 'nothing shown: nothing to wait for');
   assert.equal(nextTextChangeMs({ chats: [{ id: 2, state: 'CHAT_STATE_DONE', sinceMs: 0 }] }, PC), null, 'a chat without its time does not tick');
   assert.equal(nextTextChangeMs(null, PC), null);
+});
+
+const CC = { name: 'Claude Code', on: true }, CODEX = { name: 'Codex', on: false }, OC = { name: 'OpenCode', on: false };
+
+test('the hidden programs: all with no right, else the ones switched off', () => {
+  assert.deepEqual(hiddenPrograms(undefined, 'given'), []);
+  assert.deepEqual(hiddenPrograms([CC, CODEX], 'given'), [CODEX]);
+  assert.deepEqual(hiddenPrograms([CC, CODEX], 'missing'), [CC, CODEX]);
+  assert.equal(offLineOf([CC], 'given'), '');
+  assert.equal(offLineOf([CODEX, OC], 'given'), 'Off on the PC');
+  assert.equal(offLineOf([CC], 'missing'), 'Off on this device');
+  assert.equal(offLineOf([CODEX], null), '');
+  assert.equal(offLineOf([], 'missing'), '');
+});
+
+test('the box says why chats do not show: no right, one program off, two off, nothing hidden', () => {
+  assert.equal(chatOffWords([CC, CODEX], 'given').head, 'Codex is switched off in DrawerDeck.');
+  assert.equal(chatOffWords([CC, CODEX], 'given').body,
+    'Its chats do not show here, even while they run. On the PC: Connections, switch Codex on.');
+  assert.equal(chatOffWords([CODEX, OC], 'given').head, 'Codex and OpenCode are switched off in DrawerDeck.');
+  assert.equal(chatOffWords([CODEX, OC], 'given').body,
+    'Their chats do not show here, even while they run. On the PC: Connections, switch Codex and OpenCode on.');
+  assert.equal(chatOffWords([CC], 'given'), null);
+  assert.equal(chatOffWords([CC, CODEX], null), null);
+  assert.equal(chatOffWords([CC], 'missing').head, 'AI chats are off for this device.');
+  assert.match(chatOffWords([CODEX, CC], 'missing').body, /open Claude Code, switch on Sees the chats\.$/);
+  assert.match(chatOffWords([], 'missing').body, /then Sees the chats\.$/);
+});
+
+test('the quiet line names what is not working, and is empty when a chat shows or the box says why', () => {
+  assert.equal(chatQuietWords([CC], 'given', []), 'No AI chats are working right now.');
+  assert.equal(chatQuietWords([CC, CODEX], 'given', []), 'No chats of Claude Code are working right now.');
+  assert.equal(chatQuietWords([CC, CODEX, OC], 'given', []), 'No chats of Claude Code are working right now.');
+  assert.equal(chatQuietWords([CODEX], 'given', []), '');
+  assert.equal(chatQuietWords([CC, CODEX], 'given', [{ id: 1 }]), '');
+  assert.equal(chatQuietWords([CC], 'missing', []), '');
+  assert.equal(chatQuietWords([{ name: 'A', on: true }, { name: 'B', on: true }, { name: 'C', on: true }, CODEX], 'given', []),
+    'No chats of the others are working right now.');
 });

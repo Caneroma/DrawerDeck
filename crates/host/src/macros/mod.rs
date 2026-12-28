@@ -1,6 +1,7 @@
 //! Host-owned macro registry, validation, and execution service.
 
 pub mod actions;
+pub mod deck_file;
 mod ending;
 pub mod few;
 pub mod icon;
@@ -66,6 +67,9 @@ pub enum MacroError {
     /// A step asked for does not exist in the button.
     #[error("invalid step: {0}")]
     InvalidStep(String),
+    /// The button is not allowed yet (a deck added from a file): nothing of it runs.
+    #[error("not allowed yet")]
+    NotAllowed,
     #[error("internal error: {0}")]
     Internal(String),
 }

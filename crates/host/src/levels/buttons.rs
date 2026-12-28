@@ -13,6 +13,11 @@ pub trait LevelButtons: Send + Sync {
     fn all(&self) -> Vec<(String, LevelSpec)>;
     /// What the level button `macro_id` sets now; None when there is no such button.
     fn spec(&self, macro_id: &str) -> Option<LevelSpec>;
+    /// Whether the button `macro_id` may be used now: a button not allowed yet is refused by the
+    /// service itself, so no window path can pass it. Test doubles allow everything.
+    fn allowed(&self, _macro_id: &str) -> bool {
+        true
+    }
     /// Every button of one of a few, with the outputs it chooses from. Read with the
     /// levels, by the same reader.
     fn few(&self) -> Vec<(String, FewSpec)> {
@@ -25,9 +30,15 @@ pub trait LevelButtons: Send + Sync {
 }
 
 impl LevelButtons for MacroService {
+    fn allowed(&self, macro_id: &str) -> bool {
+        self.definition(macro_id)
+            .is_some_and(|definition| definition.allowed)
+    }
+
     fn all(&self) -> Vec<(String, LevelSpec)> {
         self.definitions()
             .into_iter()
+            .filter(|definition| definition.allowed)
             .filter_map(|definition| match (definition.kind, definition.level) {
                 (MacroKind::Level, Some(spec)) => Some((definition.id, spec)),
                 _ => None,
@@ -46,6 +57,7 @@ impl LevelButtons for MacroService {
     fn few(&self) -> Vec<(String, FewSpec)> {
         self.definitions()
             .into_iter()
+            .filter(|definition| definition.allowed)
             .filter_map(|definition| match (definition.kind, definition.few) {
                 (MacroKind::Few, Some(spec)) => Some((definition.id, spec)),
                 _ => None,

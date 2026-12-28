@@ -20,12 +20,26 @@ const STATES = Object.freeze({
   CHAT_STATE_FAILED: 'failed',
 });
 
+/** The chat programs this phone knows: the start of the name the PC sends, its name here, picture and colour. The host's list
+ *  is CHAT_PROGRAMS in crates/host/src/connections.rs; a test in web/test/deck/alert-words.test.js checks that each is here. */
+export const CHAT_PROGRAMS = Object.freeze([
+  { match: /^claude/i, name: 'Claude', icon: 'asterisk', color: '#FF7A66' },
+  { match: /^opencode/i, name: 'OpenCode', icon: 'code', color: '#52CDEB' },
+  { match: /^codex/i, name: 'Codex', icon: 'brain', color: '#8FD0B0' },
+  { match: /^antigravity/i, name: 'Antigravity', icon: 'planet', color: '#AC93FF' },
+]);
+
+/** The known chat program of a source name (Claude Code is Claude), or null when this phone does not know it. */
+export function knownProgram(program) {
+  const text = String(program ?? '').trim();
+  return CHAT_PROGRAMS.find((known) => known.match.test(text)) ?? null;
+}
+
 /** The name, picture and colour of a chat program. Claude Code is shown as Claude. Any other program keeps its name. */
 export function programOf(program) {
+  const known = knownProgram(program);
+  if (known) return { name: known.name, icon: known.icon, color: known.color };
   const text = String(program ?? '').trim();
-  if (/^claude/i.test(text)) return { name: 'Claude', icon: 'asterisk', color: '#FF7A66' };
-  if (/^opencode/i.test(text)) return { name: 'OpenCode', icon: 'code', color: '#52CDEB' };
-  if (/^antigravity/i.test(text)) return { name: 'Antigravity', icon: 'planet', color: '#AC93FF' };
   return { name: text || 'AI chat', icon: 'chat-circle-dots', color: '#52CDEB' };
 }
 
@@ -108,6 +122,59 @@ export function nextTextChangeMs(list, pcNow) {
     if (best === null || wait < best) best = wait;
   }
   return best;
+}
+
+/** The programs whose chats do not show on this device: all of them with no right, else those switched off on the PC. */
+export function hiddenPrograms(programs, right) {
+  const list = Array.isArray(programs) ? programs : [];
+  return right === 'missing' ? list : list.filter((program) => !program.on);
+}
+
+/** The line that says none of the programs' chats show here: "Off on this device" (no right), "Off on the PC" (all of
+ *  them switched off there), else "". The cell and the section say it; it is "" while the right is not known. */
+export function offLineOf(programs, right) {
+  const list = Array.isArray(programs) ? programs : [];
+  if ((right !== 'given' && right !== 'missing') || list.length === 0) return '';
+  if (hiddenPrograms(list, right).length < list.length) return '';
+  return right === 'missing' ? 'Off on this device' : 'Off on the PC';
+}
+
+/** "Codex", "Codex and OpenCode", "A, B and C". */
+function namesOf(names) {
+  return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/**
+ * The box that says why chats do not show, as { head, body }, or null when nothing is hidden. With no right, the box
+ * names the program to switch on (the first on, else the first). `programs` is the host's list ({ name, on }).
+ */
+export function chatOffWords(programs, right) {
+  const list = Array.isArray(programs) ? programs : [];
+  if (right === 'missing') {
+    if (list.length === 0) return { head: 'AI chats are off for this device.', body: 'On the PC: Connections, open your AI program, then Sees the chats.' };
+    const who = (list.find((program) => program.on) ?? list[0]).name;
+    return {
+      head: 'AI chats are off for this device.',
+      body: `They may be running on the PC, they just do not show here. On the PC: Connections, open ${who}, switch on Sees the chats.`,
+    };
+  }
+  const off = hiddenPrograms(list, right).map((program) => program.name);
+  if (right !== 'given' || off.length === 0) return null;
+  const one = off.length === 1;
+  return {
+    head: `${namesOf(off)} ${one ? 'is' : 'are'} switched off in DrawerDeck.`,
+    body: `${one ? 'Its' : 'Their'} chats do not show here, even while they run. On the PC: Connections, switch ${namesOf(off)} on.`,
+  };
+}
+
+/** The line under the chats when none is working: "" when a chat shows or the box says why, else what is not working. */
+export function chatQuietWords(programs, right, views) {
+  if (right !== 'given' || views.length > 0) return '';
+  const list = Array.isArray(programs) ? programs : [];
+  if (hiddenPrograms(list, right).length === 0) return 'No AI chats are working right now.';
+  const on = list.filter((program) => program.on).map((program) => program.name);
+  if (on.length === 0) return '';
+  return `No chats of ${on.length <= 2 ? namesOf(on) : 'the others'} are working right now.`;
 }
 
 /** The tablet's column: up to three chats; from four on, two and the count of the rest. */

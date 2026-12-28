@@ -46,12 +46,17 @@ fn chats_right(harness: &common::Harness, id: &str) -> bool {
 }
 
 #[tokio::test]
-async fn every_program_is_on_at_first_and_listed_in_its_order() {
+async fn every_program_is_on_at_first_but_codex_and_listed_in_its_order() {
     let (_harness, handle, _phone, _tablet) = start().await;
     let programs = handle.programs();
     let names: Vec<&str> = programs.iter().map(|p| p.name).collect();
-    assert_eq!(names, ["Claude Code", "OpenCode", "Antigravity"]);
-    assert!(programs.iter().all(|p| p.on && p.chats == 0));
+    assert_eq!(names, ["Claude Code", "Codex", "OpenCode", "Antigravity"]);
+    // Codex is off until it is switched on, also for a store made before it was offered.
+    assert!(
+        programs
+            .iter()
+            .all(|p| p.on == (p.name != "Codex") && p.chats == 0)
+    );
 }
 
 #[tokio::test]

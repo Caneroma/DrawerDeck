@@ -14,10 +14,11 @@ use tokio::sync::watch;
 use super::InfoWatch;
 use super::TilesGuard;
 use super::values::{CalendarState, CalendarView, GithubState, GithubView};
-use super::{InfoButtons, InfoService, InfoSources, InfoTile};
+use super::{InfoButtons, InfoService, InfoSources, InfoTile, NetworkGuard};
 use crate::connections::github::parse::{Checks, Graph, Pr};
 use crate::macros::info::{InfoSpec, Period, Shows};
 use crate::watchers::{WatcherCount, WatcherGuard, new_watcher_count};
+use deck_protocol::{LinkKind, NetworkReading, NetworkState};
 
 const GB: u64 = 1_000_000_000;
 /// 2026-12-27 12:00:30 UTC.
@@ -38,6 +39,14 @@ struct FakeSources {
     asks: AtomicUsize,
     /// How many holds of a connection's tiles are held.
     tile_holds: Arc<AtomicUsize>,
+    /// The projects asked to be read, in the order they were asked.
+    read_asks: Mutex<Vec<Vec<String>>>,
+    /// The chats the tiles read, when the fake has any.
+    chats: Mutex<Option<crate::chats::ChatService>>,
+    /// What the network reads now.
+    network: Mutex<Option<NetworkReading>>,
+    /// How many holds of the network's asks are held.
+    network_holds: WatcherCount,
 }
 
 impl FakeSources {
@@ -52,11 +61,16 @@ impl FakeSources {
             holders: new_watcher_count(),
             asks: AtomicUsize::new(0),
             tile_holds: Arc::new(AtomicUsize::new(0)),
+            read_asks: Mutex::new(Vec::new()),
+            chats: Mutex::new(None),
+            network: Mutex::new(None),
+            network_holds: new_watcher_count(),
             views: Mutex::new((
                 GithubView {
                     state: GithubState::NotLookedAt,
                     reading: None,
                     projects: Vec::new(),
+                    ..Default::default()
                 },
                 CalendarView {
                     state: CalendarState::NotLookedAt,
@@ -82,6 +96,14 @@ impl FakeSources {
     fn holders(&self) -> usize {
         *self.holders.borrow()
     }
+
+    fn set_network(&self, reading: Option<NetworkReading>) {
+        *self.network.lock().unwrap() = reading;
+    }
+
+    fn network_holds(&self) -> usize {
+        *self.network_holds.borrow()
+    }
 }
 
 impl InfoSources for FakeSources {
@@ -106,6 +128,15 @@ impl InfoSources for FakeSources {
         0
     }
 
+    fn chat_service(&self) -> Option<crate::chats::ChatService> {
+        self.chats.lock().unwrap().clone()
+    }
+
+    fn read_projects(&self, projects: Vec<String>) -> Option<tokio::task::JoinHandle<()>> {
+        self.read_asks.lock().unwrap().push(projects);
+        None
+    }
+
     fn tiles_guard(&self, _connection: &'static str) -> Option<TilesGuard> {
         Some(Box::new(TilesHeld::new(&self.tile_holds)))
     }
@@ -122,6 +153,14 @@ impl InfoSources for FakeSources {
 
     fn system_path(&self) -> String {
         "/".to_string()
+    }
+
+    fn network(&self) -> Option<NetworkReading> {
+        *self.network.lock().unwrap()
+    }
+
+    fn network_guard(&self) -> Option<NetworkGuard> {
+        Some(Box::new(WatcherGuard::acquire(&self.network_holds)))
     }
 }
 
@@ -145,6 +184,8 @@ fn spec(shows: Shows) -> InfoSpec {
         interpreter: None,
         script: None,
         every: None,
+        project: None,
+        workflow: None,
     }
 }
 
@@ -522,10 +563,12 @@ fn github_view(state: GithubState) -> GithubView {
                     pr("acme/web", 2, Checks::None),
                 ],
                 mine: vec![pr("acme/notes", 3, Checks::Failed)],
+                ..Default::default()
             },
             NOON_MS,
         )),
         projects: Vec::new(),
+        ..Default::default()
     }
 }
 
@@ -746,4 +789,201 @@ async fn github_and_the_calendar_are_asked_only_while_a_tile_of_their_kind_exist
         "a reviews tile asks GitHub"
     );
     drop(watch);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_release_tile_asks_for_its_project_at_once_and_only_once() {
+    let mut release = spec(Shows::Release);
+    release.project = Some("acme/site".to_string());
+    let (service, sources, _buttons) = setup(NOON_MS, vec![tile("release", release)], Vec::new());
+    let _watch = service.watch();
+    settle().await;
+    let asks = sources.read_asks.lock().unwrap().clone();
+    assert_eq!(asks, vec![vec!["acme/site".to_string()]]);
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(
+        sources.read_asks.lock().unwrap().len(),
+        1,
+        "the tile is known now"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_chats_are_watched_from_the_first_chats_tile_until_the_last_watcher_goes() {
+    let (service, sources, buttons) = setup(NOON_MS, Vec::new(), Vec::new());
+    let chats = crate::chats::ChatService::new(Vec::new());
+    *sources.chats.lock().unwrap() = Some(chats.clone());
+    let _watch = service.watch();
+    // The reader looks once a second: a changed list of tiles shows within two seconds.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(chats.watchers(), 0, "no chats tile: no chat is read");
+
+    let mut newest = spec(Shows::NewestChat);
+    newest.provider = Some("claude".to_string());
+    buttons
+        .0
+        .lock()
+        .unwrap()
+        .push(tile("newest", newest.clone()));
+    // The reader looks once a second: a changed list of tiles shows within two seconds.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(chats.watchers(), 1, "the first chats tile starts the watch");
+
+    newest.provider = Some("opencode".to_string());
+    buttons.0.lock().unwrap().push(tile("second", newest));
+    // The reader looks once a second: a changed list of tiles shows within two seconds.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(chats.watchers(), 1, "a second tile needs no second watch");
+
+    buttons.0.lock().unwrap().clear();
+    // The reader looks once a second: a changed list of tiles shows within two seconds.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(
+        chats.watchers(),
+        0,
+        "the last chats tile going ends the watch"
+    );
+}
+
+fn internet_tile(id: &str) -> InfoTile {
+    tile(
+        id,
+        InfoSpec {
+            shows: Shows::Internet,
+            ..spec(Shows::Internet)
+        },
+    )
+}
+
+fn reading(state: NetworkState, answer: Option<f64>) -> NetworkReading {
+    NetworkReading {
+        link: LinkKind::Wifi as i32,
+        state: state as i32,
+        answer_ms: answer,
+        offline_since_ms: 0,
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_internet_tile_shows_the_network_and_holds_its_asks_only_while_watched() {
+    let (service, sources, _buttons) = setup(NOON_MS, vec![internet_tile("net")], Vec::new());
+    sources.set_network(Some(reading(NetworkState::Works, Some(12.0))));
+    let watch = service.watch();
+    settle().await;
+    let shown = value_of(&watch.states, "net").expect("the network is shown");
+    assert_eq!(shown.value, "Works");
+    assert_eq!(shown.line, "12 ms");
+    assert_eq!(sources.network_holds(), 1);
+    drop(watch);
+    settle().await;
+    assert_eq!(
+        sources.network_holds(),
+        0,
+        "nobody watches: the asks let go"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_an_internet_tile_the_network_is_not_asked() {
+    let (service, sources, _buttons) = setup(
+        NOON_MS,
+        vec![disk_tile("disk", None)],
+        vec![disk_of("/", 100, 10)],
+    );
+    sources.set_network(Some(reading(NetworkState::Works, Some(12.0))));
+    let _watch = service.watch();
+    settle().await;
+    assert_eq!(sources.network_holds(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_window_watch_holds_the_github_tiles_while_such_a_tile_exists() {
+    let (service, sources, _buttons) = setup(
+        NOON_MS,
+        vec![tile("reviews", spec(Shows::Reviews))],
+        Vec::new(),
+    );
+    let _here = service.watch_here();
+    settle().await;
+    assert_eq!(
+        sources.tiles_held(),
+        1,
+        "the window's watch holds GitHub's tiles"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_window_watch_holds_the_calendar_tiles_while_a_meeting_tile_exists() {
+    let (service, sources, _buttons) = setup(
+        NOON_MS,
+        vec![tile("meeting", spec(Shows::Meeting))],
+        Vec::new(),
+    );
+    let _here = service.watch_here();
+    settle().await;
+    assert_eq!(
+        sources.tiles_held(),
+        1,
+        "the window's watch holds the calendar's tiles"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_device_watch_does_not_hold_the_tiles_of_this_pc() {
+    let (service, sources, _buttons) = setup(
+        NOON_MS,
+        vec![tile("reviews", spec(Shows::Reviews))],
+        Vec::new(),
+    );
+    let _device = service.watch();
+    settle().await;
+    assert_eq!(
+        sources.tiles_held(),
+        0,
+        "a device has its own right to the tiles"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_window_watch_holds_no_tiles_without_such_a_tile() {
+    let (service, sources, _buttons) = setup(
+        NOON_MS,
+        vec![disk_tile("disk", None)],
+        vec![disk_of("/", 100, 10)],
+    );
+    let _here = service.watch_here();
+    settle().await;
+    assert_eq!(sources.tiles_held(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_window_hold_lets_go_when_the_last_such_tile_goes() {
+    let (service, sources, buttons) = setup(
+        NOON_MS,
+        vec![tile("reviews", spec(Shows::Reviews))],
+        Vec::new(),
+    );
+    let _here = service.watch_here();
+    let _device = service.watch();
+    settle().await;
+    assert_eq!(sources.tiles_held(), 1);
+    buttons.0.lock().unwrap().clear();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(sources.tiles_held(), 0, "no GitHub tile is left");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_window_hold_lets_go_when_the_window_watch_ends() {
+    let (service, sources, _buttons) = setup(
+        NOON_MS,
+        vec![tile("reviews", spec(Shows::Reviews))],
+        Vec::new(),
+    );
+    let here = service.watch_here();
+    let _device = service.watch();
+    settle().await;
+    assert_eq!(sources.tiles_held(), 1);
+    drop(here);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(sources.tiles_held(), 0, "the window has stopped watching");
 }

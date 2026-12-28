@@ -2,6 +2,8 @@
 //! that OpenCode lists for a working chat is shown to it; its allow is sent once to a pretended
 //! `opencode`, and a second answer finds the ask gone. Switched off, nothing is shown.
 
+#![cfg(unix)]
+
 mod common;
 
 use std::fs;

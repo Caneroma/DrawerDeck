@@ -505,6 +505,7 @@ async fn enforces_scopes() {
                 macro_id: "anything".to_string(),
                 confirm_acknowledged: true,
                 from_step: 0,
+                ..Default::default()
             }),
         )
         .await;
@@ -585,6 +586,7 @@ async fn enforces_scopes() {
                 macro_id: "anything".to_string(),
                 confirm_acknowledged: false,
                 from_step: 0,
+                ..Default::default()
             }),
         )
         .await;
@@ -849,6 +851,7 @@ async fn run_macro_flow() {
                 macro_id: "confirm_echo".to_string(),
                 confirm_acknowledged: false,
                 from_step: 0,
+                ..Default::default()
             }),
         )
         .await;
@@ -863,6 +866,7 @@ async fn run_macro_flow() {
                 macro_id: "confirm_echo".to_string(),
                 confirm_acknowledged: true,
                 from_step: 0,
+                ..Default::default()
             }),
         )
         .await;
@@ -893,6 +897,7 @@ async fn run_macro_flow() {
                 macro_id: "missing".to_string(),
                 confirm_acknowledged: true,
                 from_step: 0,
+                ..Default::default()
             }),
         )
         .await;
@@ -953,6 +958,7 @@ async fn run_output_never_reaches_phones() {
                 macro_id: "loud_failure".to_string(),
                 confirm_acknowledged: false,
                 from_step: 0,
+                ..Default::default()
             }),
         )
         .await;
@@ -1021,6 +1027,7 @@ timeout_secs = 10
                 macro_id: "fanout".to_string(),
                 confirm_acknowledged: false,
                 from_step: 0,
+                ..Default::default()
             }),
         )
         .await;

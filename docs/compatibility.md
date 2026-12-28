@@ -31,11 +31,28 @@ JavaScript modules, WebSocket and Web Crypto, which every current browser has.
 
 ## AI limits and AI chats
 
-| | Limits | Chats |
-|---|---|---|
-| Claude | Signed in with Claude Code on the PC | Claude Code |
-| OpenCode | OpenCode Go, with its API key | OpenCode |
-| Antigravity | The `agy` program, version 1.5.22 or newer, signed in with an account | Antigravity |
+| | Limits | Chats | Answers from a device |
+|---|---|---|---|
+| Claude | Signed in with Claude Code on the PC | Claude Code | Yes |
+| OpenCode | OpenCode Go, with its API key | OpenCode | Yes |
+| Codex | The `codex` program, signed in | Codex | Yes, what it wants to do; its questions with choices stay on the PC |
+| Antigravity | The `agy` program, version 1.5.22 or newer, signed in with an account | Antigravity | No |
+
+## Other programs
+
+Each is switched on under **Connections**. OBS, Docker, Steam and Codex were tried with stand-ins so far, not with the
+real programs; Discord with the real one on Linux, not on Windows.
+
+| Program | What you need |
+|---|---|
+| OBS | A version with the WebSocket server built in (28 or newer), switched on in OBS, on the same PC |
+| Docker | The `docker` program, and a user that may use it |
+| Steam | Steam on the same PC, with the games installed |
+| Discord (experimental) | Discord's own app for the PC, and an app you register at Discord once. Not the browser |
+| GitHub | GitHub's tool `gh` |
+| Google Calendar | The secret address of the calendar. Other calendars that give an iCal address work too |
+
+A deck that follows a program needs Windows or KDE Plasma: other Linux desktops do not tell which program is in front.
 
 ## Before a release
 

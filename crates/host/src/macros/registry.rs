@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use deck_protocol::{Control, Macro};
+use deck_protocol::{Choice, Control, Macro};
 use serde::{Deserialize, Serialize};
 use toml::{Table, Value};
 
@@ -11,11 +11,13 @@ use super::icon::valid_icon;
 use super::info::{self, InfoSpec};
 use super::keys_to::{self, KeysTo};
 use super::level::{self, LevelHow, LevelOf, LevelSpec};
+use super::places::Place;
 use super::places::{self, Placed};
 use super::script::{Interpreter, MAX_SCRIPT_BYTES};
 use super::steps;
 use super::switch::{self, Press, Switch, When};
 use super::writer::write_definitions;
+use crate::apps::{AppName, AppSpec, Does};
 use crate::input::validate_key;
 use crate::usage;
 
@@ -29,7 +31,7 @@ const MAX_TIMEOUT_SECS: u64 = 3600;
 const MAX_HOTKEY_ENTRIES: usize = 5;
 const MAX_URL_BYTES: usize = 2048;
 
-const ALLOWED_FIELDS: [&str; 31] = [
+const ALLOWED_FIELDS: [&str; 36] = [
     "id",
     "label",
     "description",
@@ -61,6 +63,11 @@ const ALLOWED_FIELDS: [&str; 31] = [
     "while_held",
     "step",
     "if_a_step_fails",
+    "app",
+    "does",
+    "target",
+    "targets",
+    "allowed",
 ];
 
 /// What a macro does when it runs. `Command` is the default and runs an
@@ -96,6 +103,9 @@ pub enum MacroKind {
     Talk,
     /// A button of several steps, 1 by 1 to 2 by 2 (see `steps`).
     Steps,
+    /// A button of another program (OBS, Docker, Steam): see `apps`. A tile that shows its
+    /// value and runs on a tap.
+    App,
 }
 
 /// What the mic of a talk tile is while a finger holds it; at rest it is the other one.
@@ -135,6 +145,7 @@ impl MacroKind {
             Self::Talk => "talk",
             Self::Info => "info",
             Self::Steps => "steps",
+            Self::App => "app",
         }
     }
 }
@@ -156,6 +167,10 @@ pub struct MacroDefinition {
     pub color: String,
     #[serde(default)]
     pub confirm: bool,
+    /// False while the person has not allowed a button of a deck added from a file: the PC
+    /// refuses every run of it. Missing in the file means allowed; written only when false.
+    #[serde(default = "default_allowed")]
+    pub allowed: bool,
     #[serde(default)]
     pub kind: MacroKind,
     #[serde(default)]
@@ -215,6 +230,9 @@ pub struct MacroDefinition {
     /// The table `[macros.info]` of an `Info` tile: what it shows.
     #[serde(default)]
     pub info: Option<InfoSpec>,
+    /// The `app`, `does` and `target` keys of an `App` button.
+    #[serde(default)]
+    pub app: Option<AppSpec>,
     /// What the mic of a `Talk` button is while it is held; none: open.
     #[serde(default)]
     pub while_held: Option<WhileHeld>,
@@ -230,8 +248,16 @@ pub struct MacroDefinition {
     pub place: Placed,
 }
 
+fn definition_does(definition: &MacroDefinition) -> Option<Does> {
+    definition.app.as_ref().map(|spec| spec.does)
+}
+
 fn default_color() -> String {
     DEFAULT_COLOR.to_string()
+}
+
+fn default_allowed() -> bool {
+    true
 }
 
 impl MacroDefinition {
@@ -294,6 +320,15 @@ impl MacroDefinition {
         press
     }
 
+    /// `Err(NotAllowed)` while the person has not allowed this button yet.
+    pub fn check_allowed(&self) -> Result<(), MacroError> {
+        if self.allowed {
+            Ok(())
+        } else {
+            Err(MacroError::NotAllowed)
+        }
+    }
+
     /// Wire metadata for phones. Deliberately omits command, args, cwd, env and
     /// everything about devices and programs a state is read from.
     pub fn metadata(&self) -> Macro {
@@ -310,6 +345,7 @@ impl MacroDefinition {
         Macro {
             // Where it stands depends on its deck: `places::tell` writes it.
             place: None,
+            not_allowed: !self.allowed,
             phone_place: None,
             tablet_place: None,
             wide: 0,
@@ -322,6 +358,7 @@ impl MacroDefinition {
             holds_keys: self.hold || self.kind == MacroKind::Talk,
             stoppable: matches!(self.kind, MacroKind::Script | MacroKind::Steps),
             shows_mic_level: self.shows_mic_level(),
+            acts: self.kind == MacroKind::App,
             id: self.id.clone(),
             label: self.label.clone(),
             description: self.description.clone(),
@@ -329,10 +366,32 @@ impl MacroDefinition {
             icon: self.icon.clone(),
             color: self.color.clone(),
             confirm: self.confirm,
-            icon_hash: self.site_icon.clone().unwrap_or_default(),
+            icon_hash: self
+                .site_icon
+                .clone()
+                .or_else(|| self.game_picture_key())
+                .unwrap_or_default(),
             control: self.control() as i32,
             blind: self.blind(),
-            choices: self.few.as_ref().map_or_else(Vec::new, few::choices),
+            choices: match self.app.as_ref() {
+                Some(spec)
+                    if matches!(
+                        spec.does,
+                        Does::Scenes | Does::MicDevice | Does::SoundDevice
+                    ) =>
+                {
+                    spec.targets
+                        .iter()
+                        .enumerate()
+                        .map(|(index, name)| Choice {
+                            id: index as u32 + 1,
+                            label: name.clone(),
+                            icon: String::new(),
+                        })
+                        .collect()
+                }
+                _ => self.few.as_ref().map_or_else(Vec::new, few::choices),
+            },
             limits_of: self.limits.clone().unwrap_or_default(),
             // A talk tile that mutes while it is held; the others never do.
             held_mutes: self.kind == MacroKind::Talk && self.while_held == Some(WhileHeld::Muted),
@@ -349,6 +408,14 @@ impl MacroDefinition {
         }
     }
 
+    /// The picture key of an allowed Steam game button: the hash of its number. The device asks
+    /// for the picture by it; the router reads it from the program's link.
+    fn game_picture_key(&self) -> Option<String> {
+        let spec = self.app.as_ref()?;
+        (self.allowed && self.kind == MacroKind::App && spec.does == Does::Play)
+            .then(|| super::icons::icon_hash(spec.target.as_bytes()))
+    }
+
     /// What the control of this button is for a device: a level is a wheel or a
     /// slider, and a button is pressed.
     pub fn control(&self) -> Control {
@@ -361,6 +428,14 @@ impl MacroDefinition {
             MacroKind::Timer => return Control::Timer,
             MacroKind::Talk => return Control::Talk,
             MacroKind::Info => return Control::Info,
+            MacroKind::App => {
+                return match definition_does(self) {
+                    Some(Does::Scenes | Does::MicDevice | Does::SoundDevice) => Control::OneOfAFew,
+                    Some(Does::Sound | Does::MicLevel | Does::SoundLevel) => Control::Wheel,
+                    Some(Does::Voice) => Control::Voice,
+                    _ => Control::Info,
+                };
+            }
             _ => {}
         }
         match self.level.as_ref() {
@@ -436,6 +511,7 @@ impl MacroRegistry {
             }
             macros.push(validated);
         }
+        mark_opener(&mut macros);
         Ok(Self { macros })
     }
 
@@ -548,6 +624,7 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
             "talk" => MacroKind::Talk,
             "info" => MacroKind::Info,
             "steps" => MacroKind::Steps,
+            "app" => MacroKind::App,
             "timer" => MacroKind::Timer,
             "restart" | "poweroff" | "shutdown" => {
                 return Err(context.error(
@@ -556,7 +633,7 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
             }
             _ => {
                 return Err(context.error(
-                    "field 'kind' must be mic, talk, sound, lock, sleep, level, few, music, limits, info, timer, steps, command, hotkey, url, or script",
+                    "field 'kind' must be mic, talk, sound, lock, sleep, level, few, music, limits, info, timer, steps, command, hotkey, url, script, or app",
                 ));
             }
         },
@@ -624,6 +701,11 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
         None => false,
         Some(Value::Boolean(value)) => *value,
         Some(_) => return Err(context.error("field 'confirm' must be a boolean")),
+    };
+    let allowed = match table.get("allowed") {
+        None => true,
+        Some(Value::Boolean(value)) => *value,
+        Some(_) => return Err(context.error("field 'allowed' must be a boolean")),
     };
     let keys = match table.get("keys") {
         None => Vec::new(),
@@ -707,6 +789,7 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
         }
         Some(_) => return Err(context.error("field 'info' must be a table")),
     };
+    let app = parse_app(table, kind, &context)?;
     let command = string_field(table, "command", "", &context)?;
     let args = match table.get("args") {
         None => Vec::new(),
@@ -778,6 +861,7 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
         icon,
         color,
         confirm,
+        allowed,
         kind,
         command,
         args,
@@ -798,11 +882,89 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
         few,
         limits,
         info,
+        app,
         while_held,
         steps: parsed_steps,
         if_a_step_fails,
         place,
     })
+}
+
+/// The keys `app`, `does` and `target`: only an `App` button has them, and it needs `app` and `does`.
+/// Marks the OBS tile that opens OBS while OBS is closed: the first OBS tile in reading order
+/// (its place, then its position in the file).
+fn mark_opener(macros: &mut [MacroDefinition]) {
+    let at = |definition: &MacroDefinition, index: usize| {
+        (
+            definition
+                .place
+                .at
+                .unwrap_or(Place::new(u32::MAX, u32::MAX)),
+            index,
+        )
+    };
+    let mut firsts: BTreeMap<String, usize> = BTreeMap::new();
+    for (index, definition) in macros.iter().enumerate() {
+        // A wheel and a scenes button cannot open OBS: the first button that can takes the opener.
+        if !definition.app.as_ref().is_some_and(|spec| {
+            spec.app == AppName::Obs && !matches!(spec.does, Does::Scenes | Does::Sound)
+        }) {
+            continue;
+        }
+        let better = firsts
+            .get(&definition.group)
+            .is_none_or(|&best| at(definition, index) < at(&macros[best], best));
+        if better {
+            firsts.insert(definition.group.clone(), index);
+        }
+    }
+    for index in firsts.into_values() {
+        if let Some(spec) = macros[index].app.as_mut() {
+            spec.opener = true;
+        }
+    }
+}
+
+fn parse_app(
+    table: &Table,
+    kind: MacroKind,
+    context: &MacroContext,
+) -> Result<Option<AppSpec>, MacroError> {
+    let keys = ["app", "does", "target"];
+    if kind != MacroKind::App {
+        if let Some(key) = keys.iter().find(|key| table.contains_key(**key)) {
+            return Err(context.error(&format!(
+                "field '{key}' is not valid for kind '{}'",
+                kind.as_str()
+            )));
+        }
+        return Ok(None);
+    }
+    let app = string_field(table, "app", "", context)?;
+    let does = string_field(table, "does", "", context)?;
+    let target = string_field(table, "target", "", context)?;
+    let targets = match table.get("targets") {
+        None => Vec::new(),
+        Some(Value::Array(items)) => {
+            let mut names = Vec::with_capacity(items.len());
+            for item in items {
+                match item {
+                    Value::String(name) => names.push(name.clone()),
+                    _ => return Err(context.error("field 'targets' must be an array of strings")),
+                }
+            }
+            names
+        }
+        Some(_) => return Err(context.error("field 'targets' must be an array of strings")),
+    };
+    let app = AppName::parse(&app)
+        .ok_or_else(|| context.error("field 'app' must be obs, docker or steam"))?;
+    let does = Does::parse(&does)
+        .ok_or_else(|| context.error("field 'does' is not an action of this program"))?;
+    AppSpec::new(app, does, &target)
+        .and_then(|spec| spec.with_targets(targets))
+        .map(Some)
+        .map_err(|problem| context.error(&problem))
 }
 
 /// Fields that only make sense for other kinds. Presence in the file is an error.
@@ -845,6 +1007,26 @@ fn kind_forbidden_fields(kind: MacroKind) -> &'static [&'static str] {
             "to",
             "of",
             "timeout_secs",
+        ],
+        MacroKind::App => &[
+            "level",
+            "few",
+            "limits",
+            "command",
+            "args",
+            "cwd",
+            "env",
+            "keys",
+            "url",
+            "interpreter",
+            "script",
+            "device",
+            "hold",
+            "switch",
+            "to",
+            "of",
+            "timeout_secs",
+            "info",
         ],
         MacroKind::Info => &[
             "level",
@@ -1247,6 +1429,18 @@ fn validate_definition(
                 ));
             }
         },
+        MacroKind::App => match &definition.app {
+            Some(spec) => crate::apps::AppSpec::new(spec.app, spec.does, &spec.target)
+                .map(|_| ())
+                .map_err(|problem| invalid(index, raw_id, &problem))?,
+            None => {
+                return Err(invalid(
+                    index,
+                    raw_id,
+                    "the keys app and does are required for kind 'app'",
+                ));
+            }
+        },
         MacroKind::Limits => match &definition.limits {
             Some(provider) if usage::PROVIDER_IDS.contains(&provider.as_str()) => {}
             Some(_) => {
@@ -1491,7 +1685,68 @@ fn valid_color(color: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{accepted_modifier_names, validate_hotkey};
+    use deck_protocol::Control;
+
+    use super::{MacroRegistry, accepted_modifier_names, validate_hotkey};
+
+    fn opener_of(registry: &MacroRegistry, id: &str) -> bool {
+        registry
+            .get(id)
+            .and_then(|m| m.app.as_ref())
+            .is_some_and(|spec| spec.opener)
+    }
+
+    #[test]
+    fn discord_device_buttons_take_two_to_four_names_and_have_their_controls() {
+        let button = |id: &str, does: &str, targets: &str| {
+            format!(
+                "[[macros]]\nid = \"{id}\"\nlabel = \"{id}\"\nkind = \"app\"\napp = \"discord\"\ndoes = \"{does}\"\n{targets}group = \"Talk\"\n"
+            )
+        };
+        let one = button("mic", "mic_device", "targets = [\"Headset\"]\n");
+        assert!(
+            MacroRegistry::from_toml(&one).is_err(),
+            "one name is too few"
+        );
+        let five = button(
+            "mic",
+            "mic_device",
+            "targets = [\"A\", \"B\", \"C\", \"D\", \"E\"]\n",
+        );
+        assert!(
+            MacroRegistry::from_toml(&five).is_err(),
+            "five names are too many"
+        );
+        let three = button(
+            "mic",
+            "mic_device",
+            "targets = [\"Headset\", \"Default\", \"Speakers\"]\n",
+        );
+        let registry = MacroRegistry::from_toml(&three).expect("two to four");
+        let mic = registry.get("mic").expect("the button");
+        assert_eq!(mic.control(), Control::OneOfAFew);
+        assert_eq!(
+            crate::macros::tiles::sizes_for(mic)[0],
+            crate::macros::tiles::Size::new(crate::macros::tiles::COLUMNS as u32, 1)
+        );
+        let level = MacroRegistry::from_toml(&button("level", "mic_level", "")).expect("valid");
+        assert_eq!(
+            level.get("level").expect("the button").control(),
+            Control::Wheel
+        );
+    }
+
+    #[test]
+    fn the_obs_opener_is_the_first_obs_button_that_is_neither_scenes_nor_sound() {
+        let mic = "[[macros]]\nid = \"mic\"\nlabel = \"Mic\"\nkind = \"app\"\napp = \"obs\"\ndoes = \"sound\"\ntarget = \"Mic\"\ngroup = \"Stream\"\n";
+        let scenes = "[[macros]]\nid = \"scenes\"\nlabel = \"Scenes\"\nkind = \"app\"\napp = \"obs\"\ndoes = \"scenes\"\ntargets = [\"Game\"]\ngroup = \"Stream\"\n";
+        let record = "[[macros]]\nid = \"record\"\nlabel = \"Record\"\nkind = \"app\"\napp = \"obs\"\ndoes = \"record\"\ngroup = \"Stream\"\n";
+        let registry = MacroRegistry::from_toml(&format!("{mic}{scenes}{record}")).expect("valid");
+        assert!(opener_of(&registry, "record"));
+        assert!(!opener_of(&registry, "mic") && !opener_of(&registry, "scenes"));
+        let only = MacroRegistry::from_toml(&format!("{mic}{scenes}")).expect("valid");
+        assert!(!opener_of(&only, "mic") && !opener_of(&only, "scenes"));
+    }
 
     #[test]
     fn accepted_modifier_names_are_the_only_modifiers_a_chord_may_start_with() {

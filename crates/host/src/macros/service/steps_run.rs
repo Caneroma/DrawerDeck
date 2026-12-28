@@ -343,6 +343,14 @@ async fn open_program(command: &str, args: &[String], stop: &Notify) -> Result<(
     }
 }
 
+/// Starts a program for another program's link (OBS): the way a program button starts it,
+/// left open.
+pub(crate) async fn open_for_link(command: &str, args: &[String]) -> Result<(), &'static str> {
+    open_program(command, args, &Notify::new())
+        .await
+        .map_err(|_| steps::OPEN_FAILED)
+}
+
 /// Presses the keys: on this PC as they are, or in the program they go to, which must be
 /// in front. Nothing is pressed into another window: a program that is not in front in
 /// time is reported, not pressed into. The program's processes are looked at again for

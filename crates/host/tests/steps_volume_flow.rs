@@ -103,6 +103,7 @@ async fn a_volume_step_succeeds_while_a_phone_watches_the_media_stream() {
                 macro_id: "sound".into(),
                 confirm_acknowledged: false,
                 from_step: 0,
+                ..Default::default()
             }),
         )
         .await;

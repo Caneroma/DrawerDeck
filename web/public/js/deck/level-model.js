@@ -3,6 +3,8 @@
 // values go to the PC: at most one on the way, the newest waiting value goes next, so the last one always arrives.
 // Pure: no DOM. The screen is in deck/level.js; tested in web/test/deck/level-model.test.js.
 
+import { pictureFor } from './model.js';
+
 const KINDS = {
   CONTROL_WHEEL: 'wheel', 1: 'wheel',
   CONTROL_SLIDER: 'slider', 2: 'slider',
@@ -18,6 +20,11 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const finite = (x) => typeof x === 'number' && Number.isFinite(x);
 
 /** 'wheel' | 'slider' | 'one' for a macro that is a level; null for a button, and for anything an older PC sends. */
+// A choice without a picture of its own shows the button's picture, as the button does.
+export function choicePicture(choice, button) {
+  return pictureFor(choice.icon ? { icon: choice.icon, iconHash: '' } : button);
+}
+
 export function levelKind(macro) {
   return KINDS[macro?.control] ?? null;
 }
@@ -47,6 +54,11 @@ export function readOf(macro, state, { gone = [] } = {}) {
   if (state.state === OFF) return { value: null, word: 'Not playing', chosen: null, missing: [] };
   if (state.state === UNKNOWN) return { value: null, word: 'Not here', chosen: null, missing: [] };
   return NOTHING;
+}
+
+/** The PC's sentence why a dimmed program cannot be read (OBS closed or wrong password); '' for none. */
+export function saidOf(state) {
+  return state?.info?.dimmed ? (state.info.value || '') : '';
 }
 
 /**
@@ -159,4 +171,37 @@ export function createTurnSender({ send, onAnswer }) {
     pump,
     busy: () => flying || owed !== 0,
   };
+}
+
+// ---- the mute key of a wheel of an app button (drawn beside the wheel, on the card)
+export const MUTE_WIDE = 2;         // the key comes with a wheel that is at least this many tiles wide
+export const MUTE_KEY_PX = 46;      // the square key (look.css, .btn.square)
+export const MUTE_GAP_PX = 10;      // between the key and the wheel (client.css, .ctl .vol)
+export const MUTE_MIN_WHEEL_PX = 80; // under this the wheel would be narrower than the drawing: no key
+
+/** A wheel of an app button (`acts`, or an info that says `lit`) has a mute key; a PC volume wheel has none. */
+export function hasMuteKey(macro, state) {
+  return macro?.acts === true || typeof state?.info?.lit === 'boolean';
+}
+
+/** The app button's info says it is muted: its value is "Muted" (OBS: the input's mute), or it is not lit (Discord's mic: lit is "not muted"). */
+export function isMuted(macro, state) {
+  return hasMuteKey(macro, state) && (state?.info?.value === 'Muted' || state?.info?.lit === false);
+}
+
+/** The PC's own number of an app level, as it says it ("120%", a Discord sound above 100); null when it says none. */
+export function pcPercentOf(state) {
+  const value = state?.info?.value;
+  return typeof value === 'string' && /^\d+%$/.test(value) ? value : null;
+}
+
+/** The picture of a level's mute key: headphones for a sound level (its app button shows headphones), else a microphone. */
+export function keyIconOf(macro) {
+  return String(macro?.icon ?? '').includes('headphones') ? 'headphones' : 'microphone';
+}
+
+/** Whether the key is drawn: a wheel of 2 tiles or more, and the wheel stays at least 80 px beside the key. `cardWidth` is the card's width; `pad` its side padding. */
+export function muteKeyFits(macro, state, cardWidth, pad = 12) {
+  if (!hasMuteKey(macro, state) || Math.max(1, macro?.wide || 1) < MUTE_WIDE) return false;
+  return cardWidth - 2 * pad - MUTE_KEY_PX - MUTE_GAP_PX >= MUTE_MIN_WHEEL_PX;
 }

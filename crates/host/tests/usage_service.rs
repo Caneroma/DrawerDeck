@@ -229,15 +229,16 @@ fn config_defaults_and_adapter_build_order() {
 
     let adapters = config.build_adapters();
     let ids: Vec<&str> = adapters.iter().map(|a| a.provider_id()).collect();
-    assert_eq!(ids, vec!["claude", "opencode", "antigravity"]);
+    assert_eq!(ids, vec!["claude", "opencode", "codex", "antigravity"]);
     let names: Vec<&str> = adapters.iter().map(|a| a.display_name()).collect();
-    assert_eq!(names, vec!["Claude", "OpenCode Go", "Antigravity"]);
+    assert_eq!(names, vec!["Claude", "OpenCode Go", "Codex", "Antigravity"]);
     let polls: Vec<Duration> = adapters.iter().map(|a| a.poll_interval()).collect();
     assert_eq!(
         polls,
         vec![
             Duration::from_secs(300),
             Duration::from_secs(120),
+            Duration::from_secs(300),
             Duration::from_secs(180)
         ]
     );
@@ -254,7 +255,7 @@ fn config_defaults_and_adapter_build_order() {
         .iter()
         .map(|a| a.provider_id())
         .collect();
-    assert_eq!(ids, vec!["opencode", "antigravity"]);
+    assert_eq!(ids, vec!["opencode", "codex", "antigravity"]);
 
     let partial: UsageConfig = serde_json::from_str(r#"{"claude":{"poll_secs":5}}"#).unwrap();
     assert!(partial.claude.enabled);
@@ -264,9 +265,9 @@ fn config_defaults_and_adapter_build_order() {
 
     let dev = UsageConfig::dev_adapters();
     let ids: Vec<&str> = dev.iter().map(|a| a.provider_id()).collect();
-    assert_eq!(ids, vec!["claude", "opencode", "antigravity"]);
+    assert_eq!(ids, vec!["claude", "opencode", "codex", "antigravity"]);
     let names: Vec<&str> = dev.iter().map(|a| a.display_name()).collect();
-    assert_eq!(names, vec!["Claude", "OpenCode Go", "Antigravity"]);
+    assert_eq!(names, vec!["Claude", "OpenCode Go", "Codex", "Antigravity"]);
 
     let defaults = UsageSettings::default();
     assert_eq!(defaults.manual_cooldown, Duration::from_secs(60));
@@ -1493,6 +1494,7 @@ fn usage_config_clamps_raise_timing_values_to_their_minimums() {
         vec![
             Duration::from_secs(120),
             Duration::from_secs(30),
+            Duration::from_secs(300),
             Duration::from_secs(60)
         ]
     );

@@ -108,3 +108,11 @@ test('the sheet closes by itself once no chat of the program waits', () => {
   const done = { chats: chats(chat(1, 'Claude Code', 'CHAT_STATE_DONE')), alerts: { alerts: [] }, chatAsks: { asks: [{ id: 1, source: 'Claude Code', ended: { outcome: 'ASK_ALLOWED' } }] } };
   assert.equal(waitingOf(done, 'Claude Code', NOW).waits, false);
 });
+
+test('an ask of Codex in the row opens the answer sheet, as Claude and OpenCode do', async () => {
+  assert.equal(answersOf('Codex'), true);
+  assert.equal(tapCaseOf({ waits: true, right: true, asked: true, program: 'Codex' }), 'answer');
+  const { waitingOf: waiting } = await import('../../public/js/deck/chat-tap-model.js');
+  const s = { chats: [], alerts: { alerts: [] }, chatAsks: { asks: [{ id: 'c1', source: 'Codex' }] } };
+  assert.deepEqual(waiting(s, 'Codex', 1_800_000_000_000), { waits: true, title: '', asked: true });
+});

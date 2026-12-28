@@ -75,6 +75,19 @@ export function sampleUsage(now = Date.now()) {
         plan: "",
       },
       {
+        id: "codex",
+        displayName: "Codex",
+        state: "USAGE_STATE_OK",
+        message: "",
+        groups: [{ id: "codex", label: "Codex", windows: [
+          { id: "primary", label: "5 hours", kind: "WINDOW_KIND_FIVE_HOUR", usedPercent: 35, resetsAtMs: now + 3 * 3_600_000, status: "WINDOW_STATUS_OK" },
+          { id: "secondary", label: "This week", kind: "WINDOW_KIND_WEEKLY", usedPercent: 20, resetsAtMs: now + 4 * 86_400_000, status: "WINDOW_STATUS_OK" },
+        ] }],
+        updatedAtMs: now - 30_000,
+        nextRefreshAtMs: now + 270_000,
+        plan: "",
+      },
+      {
         id: "antigravity",
         displayName: "Antigravity",
         state: "USAGE_STATE_AUTH_REQUIRED",
@@ -107,6 +120,28 @@ export function limitsUsage(now = Date.now()) {
       ] }] };
       return provider;
     }),
+  };
+}
+
+/** The pretended usage of the row pictures with all four programs signed in (`?mockState=row-four`): Antigravity has numbers too. */
+export function rowFourUsage(now = Date.now()) {
+  const usage = sampleUsage(now);
+  const window = (id, label, kind, usedPercent, resetsAtMs) => ({ id, label, kind, usedPercent, resetsAtMs, status: "WINDOW_STATUS_OK" });
+  return {
+    ...usage,
+    providers: usage.providers.map((provider) => provider.id !== "antigravity" ? provider : { ...provider, state: "USAGE_STATE_OK", message: "", updatedAtMs: now - 20_000, nextRefreshAtMs: now + 120_000, groups: [{ id: "gemini", label: "Gemini", windows: [
+      window("five_hour", "5-hour", "WINDOW_KIND_FIVE_HOUR", 46, now + 3 * 3_600_000 + 20 * 60_000),
+      window("weekly", "Weekly", "WINDOW_KIND_WEEKLY", 12, now + 4 * 86_400_000),
+    ] }] }),
+  };
+}
+
+/** The pretended usage of the row pictures with Claude alone signed in (`?mockState=row-claude`): the others are not signed in. */
+export function rowClaudeUsage(now = Date.now()) {
+  const usage = sampleUsage(now);
+  return {
+    ...usage,
+    providers: usage.providers.map((provider) => provider.id === "claude" ? provider : { ...provider, state: "USAGE_STATE_AUTH_REQUIRED", message: `Sign in to ${provider.displayName} on the PC.`, groups: [], updatedAtMs: 0, nextRefreshAtMs: 0 }),
   };
 }
 
@@ -187,8 +222,8 @@ export function sampleSystem(now = Date.now()) {
     gpuUsagePercent: 38,
     gpuMemoryUsedBytes: 3_100_000_000,
     gpuMemoryTotalBytes: 8_000_000_000,
-    netRxBytesPerSec: 185_000,
-    netTxBytesPerSec: 24_000,
+    netRxBytesPerSec: 5_000_000,   // 40 Mbit/s
+    netTxBytesPerSec: 500_000,     // 4 Mbit/s
     sensors: [
       { id: "cpu-temp", label: "CPU Package", group: "CPU", kind: "SENSOR_KIND_TEMPERATURE_C", value: 61 },
       { id: "gpu-temp", label: "GPU Core", group: "GPU", kind: "SENSOR_KIND_TEMPERATURE_C", value: 54 },
@@ -412,6 +447,7 @@ export function sampleState(now = Date.now()) {
     layout: DEFAULT_LAYOUT,
     usage: sampleUsage(now),
     system: sampleSystem(now),
+    network: sampleNetwork(),
     macros: sampleMacros(now),
     media: sampleMedia(now),
     mediaReceivedAtMs: now,
@@ -461,13 +497,23 @@ export function chatsList(now = Date.now()) {
 // chat-answer | chat-off`, docs/mockups/step-35): Claude Code waits, OpenCode works, the alerts are the same as "alerts".
 // chat-steps: the device sees the chats but may not answer (the box with the steps, "Pixel 9"); chat-plain: it may answer, no ask
 // came; chat-answer: it may answer and an ask waits; chat-off: the device may not see the chats at all.
+// The AI programs the PC found, and whether each is on, for the chats-off pictures (`chat-codex-off`: one Claude chat with
+// Codex switched off; `chat-all-off`: every program switched off; `chat-no-right`: the device has no right to see the chats).
+const CHAT_PROGRAMS_OF = {
+  "chat-codex-off": [{ name: "Claude Code", on: true }, { name: "Codex", on: false }],
+  "chat-all-off": [{ name: "Claude Code", on: false }, { name: "Codex", on: false }],
+  "chat-no-right": [{ name: "Claude Code", on: true }, { name: "Codex", on: true }],
+};
+
 export function chatWaitState(name, now = Date.now()) {
-  const reads = name !== "chat-off";
+  const reads = name !== "chat-off" && name !== "chat-no-right";
   const answers = name === "chat-plain" || name === "chat-answer";
   const scopes = [...ALL_SCOPES, ...(reads ? ["SCOPE_CHATS_READ"] : []), ...(answers ? ["SCOPE_CHATS_ANSWER"] : [])];
+  const one = { id: 1, program: "Claude Code", title: "Fix the login page", state: "CHAT_STATE_WORKING", sinceMs: now - 3 * 60_000 };
   return {
-    chats: reads ? chatsList(now) : null,
+    chats: name === "chat-codex-off" ? { chats: [one] } : name === "chat-all-off" ? { chats: [] } : reads ? chatsList(now) : null,
     chatsRight: reads ? "given" : "missing",
+    chatPrograms: CHAT_PROGRAMS_OF[name] ?? [],
     alerts: alertsList("six", now),
     chatAsks: name === "chat-answer" ? asksList("ask", now) : null,
     chatAsksAt: name === "chat-answer" ? performance.now() : null,
@@ -669,6 +715,126 @@ export function newTilesMacros(now = Date.now()) {
   return { macros, runs: [], states };
 }
 
+// The pretended deck of the connections' tiles (`?mock=1&mockState=conn-deck | conn-waits | conn-away | conn-refused | conn-states`,
+// docs/mockups/step-36): the GitHub deck with its tiles (pull requests with rows, reviews, issues, a release and a workflow with
+// rows, and the buttons below), the release that waits with its alert (conn-waits), the PC away (conn-away), a PC that refuses
+// OpenInfo (conn-refused), and every tile in every state in four columns (conn-states). The readings are the PC's words; the
+// numbers are made up. The rows are what a tap opens.
+const CONN_PRS = [
+  { title: "river/drawer-shop #41", line: "Checks pass", tone: "INFO_TONE_GOOD" },
+  { title: "river/web-shop #12", line: "1 check failed", tone: "INFO_TONE_FAILED" },
+  { title: "river/notes #7", line: "Checks running", tone: "INFO_TONE_RUNNING" },
+];
+const CONN_STEPS = [
+  { title: "Check", line: "Passed", tone: "INFO_TONE_GOOD" },
+  { title: "Linux files", line: "Done", tone: "INFO_TONE_GOOD" },
+  { title: "Windows files", line: "Done", tone: "INFO_TONE_GOOD" },
+  { title: "Sign", line: "Waits for your approval", tone: "INFO_TONE_WAITS" },
+  { title: "Publish", line: "Not yet", tone: "INFO_TONE_LATER" },
+];
+const CONN_RUNS = [
+  { title: "#418 Add the release steps", line: "Passed, 12 min ago", tone: "INFO_TONE_GOOD" },
+  { title: "#417 Fix the tile sizes", line: "Failed: Rust tests, 1 h ago", tone: "INFO_TONE_FAILED" },
+  { title: "#416 Update the notes page", line: "Passed, Yesterday", tone: "INFO_TONE_GOOD" },
+  { title: "#415 Tidy the help pages", line: "Passed, Yesterday", tone: "INFO_TONE_GOOD" },
+  { title: "#414 Bump the packages", line: "Failed: Linux tests, 2 days ago", tone: "INFO_TONE_FAILED" },
+];
+
+export function connMacros(now = Date.now()) {
+  const at = (row, column) => ({ row, column });
+  const base = { description: "", group: "GitHub", confirm: false, iconHash: "", isSwitch: false, onWord: "", offWord: "", warnWhenOff: false, holdsKeys: false, stoppable: false, blind: false, choices: [], control: "CONTROL_INFO", icon: "", color: "#52CDEB", high: 1, wide: 1 };
+  const tile = (id, label, infoOf, place, wide = 1) => ({ ...base, id, label, infoOf, place: at(...place), wide });
+  const plain = (id, label, icon, color, place) => ({ ...base, id, label, icon: `:${icon}`, color, control: "CONTROL_BUTTON", infoOf: "", place: at(...place), wide: 1 });
+  const macros = [
+    tile("pr", "Pull requests", "pulls", [0, 0]),
+    tile("rev", "Reviews wait for you", "reviews", [0, 1]),
+    tile("iss", "Issues and mentions", "inbox", [0, 2]),
+    plain("gh-open", "Open a project", "folder-open", "#74A6FF", [0, 3]),
+    tile("rel", "drawer-shop", "release", [1, 0], 2),
+    tile("wf", "CI", "workflow", [1, 2], 2),
+    plain("lock", "Lock PC", "lock-simple", "#D5DDEE", [2, 0]),
+    plain("mail", "Mail", "envelope-simple", "#74A6FF", [2, 1]),
+    plain("shot", "Capture", "camera", "#D5DDEE", [2, 2]),
+    plain("web", "Browser", "globe", "#74A6FF", [2, 3]),
+  ];
+  const reading = (value, line, extra = {}) => ({ value, line, kind: "INFO_KIND_OK", atMs: now, ...extra });
+  const info = {
+    pr: reading("3", "1 failed", { tone: "INFO_TONE_FAILED", rows: CONN_PRS, rowsTitle: "Pull requests" }),
+    rev: reading("2", "", { tone: "INFO_TONE_WAITS" }),
+    iss: reading("2 new", ""),
+    rel: reading("0.3.0", "Building, 2 of 5", { tone: "INFO_TONE_RUNNING", meter: 0.4, rows: CONN_STEPS, rowsTitle: "drawer-shop 0.3.0", rowsHint: "Approve it on GitHub.", opens: true }),
+    wf: reading("Running, 4 min", "", { tone: "INFO_TONE_RUNNING", rows: CONN_RUNS, rowsTitle: "CI", rowsHint: "The last five runs" }),
+  };
+  const states = Object.entries(info).map(([macroId, value]) => ({ macroId, state: "SWITCH_STATE_UNKNOWN", info: value }));
+  return { macros, runs: [], states };
+}
+
+// the connection tile of the waiting release: amber, and its alert over the row
+export function connWaitsMacros(now = Date.now()) {
+  const data = connMacros(now);
+  const states = data.states.map((st) => (st.macroId === "rel"
+    ? { ...st, info: { ...st.info, value: "0.3.0", line: "Waits for your approval", tone: "INFO_TONE_WAITS", meter: undefined } }
+    : st));
+  return { ...data, states };
+}
+
+// every tile in every state (conn-states): the four columns, in the order of the drawing (docs/mockups/step-36, the states picture)
+export function connStatesMacros(now = Date.now()) {
+  const base = { description: "", group: "States", confirm: false, iconHash: "", isSwitch: false, onWord: "", offWord: "", warnWhenOff: false, holdsKeys: false, stoppable: false, blind: false, choices: [], control: "CONTROL_INFO", icon: "", color: "#52CDEB", high: 1 };
+  const cells = [
+    ["s-pr", "Pull requests", "pulls", 1, { value: "3", line: "1 failed", tone: "INFO_TONE_FAILED", rows: CONN_PRS, rowsTitle: "Pull requests", opens: true }],
+    ["s-pr-wide", "Pull requests", "pulls", 2, { value: "3 open", line: "2 passed, 1 failed", tone: "INFO_TONE_FAILED", rows: CONN_PRS, rowsTitle: "Pull requests", opens: true }],
+    ["s-pr-old", "Pull requests", "pulls", 1, { value: "3", line: "From 14:02", kind: "INFO_KIND_OLD" }],
+    ["s-pr-none", "Pull requests", "pulls", 2, { value: "None open", line: "" }],
+    ["s-pr-off", "Pull requests", "pulls", 2, { value: "", line: "Off on this device", kind: "INFO_KIND_OLD" }],
+    ["s-pr-sign", "Pull requests", "pulls", 2, { value: "", line: "Sign in on the PC", kind: "INFO_KIND_NO_ANSWER" }],
+    ["s-rev", "Reviews wait for you", "reviews", 1, { value: "2", line: "", tone: "INFO_TONE_WAITS" }],
+    ["s-iss", "Issues and mentions", "inbox", 1, { value: "2 new", line: "" }],
+    ["s-iss-none", "Issues and mentions", "inbox", 2, { value: "Nothing new", line: "" }],
+    ["s-rel", "drawer-shop", "release", 2, { value: "0.3.0", line: "Building, 2 of 5", tone: "INFO_TONE_RUNNING", meter: 0.4, rows: CONN_STEPS, rowsTitle: "drawer-shop 0.3.0", opens: true }],
+    ["s-rel-wait", "drawer-shop", "release", 2, { value: "0.3.0", line: "Waits for your approval", tone: "INFO_TONE_WAITS", rows: CONN_STEPS, rowsTitle: "drawer-shop 0.3.0", opens: true }],
+    ["s-rel-pub", "drawer-shop", "release", 2, { value: "0.3.0", line: "Public, 5 min ago", tone: "INFO_TONE_GOOD", atMs: now - 5 * 60_000, rows: CONN_STEPS, rowsTitle: "drawer-shop 0.3.0", opens: true }],
+    ["s-rel-fail", "drawer-shop", "release", 2, { value: "0.3.0", line: "Failed: sign", tone: "INFO_TONE_FAILED", rows: CONN_STEPS, rowsTitle: "drawer-shop 0.3.0", opens: true }],
+    ["s-rel-none", "drawer-shop", "release", 2, { value: "No release yet", line: "" }],
+    ["s-wf", "CI", "workflow", 2, { value: "Running, 4 min", line: "", tone: "INFO_TONE_RUNNING", rows: CONN_RUNS, rowsTitle: "CI", rowsHint: "The last five runs", opens: true }],
+    ["s-wf-pass", "CI", "workflow", 2, { value: "Passed, 12 min ago", line: "", tone: "INFO_TONE_GOOD", atMs: now - 12 * 60_000, rows: CONN_RUNS, rowsTitle: "CI", opens: true }],
+    ["s-wf-fail", "CI", "workflow", 2, { value: "Failed: Rust tests", line: "", tone: "INFO_TONE_FAILED", rows: CONN_RUNS, rowsTitle: "CI", opens: true }],
+    ["s-meet", "Next meeting", "meeting", 1, { value: "14:30", line: "Team call" }],
+    ["s-two-waits", "Your chats work", "chats", 1, { value: "2 waits", line: "" }],
+    ["s-today", "Today", "today", 1, { value: "3", line: "left" }],
+    ["s-chats", "Your chats work", "chats", 1, { value: "2", line: "1 waits", tone: "INFO_TONE_WAITS" }],
+    ["s-newest", "Newest chat", "newest_chat", 2, { value: "Fix the login page", line: "Waiting for your answer", tone: "INFO_TONE_WAITS" }],
+    ["s-long", "Pull requests of every project in the shared team workspace", "pulls", 1, { value: "12", line: "Waiting for a long, long review by the whole team", tone: "INFO_TONE_WAITS", rows: CONN_PRS, rowsTitle: "Pull requests", rowsHint: "" }],
+  ];
+  // one after another in four columns; a wide one takes two, and starts the next row when it does not fit
+  let row = 0, col = 0;
+  const macros = cells.map(([id, label, infoOf, wide]) => {
+    if (col + wide > 4) { row += 1; col = 0; }
+    const place = { row, column: col };
+    col += wide;
+    if (col >= 4) { row += 1; col = 0; }
+    return { ...base, id, label, infoOf, place, wide };
+  });
+  const states = cells.map(([macroId, , , , value]) => ({ macroId, state: "SWITCH_STATE_UNKNOWN", info: { kind: "INFO_KIND_OK", atMs: now, ...value } }));
+  return { macros, runs: [], states };
+}
+
+// The pretended state for `?mock=1&mockState=conn-…` (see main.js): the deck, and the alert or the PC away where the picture needs
+// them. Unknown names give the GitHub deck.
+export function connState(name, now = Date.now()) {
+  if (name === "conn-states") return { macros: connStatesMacros(now) };
+  // the host sends the approval with the project's name: "drawer-shop 0.3.0 waits for your approval", which the tap matches to the tile
+  if (name === "conn-waits") return { macros: connWaitsMacros(now), alerts: { alerts: [{ id: 31, source: "GitHub", what: "approval", name: "drawer-shop 0.3.0", needsYou: true, sinceMs: now - 2 * 60_000 }] } };
+  // ten rows on one tile: the sheet scrolls between its title and its key
+  if (name === "conn-ten") {
+    const ten = Array.from({ length: 10 }, (_, i) => ({ title: `river/project-${i + 1} #${100 + i}`, line: i % 3 === 1 ? "1 check failed" : "Checks pass", tone: i % 3 === 1 ? "INFO_TONE_FAILED" : "INFO_TONE_GOOD" }));
+    const data = connMacros(now);
+    return { macros: { ...data, states: data.states.map((st) => (st.macroId === "pr" ? { ...st, info: { ...st.info, rows: ten, rowsTitle: "Pull requests", opens: true } } : st)) } };
+  }
+  if (name === "conn-away") return { macros: connMacros(now), connection: "offline" };
+  return { macros: connMacros(now) };
+}
+
 // The pretended deck of the steps pictures (`?mock=1&mockState=steps-run | steps-fail | steps-notready`, docs/mockups/step-26): "Start
 // stream" (2 by 1) runs four steps, and the PC sends their names with the button (stepNames; the others have none); the mock store runs them (core/mock-store.js, options.steps). It has no run at the start: a
 // tap starts it, as on the PC.
@@ -688,5 +854,131 @@ export function stepsMacros(names = STREAM_STEPS) {
     button("notes", "Notes", "note-pencil", "#52CDEB", [1, 2]),
     button("yt", "YouTube", "youtube-logo", "#FF7A66", [1, 3]),
   ];
+  return { macros, runs: [], states: [] };
+}
+
+// ---- the network, the speed test and On air (`?mock=1&mockState=net-off|speed-done|air|...`)
+
+const MBIT = 125_000;   // bytes per second in one Mbit/s
+
+/** The PC's system news with the rates in Mbit/s (`down`, `up`). */
+export function networkSystem({ down = 40, up = 4 } = {}, now = Date.now()) {
+  return { ...sampleSystem(now), netRxBytesPerSec: down * MBIT, netTxBytesPerSec: up * MBIT };
+}
+
+/** The PC's NetworkReading (STREAM_NETWORK): Wi-Fi and an answer in 12 ms by default; `state` is NETWORK_STATE_*. */
+export function networkReading({ state = "NETWORK_STATE_WORKS", answerMs = 12, offlineSince = 0, link = "LINK_KIND_WIFI" } = {}) {
+  return { link, state, answerMs: state === "NETWORK_STATE_OFFLINE" ? undefined : answerMs, offlineSinceMs: offlineSince };
+}
+
+export const sampleNetwork = () => networkReading();
+
+// The Internet info tiles in three states, 1 by 1 and 2 by 1 (`?mock=1&mockState=internet`): Works, Slow, No internet.
+export function internetMacros(now = Date.now()) {
+  const proto = connMacros(now).macros[0];
+  const at = (row, column) => ({ row, column });
+  const tile = (id, place, wide) => ({ ...proto, id, label: "Internet", infoOf: "internet", control: "CONTROL_INFO", place: at(...place), wide });
+  const macros = [
+    tile("net-ok", [0, 0], 1), tile("net-slow", [0, 1], 1), tile("net-off", [0, 2], 1),
+    tile("net-ok-wide", [1, 0], 2), tile("net-slow-wide", [1, 2], 2), tile("net-off-wide", [2, 0], 2),
+  ];
+  const reading = (value, line, tone) => ({ value, line, kind: "INFO_KIND_OK", atMs: now, tone });
+  const info = {
+    "net-ok": reading("Works", "12 ms", "INFO_TONE_GOOD"),
+    "net-slow": reading("Slow", "240 ms", "INFO_TONE_WAITS"),
+    "net-off": reading("No internet", "Since 14:02", "INFO_TONE_FAILED"),
+    "net-ok-wide": reading("Works", "12 ms", "INFO_TONE_GOOD"),
+    "net-slow-wide": reading("Slow", "240 ms", "INFO_TONE_WAITS"),
+    "net-off-wide": reading("No internet", "Since 14:02", "INFO_TONE_FAILED"),
+  };
+  const states = Object.entries(info).map(([macroId, value]) => ({ macroId, state: "SWITCH_STATE_UNKNOWN", info: value }));
+  return { macros, runs: [], states };
+}
+
+// The last three tests, newest first, as the PC keeps them (times are pretended from `now`).
+export function speedLast(now = Date.now()) {
+  const H = 3_600_000;
+  return [
+    { atMs: now - H, downMbit: 405, upMbit: 37, answerMs: 12 },
+    { atMs: now - 24 * H, downMbit: 388, upMbit: 35, answerMs: 14 },
+    { atMs: now - 5 * 24 * H, downMbit: 412, upMbit: 38, answerMs: 11 },
+  ];
+}
+
+/** The sentence the PC gives a result (the same rules as the PC's words, speed/words.rs). */
+export function speedWords(down, up) {
+  if (up < 3) return "Video calls may stutter: sending is slow.";
+  if (down < 5) return "Enough for mail and web pages.";
+  if (down < 25) return "Good for video in HD.";
+  if (down < 100) return "Good for video calls and 4K films.";
+  return "Fast enough for everything at once.";
+}
+
+/** A speed test that is not running: the last three results, nothing shown yet. */
+export function speedIdle(now = Date.now()) {
+  return { phase: "SPEED_PHASE_IDLE", downMbit: 0, upMbit: 0, answerMs: 0, progress: 0, words: "", last: speedLast(now), metered: false };
+}
+
+/** A finished test, 412 down and 38 up, with the last three. */
+export function speedDone(now = Date.now()) {
+  return { phase: "SPEED_PHASE_DONE", downMbit: 412, upMbit: 38, answerMs: 12, progress: 1, words: speedWords(412, 38), last: speedLast(now), metered: false };
+}
+
+/** What is on air: "none", "mic" (Discord, since 14:02), "camera" (Chrome), "both", or "muted" (the mic is muted). */
+export function onAirSample(kind = "none", now = Date.now()) {
+  const MIN = 60_000;
+  const mic = kind === "mic" || kind === "both" || kind === "muted" ? [{ program: "Discord", sinceMs: now - 64 * MIN }] : [];
+  const camera = kind === "camera" || kind === "both" ? [{ program: "Chrome", sinceMs: now - 4 * MIN }] : [];
+  return { mic, camera, micMuted: kind === "muted" };
+}
+
+// A deck that follows a program (step 28): an Everyday deck and a Stream deck that OBS Studio brings to the front, with two
+// buttons not allowed yet. `not-allowed` opens the Stream deck; `follow` opens the Everyday one, and the page moves the front.
+export function followMacros() {
+  const at = (row, column) => ({ row, column });
+  const button = (id, label, icon, color, place, group, extra = {}) => ({
+    id, label, description: "", group, icon: `:${icon}`, color, confirm: false, iconHash: "", isSwitch: false,
+    onWord: "", offWord: "", warnWhenOff: false, holdsKeys: false, stoppable: false, control: "CONTROL_BUTTON",
+    blind: false, choices: [], place: at(...place), wide: 1, high: 1, notAllowed: false, ...extra,
+  });
+  const everyday = "Everyday", stream = "Stream";
+  const macros = [
+    button("web", "Browser", "globe", "#74A6FF", [0, 0], everyday),
+    button("files", "Files", "folder", "#FFBE55", [0, 1], everyday),
+    button("shot", "Screenshot", "camera", "#FFBE55", [0, 2], everyday),
+    button("lock", "Lock PC", "lock-simple", "#74A6FF", [0, 3], everyday),
+    button("mic", "Mic", "microphone", "#4FD69A", [1, 0], everyday, { isSwitch: true, onWord: "On", offWord: "Off" }),
+    button("talk", "Talk", "chat-circle-dots", "#74A6FF", [1, 1], everyday),
+    button("obs", "OBS", "broadcast", "#FF7A66", [0, 0], stream, { notAllowed: true }),
+    button("chat", "Chat", "chats", "#AC93FF", [0, 1], stream, { notAllowed: true }),
+    button("mute", "Mute mic", "microphone", "#4FD69A", [0, 2], stream, { isSwitch: true, onWord: "On", offWord: "Off" }),
+    button("record", "Record", "record", "#FF7A66", [0, 3], stream),
+    button("camera", "Camera", "video-camera", "#52CDEB", [1, 0], stream),
+    button("lockb", "Lock", "lock-simple", "#74A6FF", [1, 1], stream),
+  ];
+  return {
+    macros, runs: [], states: [],
+    deckPrograms: [{ deck: stream, program: "OBS Studio" }],
+  };
+}
+
+// One button of each kind, every one not allowed yet (deck/deck.js dims each and says so): a talk tile, an info tile, a
+// connection tile, a wheel, a slider, one of a few, a music tile, an AI limits tile, a switch, a steps button and a key.
+export function kindsMacros() {
+  const pick = (list, id) => list.macros.find((m) => m.id === id);
+  const sources = [
+    [talkMacros("talk"), "talk", [0, 0], 2],
+    [newTilesMacros(), "disk", [0, 2], 2],
+    [connMacros(), "pr", [1, 0], 2],
+    [tilesMacros(), "vol", [1, 2], 2],
+    [tilesMacros(), "bright", [2, 0], 4],
+    [tilesMacros(), "output", [3, 0], 2],
+    [tilesMacros(), "now", [3, 2], 2],
+    [tilesMacros(), "limits", [4, 0], 2],
+    [tilesMacros(), "dnd", [4, 2], 1],
+    [stepsMacros(), "stream", [4, 3], 1],
+    [tilesMacros(), "web", [5, 0], 1],
+  ];
+  const macros = sources.map(([list, id, place, wide]) => ({ ...pick(list, id), group: "Kinds", place: { row: place[0], column: place[1] }, wide, high: 1, notAllowed: true }));
   return { macros, runs: [], states: [] };
 }

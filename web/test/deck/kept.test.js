@@ -97,7 +97,7 @@ test('another PC starts the graph again', () => {
   const store = fakeStore({ deviceId: 'pc-1', system: { cpuUsagePercent: 5, gpuUsagePercent: 5 } });
   const kept = createKept(store);
   store.set({ deviceId: 'pc-2', system: null });
-  assert.deepEqual(kept.graph, { cpu: [], gpu: [] });
+  assert.deepEqual(kept.graph, { cpu: [], gpu: [], down: [], up: [] });
 });
 
 
@@ -230,4 +230,20 @@ test('the hold tells how long an empty list still waits, and nothing once it has
   store.set({ chats: NOTHING });
   store.set({ chats: CHATS });
   assert.equal(kept.holdLeftMs(), null, 'a newer list drops the hold');
+});
+
+test('the network graph keeps the last 60 down and up rates in Mbit/s, one per new system news', () => {
+  const MBIT = 125_000;
+  const store = fakeStore({ deviceId: 'pc-1', system: { netRxBytesPerSec: 40 * MBIT, netTxBytesPerSec: 4 * MBIT } });
+  const kept = createKept(store);
+  assert.deepEqual(kept.graph.down, [40]);
+  assert.deepEqual(kept.graph.up, [4]);
+  store.set({ system: { netRxBytesPerSec: undefined, netTxBytesPerSec: 8 * MBIT } });
+  assert.deepEqual(kept.graph.down, [40, null], 'no reading: a gap');
+  assert.deepEqual(kept.graph.up, [4, 8]);
+  for (let i = 0; i < 70; i++) store.set({ system: { netRxBytesPerSec: i * MBIT, netTxBytesPerSec: 0 } });
+  assert.equal(kept.graph.down.length, 60);
+  assert.equal(kept.graph.down[59], 69);
+  store.set({ deviceId: 'pc-2', system: null });
+  assert.deepEqual(kept.graph.down, [], 'another PC starts the graph again');
 });

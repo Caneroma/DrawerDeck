@@ -36,7 +36,7 @@ pub struct DesktopSettings {
     /// The first notice that closing the window only hides it has been read: it is
     /// not shown again after that.
     pub kept_running_told: bool,
-    /// The offer "You can answer Claude from your phone" was answered with Not now or Show me:
+    /// The offer "You can answer your AI chats from your phone" was answered with Not now or Show me:
     /// it is not shown again after that.
     pub answer_offer_told: bool,
     /// The decks without a button, which the file of the buttons does not know.

@@ -70,6 +70,9 @@ html.strip .new { --sb: 0px; }
 .new .qrow::-webkit-scrollbar { display: none; }
 .new .qrow > * { flex: 0 0 84px; min-width: 0; scroll-snap-align: start; }
 .new .qrow > .rd { display: flex; flex-direction: column; justify-content: center; text-align: left; }
+/* an AI limit cell is as wide as its words need (OpenCode Go 5 h), never narrower than the other cells; the row scrolls */
+.new .qrow > .rd[data-ai] { flex: 0 0 auto; min-width: 84px; }
+.new .qrow > .rd[data-ai] .rl { white-space: nowrap; }
 .new .qrow > .rd + .rd, .new .qrow > .rchat + .rd, .new .qrow > .rd + .rchat, .new .qrow > .rd + .ralerts, .new .qrow > .ralerts + .rd { border-left: 1px solid var(--line); }
 .new .qrow > .ralerts.wide { flex: none; width: max-content; max-width: calc(100% - 60px); display: flex; align-items: center; gap: 4px; padding-right: 4px; }
 .new .qrow > .ralerts.wide .al { flex: 0 1 auto; width: auto; min-width: 0; min-height: 0; height: 48px; padding: 0 12px 0 10px; }
@@ -88,6 +91,7 @@ html.strip .new { --sb: 0px; }
 .new .qrow.still { scroll-snap-type: none; }
 .new .rowedit .cap { justify-content: center; }
 .new .rd { min-width: 0; padding: 0 10px; }
+.new .qrow > button.rd { border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
 .new .rd + .rd { border-left: 1px solid var(--line); }
 .new .rl { display: block; font-size: 13px; letter-spacing: -.02em; white-space: nowrap; }
 .new .v { display: block; font-size: 19px; font-weight: 500; line-height: 1.2; }
@@ -166,6 +170,14 @@ html.strip .new { --sb: 0px; }
 .new .ctl .fader.level { flex: none; height: 44px; touch-action: pan-y; }
 .new .ctl .fader.level .slot { top: 15px; }
 .new .ctl .fader.level .knob { top: 2px; }
+/* a wheel of an app button: its square mute key at the left, the wheel beside it (level.js, paintMute) */
+.new .ctl .vol { display: flex; align-items: flex-start; gap: 10px; flex: 0 0 auto; }
+.new .ctl .vol .wheel { flex: 1 1 auto; min-width: 0; }
+.new .ctl .vol .btn.square { min-height: 0; flex: none; position: relative; z-index: 1; }   /* its height is the wheel's (level.js, paintMute); above the wheel's cover (line 161) */
+.new .ctl .vol .btn.square .cap { min-height: 0; }
+.new .ctl .vol .btn.square[hidden] { display: none; }
+.new .ctl.dimmed .vol .btn.square, .new .ctl.away .vol .btn.square { opacity: .4; }
+.new .ctl.away .vol .btn.square { pointer-events: none; }
 /* the rows of 84 px: the picture is 18 px and the head stands 3 px higher, so the letters keep 7 px from the frame of the wheel
    (or the slider) below; the name and the number share one baseline. Taller rows are not changed. */
 /* a phone's tray (under 480 wide, tiles of 84 to 96): the head of a control sits a little higher */
@@ -175,7 +187,7 @@ html.strip .new { --sb: 0px; }
   .new .ctl .h .ic svg { width: 18px; height: 18px; }
 }
 .new .one { display: grid; grid-template-columns: repeat(var(--parts, 3), minmax(72px, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 3px; min-width: 0; min-height: 0; overflow-x: auto; overflow-y: hidden; touch-action: pan-y; scrollbar-width: none; }
-.new .one .key { --r: 4px; min-width: 0; }
+.new .one .key { --r: 4px; min-width: 0; container-type: inline-size; }
 .new .one .key:first-child { --r: 15px 4px 4px 15px; }
 .new .one .key:last-child { --r: 4px 15px 15px 4px; }
 .new .one .key:first-child:last-child { --r: 15px; }
@@ -606,8 +618,8 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
    come after the wide ones, so they win for a 1x1 key. The name is set on its lines by deck/small-name.js. */
 .new .panel .key { container: tile / inline-size; }
 .new .panel .nm { display: block; overflow-wrap: normal; }
-.new .panel .nm > span { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: top; }
-.new .panel .nm > .ln { display: block; }   /* a line of a 1x1 name: one line, cut with … at its end */
+.new .panel .nm > span:not(.ln) { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: top; }
+.new .nm > .ln { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* a line of a 1x1 name: one line, cut with … at its end */
 
 /* wide keys: the tray's width (a tile under 84 px is a tray under 380) */
 @container panel (max-width: 379.99px) {
@@ -1054,6 +1066,7 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
 /* the tablet column: the chats box stays whole; the AI limits box is shown only when its heading and two lines fit
    (deck/side.js decides), and then it takes the room that is left and scrolls inside */
 .new .side .chatbox { flex: none; }
+.new .chatoff { display: block; width: 100%; padding: 6px; font-size: 15px; text-align: left; color: var(--soft); background: none; border: 0; }
 .new .side .lim { flex: none; }
 
 /* ---- The tablet's keys (docs/features/tiles.md, addition 2; the mock-up's tablet is the measure). The short key's rules are
@@ -1066,8 +1079,8 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
   .new .panel .grid.short .key .nm { font-size: 19px; }
   .new .panel .grid.short .lamp { top: 16px; right: 16px; transform: scale(1.33); transform-origin: top right; }
   /* the mic's slot on the tablet: 4px clear of the lamp, a third larger like the lamp */
-  .new .panel .grid.short .mic-lamps { top: 40px; right: 16px; width: 21px; gap: 4px; padding: 7px 0; }
-  .new .panel .grid.short .mic-lamps i { width: 7px; height: 7px; }
+  .new .panel .grid.short .key[data-size="1x1"] .mic-lamps { top: 40px; right: 16px; width: 21px; gap: 4px; padding: 7px 0; }
+  .new .panel .grid.short .key[data-size="1x1"] .mic-lamps i { width: 7px; height: 7px; }
   .new .panel .grid.short .key:not([data-size="1x1"]) .mic-lamps { top: 16px; right: 44px; flex-direction: row; width: auto; height: 21px; padding: 0 7px; }
   .new .panel .ctl .h { height: 26px; font-size: 19px; }
   .new .panel .ctl .h .ic svg { width: 22px; height: 22px; }
@@ -1269,6 +1282,9 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
 /* ---- alerts (deck/alert-key.js, deck/alerts-sheet.js): a waiting one is amber and lit; the others are sunk and grey, with the
    picture in its colour (--b). A tap opens it, so the row is pressable at its full width. */
 .new .al { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 52px; padding: 0 14px; border: 0; border-radius: 12px; color: #E6ECF7; background: #172135; box-shadow: 0 3px 0 #0A101D; font: inherit; font-size: 15px; text-align: left; }
+.new .alrow { display: flex; gap: 8px; align-items: stretch; }
+.new .alrow > .al { flex: 1 1 auto; width: auto; }
+.new .alshow { flex: none; width: 48px; min-height: 48px; padding: 0; }   /* a Discord alert's key at the right: opens Discord on the PC */
 .new .al .ic { flex: none; width: 20px; height: 20px; color: var(--b); }
 .new .al .ic svg { display: block; width: 20px; height: 20px; }
 .new .al .x { flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1599,4 +1615,111 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
   }
   .new .aw-choice .aw-foot { grid-column: 1; }
   .new .aw-choice .aw-later { grid-column: 2; justify-self: end; align-self: center; }
+}
+
+/* ---- the network box, the speed test sheet and On air (docs/features/network-and-on-air.md) ---- */
+.new .net { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; }
+.new .netlink { font: inherit; font-size: 14px; color: var(--soft); }
+.new .ncols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }   /* each value keeps its column; its unit sits 6 px after the number */
+.new .ncol { min-width: 0; }
+.new .ncol p { margin: 0; display: flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+.new .nnum { display: inline-block; font-size: 30px; font-weight: 500; line-height: 1.1; }
+.new .ncol .arr { color: var(--soft); font-size: 16px; }
+.new .nsparks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.new .nsparks .spark { height: 28px; }
+.new .nline { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 14px; line-height: 20px; }
+.new .nline .dot { margin-top: 6px; }
+.new .nline[hidden] { display: none; }
+.new .nline .nwords { min-width: 0; }
+.new .nline[data-lamp=works] .dot { background: #4FD69A; }
+.new .nline[data-lamp=slow] .dot { background: #FFBE55; }
+.new .nline[data-lamp=offline] .dot { background: var(--lamp); }
+.new .ntest { width: 100%; }
+@media (min-width: 900px) and (min-height: 481px) {
+  .new .net { display: grid; grid-template-columns: 300px minmax(0, 1fr) 260px; grid-template-areas: "head spark line" "nums spark test"; gap: 6px 28px; padding: 12px 14px 16px; align-items: center; }
+  .new .net .sthead { grid-area: head; }
+  .new .net .ncols { grid-area: nums; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
+  .new .net .nsparks { grid-area: spark; grid-template-columns: 1fr 1fr; }
+  .new .net .nnum { font-size: 34px; }
+  .new .net .nline { grid-area: line; justify-self: end; }
+  .new .net .ntest { grid-area: test; }
+}
+
+/* the speed test sheet */
+.new .speed-sheet p { margin: 8px 0 0; }
+.new .speed-sheet h3 { margin: 16px 0 4px; font-size: 15px; font-weight: 500; color: var(--soft); }
+.new .sp-live .big { font-size: 56px; font-weight: 300; line-height: 1.05; }
+.new .sp-label { display: block; }
+.new .sp-meter { height: 8px; margin-top: 12px; }
+.new .sp-figs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.new .sp-fig .big { font-size: 44px; font-weight: 300; }
+.new .sp-words { font-weight: 600; font-size: 16px; }
+.new .sp-answer { font-size: 15px; }
+.new .sp-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.new .sp-row:last-child { border-bottom: 0; }
+.new .sp-act { margin-top: 16px; }
+.new .sp-act[hidden] { display: none; }
+.new .sp-reason, .new .reason { color: #FF9C8C; }
+@media (prefers-reduced-motion: reduce) { .new .sp-meter i, .new .nsparks polyline { transition: none; } }
+
+/* the On air line under the PC's name: the lamp is the same size as the name's line; a tap opens the On air sheet */
+.new .link { min-height: 20px; white-space: nowrap; }
+.new .link.air { cursor: pointer; }
+.new .dot.air, .new .dot.hollow { width: 12px; height: 12px; }
+.new .dot.air { background: var(--lamp); box-shadow: 0 0 8px 1px rgba(255, 59, 47, .55); }
+.new .dot.hollow { background: none; border: 2px solid var(--lamp); }
+.new .link .lw { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.new .oa-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.new .oa-row:last-of-type { border-bottom: 0; }
+.new .oa-row b { font-weight: 600; text-align: right; }
+.new .oa-mute { margin-top: 16px; }
+/* the calm clock: On air under the date (a red lamp; hollow when the mic is muted), and the large sign in place of the time */
+.new .calm .t[hidden], .new .calm .sign[hidden], .new .calm .air[hidden], .new .calm .air i[hidden] { display: none; }
+.new .calm .air { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 22px; font-size: 14px; color: var(--soft); }
+.new .calm .air i { width: 12px; height: 12px; border-radius: 50%; background: var(--lamp); box-shadow: 0 0 8px 1px rgba(255, 59, 47, .5); flex: none; }
+.new .calm .air i.hollow { background: none; border: 2px solid var(--lamp); box-shadow: none; }
+.new .calm .sign { text-align: center; }
+.new .calm .so { color: var(--lamp); font-size: 84px; font-weight: 300; line-height: 1.05; }
+.new .calm .st { margin-top: 10px; font-size: 18px; color: var(--soft); font-variant-numeric: tabular-nums; }
+.new .ncol p .nunit { white-space: nowrap; }
+.new .ncol p { gap: 6px; }
+@media (max-width: 339px) { .new .nnum { font-size: 26px; } .new .ncol p { gap: 4px; } }
+/* the Internet info tile: its picture in the top right corner, in the colour of the reading's tone */
+.new .itile .ic { position: absolute; top: 8px; right: 10px; width: 18px; height: 18px; color: var(--b, #A3B0CB); }
+.new .itile .ic[hidden] { display: none; }
+.new .itile[data-tone=good] .ic { color: #4FD69A; }
+.new .itile[data-tone=waits] .ic { color: #FFBE55; }
+.new .itile[data-tone=failed] .ic { color: #FF7A66; }
+.new .itile.long .tv { font-size: 14px; }
+
+/* a deck that follows the program in front of the PC (deck/follow.js): the program's small sign on its tab, the line under
+   the tabs for 3 s, and a tab that glows once when the deck could not move by itself */
+.new .segrow button .fsign { display: inline-block; width: 14px; height: 14px; margin-right: 5px; vertical-align: -2px; color: var(--soft); }
+.new .segrow button .fsign svg { width: 14px; height: 14px; }
+.new .follows { margin: -2px 0 0; font-size: 13px; line-height: 18px; color: var(--soft); text-align: center; }
+.new .follows[hidden] { display: none; }
+@keyframes follow-glow { 0% { box-shadow: 0 0 0 0 rgba(116, 168, 255, 0); } 35% { box-shadow: 0 0 0 5px rgba(116, 168, 255, .35); } 100% { box-shadow: 0 0 0 0 rgba(116, 168, 255, 0); } }
+.new .segrow button.glow { animation: follow-glow 1.2s ease-out 1; }
+@media (prefers-reduced-motion: reduce) { .new .segrow button.glow { animation: none; } }
+/* a button the person has not allowed yet lies dim on the Deck, as a key that is away */
+.new .p-deck .key[aria-disabled=true] .cap { background: #1B253A; color: var(--soft); box-shadow: none; }
+.new .p-deck .key[aria-disabled=true] .ic { color: var(--soft); }
+.new .p-deck .key.barred .ic svg { width: 20px; height: 20px; }
+.new .p-deck .key.barred .st { font-size: 11px; line-height: 12px; height: auto; }
+.new .grid.short.short .key.barred .st { height: auto; line-height: 12px; margin-top: 1px; }
+.new .p-deck .key.barred .st > span { display: block; white-space: normal; overflow: visible; text-overflow: clip; }
+/* the narrowest phones: a key that is not allowed yet keeps its words and loses its small picture */
+@media (max-width: 360px) {
+  .new .p-deck .key.barred[data-size="1x1"] .nm, .new .panel .key.barred[data-size="1x1"] .nm > span { font-size: 10px; line-height: 11px; }
+  .new .grid.short.short .key.barred[data-size="1x1"] .st { font-size: 9px; line-height: 9.5px; }
+}
+/* a barred key larger than 1x1 keeps its picture beside its words, the narrow-phone rule above hides it on the others */
+.new .panel .grid.short .key.barred:not([data-size="1x1"]) .ic { display: block; }
+/* a barred 1x1 key says its whole name: it wraps, and the words under it wrap too */
+.new .p-deck .key.barred[data-size="1x1"] .nm, .new .panel .key.barred[data-size="1x1"] .nm > span { white-space: normal; overflow: visible; text-overflow: clip; max-height: none; }
+.new .p-deck .key.barred[data-size="1x1"] .ic { display: none; }   /* no room for a picture beside the name and the words */
+/* a one-of-a-few key under 80 px (the scenes or the outputs on a 320 or 360 phone): the lamp is 14 px in the corner and the name starts under it */
+@container (max-width: 79px) {
+  .new .one .key .cap .lamp { top: 6px; right: 6px; width: 14px; height: 14px; transform: none; }
+  .new .one .key .cap .nm { margin-top: 17px; }
 }

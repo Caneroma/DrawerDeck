@@ -2,7 +2,8 @@
 // what waits from the rest, and the calm clock's two lines. Pure: no DOM. The screen is in deck/alert-key.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { alertWords, alertTime, alertsSplit, calmAlertLines, isChatAlert, alertLook, shownAlerts } from '../../public/js/deck/alert-words.js';
+import { readFileSync } from 'node:fs';
+import { alertWords, alertWordsShort, alertTime, alertsSplit, calmAlertLines, isChatAlert, alertLook, shownAlerts, isApprovalAlert, isDiscordAlert } from '../../public/js/deck/alert-words.js';
 
 const PC = 1_800_000_000_000;
 const MIN = 60_000, HOUR = 3_600_000, DAY = 86_400_000;
@@ -127,4 +128,56 @@ test('a meeting is listed with the other alerts; without a start time it says it
   const without = { id: 3, source: 'Calendar', what: 'soon', name: 'Team call', needsYou: false, sinceMs: PC, atMs: 0 };
   assert.equal(alertWords(without, PC), 'Team call');
   assert.equal(shownAlerts([without]).length, 1);
+});
+
+test('GitHub: a release that waits for approval says it on the line, amber with the rocket: "0.3.0 waits for your approval"', () => {
+  const release = alert(26, 'GitHub', 'approval', '0.3.0', true);
+  assert.equal(alertWords(release), '0.3.0 waits for your approval');
+  assert.deepEqual(alertLook(release), { icon: 'rocket-launch', colour: '#FFBE55' });
+  assert.equal(alertWords(alert(27, 'GitHub', 'approval', '', true)), 'A release waits for your approval');
+});
+
+test('only a GitHub release that waits for approval is an approval: a review is not', () => {
+  assert.equal(isApprovalAlert(alert(26, 'GitHub', 'approval', '0.3.0', true)), true);
+  assert.equal(isApprovalAlert(alert(21, 'GitHub', 'waits', 'website', true)), false);
+  assert.equal(isApprovalAlert(alert(28, 'Button', 'approval', 'Back up', false)), false);
+});
+
+test('a Discord alert is told apart from the buttons, the chats and the rest (its row has the key that opens Discord)', () => {
+  assert.equal(isDiscordAlert({ source: 'Discord', name: 'Sam', what: 'mention' }), true);
+  assert.equal(isDiscordAlert({ source: 'Button' }), false);
+  assert.equal(isDiscordAlert({ source: 'claude' }), false);
+  assert.equal(isDiscordAlert(null), false);
+});
+
+// The chat programs of the host (CHAT_PROGRAMS in crates/host/src/connections.rs), read from there: a new one fails here until
+// this phone knows it as a chat too.
+const HOST_CHAT_PROGRAMS = [...readFileSync(new URL('../../../crates/host/src/connections.rs', import.meta.url), 'utf8')
+  .match(/CHAT_PROGRAMS:[^=]*=\s*\[([^\]]*)\]/)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+
+test('every chat program of the host: its alert is a chat with words, a picture and a colour', async () => {
+  const { programOf } = await import('../../public/js/deck/chats-model.js');
+  assert.ok(HOST_CHAT_PROGRAMS.length >= 4, HOST_CHAT_PROGRAMS.join(', '));
+  for (const source of HOST_CHAT_PROGRAMS) {
+    const name = programOf(source).name;
+    for (const what of ['waits', 'done', 'failed']) {
+      const a = alert(1, source, what, 'Tests', what === 'waits');
+      assert.equal(isChatAlert(a), true, `${source} ${what}`);
+      assert.ok(alertWords(a, PC).startsWith(`${name} `), `${source} ${what}: ${alertWords(a, PC)}`);
+      assert.equal(shownAlerts([a]).length, 1, `${source} ${what}`);
+      const look = alertLook(a);
+      assert.ok(look.icon && look.icon !== 'bell', `${source} ${what}: ${look.icon}`);
+      assert.match(look.colour, /^#[0-9A-Fa-f]{6}$/, `${source} ${what}`);
+    }
+    assert.equal(alertWordsShort(alert(2, source, 'waits', '', true), PC), `${name} waits for you`);
+  }
+});
+
+test('Codex is a chat program: its waiting alert says so and is not an unknown one', async () => {
+  const { alertWordsShort: short } = await import('../../public/js/deck/alert-words.js');
+  const codex = alert(3, 'Codex', 'waits', 'Build', true);
+  assert.equal(isChatAlert(codex), true);
+  assert.equal(alertWords(codex, PC), 'Codex waits for your answer: Build');
+  assert.equal(short(codex, PC), 'Codex waits for you');
+  assert.equal(alertLook(codex).icon, 'brain');
 });

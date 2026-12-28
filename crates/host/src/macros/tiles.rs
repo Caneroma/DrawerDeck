@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use super::MacroDefinition;
 use super::places::{LAST_ROW, Place, Placed};
 use super::registry::MacroKind;
+use crate::apps::Does;
 
 /// Tiles in a row, on every device.
 pub const COLUMNS: usize = 4;
@@ -101,7 +102,32 @@ pub fn sizes_for(definition: &MacroDefinition) -> Vec<Size> {
                 .clamp(1, COLUMNS) as u32;
             vec![Size::new(outputs, 1)]
         }
+        MacroKind::App => app_sizes(definition),
         _ => vec![Size::new(1, 1), Size::new(2, 1), Size::new(2, 2)],
+    }
+}
+
+/// An app button's sizes: a wheel as a level's; a game's picture and a whole project start two
+/// wide; two scenes are two wide, three or four a row.
+fn app_sizes(definition: &MacroDefinition) -> Vec<Size> {
+    let ordinary = vec![Size::new(1, 1), Size::new(2, 1), Size::new(2, 2)];
+    let Some(spec) = definition.app.as_ref() else {
+        return ordinary;
+    };
+    match spec.does {
+        Does::Sound | Does::MicLevel | Does::SoundLevel => vec![Size::new(2, 1)],
+        Does::Voice => vec![Size::new(COLUMNS as u32, 2), Size::new(2, 1)],
+        Does::PushToTalk => {
+            vec![Size::new(2, 1), Size::new(1, 1), Size::new(2, 2)]
+        }
+        Does::Play | Does::Project => vec![Size::new(2, 1), Size::new(1, 1), Size::new(2, 2)],
+        Does::Scenes | Does::MicDevice | Does::SoundDevice if spec.targets.len() == 2 => {
+            vec![Size::new(2, 1)]
+        }
+        Does::Scenes | Does::MicDevice | Does::SoundDevice if spec.targets.len() > 2 => {
+            vec![Size::new(COLUMNS as u32, 1)]
+        }
+        _ => ordinary,
     }
 }
 

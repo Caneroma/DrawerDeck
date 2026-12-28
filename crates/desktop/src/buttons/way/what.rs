@@ -6,11 +6,13 @@
 //! way (`Step::Old`). The list scrolls. Under 900 wide the answers are compact,
 //! and a narrow list stands in fewer columns.
 
-use eframe::egui::{Id, Rect, Ui, pos2, vec2};
+use eframe::egui::{Color32, Id, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 
 use super::change;
 use super::choose::{self, Taken};
+use super::connection::{self, Connection};
 use super::find::{Found, Picture, Scope};
+use super::nav;
 use super::parts::{self, Card, Label, Pic, column_count, row, scrolled};
 use super::results::{self, AMBER, BLUE, CYAN, GREEN, SLATE};
 use super::sheet::Step;
@@ -18,8 +20,10 @@ use super::steps;
 use super::{Page, Tab, Way};
 use crate::buttons::choices::Choice;
 use crate::buttons::programs::Programs;
-use crate::look::colors::{SOFT, TEXT};
+use crate::look::colors::{SOFT, TEXT, TRAY};
 use crate::look::fonts;
+use crate::look::key;
+use crate::sections::Section;
 
 pub const TITLE: &str = "What should your button do?";
 const TITLE_SIZE: f32 = 27.0;
@@ -43,6 +47,31 @@ const CARD_MIN: f32 = 260.0;
 const COMPACT_MIN: f32 = 220.0;
 /// The script's answer under them.
 const SMALL_HEIGHT: f32 = 72.0;
+/// The line "From your connections", its key, and the chips of the connections that are on.
+const CONNECTIONS_WORDS: &str = "From your connections";
+const ADD_WORDS: &str = "Add a connection";
+const CONNECTIONS_KEY: &str = "Connections";
+const NONE_WORDS: &str =
+    "Connect GitHub, your calendar or your AI chats, and their buttons appear here.";
+const HEAD_HEIGHT: f32 = 36.0;
+const HEAD_GAP: f32 = 10.0;
+const KEY_HEIGHT: f32 = 36.0;
+const ADD_WIDTH: f32 = 182.0;
+const KEY_WIDTH: f32 = 150.0;
+const KEY_CORNER: f32 = 14.0;
+const KEY_FACE: Color32 = Color32::from_rgb(0x2A, 0x36, 0x50);
+const KEY_HOVER: Color32 = Color32::from_rgb(0x34, 0x42, 0x60);
+const NONE_HEIGHT: f32 = 56.0;
+const CHIP_HEIGHT: f32 = 70.0;
+const COMPACT_CHIP_HEIGHT: f32 = 56.0;
+const CHIP_GAP: f32 = 10.0;
+const CHIP_CORNER: f32 = 14.0;
+const CHIP_PAD: f32 = 10.0;
+/// The side of a chip: 3px under its face, a shade darker.
+const CHIP_SIDE_DEPTH: f32 = 3.0;
+const CHIP_FACE: Color32 = Color32::from_rgb(0x1B, 0x27, 0x40);
+const CHIP_HOVER: Color32 = Color32::from_rgb(0x24, 0x32, 0x50);
+const CHIP_SIDE: Color32 = Color32::from_rgb(0x12, 0x1A, 0x2C);
 
 /// Where an answer of the first page leads: a page of the way, or the old way
 /// until its page is built.
@@ -222,8 +251,221 @@ fn cards(ui: &mut Ui, list: Rect, compact: bool) -> Step {
         if card(ui, cells[1], id, &STEPS, Card::Small) {
             step = STEPS.4.step();
         }
-        step
+        ui.add_space(CARD_GAP);
+        let joined = connections(ui, compact);
+        if step == Step::Stay { joined } else { step }
     })
+}
+
+/// The word as far as `fits`: whole, or cut with "…" at the last letter that fits.
+fn cut_word(word: &str, fits: &dyn Fn(&str) -> bool) -> String {
+    if fits(word) {
+        return word.to_string();
+    }
+    let mut kept: Vec<char> = word.chars().collect();
+    while !kept.is_empty() {
+        kept.pop();
+        let trial: String = kept.iter().collect::<String>() + "…";
+        if fits(&trial) {
+            return trial;
+        }
+    }
+    "…".to_string()
+}
+
+/// A flat key of the first page: its words, and a picture before them when it has one. True when pressed.
+pub(super) fn flat_key(
+    ui: &mut Ui,
+    at: Rect,
+    id: Id,
+    words: &'static str,
+    picture: Option<&'static str>,
+) -> bool {
+    let response = ui
+        .interact(at, id, Sense::click())
+        .on_hover_cursor(eframe::egui::CursorIcon::PointingHand);
+    nav::register(ui.ctx(), id, at);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, words));
+    let painter = ui.painter();
+    let face = if response.hovered() {
+        KEY_HOVER
+    } else {
+        KEY_FACE
+    };
+    painter.rect_filled(at, key::corners(KEY_CORNER), face);
+    if response.has_focus() {
+        key::outline(painter, at, KEY_CORNER);
+    }
+    let font = fonts::medium(15.0);
+    let galley = painter.layout_no_wrap(words.to_string(), font, TEXT);
+    let icon = picture.map_or(0.0, |_| 22.0);
+    let left = at.center().x - (icon + galley.size().x) / 2.0;
+    if let Some(picture) = picture {
+        key::picture(
+            painter,
+            pos2(left + 8.0, at.center().y),
+            picture,
+            16.0,
+            TEXT,
+        );
+    }
+    painter.galley(
+        pos2(left + icon, at.center().y - galley.size().y / 2.0),
+        galley,
+        TEXT,
+    );
+    response.clicked()
+}
+
+/// One connection on the first page: its icon in a square of its colour, and its name, broken
+/// between its words over up to two lines (a word too long is cut with "…"). It has a side 3px
+/// under its face. True when it is pressed.
+fn chip(ui: &mut Ui, at: Rect, id: Id, connection: Connection, compact: bool) -> bool {
+    let response = ui
+        .interact(at, id, Sense::click())
+        .on_hover_cursor(eframe::egui::CursorIcon::PointingHand);
+    nav::register(ui.ctx(), id, at);
+    let name = connection.name();
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+    let (_, picture, tint) = connection.look();
+    let painter = ui.painter();
+    painter.rect_filled(
+        at.translate(vec2(0.0, CHIP_SIDE_DEPTH)),
+        key::corners(CHIP_CORNER),
+        CHIP_SIDE,
+    );
+    let face = if response.hovered() {
+        CHIP_HOVER
+    } else {
+        CHIP_FACE
+    };
+    painter.rect_filled(at, key::corners(CHIP_CORNER), face);
+    if response.has_focus() {
+        key::outline(painter, at, CHIP_CORNER);
+    }
+    let (square_side, font_size, icon) = if compact {
+        (36.0, 15.0, 18.0)
+    } else {
+        (42.0, 16.0, 20.0)
+    };
+    let square = Rect::from_min_size(
+        pos2(at.left() + CHIP_PAD, at.center().y - square_side / 2.0),
+        vec2(square_side, square_side),
+    );
+    painter.rect_filled(square, key::corners(10.0), tint.deep);
+    key::picture(painter, square.center(), picture, icon, tint.bright);
+    let room = at.right() - CHIP_PAD - square.right() - CHIP_PAD;
+    let font = fonts::medium(font_size);
+    let fits = |text: &str| {
+        painter
+            .layout_no_wrap(text.to_owned(), font.clone(), TEXT)
+            .size()
+            .x
+            <= room
+    };
+    // The name breaks between its words; a word too long for the chip is cut with "…".
+    let text: Vec<String> = name.split(' ').map(|word| cut_word(word, &fits)).collect();
+    let galley = painter.layout(text.join(" "), font, TEXT, room);
+    let top = at.center().y - galley.size().y / 2.0;
+    painter.galley(pos2(square.right() + CHIP_PAD, top), galley, TEXT);
+    response.clicked()
+}
+
+/// The line "From your connections" with its key, then the connections that are on:
+/// two in a row while there are up to three, three in a row otherwise or in the
+/// compact window. With none on, one row says so and leads to Connections.
+fn connections(ui: &mut Ui, compact: bool) -> Step {
+    let width = ui.available_width();
+    let active = connection::active_now();
+    let mut step = Step::Stay;
+    let head = ui
+        .allocate_exact_size(vec2(width, HEAD_HEIGHT), Sense::hover())
+        .0;
+    let painter = ui.painter().clone();
+    let heading = painter.layout_no_wrap(CONNECTIONS_WORDS.to_owned(), fonts::medium(14.0), SOFT);
+    let heading_at = pos2(head.left(), head.center().y - heading.size().y / 2.0);
+    let heading_end = heading_at.x + heading.size().x;
+    painter.galley(heading_at, heading, SOFT);
+    // The key is flat and as high as the words, centred on the line.
+    let key_width = if active.is_empty() {
+        KEY_WIDTH
+    } else {
+        ADD_WIDTH
+    };
+    let key = Rect::from_min_size(
+        pos2(head.right() - key_width, head.center().y - KEY_HEIGHT / 2.0),
+        vec2(key_width, KEY_HEIGHT),
+    );
+    let line_end = if active.is_empty() {
+        head.right() - KEY_WIDTH - 12.0
+    } else {
+        key.left() - 12.0
+    };
+    painter.hline(
+        heading_end + 12.0..=line_end.max(heading_end + 12.0),
+        head.center().y,
+        Stroke::new(1.0, TRAY),
+    );
+    if active.is_empty() {
+        let row = ui
+            .allocate_exact_size(vec2(width, NONE_HEIGHT), Sense::hover())
+            .0;
+        painter.rect_filled(row, key::corners(14.0), TRAY);
+        let words = Rect::from_min_max(
+            row.left_top() + vec2(16.0, 0.0),
+            pos2(row.right() - KEY_WIDTH - 28.0, row.bottom()),
+        );
+        parts::quiet(
+            &painter,
+            pos2(words.left(), row.center().y - 20.0),
+            NONE_WORDS,
+            words.width(),
+        );
+        let at = Rect::from_min_size(
+            pos2(
+                row.right() - KEY_WIDTH - 12.0,
+                row.center().y - KEY_HEIGHT / 2.0,
+            ),
+            vec2(KEY_WIDTH, KEY_HEIGHT),
+        );
+        if flat_key(
+            ui,
+            at,
+            Id::NULL.with("way-connections-open"),
+            CONNECTIONS_KEY,
+            None,
+        ) {
+            step = Step::Section(Section::Connections);
+        }
+        return step;
+    }
+    if flat_key(
+        ui,
+        key,
+        Id::NULL.with("way-connections-add"),
+        ADD_WORDS,
+        Some("plus"),
+    ) {
+        step = Step::Section(Section::Connections);
+    }
+    ui.add_space(HEAD_GAP);
+    let columns = if active.len() <= 3 && !compact { 2 } else { 3 };
+    let height = if compact {
+        COMPACT_CHIP_HEIGHT
+    } else {
+        CHIP_HEIGHT
+    };
+    for (line, chunk) in active.chunks(columns).enumerate() {
+        let cells = parts::row(ui, columns, height, CHIP_GAP);
+        for (index, (cell, connection)) in cells.into_iter().zip(chunk).enumerate() {
+            let id = Id::NULL.with(("way-connection", line * columns + index));
+            if chip(ui, cell, id, *connection, compact) {
+                step = Step::Forward(Page::Connection(*connection));
+            }
+        }
+        ui.add_space(CHIP_GAP);
+    }
+    step
 }
 
 /// One answer of the first page as a card. True when it is pressed.
@@ -361,6 +603,7 @@ pub(super) fn take(found: &Found) -> Step {
     match choose::took(found.clone()) {
         Taken::Here(choice, form) => Step::Take(choice, form),
         Taken::Page(page) => Step::Forward(page),
+        Taken::Connections => Step::Section(Section::Connections),
     }
 }
 

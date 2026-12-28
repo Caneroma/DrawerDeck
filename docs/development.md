@@ -14,13 +14,13 @@ Repository layout:
   module re-exported at crate root).
 - `crates/host`: `deck-host` binary and library. Modules: `identity`, `qr`, `devices`, `pairing`,
   `usage`, `system`, `media`, `macros`, `input`, `server`, `router`, `config`, `health`,
-  `discovery`, `watchers`, `power`, `levels`, `chats`, `alerts`, `timers`, `programs`, `pictures`, `tray`, `web`, `update`,
-  `main`. Tests live under `crates/host/tests/`, with fixtures under
+  `discovery`, `watchers`, `power`, `levels`, `chats`, `asks`, `alerts`, `connections`, `infos`, `apps`, `follow`, `network`,
+  `speed`, `on_air`, `mic`, `timers`, `programs`, `pictures`, `tray`, `web`, `update`, `main`. Tests live under `crates/host/tests/`, with fixtures under
   `crates/host/tests/fixtures/`. The page layout is in `layout.rs` (`LayoutStore`, `layout.toml`), and
   the macro store, script runs and the TOML writer are in `macros/store.rs`, `macros/script.rs` and
   `macros/writer.rs`.
 - `crates/desktop`: `deck-desktop` binary, the DrawerDeck window (`main.rs`, `host.rs`, `app.rs`, `sections.rs`,
-  `buttons/` for the decks, the way of making a button and the column that changes one, `devices/`, `extras.rs` for Pages,
+  `buttons/` for the decks, the way of making a button and the column that changes one, `connections/`, `devices/`, `extras.rs` for Pages,
   `settings.rs`, `settings_section.rs`, `switches.rs`, `shortcuts.rs`, `shortcuts_sheet.rs`, `notices.rs`, `look/` for the widgets, `theme.rs`,
   `palettes.rs`, `autostart.rs`, and `macros/` for the button model and pictures). It is an eframe/egui 0.38.1 GUI host that runs the `deck-host` library
   in-process. `build.rs` compiles the Windows resources (`packaging/windows/deck-host.rc`) when the
@@ -49,7 +49,7 @@ stop and ask the user (status BLOCKED).
 | Area | Pinned version |
 |---|---|
 | Rust | stable 1.100.1, edition 2024, Cargo workspace resolver 3 |
-| Rust crates | resolved in `Cargo.lock`. Notable: `tokio`, `tokio-rustls`, `tokio-tungstenite`, `prost` 0.14.6, `p256`, `rcgen`, `sysinfo` 0.33, `reqwest` 0.12, `rusqlite` (bundled SQLite), `clap` 4, `toml` 1.2 (1.2.3 resolved), `mdns-sd` 0.23 (discovery), `zbus` 6.7.0 (Linux media, `cfg(target_os = "linux")` only), `windows` 0.101 (Windows only, media sessions and Core Audio; `windows` 0.57 stays only as `sysinfo` 0.33's dependency), `embed-resource` 3.0.12 (desktop build dependency), and the desktop GUI stack `eframe`/`egui` 0.38.1 with `glow`, `default_fonts`, `x11`, `wayland`, `clipboard`, plus `egui` 0.38.1 as a direct dependency with `monochrome_emoji_fonts` |
+| Rust crates | resolved in `Cargo.lock`. Notable: `tokio`, `tokio-rustls`, `tokio-tungstenite`, `prost` 0.14.6, `p256`, `rcgen`, `sysinfo` 0.33, `reqwest` 0.12, `rusqlite` (bundled SQLite), `clap` 4, `toml` 1.2 (1.2.3 resolved), `mdns-sd` 0.23 (discovery), `zbus` 6.9.0 (Linux session bus: media, KDE, the tray and a second start, `cfg(target_os = "linux")` only), `windows` 0.101 (Windows only, media sessions and Core Audio; `windows` 0.57 stays only as `sysinfo` 0.33's dependency), `embed-resource` 3.0.12 (desktop build dependency), and the desktop GUI stack `eframe`/`egui` 0.38.1 with `glow`, `default_fonts`, `x11`, `wayland`, `clipboard`, plus `egui` 0.38.1 as a direct dependency with `monochrome_emoji_fonts` |
 
 Do not commit build outputs, `target/`, `.deck-dev/`, `dist/` or `.superpowers/`.
 
@@ -69,6 +69,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 | Example files | `cargo test -p deck-host --test config_examples` | Validates `examples/*.toml` parse and validate |
 | Media tests only | `cargo test -p deck-host media` | Media unit tests and the media integration tests |
 | Dev host smoke | `cargo run -p deck-host -- --dev --data-dir .deck-dev --bind 127.0.0.1:47653` | Prints QR and link, waits for pairing; Ctrl+C exits |
+| Time zones | `python3 scripts/gen-zones.py [--check]` | Writes (or compares) the table of time zones for calendars that only name a zone, from this PC's zone files. Run it before a release when those are newer |
 | Desktop dev run | `cargo run -p deck-desktop -- --dev --data-dir /tmp/deck-desktop-dev --bind 127.0.0.1:47654` | Opens the DrawerDeck window with simulated providers; use a temp data dir and avoid `.deck-dev` |
 | Desktop artifacts | `./scripts/build-desktop.sh --no-smoke` (or `--linux-only`) | Linux artifacts through the portable pipeline in Docker (Debian 11, glibc 2.31 ceiling), Windows exe and NSIS installer. `--no-smoke` avoids opening a window on the current display. `--host-linux-build` builds a non-portable Linux binary on the host instead |
 | Portable Linux artifacts | `./scripts/build-linux-portable.sh` (`--no-appimage`, `--appimage-only`, `--rebuild-image`, `--no-smoke`) | Builds `dist/linux/deck-host`, `DrawerDeck-x86_64.AppImage` (+ `.sha256`), `deck-host_<version>_amd64.deb` and `deck-host-<version>-linux-x86_64.tar.gz`, and checks each one |
@@ -80,6 +81,9 @@ export PATH="$HOME/.cargo/bin:$PATH"
 | Desktop static fonts | `python3 scripts/gen-static-fonts.py` | Writes `packaging/fonts/static/*.ttf` from the variable fonts. Needs fontTools |
 | Windows target checks | `cargo check -p deck-host --target x86_64-pc-windows-gnu` and `cargo check -p deck-desktop --target x86_64-pc-windows-gnu` | Both run in `scripts/check.sh` when `x86_64-w64-mingw32-gcc` is installed |
 | Full local verification | `./scripts/check.sh` | Runs the Rust gates, the Windows checks and the web client's Node tests; skips the Windows checks with a clear message only if the cross-compiler is absent |
+
+Tap check (not in `scripts/check.sh`): `PLAYWRIGHT_PATH=<the playwright package, as require() finds it> node scripts/check-taps.mjs`.
+Add `CHROME_CHANNEL=chrome` to drive an installed Chrome; exit code 0 means no fault.
 
 The generator scripts are not run by the build. Their outputs are committed, so a change to a
 generator needs a rerun and a commit of its output.
@@ -175,7 +179,7 @@ The Windows build is separate: `build-desktop.sh` cross-compiles `deck-desktop.e
 `x86_64-pc-windows-gnu`, checks that the PE subsystem is `Windows GUI` and that a `.rsrc` section
 exists, renames the file to `dist/windows/DrawerDeck.exe`, and builds `DrawerDeck-Setup.exe` with NSIS in
 a Debian 12 container from `packaging/windows/installer.nsi`. The resource file embeds
-`packaging/brand/open-deck.ico` and sets `FileDescription` and `ProductName` to `DrawerDeck`. The version resource is `0.1.2.0`, written by hand in `deck-host.rc` and the manifest. The
+`packaging/brand/open-deck.ico` and sets `FileDescription` and `ProductName` to `DrawerDeck`. The version in `deck-host.rc` is written by `scripts/set-version.sh`. The
 release profile in the root `Cargo.toml` sets `strip = true`, `lto = "thin"`, `codegen-units = 4` and
 `panic = "unwind"`.
 
@@ -214,7 +218,8 @@ These Dependabot bumps are approved for this pass, one commit each:
   unchanged. `zvariant` leaves the lock. The media unit tests pass, and `packaging/verify/run-mpris-check.sh`
   (Debian 12 container, private `dbus-run-session` bus, fake MPRIS player) reads and controls the fake player
   with this build.
-  zbus 6.8.0 exists, but the approved version is 6.7.0, so the lock pins `zbus` and `zbus_macros` to 6.7.0.
+  Since 2026-12-28 the lock has `zbus` and `zbus_macros` 6.9.0: versions before it stop reading from the bus at a
+  header field they do not know (RUSTSEC-2026-0724). No code changed for it.
 
 - `windows` 0.57.0 to 0.101.0 (`crates/host`, `cfg(windows)` only). The API moved in four places, all
   mechanical and with the same behaviour: `IAsyncOperation::get` is `join` (waits, then returns the result);
@@ -495,8 +500,8 @@ See [smoke-test.md](smoke-test.md).
   overlap, enforces confirm, truncates combined stdout and stderr to the last 8 KiB, kills process trees
   on timeout (Unix process group SIGKILL; Windows `taskkill /T /F`), and keeps 20 recent runs ordered
   newest first. The kinds are in `macros/registry.rs` (`MacroKind`): what runs (`command`, `hotkey`, `url`,
-  `script`), what sets the PC (`mic`, `sound`, `lock`, `sleep`, `level`, `few`) and the tiles that are never run (`timer`,
-  `music`, `limits`). Fields that belong to another kind are rejected at load time. `macros/tiles.rs` places the tiles of a
+  `script`, `steps`), what sets the PC (`mic`, `sound`, `lock`, `sleep`, `talk`, `level`, `few`), the buttons of other programs (`app`)
+  and the tiles that are never run (`timer`, `music`, `limits`, `info`). Fields that belong to another kind are rejected at load time. `macros/tiles.rs` places the tiles of a
   deck, four in a row, for the window and the devices alike.
 - **Timers:** `timers.rs` counts on the PC with a clock that goes on while the PC sleeps (`timers/clock.rs`), and publishes
   through `STREAM_TIMERS`. `timers/ring.rs` plays `packaging/sounds/timer.wav` (`pw-play`, `paplay` or `aplay`; `PlaySoundW`
@@ -504,6 +509,16 @@ See [smoke-test.md](smoke-test.md).
 - **Alerts:** `alerts/book.rs` is the list with its rules (at most 30, a day at the longest, what waits first);
   `alerts/chat_source.rs` and `alerts/button_source.rs` fill it. `STREAM_ALERTS` sends a device only what its scopes allow.
   `connections/` holds the other sources (GitHub, a calendar, own scripts), each off until it is switched on in the window.
+- **Other programs:** `apps/` has one link for each of OBS, Docker, Steam and Discord behind `AppLinks`: what a button shows, its list of
+  rows, and what a tap does (`apps/tap.rs` checks a tap before the link runs). A link reads only while a device or the window watches.
+  `apps/pretend.rs` stands in for all of them with `--dev`: `DRAWERDECK_PRETEND_APPS=busy`, `DRAWERDECK_PRETEND_OBS=connected` and
+  `DRAWERDECK_PRETEND_DISCORD=connected`.
+- **Info tiles:** `infos/` reads the values of `kind = "info"` (disk, limits, GitHub, calendar, chats, internet, scripts), each only while it
+  is shown.
+- **Decks that follow, decks as files:** `follow.rs` looks at the program in front for all devices together (`STREAM_FRONT`);
+  `macros/deck_file.rs` reads and writes `.deck` files, and a button from one stays refused until it is allowed.
+- **Network and On air:** `network/` measures the answer time while watched, `speed/` runs the test on request, `on_air/` says which program uses
+  the mic or a camera.
 - **Input:** validated `InputEvent` messages; the `InputSink` abstraction with `MockInputSink` (dev and
   tests), `UnsupportedInputSink` (fallback and other platforms), `WindowsInputSink` (`SendInput` for
   pointer buttons, move, scroll, key chords, media keys and UTF-16 text), and `LinuxUinputSink` (`/dev/uinput`
@@ -530,7 +545,7 @@ The update code is split between the host and the window:
 The window tests (`cargo test -p deck-desktop`) cover the model and the section text. Nothing in the test
 suite reaches GitHub or swaps a real AppImage. In debug builds only, the `OPEN_DECK_UPDATE_FAKE` environment variable makes the
 window show a made-up offer for manual look-throughs. Real checks are in
-[smoke-test.md](smoke-test.md), section 23.
+[smoke-test.md](smoke-test.md), section 7.
 
 ## Known follow-ups
 
@@ -547,8 +562,9 @@ window show a made-up offer for manual look-throughs. Real checks are in
 - **Media follow-ups:** the volume step for the media key fallback is an assumption (5 percent per press).
   Netflix and other sites may refuse seeking. The Linux backend works through MPRIS only, so players that
   do not publish it are not shown.
-- **Scopes after pairing:** the window changes one scope after pairing: the Power buttons switch (`SYSTEM_POWER`) for
-  every paired device. Other scopes are set at pairing and kept in `devices.json`. The window can remove one phone.
+- **Scopes after pairing:** the window changes three of them after pairing: the Power buttons switch (`SYSTEM_POWER`) for every
+  paired device, and for each device "Sees the chats" (`CHATS_READ`) and "Can answer" (`CHATS_ANSWER`). Other scopes are set at
+  pairing and kept in `devices.json`. The window can remove one phone.
   The terminal host can only change `devices.json` with the host stopped (see [security.md](security.md)). Forget this
   PC in the browser leaves the host record in place.
 - **Desktop app hardware verification:** the Windows `DrawerDeck.exe` cross-build is verified as a GUI-subsystem

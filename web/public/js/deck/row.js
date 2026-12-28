@@ -1,12 +1,13 @@
 // The row at the top of a phone's Deck: one line of cells that scrolls sideways with the finger and snaps to its cells, with
-// no bar. The cells are the readings (Processor, Graphics, Memory, Battery, Claude, OpenCode Go, Antigravity), the AI chat
+// no bar. The cells are the readings (Processor, Graphics, Memory, Battery), the AI limits (Claude, OpenCode Go, Codex, Antigravity), the AI chat
 // that is most urgent, a running timer and the alerts, which come first when one waits; Edit is at the end. What shows and in
 // which order is in deck/row-model.js; the sheet to change it is deck/row-edit.js. A swipe on the row is the row's own: it
 // never turns the Deck. Tested by the model and the pictures (docs/features/alerts-and-timer.md).
 import { h, setText, button, press } from '../look/core.js';
 import { readingsOf, gauge } from './model.js';
 import { batteryOf, limitsOf } from '../pc/model.js';
-import { programOf } from './chats-model.js';
+import { programOf, offLineOf } from './chats-model.js';
+import { openChatsOffSheet } from './chats-off-sheet.js';
 import { alertKey } from './alert-key.js';
 import { alertsSplit } from './alert-words.js';
 import { openAlertsSheet, tapAlert } from './alerts-sheet.js';
@@ -14,12 +15,12 @@ import { openChatTap } from './chat-tap.js';
 import { openTimerSheet } from './timer-sheet.js';
 import { timerView, formatLeft, createRinging, ringingOf, stopRinging } from './timer-model.js';
 import { ringKey } from './ring-key.js';
-import { rowOrderOf, parseRow, rowCells, ROW_KEY, CELL_NAMES, providerCellName, RECENT_TOUCH_MS, waitingKeys, freshOf, startStep, atStartOf } from './row-model.js';
+import { rowOrderOf, parseRow, rowCells, PROVIDER_CELLS, hasNumbers, ROW_KEY, CELL_NAMES, providerCellName, RECENT_TOUCH_MS, waitingKeys, freshOf, startStep, atStartOf } from './row-model.js';
 import { openRowEdit } from './row-edit.js';
 import { browserStorage } from '../core/persist.js';
 
 const CELL_WIDTH = 84;             // a cell of the row is 84px wide (client.css, .qrow > *)
-const READING = { processor: 'Processor', graphics: 'Graphics', memory: 'Memory', claude: 'Claude' };
+const READING = { processor: 'Processor', graphics: 'Graphics', memory: 'Memory' };
 
 /**
  * `root` holds the sheets; `store` has getState, clearAlerts, and the timers; `kept` the PC's last readings; `onPc()` leads to the
@@ -27,7 +28,7 @@ const READING = { processor: 'Processor', graphics: 'Graphics', memory: 'Memory'
  * and `s` the store state. `ringing` is the page's registry (timer-model.js): a timer that rings shows its key first.
  * Returns { el, paint, nextMs() } where nextMs is how soon the row wants a paint (a timer counts).
  */
-export function createRow({ root, store, kept, storage = browserStorage(), onPc = () => {}, ringing = createRinging() }) {
+export function createRow({ root, store, kept, storage = browserStorage(), onPc = () => {}, ringing = createRinging(), openTile = () => false }) {
   let order = rowOrderOf(parseRow(readStored(storage)));
   const el = h('div', { class: 'qrow', role: 'group', 'aria-label': 'Readings, alerts, AI chats and timers' });
   const cells = new Map();          // cell id -> its element, made once
@@ -65,8 +66,6 @@ export function createRow({ root, store, kept, storage = browserStorage(), onPc 
   function paintReading(id, r) {
     const c = readingCell(id);
     setText(c.v, r.text);
-    c.el.dataset.ai = r.ai ? (id === 'claude' ? 'claude' : id) : '';
-    c.el.classList.toggle('old', Boolean(r.old));
     c.m.style.setProperty('--v', r.percent / 100);
     const g = gauge(r.percent, r.ai);
     c.m.classList.toggle('warn', g === 'warn');
@@ -75,13 +74,15 @@ export function createRow({ root, store, kept, storage = browserStorage(), onPc 
   }
 
   // the AI chats: the most urgent one that is not already the waiting alert, with its program and its state on two lines,
-  // and "+N" for the rest (which leads to the PC page)
-  function chatCell(views) {
+  // and "+N" for the rest (which leads to the PC page). With no chat that can show here, "AI chats" and "Off" (the sheet says why)
+  function chatCell(views, offLine) {
     if (!cells.has('chats')) {
       const more = button({ label: '+0', cls: 'chatmore', tap: () => onPc() });
-      cells.set('chats', { el: h('div', { class: 'rchat', 'data-cell': 'chats' }), more, keys: new Map() });
+      const offKey = press(h('button', { type: 'button', class: 'rd', 'data-cell': 'chats' }, h('span', { class: 'rl soft' }, 'AI chats'), h('b', { class: 'v num soft' }, 'Off')), { tap: () => openChatsOffSheet({ root, store }) });
+      cells.set('chats', { el: h('div', { class: 'rchat', 'data-cell': 'chats' }), more, keys: new Map(), offKey });
     }
     const c = cells.get('chats');
+    if (views.length === 0 && offLine) return c.offKey;
     const [lead, ...rest] = views;
     setText(c.more.querySelector('.lb'), `+${rest.length}`);
     c.more.hidden = rest.length === 0;
@@ -156,7 +157,7 @@ export function createRow({ root, store, kept, storage = browserStorage(), onPc 
       const a = waiting[0];
       const sig = `${a.id} ${a.source} ${a.what} ${a.name} ${a.needsYou}`;
       if (sig !== c.sig) { c.sig = sig; c.mode = 0; }
-      const open = (x) => tapAlert(x, { root, store, onPc });
+      const open = (x) => tapAlert(x, { root, store, onPc, openTile, openList: () => openAlertsSheet({ root, store, onPc }) });
       c.more ??= press(h('button', { type: 'button', class: 'almore' }), { tap: () => openAlertsSheet({ root, store, onPc }) });
       c.more.textContent = `+${others}`;
       c.more.hidden = !others;
@@ -204,9 +205,10 @@ export function createRow({ root, store, kept, storage = browserStorage(), onPc 
     const atStart = atStartOf(el.scrollLeft, CELL_WIDTH);
     const system = pages.includes('system'), usage = pages.includes('usage');
     const alerts = s.alerts?.alerts ?? [];
-    const readings = new Map(readingsOf(kept.system, kept.usage, pages, { pcNow }).map((r) => [r.label, r]));
+    const readings = new Map(readingsOf(kept.system, pages).map((r) => [r.label, r]));
     const battery = system ? batteryOf(kept.system) : null;
-    const providers = usage ? limitsOf(kept.usage, pcNow).map((p) => ({ id: p.id, name: p.name, row: p.rows[0] })) : [];
+    const offLine = offLineOf(s.chatPrograms, s.chatsRight);
+    const providers = usage ? limitsOf(kept.usage, pcNow).filter(hasNumbers).map((p) => ({ id: p.id, name: p.name, row: p.rows[0], ago: p.ago })) : [];
     const timers = (s.timers?.timers ?? []).some((t) => t.state === 'TIMER_STATE_RUNNING' || t.state === 2);
     // the timers that ring on this device now: their keys wait like an alert (the return to the start), and they go first
     const ringList = ringingOf(s.timers?.timers, ringing, {
@@ -216,17 +218,17 @@ export function createRow({ root, store, kept, storage = browserStorage(), onPc 
     const waitingChat = alertsSplit(alerts).waiting[0];
     const chatsLeft = waitingChat ? dropWaitingChat(views, waitingChat) : views;
     const facts = {
-      system, usage, laptop: Boolean(battery), providers: providers.map((p) => p.id),
-      alerts: alerts.length > 0, chats: chatsLeft.length > 0, timerRunning: timers, ringing: ringList.length > 0,
+      system, laptop: Boolean(battery), providers: providers.map((p) => p.id),
+      alerts: alerts.length > 0, chats: chatsLeft.length > 0 || offLine !== '', timerRunning: timers, ringing: ringList.length > 0,
     };
     const made = [];
     for (const id of rowCells(order, facts)) {
       if (id === 'ring') made.push(ringCell(ringList[0]));
       else if (id === 'alerts') made.push(alertCell(alerts, pcNow));
-      else if (id === 'chats') made.push(chatCell(chatsLeft));
+      else if (id === 'chats') made.push(chatCell(chatsLeft, offLine));
       else if (id === 'timer') made.push(timerCell(s));
       else if (id === 'battery') made.push(batteryCell(battery));
-      else if (id === 'claude' || id === 'opencode' || id === 'antigravity') made.push(providerCell(id, providers, pcNow));
+      else if (PROVIDER_CELLS.includes(id)) made.push(providerCell(id, providers, pcNow));
       else if (readingOf(id, readings)) made.push(paintReading(id, readingOf(id, readings)));
     }
     made.push(edit);
@@ -245,7 +247,7 @@ export function createRow({ root, store, kept, storage = browserStorage(), onPc 
     if (step.goStart || atStart) el.scrollLeft = 0;
   }
   function readingOf(id, readings) {
-    return id === 'processor' || id === 'graphics' || id === 'memory' || id === 'claude' ? readings.get(READING[id]) : null;
+    return id === 'processor' || id === 'graphics' || id === 'memory' ? readings.get(READING[id]) : null;
   }
   function batteryCell(b) {
     if (!cells.has('battery')) {
@@ -272,6 +274,7 @@ export function createRow({ root, store, kept, storage = browserStorage(), onPc 
     setText(c.v, p?.row ? (p.row.started ? '–' : `${pct}%`) : '–');
     c.m.style.setProperty('--v', pct / 100);
     c.m.classList.toggle('bad', pct >= 90);
+    c.el.classList.toggle('old', Boolean(p?.ago));   // numbers from 10 minutes ago on are grey
     return c.el;
   }
 

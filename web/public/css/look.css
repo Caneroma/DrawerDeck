@@ -91,6 +91,7 @@
 .new [data-ai=claude] { --bar: #D97757; --track: #3A2A2B; }
 .new [data-ai=opencode] { --bar: #EEF2FA; --track: #2C3547; }
 .new [data-ai=antigravity] { --bar: #4C8DFF; --track: #1B2F55; }
+.new [data-ai=codex] { --bar: #8FD0B0; --track: #1B4C46; }
 .new [data-ai] .meter { background: var(--track, #1C3345); }
 .new [data-ai] .meter i { background: var(--bar, #52CDEB); }
 .new [data-ai] .meter.bad { background: #4A1B22; }
@@ -110,13 +111,23 @@
 .new .segs > .btn { display: none; }
 .new .many > .btn { display: block; }
 .new .many .segrow { overflow-x: auto; overscroll-behavior: contain; scrollbar-width: none; }
-.new .many .seg button, .new .seg .measure button { flex: none; min-width: 72px; max-width: 160px; padding: 0 14px 3px; overflow: hidden; text-overflow: ellipsis; }
-.new .seg .measure button { max-width: none; }
+.new .many .seg button { flex: none; min-width: 72px; max-width: 160px; padding: 0 14px 3px; overflow: hidden; text-overflow: ellipsis; }
 /* more names behind this edge: they sink into the slot */
-.new .many .seg::before, .new .many .seg::after { content: ""; position: absolute; z-index: 1; top: 0; bottom: 0; width: 28px; opacity: 0; pointer-events: none; }
-.new .many .seg::before { left: 0; background: linear-gradient(90deg, #0B1120 15%, rgba(11, 17, 32, 0)); }
-.new .many .seg::after { right: 0; background: linear-gradient(-90deg, #0B1120 15%, rgba(11, 17, 32, 0)); }
+.new .many .seg::before, .new .many .seg::after { content: ""; position: absolute; z-index: 1; top: 0; bottom: 0; width: 40px; opacity: 0; pointer-events: none; }
+.new .many .seg::before { left: 0; background: linear-gradient(90deg, #0B1120 60%, rgba(11, 17, 32, 0)); }
+.new .many .seg::after { right: 0; background: linear-gradient(-90deg, #0B1120 60%, rgba(11, 17, 32, 0)); }
 .new .many .seg.before::before, .new .many .seg.after::after { opacity: 1; }
+/* the carets sit on the fades: a sign only, a finger on them still slides the row */
+.new .seg .arrow { position: absolute; z-index: 2; top: 0; bottom: 0; width: 40px; display: flex; align-items: center; justify-content: center; color: #A3B0CB; opacity: 0; pointer-events: none; }
+.new .seg .arrow svg { width: 16px; height: 16px; }
+.new .seg .arrow.l { left: 0; } .new .seg .arrow.r { right: 0; }
+.new .seg .arrow.l svg { transform: rotate(90deg); } .new .seg .arrow.r svg { transform: rotate(-90deg); }
+.new .many .seg.before .arrow.l, .new .many .seg.after .arrow.r { opacity: 1; }
+/* the key that says how many decks are hidden: a number and a caret, the same width whatever the number */
+.new .btn.more { width: 56px; flex: none; }
+.new .btn.more .cap { padding: 0; width: 100%; gap: 2px; }
+.new .btn.more .lb { font-size: 18px; font-weight: 500; color: var(--text); }
+.new .btn.more .ic { color: var(--soft); } .new .btn.more .ic svg { width: 14px; height: 14px; }
 
 /* a fader: a slot and a cap you push along it */
 .new .fader { --v: .5; --w: 34px; position: relative; height: 48px; flex: 1; min-width: 0; touch-action: none; cursor: pointer; border-radius: 12px; }

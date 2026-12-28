@@ -65,10 +65,10 @@ pub fn start(config: Config, on_signal: Box<dyn Fn(Signal) + Send>) -> Start {
 #[cfg(not(any(target_os = "linux", windows)))]
 pub struct Tray;
 
-/// Where there is no session bus to ask, a script's alert is not there yet.
+/// Where there is no session bus, a script's alert goes to the door of the running app.
 #[cfg(not(target_os = "linux"))]
-pub fn send_script_alert(_data_dir: &Path, _words: &str) -> Result<(bool, String), String> {
-    Err(crate::connections::scripts::NOT_ON_WINDOWS_LINE.to_string())
+pub fn send_script_alert(data_dir: &Path, words: &str) -> Result<(bool, String), String> {
+    crate::connections::scripts_door::send(data_dir, words)
 }
 
 /// Where there is no tray, nothing is shown: this only has to exist.

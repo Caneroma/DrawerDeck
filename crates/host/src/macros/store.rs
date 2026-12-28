@@ -46,6 +46,26 @@ impl MacroStore {
         self.service.definitions()
     }
 
+    /// Appends a whole deck in one save. Its group name is made unique among the decks
+    /// there are ("OBS", "OBS 2", ...). Nothing changes when the file cannot be written.
+    pub fn add_deck(&self, mut deck: Vec<MacroDefinition>) -> Result<(), MacroError> {
+        let _guard = self.lock_writes();
+        let mut definitions = self.service.definitions();
+        let taken: Vec<String> = definitions.iter().map(|d| d.group.clone()).collect();
+        let base = deck.first().map(|d| d.group.clone()).unwrap_or_default();
+        let mut group = base.clone();
+        let mut number = 2;
+        while taken.contains(&group) {
+            group = format!("{base} {number}");
+            number += 1;
+        }
+        for definition in &mut deck {
+            definition.group = group.clone();
+        }
+        definitions.extend(deck);
+        self.commit(definitions)
+    }
+
     /// Replaces the macro with the same id in place, or appends a new one.
     pub fn upsert(&self, definition: MacroDefinition) -> Result<(), MacroError> {
         let _guard = self.lock_writes();

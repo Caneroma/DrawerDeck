@@ -13,20 +13,32 @@ use crate::connections::GITHUB;
 /// The most matters the first look raises.
 pub const FIRST_LOOK_MOST: usize = 5;
 
-/// What the person chose: the projects (none means all) and the three matters.
+/// What the person chose: the projects (none means all) and the four matters.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     pub projects: Vec<String>,
     pub review: bool,
     pub build_failed: bool,
     pub mention: bool,
+    /// A release or workflow run waits for the person's approval.
+    pub approval: bool,
 }
 
-/// One reading of GitHub: the pull requests and the mentions.
+/// A run that waits for approval, which this account may give: the run's id, its project and
+/// the name the alert has, the project's short name and the version (`drawer-shop 0.3.0`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Approval {
+    pub run: u64,
+    pub project: String,
+    pub title: String,
+}
+
+/// One reading of GitHub: the pull requests and the mentions, and the runs that wait.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Reading {
     pub graph: Graph,
     pub mentions: Vec<Mention>,
+    pub approvals: Vec<Approval>,
 }
 
 /// What the source looks at: the reading and the choices.
@@ -127,6 +139,17 @@ fn desired(input: &Input) -> Vec<(String, What, String)> {
                 format!("github:build:{}#{}", pr.repo, pr.number),
                 What::Failed,
                 pr.repo.clone(),
+            ));
+        }
+    }
+
+    // The person chose the tile, so an approval counts for its project whatever the projects.
+    if settings.approval {
+        for approval in input.reading.approvals.iter() {
+            out.push((
+                format!("github:approval:{}", approval.run),
+                What::Approval,
+                approval.title.clone(),
             ));
         }
     }

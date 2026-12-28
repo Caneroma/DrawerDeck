@@ -2,15 +2,20 @@
 // its sheet when it waits, else the chats on the PC page); a tap on a button's alert tells the PC it was seen, and it goes. Clear takes every alert that does not wait; with nothing to clear
 // it is not there. Nothing waits and nothing is left: "Nothing needs you". The list follows the store while it is open.
 import { h, button, sheet } from '../look/core.js';
-import { alertsSplit, isChatAlert } from './alert-words.js';
+import { alertsSplit, isChatAlert, isApprovalAlert } from './alert-words.js';
 import { alertKey } from './alert-key.js';
 import { openChatTap } from './chat-tap.js';
 
 /** What a tap on one alert does: a chat's alert opens the chat's sheet (deck/chat-tap.js), which goes to the PC page when the
- *  chat does not wait; a button's is taken (the PC is told it was seen). */
-export function tapAlert(alert, { root, store, onPc = () => {} }) {
+ *  chat does not wait; a button's is taken (the PC is told it was seen). A release that waits for approval opens the tile of its
+ *  project (`openTile(alert)` says whether it found one); with none, `openList()` opens the alerts' sheet, when there is one. */
+export function tapAlert(alert, { root, store, onPc = () => {}, openTile = () => false, openList = null }) {
   if (isChatAlert(alert)) {
     openChatTap({ root, store, program: alert.source, onPc });
+    return null;
+  }
+  if (isApprovalAlert(alert)) {
+    if (!openTile(alert) && openList) openList();
     return null;
   }
   return store.clearAlerts([alert.id]);
@@ -27,7 +32,7 @@ export function openAlertsSheet({ root, store, onPc = () => {} }) {
     const s = store.getState(), pcNow = Date.now() + (s.pcClockOffsetMs ?? 0);
     const all = s.alerts?.alerts ?? [];
     const { waiting, others } = alertsSplit(all);
-    const rows = [...waiting, ...others].map((a) => alertKey(a, { pcNow, onTap: (x) => { if (isChatAlert(x)) close(); tapAlert(x, { root, store, onPc }); } }));
+    const rows = [...waiting, ...others].map((a) => alertKey(a, { pcNow, onTap: (x) => { if (isChatAlert(x)) close(); tapAlert(x, { root, store, onPc }); }, onShow: () => store.setVoice({ show: true }) }));
     list.replaceChildren(...rows);
     clear.hidden = others.length === 0;
     none.hidden = all.length > 0;

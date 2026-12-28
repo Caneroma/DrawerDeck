@@ -7,6 +7,9 @@
 //! stored only when it is added.
 
 mod actions;
+mod adding;
+mod allow;
+pub(crate) mod app_tile;
 mod choices;
 pub(crate) mod controls;
 mod deck;
@@ -32,6 +35,7 @@ mod keyboard;
 pub(crate) mod keys;
 mod levels;
 pub mod model;
+mod new_deck;
 pub mod ops;
 mod overlay;
 mod pages;
@@ -43,6 +47,7 @@ mod size_base;
 mod steps_start;
 mod switch_form;
 mod tabs;
+mod voice_face;
 pub(crate) mod way;
 mod way_flow;
 mod widgets;
@@ -90,6 +95,8 @@ pub(crate) struct Snapshot {
     /// The info tiles' last values, as the host kept them, and whether a device asks for them now.
     pub info: Vec<MacroState>,
     pub info_asked: bool,
+    /// The Discord voice the window shows: the real link's, or the pretended one on a dev host.
+    pub voice: Option<deck_protocol::Voice>,
     /// Milliseconds since the Unix epoch, for the runs.
     pub now: u64,
     /// The window's own clock in seconds, for the message bar.
@@ -111,6 +118,7 @@ impl Snapshot {
             states: catalog.states,
             info,
             info_asked,
+            voice: way::app_pick::voice_now(),
             now: now_unix_ms(),
             clock,
         }
@@ -138,6 +146,7 @@ impl Snapshot {
             states: snap.states.clone(),
             info: snap.info.clone(),
             info_asked: snap.info_asked,
+            voice: snap.voice.clone(),
             now: snap.now,
             clock: snap.clock,
         }
@@ -231,6 +240,8 @@ pub struct ButtonsView {
     /// The deck before the first press on a size of the chosen button; forgotten when
     /// another button or deck is chosen, and when the section is left.
     pub(crate) size_base: Option<size_base::Base>,
+    /// The pictures of the games on the decks.
+    pub(crate) art: way::app_pick::Art,
     /// The levels of the wheels, sliders and buttons of one of a few: read while the page is shown.
     pub(crate) levels: levels::Levels,
     /// The wheels of the open deck as they were drawn (their bodies), and the scroll the
@@ -251,6 +262,18 @@ pub struct ButtonsView {
     pub(crate) go_to: Option<crate::sections::Section>,
     /// The info tiles' service: the deck shows their last values (none before the host runs).
     pub(crate) infos: Option<deck_host::infos::service::InfoService>,
+    /// The layout file: which programs bring a deck to the front (none before the host runs).
+    pub(crate) layout: Option<std::sync::Arc<deck_host::layout::LayoutStore>>,
+    /// "Projects' names" in the column: whether a file keeps the project names of GitHub tiles.
+    pub(crate) keep_project_names: bool,
+    /// The deck saved as a file last: its name and the file's path.
+    pub(crate) saved_file: Option<(String, std::path::PathBuf)>,
+    /// The choice under New deck, while it is open: where it hangs.
+    pub(crate) new_deck_menu: Option<eframe::egui::Rect>,
+    /// The button of "Not allowed yet" whose whole command or script is shown.
+    pub(crate) whole_seen: Option<String>,
+    /// A deck file read and waiting for "Add this deck?".
+    pub(crate) adding: Option<adding::Adding>,
     /// The looks that "Show it once" reads, when a test feeds them by hand.
     pub(crate) test_looks: Option<show_once::Looks>,
     /// The programs of this PC, and the wait for its file window.
@@ -288,6 +311,11 @@ impl ButtonsView {
     }
 
     /// Whether the way shows the info tile page now.
+    /// Whether the way (the New button sheet) is open: the connections are read only then.
+    pub(crate) fn way_open(&self) -> bool {
+        self.way.is_some()
+    }
+
     pub(crate) fn info_page_open(&self) -> bool {
         matches!(
             self.way.as_ref().map(way::Way::page),
@@ -385,6 +413,7 @@ impl ButtonsView {
         line: &str,
     ) {
         let clock = ui.input(|i| i.time);
+        self.take_dropped_file(ui.ctx());
         // Another button or deck chosen forgets the deck a size press started from.
         let same = self.size_base.as_ref().is_some_and(|base| {
             self.chosen == Some(Item::Stored(base.id.clone()))
@@ -443,6 +472,13 @@ impl ButtonsView {
         }
         match self.files.just_lost() {
             Some(files::Purpose::Way(kind)) => self.way_path_wanted(kind),
+            // The deck file's path is typed at once: the file window was the only thing asked for.
+            Some(files::Purpose::NewDeck) => {
+                self.window = Some(actions::Window::DeckPath {
+                    path: String::new(),
+                    focus: true,
+                });
+            }
             Some(_) => self.path_field_wanted(),
             None => {}
         }
@@ -625,7 +661,7 @@ impl ButtonsView {
             let text = match undo {
                 Undo::Button { removed, .. } => format!("{} deleted", removed.1.label),
                 Undo::Page { page, .. } => format!("{page} deleted"),
-                Undo::Added { names, .. } => format!("{names} added"),
+                Undo::Added { names, .. } => names.clone(),
             };
             let shown_at = *shown_at;
             match bar::bar(ui, keyboard::undo_bar_id(), &text, shown_at, width) {

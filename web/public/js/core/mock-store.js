@@ -7,8 +7,9 @@
 
 import { DEFAULT_LAYOUT } from "./layout.js";
 import { requestErrorText, parsePairingInput } from "./messages.js";
-import { sampleMacros, sampleMedia, sampleState, sampleSystem, sampleUsage } from "./mock-data.js";
+import { onAirSample, sampleMacros, sampleMedia, sampleNetwork, sampleState, sampleSystem, sampleUsage, speedDone, speedIdle, speedWords } from "./mock-data.js";
 import { initialState } from "./state-shape.js";
+import { CHANNELS, DISCORD_KEYS, discordStates, talkingPeople, voiceOf, voicePictureOf } from "./mock-voice.js";
 import { createStateBox } from "./state-box.js";
 import { cleanName } from "../deck/timer-model.js";
 import { alertsWithAsks } from "../deck/ask-alert.js";
@@ -22,13 +23,23 @@ const SAMPLE_FOR_STREAM = {
   macros: sampleMacros,
   media: sampleMedia,
   micLevel: () => ({}),   // no level until the pretended voice starts (startMicLevel)
+  speedTest: () => speedIdle(),
+  voice: () => null,   // the pretended Discord's Voice comes with the picture (options.state.voice), then the presses change it
+  onAir: () => onAirSample("none"),
+  network: sampleNetwork,
+  front: () => ({ deck: "", program: "" }),   // nothing in front: a deck follows nothing
 };
 
 // The stream a watch names: the store's key ("micLevel") or the PC's name ("STREAM_MIC_LEVEL"), else the name without its prefix.
+const KEY_OF_STREAM = { STREAM_MIC_LEVEL: "micLevel", STREAM_SPEED_TEST: "speedTest", STREAM_ON_AIR: "onAir", STREAM_NETWORK: "network", STREAM_FRONT: "front" };
 const keyOf = (stream) => {
-  if (stream === "micLevel" || stream === "STREAM_MIC_LEVEL") return "micLevel";
+  if (stream === "micLevel" || stream === "speedTest" || stream === "onAir") return stream;
+  if (typeof stream === "string" && KEY_OF_STREAM[stream]) return KEY_OF_STREAM[stream];
   return typeof stream === "string" ? stream.replace(/^STREAM_/, "").toLowerCase() : "";
 };
+
+// A pretended speed test: each phase takes SPEED_PHASE_MS, the download grows to 412 Mbit/s and the upload to 38.
+const SPEED_PHASE_MS = 2500, SPEED_STEP_MS = 250, SPEED_DOWN = 412, SPEED_UP = 38, SPEED_ANSWER = 12;
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
@@ -40,7 +51,7 @@ function clamp(value, min, max) {
  * request, default none), `now` (clock, for tests).
  */
 export function createMockStore(options = {}) {
-  const { runMs = 1200, artwork = null, now = () => Date.now(), levelMs = 40, steps: stepsPlan = null } = options;
+  const { runMs = 1200, artwork = null, now = () => Date.now(), levelMs = 40, steps: stepsPlan = null, infoRefusal = null, icons = {} } = options;
   const box = createStateBox({ ...initialState(), ...sampleState(now()), ...(options.state ?? {}) });
   const state = () => box.get();
   const set = (patch) => box.set(patch);
@@ -98,8 +109,40 @@ export function createMockStore(options = {}) {
   function clearStream(key) {
     const patch = { [key]: null };
     if (key === "media") patch.mediaReceivedAtMs = null;
+    if (key === "speedTest") endSpeed();   // the last watcher gone: a test that runs ends
     set(patch);
   }
+
+  // ---- the speed test: started by startSpeedTest, shown on the speedTest stream, ended by stopSpeedTest or by the watch going
+  let speedTimer = null;
+  function endSpeed() {
+    clearInterval(speedTimer);
+    speedTimer = null;
+  }
+  function runSpeed() {
+    endSpeed();
+    const began = now();
+    const tick = () => {
+      const cur = state().speedTest;
+      if (!cur) return endSpeed();
+      const at = now() - began;
+      if (at < SPEED_PHASE_MS) {
+        const progress = at / SPEED_PHASE_MS;
+        set({ speedTest: { ...cur, phase: "SPEED_PHASE_DOWN", progress, downMbit: SPEED_DOWN * progress, upMbit: 0 } });
+      } else if (at < 2 * SPEED_PHASE_MS) {
+        const progress = (at - SPEED_PHASE_MS) / SPEED_PHASE_MS;
+        set({ speedTest: { ...cur, phase: "SPEED_PHASE_UP", progress, downMbit: SPEED_DOWN, upMbit: SPEED_UP * progress } });
+      } else {
+        endSpeed();
+        const result = { atMs: now(), downMbit: SPEED_DOWN, upMbit: SPEED_UP, answerMs: SPEED_ANSWER };
+        set({ speedTest: { ...cur, phase: "SPEED_PHASE_DONE", progress: 1, downMbit: SPEED_DOWN, upMbit: SPEED_UP, answerMs: SPEED_ANSWER, words: speedWords(SPEED_DOWN, SPEED_UP), last: [result, ...cur.last].slice(0, 3) } });
+      }
+    };
+    speedTimer = setInterval(tick, SPEED_STEP_MS);
+    tick();
+  }
+  const MACROS_RUN = "SCOPE_MACROS_RUN";
+  const noRunRight = () => !(state().scopes ?? []).includes(MACROS_RUN);
 
   // The pretended mic level while it is watched (`micVoice`): 'voice' hears sentences with pauses and a quiet room now and then,
   // 'silent' hears nothing, 'none' never sends a level (an older PC). The level is set only while a mic button is on, as the PC does.
@@ -199,6 +242,97 @@ export function createMockStore(options = {}) {
     return { ok: false, message: requestErrorText("NOT_CONNECTED"), code: "NOT_CONNECTED" };
   }
 
+  // the speed test and the mic, as the PC answers them: a test starts only while the speed test is watched, and a second start joins it
+  async function startSpeedTest() {
+    if (noRunRight()) return { ok: false, message: requestErrorText("PERMISSION_DENIED"), code: "PERMISSION_DENIED" };
+    if (!state().speedTest) return { ok: false, message: "Open the speed test first", code: "INVALID_ARGUMENT" };
+    const phase = state().speedTest.phase;
+    if (phase !== "SPEED_PHASE_DOWN" && phase !== "SPEED_PHASE_UP") runSpeed();
+    return { ok: true, message: null, code: null };
+  }
+
+  async function stopSpeedTest() {
+    if (noRunRight()) return { ok: false, message: requestErrorText("PERMISSION_DENIED"), code: "PERMISSION_DENIED" };
+    endSpeed();
+    if (state().speedTest) set({ speedTest: { ...state().speedTest, phase: "SPEED_PHASE_IDLE", progress: 0, downMbit: 0, upMbit: 0 } });
+    return { ok: true, message: null, code: null };
+  }
+
+  // ---- the pretended Discord: Join, Mute, Deafen and Leave change its Voice; the keys of Discord are presses of the same
+  const CONNECTED = ["VOICE_STATE_ALONE", "VOICE_STATE_IN_CHANNEL"];
+  const voiceRefused = (code) => ({ ok: false, code, message: requestErrorText(code) });
+  // the people keep their volume and mute for this PC, and the PC's sound stays, when the Voice is sent again
+  function setVoiceState(next) {
+    const macros = state().macros, before = state().voice;
+    const people = (next.people ?? []).map((p) => {
+      const old = before?.people?.find((q) => q.id === p.id && !p.me);
+      return old ? { ...p, volume: old.volume, hushed: old.hushed } : p;
+    });
+    const voice = { ...next, people, sound: next.sound ?? before?.sound };
+    const states = (macros?.states ?? []).filter((s) => !String(s.macroId).startsWith("dc-"));
+    set({ voice, macros: macros ? { ...macros, states: [...states, ...discordStates(voice, now())] } : macros });
+  }
+  async function joinVoice(channelId) {
+    if (noRunRight()) return voiceRefused("PERMISSION_DENIED");
+    const v = state().voice;
+    if (!CONNECTED.includes(v?.state)) return { ok: false, code: "INTERNAL", message: "Discord did not answer." };
+    if (!v.channels.some((c) => c.id === channelId)) return { ok: false, code: "INVALID_ARGUMENT", message: "Nothing to join" };
+    setVoiceState(voiceOf({ status: "VOICE_STATE_IN_CHANNEL", channel: channelId, muted: v.muted, deafened: v.deafened, sinceMs: now() }));
+    return { ok: true, message: null, code: null };
+  }
+  async function setVoice(change = {}) {
+    if (noRunRight()) return voiceRefused("PERMISSION_DENIED");
+    const v = state().voice;
+    if (change.show) {
+      if (v?.state === "VOICE_STATE_CLOSED") setVoiceState(voiceOf({ status: "VOICE_STATE_LOOKING" }));
+      return { ok: true, message: null, code: null };
+    }
+    if (!CONNECTED.includes(v?.state)) return { ok: false, code: "INTERNAL", message: "Discord did not answer." };
+    if (change.leave) {
+      setVoiceState(voiceOf({ status: "VOICE_STATE_ALONE", muted: v.muted, deafened: v.deafened }));
+      return { ok: true, message: null, code: null };
+    }
+    const soundAsk = ["micLevel", "soundLevel", "pushToTalk"].some((k) => change[k] !== undefined);
+    if (change.muted === undefined && change.deafened === undefined && !soundAsk) return { ok: false, code: "INVALID_ARGUMENT", message: "Nothing to change" };
+    if (soundAsk && !v.sound) return { ok: false, code: "INVALID_ARGUMENT", message: "Mic and sound is off on the PC." };
+    const channel = CHANNELS.find((c) => c.name === v.channel)?.id ?? null;
+    const talk = v.people.filter((p) => p.talks).map((p) => p.name);
+    const sound = soundAsk ? { ...v.sound, ...(change.micLevel !== undefined && { micLevel: change.micLevel }), ...(change.soundLevel !== undefined && { soundLevel: change.soundLevel }),
+      ...(change.pushToTalk !== undefined && { pushToTalk: change.pushToTalk }) } : v.sound;
+    setVoiceState(voiceOf({ status: v.state, channel, muted: change.muted ?? v.muted, deafened: change.deafened ?? v.deafened, talk, sinceMs: v.sinceMs, sound }));
+    return { ok: true, message: null, code: null };
+  }
+  // one person's volume or mute for this PC (never oneself, never a person who is not in the channel now)
+  async function setVoicePerson(change = {}) {
+    if (noRunRight()) return voiceRefused("PERMISSION_DENIED");
+    const v = state().voice;
+    if (!CONNECTED.includes(v?.state)) return { ok: false, code: "INTERNAL", message: "Discord did not answer." };
+    const person = v.people.find((p) => p.id === change.person && !p.me);
+    if (!person) return { ok: false, code: "INVALID_ARGUMENT", message: "They are not in your channel anymore." };
+    if (change.volume === undefined && change.hushed === undefined) return { ok: false, code: "INVALID_ARGUMENT", message: "Nothing to change" };
+    const people = v.people.map((p) => (p === person ? { ...p, volume: change.volume ?? p.volume, hushed: change.hushed ?? p.hushed } : p));
+    set({ voice: { ...v, people } });
+    return { ok: true, message: null, code: null };
+  }
+  // a press on a key of Discord: mute, sound, leave, or the join of a channel
+  async function discordPress(which) {
+    const result = which === "mute" ? await setVoice({ muted: !state().voice.muted })
+      : which === "deaf" ? await setVoice({ deafened: !state().voice.deafened })
+      : which === "leave" ? await setVoice({ leave: true })
+      : await joinVoice(which);
+    return { ...result, runId: null };
+  }
+  // the people who talk by turns, while the pretended Discord is in a channel (the picture's live talk)
+  if (options.voiceTalk) {
+    setInterval(() => { const v = state().voice; if (v?.state === "VOICE_STATE_IN_CHANNEL") set({ voice: talkingPeople(v) }); }, 2400);
+  }
+
+  async function muteMic(muted) {
+    if (noRunRight()) return { ok: false, message: requestErrorText("PERMISSION_DENIED"), code: "PERMISSION_DENIED" };
+    if (state().onAir) set({ onAir: { ...state().onAir, micMuted: muted === true } });
+    return { ok: true, message: null, code: null };
+  }
+
   // the name this page has for the PC when it did not pair in this page (a reload): the pictures' own device name
   const ownDeviceName = () => state().pairName || "Pixel 9";
 
@@ -251,9 +385,28 @@ export function createMockStore(options = {}) {
     return { ok: true, message: null, runId };
   }
 
-  async function runMacro(macroId, confirmAcknowledged = false, fromStep = 0) {
+  // A button of another program (OBS, Docker, Steam): the mock turns it on or off, as the PC's own state would show; a dimmed one
+  // and a question not answered are refused. A row of its list is turned the same way (runRow).
+  const patchInfo = (macroId, change) => {
+    const states = state().macros.states.map((item) => (item.macroId === macroId ? { ...item, info: change(item.info) } : item));
+    set({ macros: { ...state().macros, states } });
+  };
+  // the PC's words when the question or the row's offer is not the one the person saw
+  const CHANGED = "It changed meanwhile. Look again.";
+  function runApp(macro, confirmAcknowledged, asked = "") {
+    const info = stateOf(macro.id)?.info ?? {};
+    if (info.dimmed) return { ok: false, message: "Not here", runId: null };
+    if (info.ask && !confirmAcknowledged) return { ok: false, message: requestErrorText("CONFIRM_REQUIRED"), runId: null };
+    if (confirmAcknowledged && String(info.ask ?? "") !== String(asked ?? "")) return { ok: false, message: CHANGED, runId: null };
+    patchInfo(macro.id, (old) => ({ ...old, lit: !old.lit, startedMs: old.lit ? 0 : now() }));
+    return answerLater({ ok: true, message: null, runId: "" });
+  }
+
+  async function runMacro(macroId, confirmAcknowledged = false, fromStep = 0, asked = "") {
+    if (DISCORD_KEYS[macroId] && state().voice) return discordPress(DISCORD_KEYS[macroId]);
     const macro = state().macros?.macros.find((item) => item.id === macroId);
     if (!macro) return { ok: false, message: "Macro not found", runId: null };
+    if (macro.acts) return runApp(macro, confirmAcknowledged, asked);
     if (macro.confirm && !confirmAcknowledged) {
       return { ok: false, message: requestErrorText("CONFIRM_REQUIRED"), runId: null };
     }
@@ -367,6 +520,29 @@ export function createMockStore(options = {}) {
     levelLog.push({ kind: "choose", macroId, choice: Number(choice) });
     setStateOf(macroId, { state: "SWITCH_STATE_ON", chosen: Number(choice) });
     return answerLater({ ok: true, code: null });
+  }
+
+  // Opens the page of an info tile on the PC: an Ack, or the refusal the pictures ask for (`infoRefusal`: the PC's words).
+  async function openInfo(macroId) {
+    const macro = macroOf(macroId);
+    if (!macro || !state().macros) return { ok: false, code: "NOT_FOUND", message: "Macro not found" };
+    if (macro.control !== "CONTROL_INFO") return { ok: false, code: "INVALID_ARGUMENT", message: "Not an info tile" };
+    if (infoRefusal) return { ok: false, code: "INVALID_ARGUMENT", message: infoRefusal };
+    return answerLater({ ok: true, code: null, message: null });
+  }
+
+  // A row of an app button's list: the PC runs it (start or stop) when the row can, after its question if it has one.
+  async function runRow(macroId, rowId, confirmAcknowledged = false, asked = "", can = "") {
+    const info = stateOf(macroId)?.info;
+    const row = info?.rows?.find((item) => item.id === rowId);
+    if (!row) return { ok: false, code: "NOT_FOUND", message: "That is not on the PC any more" };
+    if (row.can === "ROW_CAN_NONE" || !row.can) return { ok: false, code: "INVALID_ARGUMENT", message: "Nothing to do here" };
+    if (can && can !== "ROW_CAN_NONE" && can !== row.can) return { ok: false, code: "INVALID_ARGUMENT", message: CHANGED };
+    if (row.ask && !confirmAcknowledged) return { ok: false, code: "CONFIRM_REQUIRED", message: requestErrorText("CONFIRM_REQUIRED") };
+    if (row.ask && String(asked ?? "") !== String(row.ask)) return { ok: false, code: "INVALID_ARGUMENT", message: CHANGED };
+    const turned = row.can === "ROW_CAN_START" ? "ROW_CAN_STOP" : "ROW_CAN_START";
+    patchInfo(macroId, (old) => ({ ...old, rows: old.rows.map((item) => (item.id === rowId ? { ...item, can: turned } : item)) }));
+    return answerLater({ ok: true, code: null, message: null });
   }
 
   // The timers: the mock counts them the way the PC does, from the moment the list is set, and rings (is up) at the end.
@@ -536,11 +712,19 @@ export function createMockStore(options = {}) {
     setLevel,
     turnKeys,
     choose,
+    openInfo,
+    runRow,
     setTimer,
     stopTimer,
     clearAlerts,
     answerChat,
     systemPower,
+    startSpeedTest,
+    stopSpeedTest,
+    muteMic,
+    joinVoice,
+    setVoice,
+    setVoicePerson,
     showOnPc,
     ownDeviceName,
     mediaControl,
@@ -555,8 +739,13 @@ export function createMockStore(options = {}) {
     async getMediaArtwork() {
       return artwork;
     },
-    async getMacroIcon() {
-      return null;
+    // a pretended person's picture (GetVoicePicture): invented, from mock-voice.js
+    async getVoicePicture(picture) {
+      return voicePictureOf(picture);
+    },
+    // a game's picture (GetMacroIcon): the pretended art of the macro, or none
+    async getMacroIcon(macroId) {
+      return icons[macroId] ?? null;
     },
     sendInput(input) {
       inputs.push(input);

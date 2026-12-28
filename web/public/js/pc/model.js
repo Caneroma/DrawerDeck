@@ -27,7 +27,7 @@ function plainName(window, inGroup) {
 }
 
 // The services that have a colour of their own (CSS data-ai, in look.css). Any other service is 'other' and keeps the cyan.
-const AI_SERVICES = new Set(['claude', 'opencode', 'antigravity']);
+const AI_SERVICES = new Set(['claude', 'opencode', 'codex', 'antigravity']);
 export function aiService(id) {
   return AI_SERVICES.has(id) ? id : 'other';
 }

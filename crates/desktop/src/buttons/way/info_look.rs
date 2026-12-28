@@ -291,6 +291,7 @@ mod tests {
             at_ms: 1,
             kind: InfoKind::Ok as i32,
             zone: String::new(),
+            ..Default::default()
         }
     }
 
@@ -314,6 +315,8 @@ mod tests {
             interpreter: None,
             script: None,
             every: None,
+            project: None,
+            workflow: None,
         }
     }
 

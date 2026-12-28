@@ -7,6 +7,18 @@ import { statsOf } from './model.js';
 const SVG = 'http://www.w3.org/2000/svg';
 const GRAPH_KEY = { Processor: 'cpu', Graphics: 'gpu' };
 
+/** One small graph: a line in a 100 by 100 box, stretched to the width. `set(points)` takes the points of pointsOf or graphPoints. */
+export function sparkOf() {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 100 100');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('aria-hidden', 'true');
+  const poly = document.createElementNS(SVG, 'polyline');
+  for (const [k, v] of [['fill', 'none'], ['stroke', '#52CDEB'], ['stroke-width', '2'], ['stroke-linejoin', 'round'], ['vector-effect', 'non-scaling-stroke']]) poly.setAttribute(k, v);
+  svg.append(poly);
+  return { el: h('div', { class: 'spark' }, svg), set: (points) => poly.setAttribute('points', points) };
+}
+
 // one reading, made once: Processor and Graphics have a graph, Memory and Disk a meter. The PC page shows the watts
 // at the right of a graph's name (`watts`); the tablet's side column does not.
 function makeReading(label, graph, watts) {
@@ -14,14 +26,8 @@ function makeReading(label, graph, watts) {
   const wattsEl = watts ? h('span', { class: 'w' }) : null;
   let meter = null, poly = null, tail;
   if (graph) {
-    const svg = document.createElementNS(SVG, 'svg');
-    svg.setAttribute('viewBox', '0 0 100 100');
-    svg.setAttribute('preserveAspectRatio', 'none');
-    svg.setAttribute('aria-hidden', 'true');
-    poly = document.createElementNS(SVG, 'polyline');
-    for (const [k, v] of [['fill', 'none'], ['stroke', '#52CDEB'], ['stroke-width', '2'], ['stroke-linejoin', 'round'], ['vector-effect', 'non-scaling-stroke']]) poly.setAttribute(k, v);
-    svg.append(poly);
-    tail = h('div', { class: 'spark' }, svg);
+    poly = sparkOf();
+    tail = poly.el;
   } else {
     meter = h('div', { class: 'meter' }, h('i'));
     tail = meter;
@@ -62,7 +68,7 @@ export function createReadings({ watts = false } = {}) {
         r.meter.style.setProperty('--v', pct / 100);
         r.meter.classList.toggle('warn', gauge(pct, false) === 'warn');
       }
-      if (r.poly) r.poly.setAttribute('points', pointsOf(kept.graph?.[GRAPH_KEY[s.label]] ?? []));
+      if (r.poly) r.poly.set(pointsOf(kept.graph?.[GRAPH_KEY[s.label]] ?? []));
     }
   }
   return { el, paint };

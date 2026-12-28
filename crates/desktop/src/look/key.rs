@@ -19,6 +19,7 @@ use super::colors::{
 use super::fonts;
 use super::icons;
 use super::motion::{self, EASE, EASE_IN_OUT, POP};
+use super::tone::Shade;
 
 /// Side height and corner radius of a kind of key.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -640,12 +641,39 @@ pub struct DeckKey<'a> {
     /// An info tile: no picture, its name at the top and its value under it. Some(true) when the value
     /// needs a look (amber, with the lamp); Some(false) otherwise.
     pub info: Option<bool>,
+    /// An info tile with a tone: its picture in the tone's colour, and an outline when it waits or failed.
+    pub shade: Option<Shade>,
+    /// An info tile's meter, from 0 to 1, drawn under its name.
+    pub meter: Option<f32>,
+    /// A key that cannot be used now but can still be chosen: its picture and words are soft.
+    pub dim: bool,
+    /// A caret at the foot: the button opens a list.
+    pub arrow: bool,
+    /// Its words may take two lines, as an app button's do on the devices.
+    pub wrap: bool,
 }
 
+/// The picture of an info tile with a tone, its room before the name, and its corner.
+const INFO_PICTURE: f32 = 16.0;
+const INFO_PICTURE_ROOM: f32 = 24.0;
+const INFO_CORNER: f32 = 14.0;
+/// The meter of an info tile: its height, its gap above the value, and its track.
+const INFO_METER_HEIGHT: f32 = 4.0;
+const INFO_METER_GAP: f32 = 8.0;
+const INFO_TRACK: Color32 = Color32::from_rgb(0x1C, 0x33, 0x45);
 /// What an info tile says while no value is read (its soft words).
 pub const NO_VALUE: &str = "No value yet";
 /// What an info tile shows for a missing value that its words do not fit in.
 pub const NO_VALUE_DASH: &str = "–";
+/// A 1x1 info tile is at most this wide: a tile's side is at most 128 points, two across are wider.
+const INFO_ONE_MAX: f32 = 128.0;
+/// A 1x1 info tile's line at the bottom, its gap above, and the gap under its value.
+const INFO_LINE_WORDS: f32 = 12.0;
+const INFO_LINE_GAP: f32 = 2.0;
+const INFO_NAME_GAP: f32 = 2.0;
+/// The name of a 1x1 info tile is at most two lines, and never smaller than 11 points.
+const INFO_NAME_LINES: usize = 2;
+const INFO_NAME_LEAST: f32 = 11.0;
 
 /// A deck key on the PC is 90 high, side included, where no height is given. The deck gives
 /// each key its tile's height.
@@ -767,9 +795,22 @@ fn steps(width: f32) -> Steps {
     }
 }
 
-/// An info tile's face: the name at the top, the value under it (cut with "…" where the key is too
-/// narrow), in amber when it needs a look. No picture, and the lamp is drawn by the caller only
-/// when the value needs a look.
+/// A text of an info tile, laid out and placed by `info_plan`.
+type InfoText = std::sync::Arc<eframe::egui::Galley>;
+
+/// What an info tile shows, placed: its value, its name, its line (none when it is missing or only
+/// repeats the name), its meter (none where there is no room for it) and its picture (none where it
+/// would touch the value or the lamp).
+struct InfoPlan {
+    value: (Pos2, InfoText),
+    name: (Pos2, InfoText),
+    line: Option<(Pos2, InfoText)>,
+    meter: Option<Rect>,
+    picture: Option<Rect>,
+}
+
+/// An info tile's face: its value (cut with "…" where the key is too narrow, in amber when it needs a
+/// look and has no tone), placed by `info_plan` and painted by `paint_plan`.
 fn paint_info_face(
     painter: &Painter,
     cap: Rect,
@@ -778,48 +819,17 @@ fn paint_info_face(
     parts: &Steps,
     text: Color32,
 ) {
-    let [top, _, bottom, left] = parts.pad;
+    let [_, _, _, left] = parts.pad;
     let value_room = cap.width() - 2.0 * left;
     let missing = d.word.is_empty();
     // "No value yet" stays whole where it fits at the smallest size; where it does not, a dash stands for
     // the missing value, as the readings do for a missing number.
-    let no_value_fits = painter
-        .layout_no_wrap(NO_VALUE.to_owned(), fonts::medium(14.0), TEXT)
-        .size()
-        .x
-        <= value_room;
+    let no_value_fits = text_width(painter, NO_VALUE, 14.0) <= value_room;
     let value = match (missing, no_value_fits) {
         (false, _) => d.word,
         (true, true) => NO_VALUE,
         (true, false) => NO_VALUE_DASH,
     };
-    // The value takes the largest size its words fit in, and is cut with "…" only at the smallest.
-    let value_size = [22.0, 18.0, 16.0, 14.0]
-        .into_iter()
-        .find(|size| {
-            painter
-                .layout_no_wrap(value.to_owned(), fonts::medium(*size), TEXT)
-                .size()
-                .x
-                <= value_room
-        })
-        .unwrap_or(14.0);
-    let value_font = fonts::medium(value_size);
-    let value_height = value_size * 1.25;
-    let value_top = cap.bottom() - bottom - value_height;
-    let (name_size, name_side) = name_fit(painter, d.name, cap.width());
-    let room = value_top - (cap.top() + top);
-    let lines = lines_for(room, parts.lines, name_size);
-    let galley = name_galley(
-        painter,
-        d.name,
-        name_size,
-        name_side,
-        cap.width(),
-        text,
-        lines,
-    );
-    painter.galley(pos2(cap.left() + name_side, cap.top() + top), galley, text);
     let colour = if missing {
         SOFT
     } else if warn {
@@ -827,8 +837,280 @@ fn paint_info_face(
     } else {
         TEXT
     };
-    let galley = cut_galley(painter, value, value_font, colour, value_room);
-    painter.galley(pos2(cap.left() + left, value_top), galley, colour);
+    let plan = info_plan(painter, cap, d, value, colour, text, parts);
+    paint_plan(painter, cap, d, plan);
+}
+
+/// The line of an info tile: its text when it says more than its name does.
+fn info_line<'a>(d: &DeckKey<'a>) -> Option<&'a str> {
+    (!d.time.is_empty() && d.time != d.name).then_some(d.time)
+}
+
+/// The width of `text` in the medium letters of `size`, on one line.
+fn text_width(painter: &Painter, text: &str, size: f32) -> f32 {
+    painter
+        .layout_no_wrap(text.to_owned(), fonts::medium(size), TEXT)
+        .size()
+        .x
+}
+
+/// The placed parts of an info tile: a tile 128 wide or less is a 1x1 tile (see `plan_one`), a wider one
+/// is a 2x1 or bigger (see `plan_wide`).
+fn info_plan(
+    painter: &Painter,
+    cap: Rect,
+    d: &DeckKey,
+    value: &str,
+    colour: Color32,
+    text: Color32,
+    parts: &Steps,
+) -> InfoPlan {
+    if cap.width() <= INFO_ONE_MAX {
+        plan_one(painter, cap, d, value, colour, text, parts)
+    } else {
+        plan_wide(painter, cap, d, value, colour, text, parts)
+    }
+}
+
+/// A 2x1 or bigger info tile, as on the phone: the name at the top beside the picture, the value under
+/// it, the line under the value in the tone's colour, and the meter at the bottom. The name takes two
+/// lines when the room has them, and one otherwise.
+fn plan_wide(
+    painter: &Painter,
+    cap: Rect,
+    d: &DeckKey,
+    value: &str,
+    colour: Color32,
+    text: Color32,
+    parts: &Steps,
+) -> InfoPlan {
+    let [top, _, bottom, left] = parts.pad;
+    let room = cap.width() - 2.0 * left;
+    let y0 = cap.top() + top;
+    let bottom_edge = cap.bottom() - bottom;
+    // A tone's picture stands before the name, and the name moves over for it.
+    let picture_room = match d.shade {
+        Some(_) if !d.picture.is_empty() => INFO_PICTURE_ROOM,
+        _ => 0.0,
+    };
+    let (name_size, name_side) = name_fit(painter, d.name, cap.width());
+    let words = info_line(d);
+    let line_stack = if words.is_some() {
+        DECK_WORDS * 1.25 + INFO_LINE_GAP
+    } else {
+        0.0
+    };
+    let meter_stack = if d.meter.is_some() {
+        INFO_METER_HEIGHT + INFO_METER_GAP
+    } else {
+        0.0
+    };
+    let tail = line_stack + meter_stack;
+    let inner = bottom_edge - y0;
+    let value_size = [22.0, 18.0, 16.0, 14.0]
+        .into_iter()
+        .find(|size| {
+            text_width(painter, value, *size) <= room
+                && size * 1.25 + INFO_NAME_GAP + name_size * 1.25 + tail <= inner
+        })
+        .unwrap_or(14.0);
+    let value_galley = cut_galley(painter, value, fonts::medium(value_size), colour, room);
+    let name_lines = (1..=parts.lines)
+        .rev()
+        .find(|lines| {
+            *lines as f32 * name_size * 1.25 + INFO_NAME_GAP + value_size * 1.25 + tail <= inner
+        })
+        .unwrap_or(1);
+    let name = name_galley(
+        painter,
+        d.name,
+        name_size,
+        name_side + picture_room,
+        cap.width() - picture_room,
+        text,
+        name_lines,
+    );
+    let value_top = y0 + name.size().y + INFO_NAME_GAP;
+    let line = words.map(|words| {
+        let tone = d.shade.map_or(SECOND_LINE, |shade| shade.colour);
+        (
+            pos2(
+                cap.left() + left,
+                value_top + value_galley.size().y + INFO_LINE_GAP,
+            ),
+            cut_galley(painter, words, fonts::text(DECK_WORDS), tone, room),
+        )
+    });
+    let meter = d.meter.is_some().then(|| {
+        Rect::from_min_size(
+            pos2(cap.left() + left, bottom_edge - INFO_METER_HEIGHT),
+            vec2(room, INFO_METER_HEIGHT),
+        )
+    });
+    let picture = (d.shade.is_some() && !d.picture.is_empty()).then(|| {
+        Rect::from_min_size(
+            pos2(cap.left() + left, y0),
+            vec2(INFO_PICTURE, INFO_PICTURE),
+        )
+    });
+    InfoPlan {
+        value: (pos2(cap.left() + left, value_top), value_galley),
+        name: (pos2(cap.left() + name_side + picture_room, y0), name),
+        line,
+        meter,
+        picture,
+    }
+}
+
+/// A 1x1 info tile, as on the phone: the value at the top left, the name under it at full width
+/// (up to two lines, cut between words), the line at the bottom in the tone's colour, the meter
+/// above the line, and the picture small at the top right, left out when it would touch the value
+/// or the lamp. A word too long for the width gets smaller letters, down to 11, and then is cut.
+fn plan_one(
+    painter: &Painter,
+    cap: Rect,
+    d: &DeckKey,
+    value: &str,
+    colour: Color32,
+    text: Color32,
+    parts: &Steps,
+) -> InfoPlan {
+    let [top, _, bottom, left] = parts.pad;
+    let x0 = cap.left() + left;
+    let room = cap.width() - 2.0 * left;
+    let y0 = cap.top() + top;
+    let words = info_line(d);
+    // The stack under the name, from the bottom up: the line, then the meter.
+    let mut below = cap.bottom() - bottom;
+    let line_top = words.is_some().then(|| {
+        below -= INFO_LINE_WORDS * 1.25;
+        let at = below;
+        below -= INFO_LINE_GAP;
+        at
+    });
+    // The meter is left out, as the picture is, when the value, the name and the meter do not fit.
+    let least_height = INFO_NAME_LEAST * 1.25 + INFO_NAME_GAP + 14.0 * 1.25;
+    let meter_top = (d.meter.is_some()
+        && below - INFO_METER_HEIGHT - INFO_METER_GAP - y0 >= least_height)
+        .then(|| {
+            below -= INFO_METER_HEIGHT;
+            let at = below;
+            below -= INFO_METER_GAP;
+            at
+        });
+    // The value takes the largest of its sizes that its words and the stack under it leave room for.
+    let fits_height =
+        |size: f32| size * 1.25 + INFO_NAME_GAP + INFO_NAME_LEAST * 1.25 <= below - y0;
+    let value_size = [22.0, 18.0, 16.0, 14.0]
+        .into_iter()
+        .find(|size| text_width(painter, value, *size) <= room && fits_height(*size))
+        .unwrap_or(14.0);
+    let value_galley = cut_galley(painter, value, fonts::medium(value_size), colour, room);
+    let value_right = x0 + value_galley.size().x;
+    // The picture sits left of the lamp, and is left out when it would touch the value.
+    let lamp_left = d.lamp.map(|lamp| {
+        cap.right() - lamp_inset(cap.width()) - (if lamp.is_slot() { 34.0 } else { 15.0 })
+    });
+    let edge = lamp_left.map_or(cap.right() - left, |at| at - 4.0);
+    let picture =
+        (d.shade.is_some() && !d.picture.is_empty() && edge - INFO_PICTURE >= value_right + 4.0)
+            .then(|| {
+                Rect::from_min_size(
+                    pos2(edge - INFO_PICTURE, y0),
+                    vec2(INFO_PICTURE, INFO_PICTURE),
+                )
+            });
+    // The name: the largest letters where every word fits, else the least, with the words cut.
+    let name_top = y0 + value_galley.size().y + INFO_NAME_GAP;
+    let name_size = name_letters(painter, d.name, parts.name, room);
+    let fitted = d
+        .name
+        .split_whitespace()
+        .map(|word| fit_word(painter, word, fonts::medium(name_size), room))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let lines = lines_for(below - name_top, INFO_NAME_LINES, name_size);
+    let name = name_galley(painter, &fitted, name_size, left, cap.width(), text, lines);
+    let line = line_top.zip(words).map(|(at, words)| {
+        let tone = d.shade.map_or(SECOND_LINE, |shade| shade.colour);
+        (
+            pos2(x0, at),
+            cut_galley(painter, words, fonts::text(INFO_LINE_WORDS), tone, room),
+        )
+    });
+    let meter =
+        meter_top.map(|at| Rect::from_min_size(pos2(x0, at), vec2(room, INFO_METER_HEIGHT)));
+    InfoPlan {
+        value: (pos2(x0, y0), value_galley),
+        name: (pos2(x0, name_top), name),
+        line,
+        meter,
+        picture,
+    }
+}
+
+/// The letters of an info tile's name: `largest` where every word fits in `room`, else the first
+/// smaller size of 14, 13, 12 and 11 where they do, else 11.
+fn name_letters(painter: &Painter, name: &str, largest: f32, room: f32) -> f32 {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    [largest, 14.0, 13.0, 12.0, INFO_NAME_LEAST]
+        .into_iter()
+        .filter(|size| *size <= largest)
+        .find(|size| {
+            words
+                .iter()
+                .all(|word| words_width(painter, word, fonts::medium(*size)) <= room)
+        })
+        .unwrap_or(INFO_NAME_LEAST)
+}
+
+/// A word cut with "…" until it is no wider than `room`; a word that fits is kept whole.
+fn fit_word(painter: &Painter, word: &str, font: FontId, room: f32) -> String {
+    let fits = |text: &str| words_width(painter, text, font.clone()) <= room;
+    if fits(word) {
+        return word.to_owned();
+    }
+    let mut chars: Vec<char> = word.chars().collect();
+    while chars.pop().is_some() {
+        let cut: String = chars.iter().collect::<String>() + "…";
+        if fits(&cut) {
+            return cut;
+        }
+    }
+    "…".to_owned()
+}
+
+/// Paints an info tile's placed parts: its picture, its outline when a tone waits, its meter and its
+/// texts. The lamp is drawn by the caller.
+fn paint_plan(painter: &Painter, cap: Rect, d: &DeckKey, plan: InfoPlan) {
+    if let (Some(shade), Some(at)) = (d.shade, plan.picture) {
+        picture(painter, at.center(), d.picture, INFO_PICTURE, shade.colour);
+    }
+    if let Some(shade) = d.shade.filter(|shade| shade.outline) {
+        painter.rect_stroke(
+            cap,
+            corners(INFO_CORNER),
+            Stroke::new(2.0, shade.colour),
+            StrokeKind::Inside,
+        );
+    }
+    if let (Some(track), Some(meter)) = (plan.meter, d.meter) {
+        painter.rect_filled(track, corners(INFO_METER_HEIGHT / 2.0), INFO_TRACK);
+        let fill = Rect::from_min_size(
+            track.min,
+            vec2(track.width() * meter.clamp(0.0, 1.0), track.height()),
+        );
+        painter.rect_filled(
+            fill,
+            corners(INFO_METER_HEIGHT / 2.0),
+            d.shade.map_or(TEXT, |shade| shade.colour),
+        );
+    }
+    painter.galley(plan.value.0, plan.value.1, TEXT);
+    painter.galley(plan.name.0, plan.name.1, TEXT);
+    if let Some((at, line)) = plan.line {
+        painter.galley(at, line, TEXT);
+    }
 }
 
 fn paint_deck_face(painter: &Painter, face: &Face, d: &DeckKey, open: f32, bar: f32) {
@@ -836,13 +1118,16 @@ fn paint_deck_face(painter: &Painter, face: &Face, d: &DeckKey, open: f32, bar: 
     let parts = steps(cap.width());
     let [top, _, bottom, left] = parts.pad;
     let picture_size = parts.picture;
+    let flat = face.flat || d.dim;
     // A failed key keeps its ink words on its white face.
-    let text = if d.failed && !face.flat {
+    let text = if d.failed && !flat {
         INK
+    } else if d.dim {
+        SOFT
     } else {
         face.text()
     };
-    let picture_colour = if face.flat {
+    let picture_colour = if flat {
         SOFT
     } else if d.failed {
         FAILED
@@ -873,6 +1158,15 @@ fn paint_deck_face(painter: &Painter, face: &Face, d: &DeckKey, open: f32, bar: 
         );
         paint_lamp(painter, at, lamp, bar);
     }
+    if d.arrow {
+        picture(
+            painter,
+            pos2(cap.right() - 19.0, cap.bottom() - 17.0),
+            "caret-down",
+            18.0,
+            if face.lit > 0.5 { INK } else { SOFT },
+        );
+    }
     if let Some((lit, of)) = d.level {
         paint_level(painter, cap, lit, of, d.lamp == Some(Lamp::Warned));
     }
@@ -881,8 +1175,31 @@ fn paint_deck_face(painter: &Painter, face: &Face, d: &DeckKey, open: f32, bar: 
         paint_info_face(painter, cap, d, warn, &parts, text);
         return;
     }
+    // Words too long for one line go on in a second, where they may; the caret keeps its corner.
+    let two = (d.wrap && d.time.is_empty() && !d.word.is_empty()).then(|| {
+        let room = cap.width() - 2.0 * left - if d.arrow { 18.0 } else { 0.0 };
+        let mut job = egui::text::LayoutJob::simple(
+            d.word.to_owned(),
+            fonts::text(DECK_WORDS),
+            Color32::PLACEHOLDER,
+            room.max(0.0),
+        );
+        // Two lines only where a line of the name still fits under the picture.
+        let free = cap.height() - top - picture_size - NAME_GAP - bottom - DECK_WORDS_GAP;
+        job.wrap.max_rows = if free >= 2.0 * DECK_WORDS_LINE + parts.name * 1.3 {
+            2
+        } else {
+            1
+        };
+        job.wrap.break_anywhere = job.wrap.max_rows == 1;
+        job.wrap.overflow_character = Some('…');
+        painter.layout_job(job)
+    });
+    let words_line = two
+        .as_ref()
+        .map_or(DECK_WORDS_LINE, |words| words.size().y.max(DECK_WORDS_LINE));
     // The name sits above the second line, which takes its height as it opens.
-    let words_height = (DECK_WORDS_LINE + DECK_WORDS_GAP) * open;
+    let words_height = (words_line + DECK_WORDS_GAP) * open;
     let (name_size, name_side) = name_fit(painter, d.name, cap.width());
     let name_bottom = cap.bottom() - bottom - words_height;
     // Its room is between the picture and the second line; a name takes no more lines than that holds.
@@ -904,15 +1221,21 @@ fn paint_deck_face(painter: &Painter, face: &Face, d: &DeckKey, open: f32, bar: 
     );
 
     if open > 0.001 {
-        let words_colour = if face.flat {
+        let words_colour = if flat {
             SOFT
         } else if d.failed {
             FAILED
         } else if face.lit > 0.5 {
             INK
         } else {
-            SECOND_LINE
+            // A tone (stopped by itself) colours the words of a key.
+            d.shade.map_or(SECOND_LINE, |shade| shade.colour)
         };
+        if let Some(words) = two {
+            let at = pos2(cap.left() + left, cap.bottom() - bottom - words.size().y);
+            painter.galley(at, words, words_colour);
+            return;
+        }
         let at = pos2(cap.left() + left, cap.bottom() - bottom - DECK_WORDS_LINE);
         let mut x = at.x;
         let font = if d.failed {
@@ -1421,6 +1744,11 @@ mod tests {
                 failed: false,
                 held: false,
                 info: None,
+                shade: None,
+                meter: None,
+                dim: false,
+                arrow: false,
+                wrap: false,
             };
             let mut wait = std::time::Duration::ZERO;
             // The first frames ask for more on their own; the fifth has settled.
@@ -1469,6 +1797,11 @@ mod tests {
                 failed: false,
                 held: false,
                 info: None,
+                shade: None,
+                meter: None,
+                dim: false,
+                arrow: false,
+                wrap: false,
             };
             let mut output = w.ctx.run_ui(RawInput::default(), |ui| {
                 deck_key_with(ui, &key, DeckOptions::default());
@@ -1527,5 +1860,186 @@ mod tests {
         assert_eq!(white_at(40.0).a(), 102);
         let flat = Face { flat: true, ..lit };
         assert_eq!(flat.text(), SOFT);
+    }
+
+    fn one_key<'a>(
+        name: &'a str,
+        word: &'a str,
+        line: &'a str,
+        picture: &'a str,
+        width: f32,
+        shade: Option<Shade>,
+        meter: Option<f32>,
+    ) -> DeckKey<'a> {
+        DeckKey {
+            id: Id::NULL.with(name),
+            name,
+            picture,
+            tint: crate::look::colors::SLATE,
+            skin: None,
+            word,
+            time: line,
+            lamp: None,
+            level: None,
+            lit: false,
+            on: false,
+            width,
+            enabled: true,
+            selected: None,
+            failed: false,
+            held: false,
+            info: Some(false),
+            shade,
+            meter,
+            dim: false,
+            arrow: false,
+            wrap: false,
+        }
+    }
+
+    /// What is wrong with a placed info tile: a text or a meter outside the tile, or two of its parts
+    /// that overlap.
+    fn plan_problems(plan: &InfoPlan, side: f32, width: f32, name: &str) -> Vec<String> {
+        let mut rects = vec![
+            (
+                "value",
+                Rect::from_min_size(plan.value.0, plan.value.1.size()),
+            ),
+            ("name", Rect::from_min_size(plan.name.0, plan.name.1.size())),
+        ];
+        if let Some((at, line)) = &plan.line {
+            rects.push(("line", Rect::from_min_size(*at, line.size())));
+        }
+        if let Some(meter) = plan.meter {
+            rects.push(("meter", meter));
+        }
+        if let Some(picture) = plan.picture {
+            rects.push(("picture", picture));
+        }
+        let mut problems = Vec::new();
+        for (i, (a_name, a)) in rects.iter().enumerate() {
+            if a.min.x < -0.5 || a.min.y < -0.5 || a.max.x > width + 0.5 || a.max.y > side + 0.5 {
+                problems.push(format!("{a_name} leaves the tile for {name}"));
+            }
+            for (b_name, b) in rects.iter().skip(i + 1) {
+                if a.intersects(*b) {
+                    problems.push(format!("{a_name} and {b_name} overlap for {name}"));
+                }
+            }
+        }
+        problems
+    }
+
+    #[test]
+    fn a_one_by_one_info_tile_breaks_no_word_and_overlaps_no_text() {
+        let w = Window::new();
+        let mut problems = Vec::new();
+        let mut output = w.ctx.run_ui(RawInput::default(), |ui| {
+            let painter = ui.painter().clone();
+            let tone = Shade {
+                colour: colors::WARN_FILL,
+                outline: true,
+            };
+            for side in [98.0, 66.0, 128.0] {
+                for name in [
+                    "Release",
+                    "Workflow",
+                    "Pull requests",
+                    "Issues and mentions",
+                ] {
+                    let full = one_key(
+                        name,
+                        "0.3.0",
+                        "1 failed",
+                        "pull",
+                        side,
+                        Some(tone),
+                        Some(0.5),
+                    );
+                    let bare = one_key(name, "", "", "", side, None, None);
+                    for (key, value) in [(full, "0.3.0"), (bare, NO_VALUE)] {
+                        let cap = Rect::from_min_size(pos2(0.0, 0.0), vec2(side, side));
+                        let plan = info_plan(&painter, cap, &key, value, TEXT, TEXT, &steps(side));
+                        let room = side - 2.0 * steps(side).pad[3];
+                        let size = name_letters(&painter, name, steps(side).name, room);
+                        for word in name.split_whitespace() {
+                            if words_width(&painter, word, fonts::medium(size)) > room {
+                                problems.push(format!("{word} breaks at side {side}"));
+                            }
+                        }
+                        if plan.name.1.rows.len() > INFO_NAME_LINES {
+                            problems.push(format!("{name} takes more lines at side {side}"));
+                        }
+                        problems.extend(plan_problems(&plan, side, side, name));
+                    }
+                }
+            }
+        });
+        output.textures_delta.clear();
+        assert!(problems.is_empty(), "{problems:?}");
+    }
+
+    #[test]
+    fn a_two_wide_info_tile_shows_its_line_under_the_value_and_its_meter_at_the_bottom() {
+        let w = Window::new();
+        let mut problems = Vec::new();
+        let mut output = w.ctx.run_ui(RawInput::default(), |ui| {
+            let painter = ui.painter().clone();
+            let tone = Shade {
+                colour: colors::WARN_FILL,
+                outline: false,
+            };
+            let side = 98.0;
+            let width = 2.0 * side + 12.0;
+            let cap = Rect::from_min_size(pos2(0.0, 0.0), vec2(width, side));
+            let parts = steps(width);
+            let with_line = one_key(
+                "Pull requests",
+                "2",
+                "1 failed",
+                "pull",
+                width,
+                Some(tone),
+                Some(0.4),
+            );
+            let plan = info_plan(&painter, cap, &with_line, "2", TEXT, TEXT, &parts);
+            match &plan.line {
+                None => problems.push("the line is missing".to_owned()),
+                Some((at, line)) => {
+                    let value_bottom = plan.value.0.y + plan.value.1.size().y;
+                    if at.y < value_bottom {
+                        problems.push("the line is not under the value".to_owned());
+                    }
+                    if line.size().y <= 0.0 {
+                        problems.push("the line is empty".to_owned());
+                    }
+                }
+            }
+            match plan.meter {
+                None => problems.push("the meter is missing".to_owned()),
+                Some(meter) => {
+                    if (meter.max.y - (cap.bottom() - parts.pad[2])).abs() > 0.5 {
+                        problems.push("the meter is not at the bottom".to_owned());
+                    }
+                }
+            }
+            problems.extend(plan_problems(&plan, side, width, "Pull requests"));
+            // A line that only repeats the name is left out.
+            let repeated = one_key(
+                "Release",
+                "0.3.0",
+                "Release",
+                "rocket",
+                width,
+                Some(tone),
+                None,
+            );
+            let plan = info_plan(&painter, cap, &repeated, "0.3.0", TEXT, TEXT, &parts);
+            if plan.line.is_some() {
+                problems.push("a line equal to the name is shown".to_owned());
+            }
+        });
+        output.textures_delta.clear();
+        assert!(problems.is_empty(), "{problems:?}");
     }
 }

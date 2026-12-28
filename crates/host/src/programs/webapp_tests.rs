@@ -42,8 +42,8 @@ fn a_web_app_s_sound_is_known_by_its_browser_however_the_browser_was_started() {
     assert_eq!(found.names, ["made-browser", "made-browser-stable"]);
     assert!(found.needs.is_empty(), "{found:?}");
     // Any other program keeps its arguments.
-    let plain = sound_runs_as("/usr/bin/made-up", &words(&["--url", "--"]));
-    assert_eq!(plain.needs, ["--url", "--"]);
+    let plain = sound_runs_as("/usr/bin/made-up", &words(&["--url", "x"]));
+    assert_eq!(plain.needs, ["--url", "x"]);
 }
 
 #[test]

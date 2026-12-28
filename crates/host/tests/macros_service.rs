@@ -1143,7 +1143,7 @@ fn registry_rejects_fields_that_belong_to_another_kind() {
 
     let unknown = invalid_message(&kind_macro("kind = \"shell\"\ncommand = \"echo\""));
     assert!(
-        unknown.contains("command, hotkey, url, or script"),
+        unknown.contains("command, hotkey, url, script, or app"),
         "message: {unknown}"
     );
 

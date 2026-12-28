@@ -14,8 +14,8 @@ use super::alerts::{
     AFTER_START_MS, CalendarAlerts, DEFAULT_LEAD_MIN, LEADS_MIN, Settings, Upcoming,
 };
 use super::fetch::{Fetched, Problem, Validators, client, fetch};
-use super::read::next_meetings;
-use super::state::{Status, sentence};
+use super::read::next_meetings_flagged;
+use super::state::{Status, UNKNOWN_ZONE, sentence};
 use crate::alerts::book::Change;
 use crate::alerts::service::AlertService;
 use crate::connections::github::in_use;
@@ -54,6 +54,8 @@ struct State {
     in_flight: Option<u64>,
     /// The PC's time of the last read that worked.
     read_at_ms: Option<u64>,
+    /// Whether the last read has a meeting in its days with a zone nobody knows.
+    unknown_zone: bool,
 }
 
 /// What the calendar stands at, for the info tiles: its status, the time of its last good
@@ -109,6 +111,7 @@ impl Calendar {
                 generation: 0,
                 in_flight: None,
                 read_at_ms: None,
+                unknown_zone: false,
             }),
         }
     }
@@ -128,9 +131,14 @@ impl Calendar {
         lock(&self.state).status
     }
 
-    /// The state in one sentence for the window.
+    /// The state in one sentence for the window, and one more when a meeting's zone is unknown.
     pub fn sentence(&self) -> String {
-        sentence(&self.status())
+        let mut text = sentence(&self.status());
+        if lock(&self.state).unknown_zone {
+            text.push(' ');
+            text.push_str(UNKNOWN_ZONE);
+        }
+        text
     }
 
     /// The calendar's state as the info tiles read it at `now_ms`.
@@ -169,6 +177,7 @@ impl Calendar {
         state.generation += 1;
         state.status = Status::Waiting;
         state.upcoming.clear();
+        state.unknown_zone = false;
         state.validators = Validators::default();
         state.last_read = None;
         Ok(())
@@ -181,6 +190,7 @@ impl Calendar {
         state.generation += 1;
         state.status = Status::NoAddress;
         state.upcoming.clear();
+        state.unknown_zone = false;
         state.validators = Validators::default();
         state.last_read = None;
         state.alerts.forget()
@@ -193,6 +203,7 @@ impl Calendar {
             state.generation += 1;
         }
         state.upcoming.clear();
+        state.unknown_zone = false;
         state.last_read = None;
         state.alerts.forget()
     }
@@ -276,7 +287,9 @@ impl Calendar {
         match result {
             Ok(Fetched::NotChanged) => state.read_at_ms = Some(now_ms),
             Ok(Fetched::Body { bytes, validators }) => {
-                state.upcoming = read(&bytes, now_ms);
+                let (upcoming, unknown_zone) = read(&bytes, now_ms);
+                state.upcoming = upcoming;
+                state.unknown_zone = unknown_zone;
                 state.validators = validators;
                 state.read_at_ms = Some(now_ms);
             }
@@ -305,12 +318,13 @@ impl Calendar {
 
 /// The reading as the alerts and the window need it: the meetings from five minutes ago on,
 /// up to two days ahead.
-fn read(bytes: &[u8], now_ms: u64) -> Vec<Upcoming> {
+fn read(bytes: &[u8], now_ms: u64) -> (Vec<Upcoming>, bool) {
     let from = now_ms.saturating_sub(AFTER_START_MS);
     let (Some(from), Some(until)) = (at(from), at(now_ms.saturating_add(READ_AHEAD_MS))) else {
-        return Vec::new();
+        return (Vec::new(), false);
     };
-    next_meetings(bytes, from, until, MAX_MEETINGS)
+    let (meetings, unknown_zone) = next_meetings_flagged(bytes, from, until, MAX_MEETINGS);
+    let upcoming = meetings
         .into_iter()
         .filter_map(|meeting| {
             let start_ms = u64::try_from(meeting.start.unix_timestamp())
@@ -322,7 +336,8 @@ fn read(bytes: &[u8], now_ms: u64) -> Vec<Upcoming> {
                 title: meeting.title,
             })
         })
-        .collect()
+        .collect();
+    (upcoming, unknown_zone)
 }
 
 fn at(ms: u64) -> Option<OffsetDateTime> {

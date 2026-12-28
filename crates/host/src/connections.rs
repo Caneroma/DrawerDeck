@@ -9,6 +9,9 @@ pub mod github;
 pub mod handle;
 pub mod rules;
 pub mod scripts;
+/// Only Windows opens the door; the module is built everywhere, as its tests run everywhere.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod scripts_door;
 pub mod store;
 
 use std::collections::BTreeMap;
@@ -21,9 +24,19 @@ pub const SCRIPTS: &str = "scripts";
 pub const GITHUB: &str = "github";
 /// Google Calendar, through its private address: meetings that are soon.
 pub const CALENDAR: &str = "calendar";
+/// Docker, through its tool `docker`: starting and stopping containers.
+pub const DOCKER: &str = "docker";
+/// OBS, through its own remote control on this PC: scenes, recording, sound.
+pub const OBS: &str = "obs";
+/// Steam, through its library on this PC: starting games.
+pub const STEAM: &str = "steam";
+/// The Discord connection: its voice channel, buttons and message alerts (`docs/features/discord.md`).
+pub const DISCORD: &str = "discord";
 
 /// The chat programs whose "Tell me when" choices exist, by the name the chats show.
-pub const CHAT_PROGRAMS: [&str; 3] = ["Claude Code", "OpenCode", "Antigravity"];
+pub const CHAT_PROGRAMS: [&str; 4] = ["Claude Code", "Codex", "OpenCode", "Antigravity"];
+/// The AI program whose chats come from its hook: its asks are answered from devices while it is on.
+pub const CODEX: &str = "Codex";
 /// The matters a chat has a choice for.
 pub const CHAT_MATTERS: [&str; 3] = ["waits", "failed", "done"];
 /// The choice that switches a chat program on or off: its chats are read and shown while on.
@@ -43,12 +56,19 @@ pub struct Connection {
     /// The minutes before a meeting that the alert comes (the calendar: 5, 10 or 30); none
     /// until a person chooses.
     pub lead: Option<u32>,
+    /// The port of OBS' remote control on this PC; none means the default, 4455.
+    pub port: Option<u16>,
 }
 
 impl Connection {
     /// Whether a choice is on. All are on until one is switched off.
     pub fn choice(&self, name: &str) -> bool {
-        self.choices.get(name).copied().unwrap_or(true)
+        self.choice_or(name, true)
+    }
+
+    /// Whether a choice is on, with the answer `default` when it was never switched.
+    pub fn choice_or(&self, name: &str, default: bool) -> bool {
+        self.choices.get(name).copied().unwrap_or(default)
     }
 }
 

@@ -17,6 +17,8 @@ pub enum ProgramFor {
     Way,
     /// What a press for off starts.
     Off,
+    /// The programs of a deck that shows itself when a program is in front.
+    Deck,
 }
 
 /// "Show on and off" is switched on: the button knows it by `seen`, the way a

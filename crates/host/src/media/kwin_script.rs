@@ -7,7 +7,7 @@
 
 use std::sync::Mutex;
 
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 
 use super::kwin::KWinWindow;
 
@@ -34,6 +34,21 @@ for (var i = 0; i < all.length; i++) {
 }
 callDBus("@DEST@", "@PATH@", "@IFACE@", "Stack", word, parts.join(","));
 "#;
+
+/// The lasting script: tells the program in front at once and on each window change. It sends the
+/// process id and whether a window is there, never a title.
+const FOLLOW_SCRIPT: &str = r#"// DrawerDeck: which program is in front, told at once and on each change.
+var word = "@WORD@";
+function tell() {
+    var w = workspace.activeWindow;
+    callDBus("@DEST@", "@PATH@", "@IFACE@", "Follow", word, w ? String(w.pid) : "0", w ? "1" : "0");
+}
+workspace.windowActivated.connect(tell);
+tell();
+"#;
+
+/// The name KWin knows the lasting script by: a fixed one, so that a copy a crash left is unloaded.
+pub const FOLLOW_PLUGIN: &str = "drawerdeck-follow";
 
 const BACK_SCRIPT: &str = r#"// DrawerDeck: brings the window before the program's back to the front.
 var before = "@BEFORE@";
@@ -131,6 +146,21 @@ pub fn stack_script(word: &str, dest: &str) -> Option<String> {
     fill(STACK_SCRIPT, word, dest)
 }
 
+/// The lasting script that tells the program in front on each change. None as `front_script`.
+pub fn follow_script(word: &str, dest: &str) -> Option<String> {
+    fill(FOLLOW_SCRIPT, word, dest)
+}
+
+/// The answer of the lasting script: the process in front (None: no window is there), or None
+/// when the answer is not in the form the script makes.
+pub fn parse_follow(pid: &str, present: &str) -> Option<Option<u32>> {
+    match present {
+        "0" => Some(None),
+        "1" => pid.parse::<u32>().ok().filter(|pid| *pid > 0).map(Some),
+        _ => None,
+    }
+}
+
 /// The script that activates `before` (none: `""`, nothing is activated) and,
 /// when `minimise`, minimises `program`. None when an id is not a window id.
 pub fn back_script(before: &str, program: &str, minimise: bool) -> Option<String> {
@@ -194,10 +224,19 @@ fn window(id: &str, pid: &str, minimized: &str) -> Option<KWinWindow> {
     })
 }
 
-/// The questions that wait for KWin's answer, each with its word.
+/// The questions that wait for KWin's answer, each with its word, and the lasting script's answers.
 #[derive(Default)]
 pub struct Answers {
     waiting: Mutex<Vec<Waiting>>,
+    following: Mutex<Option<Following>>,
+}
+
+/// The lasting script's answers: the process in front, or None when no window is there.
+struct Following {
+    word: String,
+    /// The unique name of KWin's connection: the only sender whose answers are taken.
+    kwin: String,
+    tx: watch::Sender<Option<Option<u32>>>,
 }
 
 struct Waiting {
@@ -247,6 +286,44 @@ impl Answers {
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Vec<Waiting>> {
         self.waiting
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Takes the answers of the lasting script with `word`, from KWin's connection `kwin`. Replaces
+    /// the script waited for before; the receiver ends when it is forgotten.
+    pub fn expect_follow(&self, word: &str, kwin: &str) -> watch::Receiver<Option<Option<u32>>> {
+        let (tx, rx) = watch::channel(None);
+        *self.following_lock() = Some(Following {
+            word: word.to_string(),
+            kwin: kwin.to_string(),
+            tx,
+        });
+        rx
+    }
+
+    /// Stops taking the answers with `word`.
+    pub fn forget_follow(&self, word: &str) {
+        let mut following = self.following_lock();
+        if following.as_ref().is_some_and(|item| item.word == word) {
+            *following = None;
+        }
+    }
+
+    /// Hands an answer of the lasting script to its receiver. Taken only from the KWin connection
+    /// and for the word that is waited for; anything else is dropped.
+    pub fn deliver_follow(&self, sender: &str, word: &str, pid: Option<u32>) -> bool {
+        match self.following_lock().as_ref() {
+            Some(item) if item.word == word && item.kwin == sender => {
+                item.tx.send_replace(Some(pid));
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn following_lock(&self) -> std::sync::MutexGuard<'_, Option<Following>> {
+        self.following
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }

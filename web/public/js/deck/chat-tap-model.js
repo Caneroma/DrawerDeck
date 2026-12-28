@@ -10,8 +10,8 @@ export const SHOW_FAILED_WORD = "Couldn't open it. Go to Connections on the PC."
 export const CANNOT_ANSWER_WORD = "This one can't be answered from here.";
 export const ANSWER_LINE = 'Answer it on your PC.';
 export const BOX_HEADING = 'Want to answer from here?';
-const ANSWERING = ['Claude', 'OpenCode'];   // the programs whose asks a device may answer (Antigravity has none)
-const COLOUR_OF = { Claude: 'coral', OpenCode: 'cyan', Antigravity: 'violet' };   // the names of the colours in the look (data-c)
+const ANSWERING = ['Claude', 'OpenCode', 'Codex'];   // the programs whose asks a device may answer (Antigravity has none)
+const COLOUR_OF = { Claude: 'coral', OpenCode: 'cyan', Codex: 'green', Antigravity: 'violet' };   // the names of the colours in the look (data-c)
 
 /** Whether a device may answer the chats of this program at all. */
 export function answersOf(program) {

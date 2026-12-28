@@ -539,6 +539,6 @@ fn text_of<'a>(item: &'a Value, key: &str) -> Option<&'a str> {
     item.get(key)?.as_str()
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "opencode_run_tests.rs"]
 mod tests;

@@ -250,6 +250,7 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
                     macro_id: "open-docs".into(),
                     confirm_acknowledged: true,
                     from_step: 0,
+                    ..Default::default()
                 }),
             ),
         ),
@@ -477,6 +478,7 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
         (
             "event-macro-list",
             event(event::Body::MacroList(MacroList {
+                deck_programs: Vec::new(),
                 macros: vec![
                     Macro {
                         id: "open-docs".into(),
@@ -548,6 +550,7 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
         (
             "event-macro-stop-and-hold",
             event(event::Body::MacroList(MacroList {
+                deck_programs: Vec::new(),
                 macros: vec![
                     Macro {
                         id: "talk".into(),
@@ -578,6 +581,7 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
         (
             "event-macro-states",
             event(event::Body::MacroList(MacroList {
+                deck_programs: Vec::new(),
                 macros: vec![Macro {
                     id: "mic".into(),
                     label: "Mic".into(),
@@ -658,6 +662,7 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
             "event-host-config",
             event(event::Body::HostConfig(HostConfig {
                 revision: 3,
+                chat_programs: vec![],
                 pages: [
                     ("usage", true),
                     ("system", true),
@@ -682,6 +687,7 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
                     macro_id: "work-start".into(),
                     confirm_acknowledged: false,
                     from_step: 3,
+                    ..Default::default()
                 }),
             ),
         ),
@@ -698,6 +704,7 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
         (
             "event-talk-info-and-steps",
             event(event::Body::MacroList(MacroList {
+                deck_programs: Vec::new(),
                 macros: vec![
                     Macro {
                         id: "talk".into(),
@@ -762,6 +769,7 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
                             at_ms: 1_800_000_000_000,
                             kind: InfoKind::Ok as i32,
                             zone: String::new(),
+                            ..InfoValue::default()
                         }),
                         ..MacroState::default()
                     },
@@ -771,6 +779,7 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
         (
             "event-macro-steps",
             event(event::Body::MacroList(MacroList {
+                deck_programs: Vec::new(),
                 macros: vec![Macro {
                     id: "work-start".into(),
                     label: "Start work".into(),

@@ -73,6 +73,8 @@ enum Pending {
     Hook {
         tx: oneshot::Sender<Answer>,
         request: Request,
+        /// "Claude" or "Codex": the program that asked.
+        source: &'static str,
     },
     Program(Waiting),
 }
@@ -111,6 +113,8 @@ struct Inner {
     opencode: OnceLock<Locations>,
     /// Whether OpenCode's asks are on: off until the person switches them on.
     opencode_on: AtomicBool,
+    /// Whether Codex's asks are answered from devices: off until the person switches them on.
+    codex_on: AtomicBool,
 }
 
 /// The asks of this PC. Cheap to clone.
@@ -157,6 +161,7 @@ impl AskService {
             unwatched_since: Mutex::new(None),
             opencode: OnceLock::new(),
             opencode_on: AtomicBool::new(false),
+            codex_on: AtomicBool::new(false),
         });
         let service = Self { inner };
         tokio::spawn(run_expiry(service.clone()));
@@ -259,8 +264,26 @@ impl AskService {
     /// waits for one of them, at most the time of an ask. Every other way out is silence: no
     /// device, a malformed request, the time over, the connection closed, the app closed.
     pub async fn ask(&self, body: Vec<u8>, closed: oneshot::Receiver<()>) -> Reply {
+        self.hook_ask(body, closed, false).await
+    }
+
+    /// The same for Codex's hook: only while Codex's asks are on, shown to the devices with the
+    /// answer right, and never a question with choices (Codex has no answer of that kind).
+    pub async fn ask_codex(&self, body: Vec<u8>, closed: oneshot::Receiver<()>) -> Reply {
+        self.hook_ask(body, closed, true).await
+    }
+
+    async fn hook_ask(&self, body: Vec<u8>, closed: oneshot::Receiver<()>, codex: bool) -> Reply {
         let request = claude::parse_request(&body)?;
-        let shown = self.receivers();
+        if codex && matches!(request.content, Content::Questions(_)) {
+            return None;
+        }
+        let source: &'static str = if codex { "Codex" } else { "Claude" };
+        let shown = if codex {
+            self.codex_receivers()
+        } else {
+            self.receivers()
+        };
         if shown.is_empty() {
             return None;
         }
@@ -278,7 +301,7 @@ impl AskService {
             let mut pending = lock(&self.inner.pending);
             book.raise(Ask {
                 id: id.clone(),
-                source: "Claude".to_string(),
+                source: source.to_string(),
                 title,
                 project: request.project.clone(),
                 since_ms: now,
@@ -293,6 +316,7 @@ impl AskService {
                 Pending::Hook {
                     tx,
                     request: request.clone(),
+                    source,
                 },
             );
         }
@@ -335,15 +359,17 @@ impl AskService {
     /// An answer that does not fit leaves the ask waiting. An ask of another program is not
     /// answered here.
     pub fn answer(&self, device: &str, ask_id: &str, answer: Answer) -> Result<(), AnswerError> {
-        let allowed =
-            self.holds(device, Scope::ChatsAnswer) && self.holds(device, Scope::ChatsRead);
+        let rights = self.holds(device, Scope::ChatsAnswer) && self.holds(device, Scope::ChatsRead);
         let now = unix_ms();
         let mut book = lock(&self.inner.book);
         let mut pending = lock(&self.inner.pending);
-        let request = match pending.get(ask_id) {
-            Some(Pending::Hook { request, .. }) => request.clone(),
+        let (request, source) = match pending.get(ask_id) {
+            Some(Pending::Hook {
+                request, source, ..
+            }) => (request.clone(), *source),
             _ => return Err(AnswerError::Gone),
         };
+        let allowed = rights && (source == "Claude" || self.codex_on());
         if claude::decision(&answer, &request).is_none() {
             return Err(AnswerError::Invalid);
         }
@@ -365,10 +391,44 @@ impl AskService {
             device: device.to_string(),
             at_ms: now,
             first_line: said,
-            source: "Claude".to_string(),
+            source: source.to_string(),
         });
         self.changed();
         Ok(())
+    }
+
+    /// Whether Codex's asks are answered from devices now.
+    pub fn codex_on(&self) -> bool {
+        self.inner.codex_on.load(Ordering::SeqCst)
+    }
+
+    /// Switches Codex's asks on or off. Off, nothing is shown or taken for Codex.
+    pub fn set_codex_on(&self, on: bool) {
+        self.inner.codex_on.store(on, Ordering::SeqCst);
+        if !on {
+            let mut book = lock(&self.inner.book);
+            let mut pending = lock(&self.inner.pending);
+            pending.retain(|_, entry| {
+                !matches!(
+                    entry,
+                    Pending::Hook {
+                        source: "Codex",
+                        ..
+                    }
+                )
+            });
+            book.clear_source("Codex");
+        }
+        self.changed();
+    }
+
+    /// The devices that watch the asks with both rights, while Codex's asks are on.
+    fn codex_receivers(&self) -> BTreeSet<String> {
+        if self.codex_on() {
+            self.receivers()
+        } else {
+            BTreeSet::new()
+        }
     }
 
     /// An answer from a device to any waiting ask. An ask of Claude Code is answered as `answer`
@@ -479,7 +539,7 @@ impl AskService {
     }
 
     /// Binds OpenCode's folder of this PC, without starting the bell: the bell is run by the caller.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn bind_locations(&self, locations: Locations) {
         let _ = self.inner.opencode.set(locations);
     }

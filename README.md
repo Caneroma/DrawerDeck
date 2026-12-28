@@ -1,13 +1,13 @@
 <p align="center">
-  <img src="docs/screenshots/hero.png" alt="DrawerDeck on a PC, a phone and a tablet: the same deck of colored buttons with a volume wheel, a brightness slider and a running timer" width="100%">
+  <img src="docs/screenshots/hero.png" alt="DrawerDeck on a PC, a phone and a tablet: a deck for streaming with scenes, recording and a voice channel, and an everyday deck with a volume wheel, a brightness slider and a running timer" width="100%">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Caneroma/DrawerDeck/releases/latest"><img src="https://img.shields.io/github/v/release/Caneroma/DrawerDeck?label=download&color=74A8FF" alt="Download the latest release"></a>
-  <img src="https://img.shields.io/badge/PC-Windows%2010%20%7C%2011%20%7C%20Linux-4FD69A" alt="For Windows 10, Windows 11 and Linux">
-  <img src="https://img.shields.io/badge/phone%20%26%20tablet-any%20modern%20browser-52CDEB" alt="For any phone or tablet with a modern browser">
-  <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-AC93FF" alt="License: MIT or Apache-2.0"></a>
-  <a href="https://ko-fi.com/rijhanbhatia"><img src="https://img.shields.io/badge/Ko--fi-support-FF7A66?logo=kofi&logoColor=white" alt="Support the project on Ko-fi"></a>
+  <a href="https://github.com/Caneroma/DrawerDeck/releases/latest"><img src="docs/screenshots/badges/download.svg" alt="Download the latest release"></a>
+  <img src="docs/screenshots/badges/pc.svg" alt="For Windows 10, Windows 11 and Linux">
+  <img src="docs/screenshots/badges/devices.svg" alt="For any phone or tablet with a modern browser">
+  <a href="#license"><img src="docs/screenshots/badges/license.svg" alt="License: MIT or Apache-2.0"></a>
+  <a href="https://ko-fi.com/rijhanbhatia"><img src="docs/screenshots/badges/ko-fi.svg" alt="Support the project on Ko-fi"></a>
 </p>
 
 <h3 align="center">That old phone in your drawer is a control deck for your PC.</h3>
@@ -61,7 +61,7 @@ That's it. Your browser warns you once about the certificate: [here is why](#why
 
 ### Make a button for almost anything
 
-<img src="docs/screenshots/pc-new-button.png" alt="The page What should your button do, with a search field and the choices Open something, Sound and mic, Press keys for me, Control this PC, Run a script and Several steps" width="100%">
+<img src="docs/screenshots/pc-new-button.png" alt="The page What should your button do, with a search field and the choices Open something, Sound and mic, Press keys for me, Control this PC, Run a script and Several steps, and the connections below them" width="100%">
 
 | | |
 |---|---|
@@ -73,6 +73,10 @@ That's it. Your browser warns you once about the certificate: [here is why](#why
 | **Run a script** | sh, bash, Python, PowerShell, cmd or AutoHotkey |
 | **Several steps** | Up to 12, one after another: open your editor, wait, set the volume |
 | **Hold to talk** | Your mic is open only while your finger is on the button |
+| **OBS** | Scenes, recording, going live, sources and sound, with the running time on the button |
+| **Docker and Steam** | Start and stop a container or a project, start a game with its picture |
+| **Discord** | Your voice channel with the people in it and who speaks, mute, deafen, leave, and join any channel (experimental) |
+| **GitHub and Google Calendar** | Pull requests, builds, a release that waits for you, your next meeting |
 
 Not everything is a button. **Wheels** and **sliders** set the volume, your mic's level or the brightness, and a wheel
 of your own presses any two shortcuts: zoom in and out, next and previous tab, a bigger or smaller brush.
@@ -82,34 +86,47 @@ colors, sort your buttons into decks, and drag them where you want them. A butto
 a deck looks the same on every device.
 
 More tiles do something of their own: a **timer** that rings on your PC, your **music** with its cover, your **AI limits**
-with the time until they reset, and **info tiles** that show how full a disk is, your next meeting, the days until a date,
-the time in another city, or a line from your own script.
+with the time until they reset, and **info tiles** that show how full a disk is, the days until a date, the time in another
+city, whether the internet works, or a line from your own script.
+
+A deck can **follow a program**: your phone changes to it when that program comes to the front, and back afterwards. And
+a deck can be **saved as a file** for somebody else. No button from such a file works before you allow it on the PC.
+
+### Works with the programs you use
+
+OBS, Docker, Steam, Discord, GitHub, Google Calendar, Claude Code, Codex, OpenCode, Antigravity and your own scripts. Each has
+a row under **Connections** and is off until you switch it on. Its buttons then stand under **New button**. For your chats,
+Discord, GitHub, your calendar and your scripts you also choose which devices see them. How to connect each one is in the
+[setup guide](docs/setup.md#the-pc-window-sections-and-notices).
 
 ### Everything else on your phone
 
-<img src="docs/screenshots/phone-pages.png" alt="Four phone pages: Music with cover and volume wheel, the numpad, PC readings with battery, AI chats and AI limits, and the deck with the music drawer open" width="100%">
+<img src="docs/screenshots/phone-pages.png" alt="Four phone pages: Music with cover and volume wheel, the numpad, PC readings with battery, network and AI chats, and the deck with the music drawer open" width="100%">
 
 - **Music.** Play, skip, seek and set the volume of whatever plays on your PC. On the deck, the player waits in a drawer
   at the bottom until you pull it up.
 - **Touchpad, keyboard and numpad.** Move, click, scroll and drag, or type on your phone and send the text to your PC.
   Three fingers show all windows or change the desktop, and the numpad has large keys for long columns of numbers.
-- **PC.** Processor, graphics, memory and disk at a glance, and buttons to lock, sleep, restart or turn off.
-- **AI.** How much of your Claude, OpenCode Go and Antigravity limits is used and when they reset, and which chat is
+- **PC.** Processor, graphics, memory, disk and network at a glance, a speed test, and buttons to lock, sleep, restart or
+  turn off.
+- **On air.** While a program uses your mic or camera, a line at the top says so, and can mute the mic.
+- **AI.** How much of your Claude, OpenCode Go, Codex and Antigravity limits is used and when they reset, and which chat is
   working, done, or waiting for your answer.
 - **Alerts.** An AI chat that waits for you, or a script that failed, stands at the top of your deck. Swipe that row for
-  your PC's readings, and choose what it shows. GitHub and your calendar can send alerts too, once you switch them on.
-- **Answers.** Allow or deny what Claude Code or OpenCode asks, and answer its questions, without going back to your desk.
+  your PC's readings, and choose what it shows. GitHub, your calendar, Discord and your own scripts can send alerts too,
+  once you switch them on.
+- **Answers.** Allow or deny what Claude Code, OpenCode or Codex asks, and answer questions, without going back to your desk.
   It is off until you switch it on, for each device.
 - **A calm clock.** With **Keep awake** on, the phone stays on beside your PC, and turns into a dim clock when you leave it
   alone.
 
 ### Made for tablets too
 
-<img src="docs/screenshots/tablet-deck.png" alt="A deck on a tablet: buttons and the large music tile on the left, readings, alerts, AI chats and AI limits on the right" width="100%">
+<img src="docs/screenshots/tablet-deck.png" alt="A deck on a tablet: scenes, recording and a voice channel on the left, readings, alerts and AI chats on the right" width="100%">
 
 <p align="center">
   <img src="docs/screenshots/tablet-touchpad.png" alt="Touchpad and keyboard side by side on a tablet" width="49%">
-  <img src="docs/screenshots/tablet-pc.png" alt="The PC page on a tablet: readings, AI chats and AI limits" width="49%">
+  <img src="docs/screenshots/tablet-pc.png" alt="The PC page on a tablet: readings, network, AI chats and AI limits" width="49%">
 </p>
 
 ## Private by design
@@ -121,7 +138,9 @@ the time in another city, or a line from your own script.
   Your logins are never sent to it. Of your AI chats it sees the title and the state. Only a device you let answer them
   also sees the command, the change or the question that waits.
 - **What goes online:** a daily look for updates on GitHub, and a question to the AI services you use, while a device
-  shows their limits. GitHub and your calendar are asked only after you switch them on.
+  shows their limits. GitHub, your calendar and Discord are asked only after you switch them on; the
+  pictures of the people in your voice channel come from Discord. While a device shows the
+  network box, the PC measures the answer time to 1.1.1.1, 1.0.0.1 or 8.8.8.8; the speed test talks to Cloudflare, and only when you press Start.
 - **Safe updates.** An update is installed only after your click, and only when its signature is right.
 
 More in the [security guide](docs/security.md).

@@ -229,19 +229,26 @@ export function slider(box, track, { pages, at, turn, moving = () => {}, hold = 
 // Choosing one of a few. `items` may be a function: names can change, come and go.
 // While all names fit they are equally wide. When they do not, they take their own width, the row slides sideways, and `all`
 // (a button that shows every name at once) stands beside it. The marker can stand between two (place(1.4)), so it follows a finger.
+// spans: [left, width] of each name in a row; from and room: the part of the row in view. A name counts when less than half of it is in view.
+// At least one while a name is cut.
+export function unseen(spans, from, room) {
+  const seen = spans.map(([x, w]) => (w > 0 ? Math.max(0, Math.min(x + w, from + room) - Math.max(x, from)) / w : 1));
+  return seen.filter(s => s < .5).length || (seen.some(s => s < 1) ? 1 : 0);
+}
 export function seg({ items, get, set, label, all }) {
   const names = typeof items === 'function' ? items : () => items;
   const thumb = h('i', { class: 'thumb' }), row = h('div', { class: 'segrow', role: 'radiogroup', 'aria-label': label }, thumb);
-  const slot = h('div', { class: 'seg' }, row), el = all ? h('div', { class: 'segs' }, slot, all) : slot;
+  const slot = h('div', { class: 'seg' }, row, h('i', { class: 'arrow l', 'aria-hidden': 'true', icon: 'caret-down' }), h('i', { class: 'arrow r', 'aria-hidden': 'true', icon: 'caret-down' })), el = all ? h('div', { class: 'segs' }, slot, all) : slot;
   const btns = row.getElementsByTagName('button');
   let sig = '', at = -1, slide = null, pan = null, slid = false;
-  const edges = () => { slot.classList.toggle('before', row.scrollLeft > 1); slot.classList.toggle('after', row.scrollLeft < row.scrollWidth - row.clientWidth - 1); };
-  // names in their own width: do they all go into the room there is without the extra button?
+  const edges = () => {
+    slot.classList.toggle('before', row.scrollLeft > 1); slot.classList.toggle('after', row.scrollLeft < row.scrollWidth - row.clientWidth - 1);
+    all?.count?.(el.classList.contains('many') ? unseen([...btns].map(b => [b.offsetLeft, b.offsetWidth]), row.scrollLeft, row.clientWidth) : 0);
+  };
+  // the names at their least width: do they all go into the room there is? (the row is wider than its box when not)
   const fits = () => {
-    el.classList.remove('many'); row.classList.add('measure');
-    const need = [...btns].reduce((sum, b) => sum + b.offsetWidth, 8), room = el.clientWidth;
-    row.classList.remove('measure');
-    el.classList.toggle('many', need > room);
+    el.classList.remove('many');
+    el.classList.toggle('many', row.scrollWidth > row.clientWidth);
   };
   el.row = row;
   const choose = b => { const i = [...btns].indexOf(b); if (i === get()) return; buzz(8); set(i); el.update(); };
@@ -582,13 +589,15 @@ function layer(root, cls, close) {
   others.forEach(o => { o.inert = true; });
   root.append(el);
   const esc = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
-  let tapped = false;
+  let tapped = false, left = false;
   addEventListener('keydown', esc, true);
   el.addEventListener('mousedown', e => e.preventDefault());   // keeps the focus where it is
   el.addEventListener('pointerdown', () => { tapped = true; close(); });
   return {
     el,
     leave() {
+      if (left) return;   // once: a sheet that closed may still be replaced by another
+      left = true;
       removeEventListener('keydown', esc, true);
       others.forEach(o => { o.inert = false; });
       const off = () => { el.style.pointerEvents = 'none'; };
@@ -600,9 +609,15 @@ function layer(root, cls, close) {
 }
 
 // Opens inside `root` (a positioned box). Pull down, tap beside it or press Esc to close. Returns close().
+// A sheet's scrim -> its layer and the element that gets the focus back, until the sheet goes.
+const sheetAt = new WeakMap();
 export function sheet(root, title, body, { onClose } = {}) {
+  // a sheet that is still there gives the page back first and goes; this one returns the focus where that one would have
+  const prev = [...root.querySelectorAll('.scrim')].map(s => sheetAt.get(s)).find(Boolean);
+  prev?.layer.leave();
   root.querySelectorAll('.sheet, .scrim').forEach(o => o.remove());   // one that is still on its way out
-  const back = document.activeElement, grab = h('div', { class: 'grab' }), under = layer(root, 'scrim', () => close()), scrim = under.el;
+  const back = prev ? prev.back : document.activeElement, grab = h('div', { class: 'grab' }), under = layer(root, 'scrim', () => close()), scrim = under.el;
+  sheetAt.set(scrim, { layer: under, back });
   const el = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': true, 'aria-label': title, tabIndex: -1 }, grab, h('div', { class: 'body' }, body));
   root.append(el);
   const H = el.offsetHeight; let y = H, run, closing = false;

@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 
+use deck_host::apps::AppSpec;
 use deck_host::macros::few::FewSpec;
 use deck_host::macros::icon::valid_icon;
 use deck_host::macros::info::InfoSpec;
@@ -104,6 +105,8 @@ pub struct MacroForm {
     /// The provider an AI limits tile shows. Kept as it is, so that a change made
     /// in the window does not drop it.
     pub limits: Option<String>,
+    /// The `app`, `does` and `target` of an app button (OBS, Docker, Steam), as chosen.
+    pub app: Option<AppSpec>,
     /// The table `[macros.info]` of an info tile. Kept as it is, so that a change made
     /// in the window does not drop what the tile shows.
     pub info: Option<InfoSpec>,
@@ -148,6 +151,7 @@ impl Default for MacroForm {
             level: None,
             few: None,
             limits: None,
+            app: None,
             info: None,
             while_held: None,
             steps: Vec::new(),
@@ -189,6 +193,7 @@ impl MacroForm {
             level: definition.level.clone(),
             few: definition.few.clone(),
             limits: definition.limits.clone(),
+            app: definition.app.clone(),
             info: definition.info.clone(),
             while_held: definition.while_held,
             steps: definition.steps.clone(),
@@ -213,12 +218,14 @@ impl MacroForm {
 
         let mut definition = MacroDefinition {
             id,
+            app: None,
             label,
             description: self.description.trim().to_string(),
             group: self.group.trim().to_string(),
             icon: self.icon.trim().to_string(),
             color: self.colour.trim().to_string(),
             confirm: self.confirm,
+            allowed: true,
             kind: self.kind,
             steps: Vec::new(),
             if_a_step_fails: Default::default(),
@@ -269,6 +276,8 @@ impl MacroForm {
             MacroKind::Mic if self.of.is_some() => definition.of = self.of.clone(),
             MacroKind::Mic | MacroKind::Sound => definition.device = self.device.clone(),
             MacroKind::Lock | MacroKind::Sleep => {}
+            // The window does not make app buttons yet: none is kept, so the host refuses the save.
+            MacroKind::App => definition.app = self.app.clone(),
             MacroKind::Level => definition.level = self.level.clone(),
             MacroKind::Few => definition.few = self.few.clone(),
             MacroKind::Limits => definition.limits = self.limits.clone(),
@@ -354,7 +363,8 @@ impl MacroForm {
             | MacroKind::Info
             | MacroKind::Timer
             | MacroKind::Talk
-            | MacroKind::Steps => {}
+            | MacroKind::Steps
+            | MacroKind::App => {}
             MacroKind::Command => match split_line(&self.program) {
                 Err(message) => add(Field::Program, message),
                 Ok(words) if words.first().is_none_or(String::is_empty) => {

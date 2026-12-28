@@ -297,3 +297,38 @@ test("a snapshot from an earlier host has no power field at all", () => {
   const system = decode("Envelope", loadFixture("event-system")).event.system;
   assert.equal("power" in system, false);
 });
+
+test("an info value keeps its tone, rows, title, hint and the can-open flag", () => {
+  const bytes = encode("MacroState", {
+    macroId: "pulls",
+    info: {
+      value: "2",
+      line: "2 open",
+      kind: "INFO_KIND_OK",
+      tone: "INFO_TONE_WAITS",
+      rows: [{ title: "owner/notes #3", line: "Checks pass", tone: "INFO_TONE_GOOD", id: "row-3", can: "ROW_CAN_START", ask: "Start it?" }],
+      rowsTitle: "Pull requests",
+      rowsHint: "Tap to open on the PC",
+      opens: true,
+    },
+  });
+  const { info } = decode("MacroState", bytes);
+  assert.deepEqual(
+    [info.tone, info.rows, info.rowsTitle, info.rowsHint, info.opens],
+    ["INFO_TONE_WAITS", [{ title: "owner/notes #3", line: "Checks pass", tone: "INFO_TONE_GOOD", id: "row-3", can: "ROW_CAN_START", ask: "Start it?" }],
+      "Pull requests", "Tap to open on the PC", true],
+  );
+});
+
+test("an info value from an earlier PC has no tone, rows or can-open flag", () => {
+  const { info } = decode("MacroState", encode("MacroState", { macroId: "disk", info: { value: "94%", line: "" } }));
+  assert.equal(info.tone, "INFO_TONE_UNSPECIFIED");
+  assert.deepEqual(info.rows, []);
+  assert.equal(info.rowsTitle, "");
+  assert.equal(info.opens, false);
+});
+
+test("an open info request carries the button's id as the request's member openInfo", () => {
+  const { request } = decode("Envelope", encode("Envelope", { request: { id: 7, openInfo: { macroId: "tile-pulls" } } }));
+  assert.deepEqual(request, { id: 7, openInfo: { macroId: "tile-pulls" } });
+});

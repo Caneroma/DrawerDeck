@@ -191,12 +191,12 @@ impl SettingsSection {
         self.settings.kept_running_told
     }
 
-    /// Whether the offer "You can answer Claude from your phone" was answered.
+    /// Whether the offer "You can answer your AI chats from your phone" was answered.
     pub fn answer_offer_told(&self) -> bool {
         self.settings.answer_offer_told
     }
 
-    /// Stores that the offer "You can answer Claude from your phone" was answered.
+    /// Stores that the offer "You can answer your AI chats from your phone" was answered.
     pub fn mark_answer_offer_told(&mut self) {
         self.settings.answer_offer_told = true;
         self.persist();

@@ -13,7 +13,7 @@ use zbus::{ObjectPath, OwnedVariant, Variant};
 
 use super::artwork::load_artwork_url;
 use super::kwin::{self, ChordPress, KWinBus, KWinWindow, WindowMatch};
-use super::kwin_script::{self, ANSWER_PATH, Answers, Question, Reply};
+use super::kwin_script::{self, ANSWER_PATH, Answers, FOLLOW_PLUGIN, Question, Reply};
 use super::mpris::{
     ActiveTracker, PlayerCall, PlayerInfo, PropMap, PropValue, SnapshotInput, artwork_source,
     build_snapshot, is_player_bus_name, merge_duplicate_sources, parse_player, plan_on_group,
@@ -26,6 +26,7 @@ use super::{
 };
 use crate::input::InputController;
 use crate::macros::script::ScriptFile;
+use tokio::sync::watch;
 
 /// Bound for each D-Bus call and each external command.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(2);
@@ -128,7 +129,7 @@ impl ZbusPlayerBus {
     }
 
     /// The unique name of the connection KWin is on, which alone may answer.
-    async fn kwin_owner(&self) -> Result<String, MediaError> {
+    pub(crate) async fn kwin_owner(&self) -> Result<String, MediaError> {
         let reply = self
             .connection
             .call_method(
@@ -254,6 +255,97 @@ fn bus_error(error: zbus::Error) -> MediaError {
     MediaError::Unavailable(format!("media bus call failed: {error}"))
 }
 
+/// The lasting front script on KWin: its answers, the KWin it runs in, and the script file.
+pub struct FrontLink {
+    /// The process in front as the script tells it; None when no window is there.
+    pub answers: watch::Receiver<Option<Option<u32>>>,
+    pub kwin: String,
+    word: String,
+    _file: ScriptFile,
+}
+
+impl ZbusPlayerBus {
+    /// Loads and runs the lasting front script under its fixed name. A copy a crash left is
+    /// unloaded first. The answers come to the link until `unfollow_front`.
+    pub async fn follow_front(&self) -> Result<FrontLink, MediaError> {
+        self.serve_answers().await?;
+        let kwin = self.kwin_owner().await?;
+        let dest = self
+            .connection
+            .unique_name()
+            .map(ToString::to_string)
+            .ok_or_else(|| MediaError::Unavailable("no bus name for the answer".to_string()))?;
+        let word = kwin_script::new_word();
+        let text = kwin_script::follow_script(&word, &dest).ok_or(MediaError::InvalidArgument)?;
+        let file = ScriptFile::create(
+            std::env::temp_dir().join(format!("drawerdeck-kwin-follow-{word}.js")),
+            &text,
+        )
+        .map_err(|error| MediaError::Unavailable(format!("script file: {error}")))?;
+        let answers = self.answers.expect_follow(&word, &kwin);
+        let path = file.path().to_string_lossy().into_owned();
+        let loaded = async {
+            self.unload_follow().await;
+            let number: i32 = self
+                .connection
+                .call_method(
+                    Some(kwin::KWIN_SERVICE),
+                    "/Scripting",
+                    Some("org.kde.kwin.Scripting"),
+                    "loadScript",
+                    &(path.as_str(), FOLLOW_PLUGIN),
+                )
+                .await
+                .map_err(bus_error)?
+                .body()
+                .deserialize()
+                .map_err(bus_error)?;
+            self.connection
+                .call_method(
+                    Some(kwin::KWIN_SERVICE),
+                    format!("/Scripting/Script{number}").as_str(),
+                    Some("org.kde.kwin.Script"),
+                    "run",
+                    &(),
+                )
+                .await
+                .map(|_| ())
+                .map_err(bus_error)
+        }
+        .await;
+        if let Err(error) = loaded {
+            self.unload_follow().await;
+            self.answers.forget_follow(&word);
+            return Err(error);
+        }
+        Ok(FrontLink {
+            answers,
+            kwin,
+            word,
+            _file: file,
+        })
+    }
+
+    /// Unloads the lasting front script and stops taking its answers.
+    pub async fn unfollow_front(&self, link: FrontLink) {
+        self.unload_follow().await;
+        self.answers.forget_follow(&link.word);
+    }
+
+    async fn unload_follow(&self) {
+        let _ = self
+            .connection
+            .call_method(
+                Some(kwin::KWIN_SERVICE),
+                "/Scripting",
+                Some("org.kde.kwin.Scripting"),
+                "unloadScript",
+                &(FOLLOW_PLUGIN,),
+            )
+            .await;
+    }
+}
+
 /// Reads the calls that KWin's scripts make to this connection and hands each
 /// answer to `answers`. Every call gets an empty reply, so that KWin never waits
 /// on it; a call that is not an answer or is malformed changes nothing.
@@ -282,6 +374,14 @@ async fn take_answers(
                     && let Some(window) = kwin_script::parse_front(&id, &pid, &minimized)
                 {
                     answers.deliver(&sender, &word, Reply::Front(window));
+                }
+            }
+            "Follow" => {
+                if let Ok((word, pid, present)) =
+                    message.body().deserialize::<(String, String, String)>()
+                    && let Some(pid) = kwin_script::parse_follow(&pid, &present)
+                {
+                    answers.deliver_follow(&sender, &word, pid);
                 }
             }
             "Stack" => {

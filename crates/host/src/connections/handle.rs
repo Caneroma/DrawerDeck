@@ -12,13 +12,14 @@ use std::time::{Duration, Instant};
 
 use super::calendar::alerts::LEADS_MIN;
 use super::calendar::service::NextMeeting;
-use super::github::state::Status;
+use super::github::state::{Problem, Status};
 use super::store::SaveError;
 use super::{
-    CALENDAR, CHAT_MATTERS, CHAT_PROGRAMS, CHATS, Connection, GITHUB, PROGRAM_SWITCH, SCRIPTS,
-    chat_choice,
+    CALENDAR, CHAT_MATTERS, CHAT_PROGRAMS, CHATS, CODEX, Connection, DISCORD, DOCKER, GITHUB, OBS,
+    PROGRAM_SWITCH, SCRIPTS, STEAM, chat_choice,
 };
 use crate::alerts::service::AlertService;
+use crate::apps::AppLinks;
 use crate::server::DeviceAdmin;
 
 /// The words "Try it" raises: the same way as a script's alert.
@@ -72,6 +73,8 @@ pub enum HandleError {
     Save,
     /// The device could not be changed.
     Device,
+    /// Codex's hooks file could not be changed: the sentence says why, for the window.
+    Codex(String),
     /// The device's only right is this one: it keeps at least one right, so it is not changed.
     LastRight,
     /// A project is not `owner/name`.
@@ -94,6 +97,13 @@ pub struct Handle {
     found: Arc<Mutex<Found>>,
     /// Whether a look for the programs runs in a thread now.
     looking: Arc<AtomicBool>,
+    /// Codex's switch, once the host has built it: its hook, and its answers.
+    codex: Arc<std::sync::OnceLock<Arc<crate::codex_switch::CodexSwitch>>>,
+    /// The door of the person's own scripts, once the host has built it (Windows only).
+    #[cfg(windows)]
+    scripts_door: Arc<std::sync::OnceLock<Arc<crate::connections::scripts_door::ScriptDoorSwitch>>>,
+    /// The links of OBS, Docker and Steam, once the host has built them.
+    apps: Arc<std::sync::OnceLock<AppLinks>>,
 }
 
 impl Handle {
@@ -104,7 +114,42 @@ impl Handle {
             own_changes: Arc::new(AtomicU64::new(0)),
             found: Arc::new(Mutex::new(None)),
             looking: Arc::new(AtomicBool::new(false)),
+            codex: Arc::new(std::sync::OnceLock::new()),
+            #[cfg(windows)]
+            scripts_door: Arc::new(std::sync::OnceLock::new()),
+            apps: Arc::new(std::sync::OnceLock::new()),
         }
+    }
+
+    /// Gives the handle the links of OBS, Docker and Steam. Once.
+    pub fn bind_apps(&self, apps: AppLinks) {
+        let _ = self.apps.set(apps);
+    }
+
+    /// Gives the handle the door of the person's own scripts. Once.
+    #[cfg(windows)]
+    pub fn bind_scripts_door(&self, door: Arc<crate::connections::scripts_door::ScriptDoorSwitch>) {
+        let _ = self.scripts_door.set(door);
+    }
+
+    /// Gives the handle Codex's switch: its chats' hook and its answers. Once.
+    pub fn bind_codex(&self, codex: Arc<crate::codex_switch::CodexSwitch>) {
+        let _ = self.codex.set(codex);
+    }
+
+    /// Codex's switch, once the host has bound it.
+    pub fn codex(&self) -> Option<Arc<crate::codex_switch::CodexSwitch>> {
+        self.codex.get().cloned()
+    }
+
+    /// Sets devices' answers to Codex's asks on or off: the switch follows the rights of the devices.
+    pub fn set_codex_answers(&self, on: bool) -> Result<(), HandleError> {
+        let Some(codex) = self.codex.get() else {
+            return Err(HandleError::UnknownConnection);
+        };
+        codex.set_answers(on);
+        self.bumped();
+        Ok(())
     }
 
     /// A number that goes up at each change of a connection or of an alert.
@@ -116,10 +161,12 @@ impl Handle {
 
     /// Every connection, in the order the window shows them.
     pub fn list(&self) -> Vec<Listed> {
-        [CHATS, SCRIPTS, GITHUB, CALENDAR]
-            .into_iter()
-            .map(|id| self.listed(id))
-            .collect()
+        [
+            CHATS, SCRIPTS, GITHUB, CALENDAR, DOCKER, OBS, STEAM, DISCORD,
+        ]
+        .into_iter()
+        .map(|id| self.listed(id))
+        .collect()
     }
 
     fn listed(&self, id: &'static str) -> Listed {
@@ -147,16 +194,24 @@ impl Handle {
                 lead: None,
             };
         }
-        let devices: Vec<Shown> = paired
-            .iter()
-            .map(|d| Shown {
-                id: d.id.clone(),
-                name: d.name.clone(),
-                shown: connections.sees(id, &d.id),
-            })
-            .collect();
+        // OBS, Docker and Steam send no alerts and have no list of devices.
+        let app = matches!(id, OBS | DOCKER | STEAM);
+        let devices: Vec<Shown> = if app {
+            Vec::new()
+        } else {
+            paired
+                .iter()
+                .map(|d| Shown {
+                    id: d.id.clone(),
+                    name: d.name.clone(),
+                    shown: connections.sees(id, &d.id),
+                })
+                .collect()
+        };
         let state = if !stored.on {
             "Off".to_string()
+        } else if app {
+            "On".to_string()
         } else if id == GITHUB {
             self.alerts.github_sentence()
         } else if id == CALENDAR {
@@ -189,7 +244,8 @@ impl Handle {
             .into_iter()
             .map(|name| ChatProgram {
                 name,
-                on: stored.choice(&chat_choice(name, PROGRAM_SWITCH)),
+                // Codex is off until it is switched on, also for a store made before it was offered.
+                on: stored.choice_or(&chat_choice(name, PROGRAM_SWITCH), name != CODEX),
                 found: found.as_ref().map(|list| list.contains(&name)),
                 chats: shown.iter().filter(|view| view.program == name).count(),
             })
@@ -227,6 +283,17 @@ impl Handle {
         let Some(name) = CHAT_PROGRAMS.into_iter().find(|known| *known == program) else {
             return Err(HandleError::UnknownConnection);
         };
+        if name == CODEX
+            && let Some(codex) = self.codex.get()
+        {
+            // The hook is written (or taken out) first: a failure keeps the switch where it was.
+            codex
+                .set_on(on, &crate::codex_hooks::own_program())
+                .map_err(|sentence| {
+                    tracing::warn!("Codex's switch did not change: {sentence}");
+                    HandleError::Codex(sentence)
+                })?;
+        }
         self.alerts
             .set_choice(CHATS, &chat_choice(name, PROGRAM_SWITCH), on)?;
         // The right goes to every device only when no device sees the chats yet: a device the
@@ -263,9 +330,25 @@ impl Handle {
                 self.bumped();
                 Ok(())
             }
-            SCRIPTS | GITHUB | CALENDAR => {
+            OBS | DOCKER | STEAM => {
+                self.alerts.set_connection(kept_id(id)?, on, &[])?;
+                if id == OBS
+                    && let Some(obs) = self.apps.get().and_then(|apps| apps.obs())
+                {
+                    // Tries again at once: the switch decides whether OBS is asked.
+                    obs.reconnect();
+                }
+                Ok(())
+            }
+            SCRIPTS | GITHUB | CALENDAR | DISCORD => {
                 let known = self.known_devices();
                 self.alerts.set_connection(kept_id(id)?, on, &known)?;
+                #[cfg(windows)]
+                if id == SCRIPTS
+                    && let Some(door) = self.scripts_door.get()
+                {
+                    door.set_on(on);
+                }
                 if id == CALENDAR && on {
                     // Switched on again with an address kept: one read at once.
                     self.alerts
@@ -297,7 +380,7 @@ impl Handle {
                 self.bumped();
                 Ok(())
             }
-            SCRIPTS | GITHUB | CALENDAR => {
+            SCRIPTS | GITHUB | CALENDAR | DISCORD => {
                 let known = self.known_devices();
                 self.alerts
                     .set_connection_device(kept_id(id)?, device, shown, &known)?;
@@ -310,12 +393,29 @@ impl Handle {
     /// Switches one choice on or off.
     pub fn set_choice(&self, id: &str, name: &str, on: bool) -> Result<(), HandleError> {
         match id {
-            CHATS | GITHUB | CALENDAR => {
+            CHATS | GITHUB | CALENDAR | DISCORD => {
                 self.alerts.set_choice(kept_id(id)?, name, on)?;
                 Ok(())
             }
             _ => Err(HandleError::UnknownConnection),
         }
+    }
+
+    /// The projects of the account for the window's list of GitHub projects. Asked when the window
+    /// asks, and kept for five minutes; the window does not wait for it on its drawing.
+    pub async fn project_list(
+        &self,
+    ) -> Result<Vec<crate::connections::github::lists::ProjectEntry>, Problem> {
+        self.alerts.github().project_list().await
+    }
+
+    /// The workflows of one project for the window's list, asked when the window asks and kept
+    /// for five minutes. A name that is not `owner/name` is refused.
+    pub async fn workflow_list(
+        &self,
+        project: &str,
+    ) -> Result<Vec<crate::connections::github::runs::Workflow>, Problem> {
+        self.alerts.github().workflow_list(project).await
     }
 
     /// Sets the projects GitHub's alerts count for, as `owner/name`; none means every project.
@@ -457,11 +557,20 @@ fn choices_of(id: &str, stored: &Connection) -> Vec<(String, bool)> {
                     })
             })
             .collect(),
-        GITHUB => ["review", "build_failed", "mention"]
+        GITHUB => ["review", "build_failed", "mention", "approval"]
             .iter()
             .map(|name| (name.to_string(), stored.choice(name)))
             .collect(),
         CALENDAR => vec![("titles".to_string(), stored.choice("titles"))],
+        // Message text is off at first; a mention or a call is on at first, a direct message off.
+        DISCORD => vec![
+            ("mute".to_string(), stored.choice("mute")),
+            ("join".to_string(), stored.choice("join")),
+            ("who".to_string(), stored.choice("who")),
+            ("mention".to_string(), stored.choice("mention")),
+            ("dm".to_string(), stored.choice_or("dm", false)),
+            ("text".to_string(), stored.choice_or("text", false)),
+        ],
         _ => Vec::new(),
     }
 }
@@ -476,6 +585,10 @@ fn kept_id(id: &str) -> Result<&'static str, HandleError> {
         GITHUB => Ok(GITHUB),
         CHATS => Ok(CHATS),
         CALENDAR => Ok(CALENDAR),
+        DOCKER => Ok(DOCKER),
+        OBS => Ok(OBS),
+        STEAM => Ok(STEAM),
+        DISCORD => Ok(DISCORD),
         _ => Err(HandleError::UnknownConnection),
     }
 }

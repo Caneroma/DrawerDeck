@@ -19,6 +19,8 @@ pub enum Taken {
     Here(Choice, Box<MacroForm>),
     /// A page of the way that the result leads to.
     Page(Page),
+    /// The Connections section: the way closes and the window goes there.
+    Connections,
 }
 
 /// A result taken: the way makes the button itself, or goes on to the page the
@@ -27,6 +29,7 @@ pub fn took(found: Found) -> Taken {
     match found.lead {
         Lead::Form(form) => Taken::Here(choices::of_form(&form), form),
         Lead::Page(page) => Taken::Page(page),
+        Lead::Connections => Taken::Connections,
     }
 }
 
@@ -36,7 +39,7 @@ pub fn program_file(path: &Path) -> Result<(Choice, Box<MacroForm>), &'static st
     let program = files::program_of_file(path)?;
     match took(results::program_found(0, &program)) {
         Taken::Here(choice, form) => Ok((choice, form)),
-        Taken::Page(_) => Err("This file cannot be a program button yet."),
+        Taken::Page(_) | Taken::Connections => Err("This file cannot be a program button yet."),
     }
 }
 
@@ -55,7 +58,7 @@ pub fn folder_file(path: &Path) -> Result<(Choice, Box<MacroForm>), &'static str
     let name = results::folder_name(path);
     match took(results::folder_found(&folder, &name)) {
         Taken::Here(choice, form) => Ok((choice, form)),
-        Taken::Page(_) => Err("This file cannot be a button yet."),
+        Taken::Page(_) | Taken::Connections => Err("This file cannot be a button yet."),
     }
 }
 

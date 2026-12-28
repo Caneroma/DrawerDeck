@@ -10,12 +10,14 @@ export const RECENT_TOUCH_MS = 5000;
 
 export const ROW_KEY = 'drawerdeck.row';
 // the usual order; a cell new to a stored row goes to its place in this list
-export const CELLS = Object.freeze(['alerts', 'processor', 'graphics', 'memory', 'battery', 'claude', 'opencode', 'antigravity', 'chats', 'timer']);
+export const CELLS = Object.freeze(['alerts', 'processor', 'graphics', 'memory', 'battery', 'claude', 'opencode', 'codex', 'antigravity', 'chats', 'timer']);
+// the AI programs' limit cells: all four alike, shown when the PC has their limits
+export const PROVIDER_CELLS = Object.freeze(['claude', 'opencode', 'codex', 'antigravity']);
 export const CELL_NAMES = Object.freeze({
   alerts: 'Alerts', processor: 'Processor', graphics: 'Graphics', memory: 'Memory', battery: 'Battery',
-  claude: 'Claude', opencode: 'OpenCode Go', antigravity: 'Antigravity', chats: 'AI chats', timer: 'Timer',
+  claude: 'Claude', opencode: 'OpenCode Go', codex: 'Codex', antigravity: 'Antigravity', chats: 'AI chats', timer: 'Timer',
 });
-const ON_BY_DEFAULT = new Set(['alerts', 'processor', 'graphics', 'memory', 'claude', 'chats']);
+const ON_BY_DEFAULT = new Set(['alerts', 'processor', 'graphics', 'memory', 'claude', 'opencode', 'codex', 'antigravity', 'chats']);
 const FIRST = 'alerts';
 
 // the period of the limit a provider cell shows, as a short word: "5 h", "week", "month"; any other stays as the PC names it
@@ -42,6 +44,12 @@ export function rowOrderOf(stored) {
   return mergeOrder(stored, CELLS, ON_BY_DEFAULT, FIRST);
 }
 
+/** Whether a provider (one entry of limitsOf) has numbers to show: a limit that is not started again. Not signed in, not set
+ *  up and no answer yet have none, and their cell is not in the row. */
+export function hasNumbers(provider) {
+  return provider.rows.some((row) => !row.started);
+}
+
 /** The row with one cell moved by `step` (-1 up, 1 down). Alerts does not move, and nothing goes in front of it. */
 export function moveCell(order, id, step) {
   return moveIn(order, id, step, FIRST);
@@ -52,19 +60,16 @@ export function setCellOn(order, id, on) {
   return setOnIn(order, id, on);
 }
 
-/** Whether a cell can show now: its news is there. `facts`: system and usage (the PC lets the device see them), laptop,
- *  providers (ids of the AI limits the PC has), alerts (any), chats (any), timerRunning. */
+/** Whether a cell can show now: its news is there. `facts`: system (the PC lets the device see it), laptop, providers (ids of
+ *  the AI limits the PC has; none when the PC does not let the device see usage), alerts (any), chats (any), timerRunning. */
 function availableNow(id, f) {
   switch (id) {
     case 'alerts': return f.alerts;
     case 'processor': case 'graphics': case 'memory': return f.system;
     case 'battery': return f.laptop && f.system;
-    case 'claude': return f.usage;
-    case 'opencode': return f.usage && f.providers.includes('opencode');
-    case 'antigravity': return f.usage && f.providers.includes('antigravity');
     case 'chats': return f.chats;
     case 'timer': return f.timerRunning;
-    default: return false;
+    default: return PROVIDER_CELLS.includes(id) && f.providers.includes(id);
   }
 }
 
@@ -75,13 +80,12 @@ export function rowCells(order, facts) {
   return [...head, ...order.filter((c) => c.on && availableNow(c.id, facts)).map((c) => c.id)];
 }
 
-/** The cells the Edit sheet lists: those the PC could show on this device. Battery only on a laptop; OpenCode and
- *  Antigravity only when the PC has their limits. The rest are always listed. */
+/** The cells the Edit sheet lists: those the PC could show on this device. Battery only on a laptop; each AI program only
+ *  when the PC has its limits. The rest are always listed. */
 export function listedCells(order, facts) {
   return order.filter((c) => {
     if (c.id === 'battery') return facts.laptop;
-    if (c.id === 'opencode') return facts.providers.includes('opencode');
-    if (c.id === 'antigravity') return facts.providers.includes('antigravity');
+    if (PROVIDER_CELLS.includes(c.id)) return facts.providers.includes(c.id);
     return true;
   });
 }

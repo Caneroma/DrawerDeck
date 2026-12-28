@@ -33,6 +33,7 @@ use crate::levels::tools::LevelTools;
 use crate::media::mute::Side;
 use crate::power::{PowerAction, PowerError, RefusingPowerBackend};
 use crate::watchers::{WatcherCount, WatcherGuard, new_watcher_count};
+pub(crate) use steps_run::open_for_link;
 
 /// A script takes one of the places of the runs that may be together only for
 /// this long: one that goes on does not keep the others waiting.
@@ -42,6 +43,7 @@ const LEVEL_NOT_RUN: &str = "A level is turned with a wheel or a slider, not run
 const FEW_NOT_RUN: &str = "One of a few is chosen, not run";
 const TILE_NOT_RUN: &str = "A tile shows what it reads, it is not run";
 const TIMER_NOT_RUN: &str = "A timer is set on its tile, not run";
+const APP_NOT_RUN: &str = "An app button runs through its program, not here";
 const STEPS_CHECKED: &str = "Several steps are started after their checks";
 const STEPS_NOT_STARTED: &str = "Several steps are started with run_checked";
 const STEPS_ONLY_TRY: &str = "Only a button of several steps is tried as steps";
@@ -214,6 +216,7 @@ impl Inner {
         self.settle(runs, None, now_ms());
         let states = self.lock_keeper().list();
         self.tx.send_replace(MacroList {
+            deck_programs: Vec::new(),
             macros: self.read_registry().metadata(),
             runs: runs.to_vec(),
             states,
@@ -244,6 +247,7 @@ impl Inner {
             let buttons = registry
                 .macros()
                 .iter()
+                .filter(|button| button.allowed)
                 .filter(|button| only.is_none_or(|id| button.id == id));
             for shows in buttons.filter_map(shows) {
                 let (device, program) = match shows {
@@ -388,6 +392,7 @@ impl Inner {
                 let pids = registry
                     .macros()
                     .iter()
+                    .filter(|button| button.allowed)
                     .filter(|button| shows(button) == Some(Shows::Program(program.clone())))
                     .filter_map(|button| started.get(&button.id).copied())
                     .collect();
@@ -444,6 +449,7 @@ impl Inner {
             .read_registry()
             .macros()
             .iter()
+            .filter(|button| button.allowed)
             .filter_map(|button| match button.read_from() {
                 Some(When::Check {
                     interpreter,
@@ -520,7 +526,9 @@ impl Inner {
     /// while nobody looks, at most every couple of seconds.
     fn has_program_mic(&self) -> bool {
         self.read_registry().macros().iter().any(|button| {
-            matches!(button.kind, MacroKind::Mic | MacroKind::Talk) && button.of.is_some()
+            button.allowed
+                && matches!(button.kind, MacroKind::Mic | MacroKind::Talk)
+                && button.of.is_some()
         })
     }
 
@@ -565,6 +573,11 @@ pub(super) fn referenced_icons(definitions: &[MacroDefinition]) -> HashSet<Strin
 }
 
 impl MacroService {
+    /// The actions of this PC: the opener of a website button is one of them.
+    pub fn actions(&self) -> Arc<dyn MacroActions> {
+        Arc::clone(&self.inner.actions)
+    }
+
     /// Service whose hotkey macros report input as unsupported.
     pub fn new(registry: MacroRegistry, settings: MacroSettings) -> Self {
         Self::with_actions(
@@ -601,6 +614,7 @@ impl MacroService {
         icons: Option<MacroIcons>,
     ) -> Self {
         let initial = MacroList {
+            deck_programs: Vec::new(),
             macros: registry.metadata(),
             runs: Vec::new(),
             states: Vec::new(),
@@ -675,7 +689,7 @@ impl MacroService {
     }
 
     /// The probes that read and set the PC, once they are watched.
-    pub(super) fn state_probes(&self) -> Option<Arc<dyn StateProbes>> {
+    pub fn state_probes(&self) -> Option<Arc<dyn StateProbes>> {
         self.inner.states.probes.get().cloned()
     }
 
@@ -821,6 +835,7 @@ impl MacroService {
             .get(macro_id)
             .cloned()
             .ok_or_else(|| MacroError::NotFound(macro_id.to_string()))?;
+        definition.check_allowed()?;
         // A switch that is on does its press for off, when it has one.
         let on = self.inner.lock_keeper().state_of(macro_id) == SwitchState::On;
         self.start(definition, on, confirm_acknowledged, None, false)
@@ -839,6 +854,7 @@ impl MacroService {
         from_step: u32,
     ) -> Result<MacroRunAck, MacroError> {
         let first = self.stored(macro_id)?;
+        first.check_allowed()?;
         if first.kind != MacroKind::Steps {
             return self.run(macro_id, confirm_acknowledged);
         }
@@ -873,6 +889,7 @@ impl MacroService {
         confirm_acknowledged: bool,
     ) -> Result<MacroRunAck, MacroError> {
         MacroRegistry::from_definitions(vec![definition.clone()])?;
+        definition.check_allowed()?;
         if definition.kind != MacroKind::Steps {
             return Err(MacroError::InvalidConfig(STEPS_ONLY_TRY.to_string()));
         }
@@ -901,6 +918,7 @@ impl MacroService {
         confirm_acknowledged: bool,
     ) -> Result<MacroRunAck, MacroError> {
         MacroRegistry::from_definitions(vec![definition.clone()])?;
+        definition.check_allowed()?;
         self.start(definition, false, confirm_acknowledged, None, false)
     }
 
@@ -915,6 +933,7 @@ impl MacroService {
         from: Option<usize>,
         trying: bool,
     ) -> Result<MacroRunAck, MacroError> {
+        definition.check_allowed()?;
         if definition.kind == MacroKind::Steps && from.is_none() {
             return Err(MacroError::InvalidConfig(STEPS_NOT_STARTED.to_string()));
         }
@@ -1096,6 +1115,7 @@ impl MacroService {
         let definition = registry
             .get(macro_id)
             .ok_or_else(|| MacroError::NotFound(macro_id.to_string()))?;
+        definition.check_allowed()?;
         definition
             .hold
             .then(|| chord_from_keys(&definition.keys))
@@ -1117,6 +1137,9 @@ impl MacroService {
             .get(macro_id)
             .cloned()
             .ok_or(Failure::Press)?;
+        if !definition.allowed {
+            return Err(Failure::NotAllowed);
+        }
         let (modifiers, key) = chord_from_keys(&definition.keys).ok_or(Failure::Press)?;
         let to = definition.to.as_ref().ok_or(Failure::Press)?;
         let held = press_in_program(
@@ -1302,6 +1325,13 @@ async fn execute_run(
             exit_code: None,
             output_tail: String::new(),
             error: INFO_NOT_RUN.to_string(),
+        },
+        // An app button runs through its program's link (the router), never here.
+        MacroKind::App => RunOutcome {
+            state: MacroRunState::Failed,
+            exit_code: None,
+            output_tail: String::new(),
+            error: APP_NOT_RUN.to_string(),
         },
         // A button of several steps is started by `steps_run`, never here.
         MacroKind::Steps => RunOutcome {
@@ -1726,6 +1756,31 @@ async fn run_hotkey(inner: &Inner, definition: &MacroDefinition) -> RunOutcome {
             error: String::new(),
         },
         Err(failure) => failed(failure.words()),
+    }
+}
+
+/// Opens a page with the opener of a website button. True when the opener handed over with
+/// success, or is still going on after the hand-over time (a browser that stays open).
+pub async fn open_website(actions: &dyn MacroActions, url: &str) -> bool {
+    let (program, args) = actions.open_url_command(url);
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    set_environment(&mut command, &BTreeMap::new());
+    detach(&mut command);
+    let Ok(mut child) = command.spawn() else {
+        return false;
+    };
+    match tokio::time::timeout(OPENER_HANDS_OVER, child.wait()).await {
+        Ok(Ok(status)) => status.success(),
+        Ok(Err(_)) => false,
+        Err(_) => {
+            tokio::spawn(async move { child.wait().await });
+            true
+        }
     }
 }
 

@@ -22,11 +22,22 @@ pub enum Checks {
     None,
 }
 
-/// What the pull requests answer: the reviews asked for, and my own open pull requests.
+/// What the pull requests answer: the reviews asked for, and my own open pull requests, and
+/// the unread notifications that belong in the inbox.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Graph {
     pub reviews: Vec<Pr>,
     pub mine: Vec<Pr>,
+    pub inbox: Vec<InboxItem>,
+}
+
+/// An unread notification for the inbox: a mention, a team mention, an assignment or an issue.
+/// `reason` is `mention`, `team_mention`, `assign` or `issue`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InboxItem {
+    pub repo: String,
+    pub title: String,
+    pub reason: String,
 }
 
 /// An unread mention: the thread's id and its project.
@@ -50,6 +61,7 @@ pub fn parse_graphql(text: &str) -> Result<Graph, ParseError> {
     Ok(Graph {
         reviews: nodes(data.get("reviews"))?,
         mine: nodes(data.get("mine"))?,
+        inbox: Vec::new(),
     })
 }
 
@@ -106,6 +118,33 @@ pub fn parse_mentions(text: &str) -> Result<Vec<Mention>, ParseError> {
             Some(Mention {
                 id: id.to_string(),
                 repo: repo.to_string(),
+            })
+        })
+        .collect())
+}
+
+/// The inbox of the notifications: unread ones that are a mention, a team mention, an
+/// assignment or of type Issue. Other notifications are left out.
+pub fn parse_inbox(text: &str) -> Result<Vec<InboxItem>, ParseError> {
+    let list: Vec<Value> = serde_json::from_str(text).map_err(|_| ParseError::Shape)?;
+    Ok(list
+        .iter()
+        .filter_map(|item| {
+            let reason = item.get("reason").and_then(Value::as_str)?;
+            let kind = item.get("subject")?.get("type").and_then(Value::as_str);
+            let reason = match reason {
+                "mention" | "team_mention" | "assign" => reason,
+                _ if kind == Some("Issue") => "issue",
+                _ => return None,
+            };
+            Some(InboxItem {
+                repo: item
+                    .get("repository")?
+                    .get("full_name")?
+                    .as_str()?
+                    .to_string(),
+                title: item.get("subject")?.get("title")?.as_str()?.to_string(),
+                reason: reason.to_string(),
             })
         })
         .collect())

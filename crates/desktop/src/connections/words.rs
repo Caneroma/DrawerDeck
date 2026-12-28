@@ -18,6 +18,8 @@ pub const NO_DEVICE_LINE: &str = "Connect a phone or tablet first";
 pub const ANSWER_WARNING: &str = "The commands, changed lines and questions of your AI chats are then shown on the devices that can answer. Nothing is answered by itself.";
 /// Said under it too: what switching it on writes into Claude Code.
 pub const ANSWER_SETTINGS_LINE: &str = "DrawerDeck adds one entry to Claude Code's settings file and takes it out again when you switch this off.";
+/// Said under the question while Codex is on: its hooks file holds DrawerDeck's commands.
+pub const ANSWER_CODEX_LINE: &str = "DrawerDeck's commands stay in Codex's hooks file while Codex is on, and come out when you switch it off.";
 
 /// Under the devices of an AI program: one right serves every AI program.
 pub const SHARED_RIGHT_LINE: &str = "Counts for all AI programs that are on.";
@@ -49,13 +51,16 @@ pub fn ago(now_ms: u64, then_ms: u64) -> String {
 }
 
 /// What a failed change says under its section.
-pub fn change_error(error: &HandleError) -> &'static str {
+pub fn change_error(error: &HandleError) -> String {
     match error {
-        HandleError::UnknownConnection => "That connection is not here.",
-        HandleError::Save => "Couldn't save the change.",
-        HandleError::Device => "Couldn't change that device.",
-        HandleError::LastRight => LAST_RIGHT_LINE,
-        HandleError::Project => "Write a project as owner/name, for example river-dev/notes.",
+        HandleError::UnknownConnection => "That connection is not here.".to_string(),
+        HandleError::Save => "Couldn't save the change.".to_string(),
+        HandleError::Device => "Couldn't change that device.".to_string(),
+        HandleError::Codex(sentence) => sentence.clone(),
+        HandleError::LastRight => LAST_RIGHT_LINE.to_string(),
+        HandleError::Project => {
+            "Write a project as owner/name, for example river-dev/notes.".to_string()
+        }
     }
 }
 
@@ -75,6 +80,7 @@ pub fn github_choice_words(choice: &str) -> &'static str {
         "review" => "A review waits for me",
         "build_failed" => "A build fails",
         "mention" => "Somebody mentions me",
+        "approval" => "A release waits for my approval",
         _ => "",
     }
 }
@@ -391,11 +397,14 @@ mod tests {
             change_error(&HandleError::Save),
             "Couldn't save the change."
         );
+        let hooks = "Codex's hooks file could not be written.";
+        assert_eq!(change_error(&HandleError::Codex(hooks.to_string())), hooks);
         assert!(change_error(&HandleError::Project).ends_with('.'));
         for error in [
             HandleError::UnknownConnection,
             HandleError::Save,
             HandleError::Device,
+            HandleError::Codex(hooks.to_string()),
             HandleError::LastRight,
             HandleError::Project,
         ] {

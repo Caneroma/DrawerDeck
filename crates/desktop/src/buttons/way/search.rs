@@ -5,6 +5,7 @@
 
 use deck_host::programs::Program;
 
+use super::connection::{self, Connection};
 use super::find::{Found, PersonFolder, Scope, find_counted, person_folders};
 use super::reach::Reach;
 
@@ -15,6 +16,9 @@ struct Kept {
     version: u64,
     scope: Scope,
     reach: Reach,
+    /// The programs' answers the games among the results came from.
+    answers: u64,
+    active: Vec<Connection>,
     found: Vec<Found>,
 }
 
@@ -62,11 +66,14 @@ impl Search {
         reach: Reach,
     ) -> &[Found] {
         let query = query.trim();
+        let active = connection::active_now();
         let fresh = self.kept.as_ref().is_some_and(|kept| {
             kept.query == query
                 && kept.version == version
                 && kept.scope == scope
                 && kept.reach == reach
+                && kept.active == active
+                && kept.answers == super::app_pick::answers()
         });
         if !fresh {
             #[cfg(test)]
@@ -79,6 +86,8 @@ impl Search {
                 version,
                 scope,
                 reach,
+                active,
+                answers: super::app_pick::answers(),
                 found,
             });
         }

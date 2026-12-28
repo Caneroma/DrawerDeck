@@ -39,6 +39,11 @@ enabled = true
 poll_secs = 180
 command = "agy"
 
+[usage.codex]
+enabled = true
+poll_secs = 300
+command = "codex"
+
 [system]
 sample_interval_ms = 1000
 # lhm_url = "http://127.0.0.1:8085/data.json"

@@ -7,7 +7,7 @@ mod common;
 
 use common::{HostOptions, PrePairedDevice, start_harness};
 use deck_host::connections::handle::{Handle, HandleError, TEST_WORDS};
-use deck_host::connections::{CHATS, GITHUB, SCRIPTS};
+use deck_host::connections::{CHATS, DOCKER, GITHUB, OBS, SCRIPTS, STEAM};
 use deck_protocol::Scope;
 
 async fn start() -> (common::Harness, Handle, String, String) {
@@ -319,4 +319,26 @@ async fn the_calendar_is_listed_off_and_connects_and_disconnects_its_address() {
     let calendar = listed(&list, CALENDAR);
     assert!(!calendar.on);
     assert_eq!(calendar.state, "Off");
+}
+
+#[tokio::test]
+async fn obs_docker_and_steam_are_listed_off_and_switch_on_and_off_without_devices() {
+    let (_harness, handle, _phone, _tablet) = start().await;
+    let list = handle.list();
+    for id in [OBS, DOCKER, STEAM] {
+        let row = listed(&list, id);
+        assert!(!row.on, "{id} starts off");
+        assert_eq!(row.state, "Off");
+        assert!(row.devices.is_empty(), "{id} has no list of devices");
+        assert!(row.lead.is_none());
+    }
+    handle.set_on(OBS, true).expect("OBS switches on");
+    handle.set_on(DOCKER, true).expect("Docker switches on");
+    let list = handle.list();
+    assert!(listed(&list, OBS).on);
+    assert_eq!(listed(&list, OBS).state, "On");
+    assert!(listed(&list, DOCKER).on);
+    assert!(!listed(&list, STEAM).on);
+    handle.set_on(OBS, false).expect("OBS switches off");
+    assert!(!listed(&handle.list(), OBS).on);
 }

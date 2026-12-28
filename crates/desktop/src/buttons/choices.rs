@@ -51,6 +51,8 @@ pub enum Choice {
     Talk,
     /// A button of several steps (1 by 1 to 2 by 2). Picked as "Several steps" on the first page.
     Steps,
+    /// An app button (OBS, Docker, Steam). Not picked on the first page: it is made on its connection's page.
+    App,
 }
 
 /// One choice.
@@ -178,6 +180,13 @@ const INFO_INFO: Info = Info {
     colour: BLUE,
 };
 
+const APP_INFO: Info = Info {
+    choice: Choice::App,
+    button: "App",
+    picture: "plugs-connected",
+    colour: BLUE,
+};
+
 const LIMITS_INFO: Info = Info {
     choice: Choice::Limits,
     button: "AI limits",
@@ -251,6 +260,7 @@ pub fn info(choice: Choice) -> &'static Info {
         Choice::Timer => return &TIMER_INFO,
         Choice::Talk => return &TALK_INFO,
         Choice::Steps => return &STEPS_INFO,
+        Choice::App => return &APP_INFO,
         _ => {}
     }
     CHOICES
@@ -286,6 +296,8 @@ pub fn of_form(form: &MacroForm) -> Choice {
         MacroKind::Limits => Choice::Limits,
         MacroKind::Info => Choice::Info,
         MacroKind::Steps => Choice::Steps,
+        // An app's own choice comes with its window step; until then it reads as an info tile.
+        MacroKind::App => Choice::App,
         MacroKind::Timer => Choice::Timer,
         MacroKind::Hotkey => of_chord(&form.chord),
         MacroKind::Command if form.switch.is_none() && folder_path(form).is_some() => {
@@ -510,6 +522,7 @@ pub fn change(form: &mut MacroForm, from: &Filled, to: Choice) {
         Choice::Timer => MacroKind::Timer,
         Choice::Talk => MacroKind::Talk,
         Choice::Steps => MacroKind::Steps,
+        Choice::App => MacroKind::App,
         _ => MacroKind::Hotkey,
     };
     // Another thing to do: the device and the words went with the old one.

@@ -910,3 +910,33 @@ fn a_copy_keeps_its_size_and_takes_no_place() {
     assert_eq!(copy.place.at, None);
     assert_eq!(copy.place.phone, None);
 }
+
+#[test]
+fn a_whole_deck_is_added_in_one_save_with_a_group_name_no_other_deck_has() {
+    let fixture = fixture(
+        STARTER_PAIR
+            .replace("label = \"Alpha\"", "label = \"Alpha\"\ngroup = \"OBS\"")
+            .as_str(),
+    );
+    let deck = vec![
+        MacroDefinition {
+            id: "obs-a".to_string(),
+            group: "OBS".to_string(),
+            ..definition("id = \"tmp\"\nlabel = \"Tmp\"\ncommand = \"sh\"")
+        },
+        MacroDefinition {
+            id: "obs-b".to_string(),
+            group: "OBS".to_string(),
+            allowed: false,
+            ..definition("id = \"tmp\"\nlabel = \"Tmp\"\ncommand = \"sh\"")
+        },
+    ];
+    fixture.store.add_deck(deck).expect("the deck is added");
+    let saved = fixture.service.definitions();
+    assert_eq!(saved.len(), 4);
+    let added: Vec<&MacroDefinition> = saved.iter().filter(|d| d.id.starts_with("obs-")).collect();
+    assert_eq!(added.len(), 2);
+    assert!(added.iter().all(|d| d.group == "OBS 2"), "{added:?}");
+    assert!(!added[1].allowed);
+    assert_eq!(disk_ids(&fixture.path).len(), 4);
+}

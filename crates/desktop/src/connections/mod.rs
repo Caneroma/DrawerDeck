@@ -12,17 +12,24 @@ pub mod answer_opencode;
 pub mod answering;
 pub mod calendar;
 pub mod column;
+pub mod discord;
 pub mod github;
+pub mod lists;
+pub mod others;
 pub mod rows;
 pub mod scripts;
 pub mod sign_in;
 pub mod wanted;
 pub mod words;
 
+use deck_host::apps::AppLinks;
 use deck_host::asks::handle::AskHandle;
 use deck_host::asks::opencode_switch::OpenCodeSwitch;
 use deck_host::connections::handle::{ChatProgram, Handle, HandleError, Listed};
-use deck_host::connections::{CALENDAR, CHAT_PROGRAMS, CHATS, GITHUB, SCRIPTS};
+use deck_host::connections::{
+    CALENDAR, CHAT_PROGRAMS, CHATS, CODEX, DISCORD, DOCKER, GITHUB, OBS, SCRIPTS, STEAM,
+};
+use deck_host::watchers::WatcherGuard;
 use eframe::egui::{self, Align, CornerRadius, Id, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 
 use crate::look::colors::Tint;
@@ -99,6 +106,40 @@ pub struct ConnectionsView {
     pub calendar_shown: bool,
     /// What a device asked for when it opened this place on the PC; None when nobody asked.
     pub wanted: Option<wanted::Wanted>,
+    /// OBS' port as it is typed; empty keeps the port OBS has.
+    pub obs_port: String,
+    /// OBS' password as it is typed; it leaves the window at once when it is saved.
+    pub obs_password: String,
+    /// Whether the saved password is being changed (its field is shown instead of "Saved").
+    pub obs_changing: bool,
+    /// Whether OBS' saved port has been put in its field, once, when the row was first drawn.
+    pub obs_port_loaded: bool,
+    /// Discord's open step: 1 to 4 (0 before anyone opened one, which is step 1).
+    pub discord_step: u8,
+    /// Which of Discord's four steps are done.
+    pub discord_done: [bool; 4],
+    /// Discord's Client ID as it is typed (or read from the kept one once).
+    pub discord_client_id: String,
+    /// Discord's Client Secret as it is typed; Connect empties it at once.
+    pub discord_secret: String,
+    /// Whether the secret field shows what is typed.
+    pub discord_secret_shown: bool,
+    /// Whether a kept secret is being replaced (its field is shown instead of "Saved").
+    pub discord_changing: bool,
+    /// Whether the kept Client ID has been read into its field.
+    pub discord_prefilled: bool,
+    /// Whether the sign-in had failed at the last look: step 4 opens when it does.
+    pub discord_failed: bool,
+    /// The step whose Discord page was opened last (0: none yet).
+    pub discord_page: u8,
+    /// Whether the redirect address was copied (step 2's Next is then blue).
+    pub discord_copied: bool,
+    /// When the address was copied (the window's time): "Copied" shows for two seconds.
+    pub discord_copied_at: Option<f64>,
+    /// The step last brought into view (the list scrolls to a step once, when it opens).
+    pub discord_seen_step: u8,
+    /// Holds the links of OBS, Docker, Steam and Discord from frame to frame; let go when the section is not shown.
+    pub watch: Vec<WatcherGuard>,
 }
 
 impl ConnectionsView {
@@ -111,7 +152,7 @@ impl ConnectionsView {
 }
 
 /// The rows of the list: group, id, name, picture and colour. An AI program's id is its name.
-const LIST: [(&str, &str, &str, &str, Tint); 6] = [
+pub(crate) const LIST: [(&str, &str, &str, &str, Tint); 11] = [
     (
         "AI",
         "Claude Code",
@@ -119,6 +160,7 @@ const LIST: [(&str, &str, &str, &str, Tint); 6] = [
         "asterisk",
         colors::CORAL,
     ),
+    ("AI", "Codex", "Codex", "brain", colors::GREEN),
     ("AI", "OpenCode", "OpenCode", "code", colors::CYAN_TINT),
     ("AI", "Antigravity", "Antigravity", "planet", colors::VIOLET),
     ("Work", GITHUB, "GitHub", "github-logo", colors::SLATE),
@@ -129,6 +171,10 @@ const LIST: [(&str, &str, &str, &str, Tint); 6] = [
         "calendar-blank",
         colors::GREEN,
     ),
+    ("Work", DOCKER, "Docker", "cube", colors::BLUE),
+    ("Play", OBS, "OBS", "broadcast", colors::SLATE),
+    ("Play", STEAM, "Steam", "steam-logo", colors::CYAN_TINT),
+    ("Play", DISCORD, "Discord", "discord-logo", colors::VIOLET),
     (
         "Your own",
         SCRIPTS,
@@ -154,6 +200,7 @@ pub fn show(
     handle: &Handle,
     asks: Option<&AskHandle>,
     opencode: Option<&OpenCodeSwitch>,
+    apps: Option<&AppLinks>,
     view: &mut ConnectionsView,
 ) -> Option<Go> {
     if !rows::note_stays(view.open_before, view.open) {
@@ -186,6 +233,8 @@ pub fn show(
     answer::question(ctx, handle, asks, opencode, view);
     let listed = handle.list();
     let programs = handle.programs();
+    // The new guards are taken before the old ones go: the count never drops between frames.
+    view.watch = others::watching(apps, &listed, view.open);
     // While this section is open, GitHub's sign-in is checked alone (at most every 30 seconds).
     handle.check_sign_in();
     let rect = ui.available_rect_before_wrap();
@@ -209,7 +258,9 @@ pub fn show(
     let mut go = None;
     scroll("connections-list-scroll", &mut left, |ui| {
         ui.set_width(width);
-        go = list(ctx, ui, handle, asks, opencode, &listed, &programs, view);
+        go = list(
+            ctx, ui, handle, asks, opencode, apps, &listed, &programs, view,
+        );
     });
     go
 }
@@ -222,6 +273,7 @@ fn list(
     handle: &Handle,
     asks: Option<&AskHandle>,
     opencode: Option<&OpenCodeSwitch>,
+    apps: Option<&AppLinks>,
     listed: &[Listed],
     programs: &[ChatProgram],
     view: &mut ConnectionsView,
@@ -230,6 +282,7 @@ fn list(
     ui.spacing_mut().item_spacing.y = 0.0;
     let mut group = "";
     let mut ids = Vec::new();
+    let codex = handle.codex();
     let mut go = None;
     let now_ms = now_ms();
     for (name_group, id, name, picture, tint) in LIST {
@@ -247,58 +300,68 @@ fn list(
                 SOFT,
             );
         }
-        let (pickable, on, switchable, line) =
-            if let Some(program) = programs.iter().find(|p| p.name == id) {
-                let state = answer::program_state(program.name, asks, opencode, view);
-                let answering = if state == Some(Some(true)) {
-                    answering(asks)
-                } else {
-                    rows::Answering::Nobody
-                };
-                (
-                    program.found != Some(false),
-                    program.on,
-                    program.found != Some(false),
-                    rows::ai_line(
-                        program.name,
-                        program.on,
-                        program.found,
-                        &answering,
-                        state == Some(None),
-                        seeing_of(listed),
-                    ),
-                )
+        let (pickable, on, switchable, line) = if let Some(program) =
+            programs.iter().find(|p| p.name == id)
+        {
+            let state = answer::program_state(program.name, asks, opencode, codex.as_deref(), view);
+            let answering = if state == Some(Some(true)) {
+                answering(asks)
             } else {
-                let Some(item) = listed.iter().find(|item| item.id == id) else {
-                    continue;
-                };
-                let status = handle.github_status();
-                let (line, pickable, switchable) = match id {
-                    GITHUB => (rows::github_line(item.on, &status), true, true),
-                    CALENDAR => {
-                        let has = handle.calendar_has_address();
-                        (
-                            rows::calendar_line(
-                                has,
-                                item.on,
-                                item.lead,
-                                handle.calendar_next().len(),
-                                &handle.calendar_sentence(),
-                            ),
-                            true,
-                            has,
-                        )
-                    }
-                    _ => {
-                        let last = handle
-                            .recent()
-                            .last()
-                            .map(|(at, _)| words::ago(now_ms, *at));
-                        (rows::scripts_line(item.on, last.as_deref()), true, true)
-                    }
-                };
-                (pickable, item.on, switchable, line)
+                rows::Answering::Nobody
             };
+            let line = rows::ai_line(
+                program.name,
+                program.on,
+                program.found,
+                &answering,
+                state == Some(None),
+                seeing_of(listed),
+            );
+            let line = match codex.as_deref() {
+                Some(codex) if program.name == CODEX && program.on && !codex.heard() => {
+                    rows::CODEX_TRUST_LINE.to_string()
+                }
+                _ => line,
+            };
+            (
+                program.found != Some(false),
+                program.on,
+                program.found != Some(false),
+                line,
+            )
+        } else {
+            let Some(item) = listed.iter().find(|item| item.id == id) else {
+                continue;
+            };
+            let status = handle.github_status();
+            let (line, pickable, switchable) = match id {
+                GITHUB => (rows::github_line(item.on, &status), true, true),
+                CALENDAR => {
+                    let has = handle.calendar_has_address();
+                    (
+                        rows::calendar_line(
+                            has,
+                            item.on,
+                            item.lead,
+                            handle.calendar_next().len(),
+                            &handle.calendar_sentence(),
+                        ),
+                        true,
+                        has,
+                    )
+                }
+                DOCKER | OBS | STEAM => (others::line(id, item.on, apps), true, true),
+                DISCORD => (discord::row_line(item.on, apps), true, true),
+                _ => {
+                    let last = handle
+                        .recent()
+                        .last()
+                        .map(|(at, _)| words::ago(now_ms, *at));
+                    (rows::scripts_line(item.on, last.as_deref()), true, true)
+                }
+            };
+            (pickable, item.on, switchable, line)
+        };
         let row = Row {
             id,
             name,
@@ -310,7 +373,7 @@ fn list(
             switchable,
         };
         let (pick, opened) = row_of(
-            ctx, ui, handle, asks, opencode, listed, programs, &row, view,
+            ctx, ui, handle, asks, opencode, apps, listed, programs, &row, view,
         );
         ids.push(pick);
         if opened.is_some() {
@@ -346,6 +409,7 @@ fn row_of(
     handle: &Handle,
     asks: Option<&AskHandle>,
     opencode: Option<&OpenCodeSwitch>,
+    apps: Option<&AppLinks>,
     listed: &[Listed],
     programs: &[ChatProgram],
     row: &Row,
@@ -470,8 +534,21 @@ fn row_of(
             } else {
                 handle.set_on(row.id, on)
             };
-            if result.is_err() {
-                // A switch that failed opens its row, so that the reason is seen where it is.
+            let set_up = match row.id {
+                DISCORD => apps.is_some_and(|apps| {
+                    apps.discord_linked() || apps.discord().is_some_and(|link| link.has_secret())
+                }),
+                GITHUB => !matches!(
+                    handle.github_status(),
+                    deck_host::connections::github::state::Status::NotSignedIn
+                ),
+                CALENDAR => handle.calendar_has_address(),
+                _ => true,
+            };
+            // A switch that failed opens its row, so that the reason is seen where it is; so does
+            // one switched on for a row with no setup yet, so that its steps are seen.
+            if result.is_err() || (result.is_ok() && on && discord::opens_on_switch(row.id, set_up))
+            {
                 view.open = Some(row.id);
                 view.open_before = view.open;
                 view.just_opened = Some(row.id);
@@ -494,7 +571,7 @@ fn row_of(
         // The ground is painted after the parts, so that its size is the parts' size; the parts
         // are clipped to the row's width, so that a part wider than the row cannot widen the card.
         let ground = ui.painter().add(egui::Shape::Noop);
-        let clip = Rect::from_min_max(pos2(outer.left(), top), pos2(outer.right(), top + 10_000.0));
+        let clip = body_clip(outer, top, ui.clip_rect());
         let mut body = ui.new_child(UiBuilder::new().max_rect(Rect::from_min_max(
             pos2(outer.left() + 18.0, top + 16.0),
             pos2(outer.right() - 18.0, top + 10_000.0),
@@ -503,7 +580,7 @@ fn row_of(
         // The parts inside keep the spacing of the rest of the window.
         body.spacing_mut().item_spacing = vec2(8.0, 3.0);
         go = body_of(
-            ctx, &mut body, handle, asks, opencode, listed, programs, row.id, view,
+            ctx, &mut body, handle, asks, opencode, apps, listed, programs, row.id, view,
         );
         let used = body.min_rect();
         let card = Rect::from_min_max(
@@ -529,6 +606,13 @@ fn row_of(
     (pick_id, go)
 }
 
+/// The clip of an open part: its row's width, from its top down, and never outside the place the
+/// row is drawn in (the list's scroll area), so that a part scrolled up does not paint over the
+/// heading above the list nor take a press meant for it.
+fn body_clip(row: Rect, top: f32, place: Rect) -> Rect {
+    Rect::from_min_max(pos2(row.left(), top), pos2(row.right(), top + 10_000.0)).intersect(place)
+}
+
 /// The thin caret of a row: a chevron pointing down, or up when the row is open.
 fn caret(painter: &egui::Painter, centre: egui::Pos2, open: bool) {
     let dy = if open { -1.0 } else { 1.0 };
@@ -546,6 +630,7 @@ fn body_of(
     handle: &Handle,
     asks: Option<&AskHandle>,
     opencode: Option<&OpenCodeSwitch>,
+    apps: Option<&AppLinks>,
     listed: &[Listed],
     programs: &[ChatProgram],
     id: &str,
@@ -556,6 +641,11 @@ fn body_of(
         GITHUB => github::show(ui, handle, item, view),
         CALENDAR => calendar::show(ui, handle, item, view),
         SCRIPTS => scripts::show(ui, ctx, handle, item, view),
+        OBS | DOCKER | STEAM => {
+            others::show(ui, apps, id, view);
+            None
+        }
+        DISCORD => discord::show(ui, handle, apps, item, view),
         program => {
             let program = programs.iter().find(|p| p.name == program)?;
             ai::show(ui, ctx, handle, asks, opencode, item, program, view)
@@ -627,16 +717,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_list_has_each_ai_program_then_github_calendar_and_your_scripts_in_groups() {
+    fn an_open_part_is_clipped_inside_the_list_it_scrolls_in() {
+        let list = Rect::from_min_max(pos2(0.0, 100.0), pos2(300.0, 400.0));
+        let row = Rect::from_min_max(pos2(10.0, 0.0), pos2(310.0, 80.0));
+        // Scrolled up: the part starts above the list, and must not paint over the heading.
+        let clip = body_clip(row, 50.0, list);
+        assert_eq!(clip.top(), 100.0);
+        assert_eq!(clip.bottom(), 400.0);
+        assert_eq!(clip.left(), 10.0);
+        assert_eq!(clip.right(), 300.0);
+        assert!(list.contains_rect(clip));
+    }
+
+    #[test]
+    fn the_list_has_each_ai_program_then_work_play_and_your_scripts_in_groups() {
         let ids: Vec<&str> = LIST.iter().map(|(_, id, _, _, _)| *id).collect();
         assert_eq!(
             ids,
             [
                 "Claude Code",
+                "Codex",
                 "OpenCode",
                 "Antigravity",
                 GITHUB,
                 CALENDAR,
+                DOCKER,
+                OBS,
+                STEAM,
+                DISCORD,
                 SCRIPTS
             ]
         );
@@ -662,7 +770,28 @@ mod tests {
     }
 
     #[test]
+    fn no_ai_program_says_experimental_and_discord_does() {
+        let none = rows::Answering::Nobody;
+        for name in ["Claude Code", "Codex", "OpenCode", "Antigravity"] {
+            for on in [false, true] {
+                let line = rows::ai_line(name, on, Some(true), &none, false, rows::Seeing::SomeSee);
+                assert!(!line.contains("Experimental"), "{name}: {line}");
+            }
+        }
+        assert!(discord::row_line(false, None).starts_with("Experimental."));
+    }
+
+    #[test]
     fn no_row_is_open_at_the_start() {
         assert_eq!(ConnectionsView::default().open, None);
+    }
+
+    #[test]
+    fn a_switch_on_opens_the_row_only_when_it_has_no_setup() {
+        for id in [DISCORD, GITHUB, CALENDAR] {
+            assert!(discord::opens_on_switch(id, false), "{id}");
+            assert!(!discord::opens_on_switch(id, true), "{id}");
+        }
+        assert!(!discord::opens_on_switch(DOCKER, false));
     }
 }

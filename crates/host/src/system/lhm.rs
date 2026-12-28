@@ -160,3 +160,67 @@ pub fn classify_reading(value: &str) -> Option<(SensorKind, f64)> {
     };
     Some((kind, number))
 }
+
+/// The watts of the processor and of a graphics card of its own, from LibreHardwareMonitor's
+/// "Powers" group: "CPU Package" (Intel) or "Package" (AMD), and "GPU Package" or "GPU Power".
+/// A value of 0 or none is no reading.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn power_of(sensors: &[HardwareSensor]) -> (Option<f64>, Option<f64>) {
+    let watts = |labels: &[&str]| {
+        sensors
+            .iter()
+            .find(|sensor| {
+                sensor.kind == SensorKind::PowerW as i32
+                    && sensor.group.rsplit(" / ").next() == Some("Powers")
+                    && labels.contains(&sensor.label.as_str())
+                    && sensor.value > 0.0
+            })
+            .map(|sensor| sensor.value)
+    };
+    (
+        watts(&["CPU Package", "Package"]),
+        watts(&["GPU Package", "GPU Power"]),
+    )
+}
+
+#[cfg(test)]
+mod power_tests {
+    use super::*;
+
+    const PAGE: &str = r#"{"Text":"Sensor","Children":[
+        {"Text":"Machine","Children":[
+            {"Text":"Intel Core","Children":[
+                {"Text":"Powers","Children":[
+                    {"Text":"CPU Package","Value":"23.5 W"},
+                    {"Text":"CPU Cores","Value":"18.0 W"}
+                ]}
+            ]},
+            {"Text":"NVIDIA Card","Children":[
+                {"Text":"Powers","Children":[
+                    {"Text":"GPU Package","Value":"41.0 W"}
+                ]}
+            ]}
+        ]},
+        {"Text":"Other","Children":[
+            {"Text":"Package","Value":"0 W"}
+        ]}
+    ]}"#;
+
+    #[test]
+    fn power_of_reads_the_package_of_each_chip_from_the_powers_group() {
+        let json: Value = serde_json::from_str(PAGE).expect("json");
+        let sensors = parse_lhm_data(&json);
+        assert_eq!(power_of(&sensors), (Some(23.5), Some(41.0)));
+    }
+
+    #[test]
+    fn a_zero_or_missing_value_gives_no_watts() {
+        let json: Value = serde_json::from_str(r#"{"Text":"Sensor","Children":[]}"#).expect("json");
+        assert_eq!(power_of(&parse_lhm_data(&json)), (None, None));
+        let zero: Value = serde_json::from_str(
+            r#"{"Text":"Machine","Children":[{"Text":"Powers","Children":[{"Text":"Package","Value":"0 W"}]}]}"#,
+        )
+        .expect("json");
+        assert_eq!(power_of(&parse_lhm_data(&zero)), (None, None));
+    }
+}

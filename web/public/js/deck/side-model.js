@@ -4,9 +4,9 @@
 import { mergeOrder, moveIn, setOnIn } from './order-model.js';
 
 export const SIDE_KEY = 'drawerdeck.side';
-export const SIDE_CELLS = Object.freeze(['readings', 'alerts', 'chats', 'limits', 'timers']);
-export const SIDE_NAMES = Object.freeze({ readings: 'Readings', alerts: 'Alerts', limits: 'AI limits', chats: 'AI chats', timers: 'Timers' });
-const ON_BY_DEFAULT = new Set(['readings', 'alerts', 'limits', 'chats']);
+export const SIDE_CELLS = Object.freeze(['readings', 'alerts', 'voice', 'chats', 'limits', 'timers']);
+export const SIDE_NAMES = Object.freeze({ readings: 'Readings', alerts: 'Alerts', voice: 'Voice', limits: 'AI limits', chats: 'AI chats', timers: 'Timers' });
+const ON_BY_DEFAULT = new Set(['readings', 'alerts', 'voice', 'limits', 'chats']);
 
 /** The sections in the usual order, with the default switches. */
 export function sideDefault() {
@@ -22,11 +22,12 @@ export const sideMove = (order, id, step) => moveIn(order, id, step, null);
 export const sideSetOn = (order, id, on) => setOnIn(order, id, on);
 
 /** The sections that show now, in order: switched on, the PC lets the device see them, and there is something in them.
- *  `facts`: system (the readings), usage (the AI limits), alerts (any), chats (any), timerRunning. */
+ *  `facts`: system (the readings), usage (the AI limits), alerts (any), voice (the PC's Discord is known), chats (any), timerRunning. */
 export function sideShown(order, facts) {
   const ok = {
     readings: facts.system,
     alerts: facts.alerts,
+    voice: facts.voice,
     limits: facts.usage,
     chats: facts.chats,
     timers: facts.timerRunning,

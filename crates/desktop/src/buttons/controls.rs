@@ -155,6 +155,7 @@ pub fn failure_words(error: &LevelError, few: bool) -> &'static str {
         LevelError::NotPlaying => "Not playing",
         LevelError::NotThere if few => "Not connected",
         LevelError::NotThere => "Not here",
+        LevelError::NotAllowed => "Not allowed yet. Allow it on the PC.",
         LevelError::Failed | LevelError::Invalid(_) => "Went wrong",
     }
 }

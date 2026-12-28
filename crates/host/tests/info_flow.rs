@@ -324,7 +324,7 @@ fn fake_gh(dir: &std::path::Path) -> std::path::PathBuf {
          case \"$*\" in\n\
            \"auth status --json hosts\") cat \"{d}/status.json\" ;;\n\
            \"api graphql\"*) cat \"{d}/graph.json\" ;;\n\
-           \"api notifications\") cat \"{d}/notifications.json\" ;;\n\
+           \"api notifications\"*) cat \"{d}/notifications.json\" ;;\n\
            *) echo 'unexpected call' >&2; exit 2 ;;\n\
          esac\n"
     );
@@ -598,4 +598,55 @@ shows = "meeting"
         assert_eq!(value.line, "Off on this device", "{id}");
         assert_eq!(value.value, "", "{id}");
     }
+}
+
+const INTERNET: &str = r#"
+[[macros]]
+id = "net"
+label = "Internet"
+kind = "info"
+
+[macros.info]
+shows = "internet"
+"#;
+
+#[tokio::test]
+async fn the_internet_tile_gets_the_network_of_the_server() {
+    let watcher = DeviceCreds::generate();
+    let harness = start_harness(HostOptions {
+        macros: Some(MacroRegistry::from_toml(INTERNET).expect("valid macros")),
+        pre_paired: Some(PrePairedDevice {
+            name: "Watcher Phone".to_string(),
+            public_key_der: watcher.public_key_der.clone(),
+            scopes: vec![Scope::MacrosRead, Scope::SystemRead],
+        }),
+        ..HostOptions::default()
+    })
+    .await;
+    let device_id = harness
+        .pre_paired
+        .as_ref()
+        .expect("pre-paired device")
+        .device_id
+        .clone();
+    let mut client = connect(&harness, &watcher, &device_id).await;
+    watch_buttons(&mut client).await;
+    let value = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let Some(event::Body::MacroList(list)) = client.recv_event().await.body else {
+                continue;
+            };
+            let info = list
+                .states
+                .iter()
+                .find(|state| state.macro_id == "net")
+                .and_then(|state| state.info.clone());
+            if let Some(info) = info.filter(|info| !info.value.is_empty()) {
+                return info;
+            }
+        }
+    })
+    .await
+    .expect("the Internet tile gets a value");
+    assert_eq!(value.value, "Works");
 }

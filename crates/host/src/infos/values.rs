@@ -3,14 +3,18 @@
 //! reading and no file here. The times and the PC's offset from UTC come in as
 //! arguments, so the tests give them.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use deck_protocol::{
-    DiskUsage, InfoKind, InfoValue, ProviderUsage, UsageState, UsageWindow, WindowKind,
+    ChatState, DiskUsage, InfoKind, InfoTone, InfoValue, NetworkReading, NetworkState,
+    ProviderUsage, UsageState, UsageWindow, WindowKind,
 };
 
+use crate::chats::ChatView;
 use crate::connections::calendar::civil;
 use crate::connections::github::parse::{Checks, Graph, Pr};
+use crate::connections::github::projects::ProjectReading;
 use crate::macros::info::Period;
 use crate::programs::clean_text;
 
@@ -236,10 +240,39 @@ fn is_over(shown: f64, warn_over: Option<u32>) -> bool {
 }
 
 /// The time of day of `at_ms` on the PC's clock, 24 hours, as "14:02".
-fn clock(at_ms: u64, offset_secs: i32) -> String {
+pub(super) fn clock(at_ms: u64, offset_secs: i32) -> String {
     let local = (at_ms / 1000) as i64 + i64::from(offset_secs);
     let secs = local.rem_euclid(86_400);
     format!("{:02}:{:02}", secs / 3600, secs % 3600 / 60)
+}
+
+/// The value of the Internet tile: "Works" with the answer time, "Slow" with it when it is over 150 ms,
+/// or "No internet" since the time the answers stopped ("Off" on a tile one wide). None while the network
+/// is not read yet.
+pub fn internet(
+    network: &NetworkReading,
+    now_ms: u64,
+    offset_secs: i32,
+    wide: u32,
+) -> Option<InfoValue> {
+    let answer = network
+        .answer_ms
+        .filter(|ms| ms.is_finite())
+        .map(|ms| format!("{} ms", ms.round().max(0.0) as u64))
+        .unwrap_or_default();
+    let (text, line, tone) = match network.state() {
+        NetworkState::Works => ("Works".to_string(), answer, InfoTone::Good),
+        NetworkState::Slow => ("Slow".to_string(), answer, InfoTone::Waits),
+        NetworkState::Offline => (
+            if wide >= 2 { "No internet" } else { "Off" }.to_string(),
+            format!("Since {}", clock(network.offline_since_ms, offset_secs)),
+            InfoTone::Failed,
+        ),
+        NetworkState::Unspecified => return None,
+    };
+    let mut value = reading(text, line, None, false, now_ms, InfoKind::Ok);
+    value.tone = tone as i32;
+    Some(value)
 }
 
 /// The value of a tile that has no answer: no value, and the words of why.
@@ -254,7 +287,7 @@ pub fn no_answer(line: &str, now_ms: u64) -> InfoValue {
     )
 }
 
-fn reading(
+pub(super) fn reading(
     text: String,
     line: String,
     meter: Option<f64>,
@@ -270,6 +303,7 @@ fn reading(
         at_ms,
         kind: kind as i32,
         zone: String::new(),
+        ..Default::default()
     }
 }
 
@@ -288,9 +322,10 @@ const WEEKDAYS: [&str; 7] = [
 ];
 
 /// Where GitHub stands, as the info tiles read it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GithubState {
     /// Not looked at yet.
+    #[default]
     NotLookedAt,
     /// No tool or no signed-in account.
     NotSignedIn,
@@ -301,12 +336,16 @@ pub enum GithubState {
 }
 
 /// GitHub's state and its last reading with the PC's time of it, and the chosen projects.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// `runs` holds each project's last read of its runs, releases and workflows; `gone` the
+/// projects that were not found at their last read.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct GithubView {
     pub state: GithubState,
     pub reading: Option<(Graph, u64)>,
     /// The chosen projects, `owner/name`; none chosen: every project counts.
     pub projects: Vec<String>,
+    pub runs: BTreeMap<String, ProjectReading>,
+    pub gone: Vec<String>,
 }
 
 /// Where the calendar stands, as the info tiles read it.
@@ -333,13 +372,26 @@ pub struct CalendarView {
 
 /// The number of pull requests waiting for a review in the chosen projects.
 pub fn reviews(view: &GithubView, now_ms: u64, offset_secs: i32) -> Option<InfoValue> {
-    github_value(view, now_ms, offset_secs, |graph, projects| {
+    let counted = std::cell::Cell::new(None);
+    let value = github_value(view, now_ms, offset_secs, |graph, projects| {
         let count = graph
             .reviews
             .iter()
             .filter(|pr| chosen(projects, &pr.repo))
             .count();
+        counted.set(Some(count));
         (count.to_string(), "to review".to_string(), false)
+    })?;
+    Some(match counted.get() {
+        Some(count) => toned(
+            value,
+            if count > 0 {
+                InfoTone::Waits
+            } else {
+                InfoTone::Later
+            },
+        ),
+        None => value,
     })
 }
 
@@ -421,7 +473,7 @@ fn next_meeting(view: &CalendarView, now_ms: u64, offset_secs: i32) -> (String, 
 
 /// The value of a GitHub tile: its words from the reading, kept as old after a failed look
 /// once the reading is `GITHUB_OLD_AFTER_MS` old.
-fn github_value(
+pub(super) fn github_value(
     view: &GithubView,
     now_ms: u64,
     offset_secs: i32,
@@ -469,11 +521,203 @@ fn names(prs: &[&Pr]) -> String {
 }
 
 /// Whether a project counts: every project when none is chosen, else one of the chosen.
-fn chosen(projects: &[String], repo: &str) -> bool {
+pub(super) fn chosen(projects: &[String], repo: &str) -> bool {
     projects.is_empty()
         || projects
             .iter()
             .any(|project| project.eq_ignore_ascii_case(repo))
+}
+
+/// The most characters of a chat's title, or of an alert's words, that are shown.
+pub const TITLE_CHARS: usize = 60;
+
+/// The chat program a provider word of a chats tile names; none for another word.
+pub fn program_of_provider(provider: &str) -> Option<&'static str> {
+    match provider {
+        "claude" => Some(crate::chats::claude::PROGRAM),
+        "opencode" => Some(crate::chats::opencode::PROGRAM),
+        "codex" => Some(crate::chats::codex::PROGRAM),
+        "antigravity" => Some(crate::chats::antigravity::PROGRAM),
+        _ => None,
+    }
+}
+
+/// How long ago `then_ms` was, as the tiles say it: "5 min ago", "2 h ago". At least a minute.
+pub fn ago(then_ms: u64, now_ms: u64) -> String {
+    let minutes = now_ms.saturating_sub(then_ms) / MINUTE_MS;
+    if minutes < 60 {
+        format!("{} min ago", minutes.max(1))
+    } else {
+        format!("{} h ago", minutes / 60)
+    }
+}
+
+/// The value with its colour set.
+pub(super) fn toned(value: InfoValue, tone: InfoTone) -> InfoValue {
+    InfoValue {
+        tone: tone as i32,
+        ..value
+    }
+}
+
+/// The AI chats of one program: the number that work or wait, and a line that names each part
+/// that is not 0 (on a 1 by 1 tile, only the part that waits, else the part that works). A chat
+/// that waits sets the amber tone; one that works, the running tone.
+pub fn chats(views: &[ChatView], program: &str, now_ms: u64, wide: u32) -> InfoValue {
+    let of: Vec<&ChatView> = views
+        .iter()
+        .filter(|chat| chat.program == program)
+        .collect();
+    let works = of
+        .iter()
+        .filter(|chat| chat.state == ChatState::Working)
+        .count();
+    let waits = of
+        .iter()
+        .filter(|chat| chat.state == ChatState::NeedsYou)
+        .count();
+    if works + waits == 0 {
+        return toned(
+            reading(
+                "0".into(),
+                "No chat now".into(),
+                None,
+                false,
+                now_ms,
+                InfoKind::Ok,
+            ),
+            InfoTone::Later,
+        );
+    }
+    let mut parts = Vec::new();
+    if works > 0 {
+        parts.push(format!("{works} work"));
+    }
+    if waits > 0 {
+        parts.push(format!("{waits} waits"));
+    }
+    let line = if wide >= 2 {
+        parts.join(", ")
+    } else if waits > 0 {
+        format!("{waits} waits")
+    } else {
+        format!("{works} work")
+    };
+    let tone = if waits > 0 {
+        InfoTone::Waits
+    } else {
+        InfoTone::Running
+    };
+    toned(
+        reading(
+            (works + waits).to_string(),
+            line,
+            None,
+            false,
+            now_ms,
+            InfoKind::Ok,
+        ),
+        tone,
+    )
+}
+
+/// The chat of one program whose state changed last: its title, and its state in words with
+/// the time of a finished one. None left: "No chat now".
+pub fn newest_chat(views: &[ChatView], program: &str, now_ms: u64) -> InfoValue {
+    let newest = views
+        .iter()
+        .filter(|chat| chat.program == program)
+        .max_by_key(|chat| chat.since_ms);
+    let Some(chat) = newest else {
+        return reading(
+            String::new(),
+            "No chat now".into(),
+            None,
+            false,
+            now_ms,
+            InfoKind::Ok,
+        );
+    };
+    let (line, tone) = match chat.state {
+        ChatState::Working => ("Working".to_string(), InfoTone::Running),
+        ChatState::NeedsYou => ("Waiting for your answer".to_string(), InfoTone::Waits),
+        ChatState::Done => (
+            format!("Done, {}", ago(chat.since_ms, now_ms)),
+            InfoTone::Good,
+        ),
+        ChatState::Stopped => ("Stopped".to_string(), InfoTone::Later),
+        ChatState::Failed => ("Failed".to_string(), InfoTone::Failed),
+        ChatState::Unspecified => (String::new(), InfoTone::Unspecified),
+    };
+    let title: String = chat.title.chars().take(TITLE_CHARS).collect();
+    toned(
+        reading(title, line, None, false, now_ms, InfoKind::Ok),
+        tone,
+    )
+}
+
+/// The meetings of today that are not over yet: how many are left. None before a reading;
+/// an old or failed read says so as the meeting tile does.
+pub fn today(view: &CalendarView, now_ms: u64, offset_secs: i32, wide: u32) -> Option<InfoValue> {
+    match view.state {
+        CalendarState::NotLookedAt => None,
+        CalendarState::NotConnected => Some(no_answer("Not connected", now_ms)),
+        CalendarState::Failed if view.read_at_ms.is_none() => Some(no_answer("No answer", now_ms)),
+        CalendarState::Connected | CalendarState::Failed => {
+            let at_ms = view.read_at_ms.unwrap_or(now_ms);
+            let local_day =
+                |ms: u64| (ms as i64 / 1000 + i64::from(offset_secs)).div_euclid(86_400);
+            let today = local_day(now_ms);
+            let left = view
+                .meetings
+                .iter()
+                .filter(|(start, _)| *start >= now_ms && local_day(*start) == today)
+                .count();
+            // On a 1 by 1 tile the line is shorter: "3" and "left", "0" and "none left".
+            let (text, line) = match (left, wide >= 2) {
+                (0, true) => ("0".to_string(), "None left today".to_string()),
+                (0, false) => ("0".to_string(), "none left".to_string()),
+                (n, true) => (n.to_string(), "left today".to_string()),
+                (n, false) => (n.to_string(), "left".to_string()),
+            };
+            let old = now_ms.saturating_sub(at_ms) >= CALENDAR_OLD_AFTER_MS;
+            Some(if old {
+                reading(
+                    text,
+                    format!("From {}", clock(at_ms, offset_secs)),
+                    None,
+                    false,
+                    at_ms,
+                    InfoKind::Old,
+                )
+            } else {
+                reading(text, line, None, false, at_ms, InfoKind::Ok)
+            })
+        }
+    }
+}
+
+/// The last words of the own scripts (at most 60 characters) and how long ago they were said.
+/// Nothing yet: "No alert yet".
+pub fn alert(recent: &[(u64, String)], now_ms: u64) -> InfoValue {
+    match recent.last() {
+        None => reading(
+            String::new(),
+            "No alert yet".into(),
+            None,
+            false,
+            now_ms,
+            InfoKind::Ok,
+        ),
+        Some((at_ms, words)) => reading(
+            words.chars().take(TITLE_CHARS).collect(),
+            ago(*at_ms, now_ms),
+            None,
+            false,
+            *at_ms,
+            InfoKind::Ok,
+        ),
+    }
 }
 
 /// The most characters of a script's line that is shown.
@@ -545,6 +789,7 @@ fn reading_of(
         at_ms,
         kind: kind as i32,
         zone: String::new(),
+        ..Default::default()
     }
 }
 

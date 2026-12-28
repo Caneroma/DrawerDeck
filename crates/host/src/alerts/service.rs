@@ -26,8 +26,9 @@ use crate::connections::scripts::{
 };
 use crate::connections::store::{ConnectionsStore, SaveError};
 use crate::connections::{
-    CHAT_PROGRAMS, CHATS, Connections, GITHUB, PROGRAM_SWITCH, SCRIPTS, chat_choice,
+    CHAT_PROGRAMS, CHATS, CODEX, Connections, DISCORD, GITHUB, PROGRAM_SWITCH, SCRIPTS, chat_choice,
 };
+use crate::macros::info::Shows;
 use crate::macros::{MacroKind, MacroService};
 
 /// How many alerts from scripts the window is shown.
@@ -297,6 +298,11 @@ impl AlertService {
         Ok(next)
     }
 
+    /// A signal at each change of the alerts or the connections, with no watcher counted.
+    pub fn changes(&self) -> watch::Receiver<u64> {
+        self.inner.changes.subscribe()
+    }
+
     /// Switches one choice of a connection ("Tell me when") on or off.
     pub fn set_choice(&self, id: &str, name: &str, on: bool) -> Result<Connections, SaveError> {
         let next = self.inner.connections.update(|connections| {
@@ -308,6 +314,21 @@ impl AlertService {
         }
         self.changed();
         Ok(next)
+    }
+
+    /// The AI programs found on this PC, each with whether it is on under Connections. Looks at the disk:
+    /// call it off the async threads.
+    pub fn chat_programs(&self) -> Vec<(&'static str, bool)> {
+        let stored = self.inner.connections.current().get(CHATS);
+        self.inner
+            .chats
+            .installed_programs()
+            .into_iter()
+            .map(|name| {
+                let on = stored.choice_or(&chat_choice(name, PROGRAM_SWITCH), name != CODEX);
+                (name, on)
+            })
+            .collect()
     }
 
     /// The chats' reader is told which programs are off: each one's switch "on" is a choice.
@@ -373,6 +394,23 @@ impl AlertService {
         Ok(())
     }
 
+    /// Keeps a Discord message or mention as an alert for the devices in the Discord list. Nothing
+    /// is kept while the connection is off; the alert is not written to disk.
+    pub fn take_discord_alert(
+        &self,
+        key: &str,
+        what: What,
+        name: &str,
+    ) -> Result<(), &'static str> {
+        if !self.inner.connections.current().get(DISCORD).on {
+            return Err(OFF_LINE);
+        }
+        let now = unix_ms();
+        lock(&self.inner.book).raise(key, "Discord", what, name, Right::Connection(DISCORD), now);
+        self.changed();
+        Ok(())
+    }
+
     /// How many times the list has changed: the window repaints by it.
     pub fn change_count(&self) -> u64 {
         *self.inner.changes.borrow()
@@ -381,6 +419,19 @@ impl AlertService {
     /// The last three alerts from scripts, oldest first, with their time and words. In memory only.
     pub fn recent_scripts(&self) -> Vec<(u64, String)> {
         lock(&self.inner.recent).iter().cloned().collect()
+    }
+
+    /// The projects of the release and workflow tiles in the catalog, `owner/name`, in order.
+    pub fn github_tile_projects(&self) -> Vec<String> {
+        self.inner
+            .macros
+            .definitions()
+            .into_iter()
+            .filter(|definition| definition.allowed)
+            .filter_map(|definition| definition.info)
+            .filter(|spec| matches!(spec.shows, Shows::Release | Shows::Workflow))
+            .filter_map(|spec| spec.project)
+            .collect()
     }
 
     /// The connections themselves, for the device handle that takes removed devices out.
@@ -406,6 +457,7 @@ impl AlertService {
             .macros
             .definitions()
             .into_iter()
+            .filter(|definition| definition.allowed)
             .filter(|definition| matches!(definition.kind, MacroKind::Script | MacroKind::Command))
             .map(|definition| (definition.id, definition.label))
             .collect();

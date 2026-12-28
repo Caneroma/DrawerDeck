@@ -456,10 +456,29 @@ pub(super) fn process(folder: &Path) -> Option<Process> {
         .collect();
     args.retain(|word| !word.is_empty());
     let file_name = |path: &str| path.rsplit('/').next().unwrap_or(path).to_string();
+    let exe = std::fs::read_link(folder.join("exe")).ok().map(|exe| {
+        exe.to_string_lossy()
+            .trim_end_matches(" (deleted)")
+            .to_string()
+    });
+    // Electron (Discord) writes its start line with spaces and no NUL: `<exe> --args` as one piece.
+    let rewritten: Option<Vec<String>> = match (&exe, args.as_slice()) {
+        (Some(exe), [line]) => line
+            .strip_prefix(exe.as_str())
+            .and_then(|rest| rest.strip_prefix(' '))
+            .map(|rest| {
+                std::iter::once(exe.clone())
+                    .chain(rest.split_whitespace().map(String::from))
+                    .collect()
+            }),
+        _ => None,
+    };
+    if let Some(words) = rewritten {
+        args = words;
+    }
     let mut names = vec![text("comm").trim_end().to_string()];
-    if let Ok(exe) = std::fs::read_link(folder.join("exe")) {
-        let exe = exe.to_string_lossy();
-        names.push(file_name(exe.trim_end_matches(" (deleted)")));
+    if let Some(exe) = &exe {
+        names.push(file_name(exe));
     }
     if !args.is_empty() {
         names.push(file_name(&args.remove(0)));

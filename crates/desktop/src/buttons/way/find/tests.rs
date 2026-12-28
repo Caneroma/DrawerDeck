@@ -259,10 +259,15 @@ fn the_person_folders_that_are_read_are_folders_that_are_there() {
 #[test]
 fn mute_finds_the_mic_and_the_sound_in_that_order() {
     let found = everything("mute", &[]);
-    // "Hold to talk" is found by "mute while" too, so it comes last.
+    // "Hold to talk" is found by "mute while" too, so it comes after; Discord is off and says so last.
     assert_eq!(
         titles(&found),
-        ["Mute my mic", "Mute the sound", "Hold to talk"]
+        [
+            "Mute my mic",
+            "Mute the sound",
+            "Hold to talk",
+            "Connect Discord first"
+        ]
     );
     assert_eq!(form_of(&found[0]).kind, MacroKind::Mic);
     assert_eq!(form_of(&found[1]).kind, MacroKind::Sound);
@@ -272,8 +277,11 @@ fn mute_finds_the_mic_and_the_sound_in_that_order() {
 #[test]
 fn the_music_keys_are_found_and_lead_to_their_keys() {
     let found = everything("next", &[]);
-    // "Next meeting" is an info tile that the search finds too, and it leads to its page.
-    assert_eq!(titles(&found), ["Next song", "Next meeting"]);
+    // "Next meeting" is a tile of the calendar, found only while the calendar is on: until then one row says so, last.
+    assert_eq!(
+        titles(&found),
+        ["Next song", "Connect Google Calendar first"]
+    );
     assert_eq!(form_of(&found[0]).chord, ["next_track"]);
     assert_eq!(form_of(&found[0]).kind, MacroKind::Hotkey);
 }
@@ -331,8 +339,16 @@ fn press_keys_and_run_a_script_lead_to_their_pages() {
     assert_eq!(page_of(&press[0]), &keys(None));
     assert_eq!(press[0].line, "Any shortcut");
 
+    // With no connection on, the one row that says to switch on your own scripts comes last.
     let script = everything("script", &[]);
-    assert_eq!(titles(&script), ["Your own script", "Run a script"]);
+    assert_eq!(
+        titles(&script),
+        [
+            "Your own script",
+            "Run a script",
+            "Turn on your own scripts first"
+        ]
+    );
     assert_eq!(page_of(&script[1]), &Page::Script);
 }
 
@@ -640,4 +656,39 @@ fn the_ai_limits_line_names_no_provider() {
         .find(|one| one.title == "AI limits")
         .expect("found");
     assert_eq!(limits.line, "How much of your limit is used");
+}
+
+#[test]
+fn a_general_answer_comes_before_a_connection_answer_that_fits_as_well() {
+    crate::buttons::way::connection::answer_for_this_test(vec![
+        crate::buttons::way::connection::Connection::Obs,
+        crate::buttons::way::connection::Connection::Discord,
+    ]);
+    let found = everything("mute", &[]);
+    assert_eq!(titles(&found)[0], "Mute my mic");
+    let obs = titles(&found)
+        .iter()
+        .position(|t| t.starts_with("OBS: "))
+        .expect("an OBS button");
+    assert!(
+        obs > 0,
+        "the connection's answer comes after the general one"
+    );
+}
+
+#[test]
+fn a_connection_is_found_by_its_name_and_an_exact_name_still_wins() {
+    crate::buttons::way::connection::answer_for_this_test(vec![
+        crate::buttons::way::connection::Connection::Obs,
+    ]);
+    let found = everything("obs", &[]);
+    assert!(!found.is_empty());
+    assert!(
+        titles(&found).iter().all(|t| t.starts_with("OBS: ")),
+        "{:?}",
+        titles(&found)
+    );
+    let list = [program("Harbor")];
+    let found = everything("harbor", &list);
+    assert_eq!(titles(&found)[0], "Open Harbor");
 }

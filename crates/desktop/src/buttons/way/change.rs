@@ -12,6 +12,7 @@ use deck_host::macros::switch::When;
 
 use crate::macros::command_line::split_line;
 
+use super::connection;
 use super::few_pick;
 use super::find::{Found, Lead};
 use super::level;
@@ -67,6 +68,8 @@ pub fn page_of(choice: Choice) -> (Page, Option<Tab>) {
         Choice::Talk => (Page::Talk, None),
         // A button of several steps is changed on its list.
         Choice::Steps => (Page::Steps, None),
+        // An app button is changed on its connection's page (`page_of_change`), where its action is.
+        Choice::App => (Page::What, None),
     }
 }
 
@@ -80,6 +83,21 @@ pub fn page_of_change(change: &Change) -> (Page, Option<Tab>) {
         // A wheel of keys is changed where its keys are: first right, then left.
         Some(level) if change.choice == Choice::Level && level.of == LevelOf::Keys => {
             page_of(Choice::Keys)
+        }
+        // A stored tile of a connection is changed on that connection's page, with its card marked.
+        // An app button is changed on the page of its program's connection.
+        _ if change.choice == Choice::App => match change.form.app.as_ref() {
+            Some(spec) => (
+                Page::Connection(connection::Connection::of_app(spec.app)),
+                None,
+            ),
+            None => page_of(Choice::App),
+        },
+        _ if change.choice == Choice::Info => {
+            match change.form.info.as_ref().and_then(connection::of_change) {
+                Some(connection) => (Page::Connection(connection), None),
+                None => page_of(Choice::Info),
+            }
         }
         _ => page_of(change.choice),
     }
@@ -204,6 +222,13 @@ fn app_look(current: &MacroForm, from: &Filled) -> AppLook {
             name: few_pick::NAME.into(),
             picture: few_pick::PICTURE.into(),
             colour: super::results::BLUE.into(),
+        };
+    }
+    if let Some((name, picture, colour)) = super::app_pick::own_look(current) {
+        return AppLook {
+            name,
+            picture: picture.into(),
+            colour: colour.into(),
         };
     }
     AppLook {

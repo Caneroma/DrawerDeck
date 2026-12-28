@@ -107,7 +107,8 @@ pub fn wishes_of_at(choice: Choice, form: &MacroForm, reach: Reach) -> Vec<Wish>
         _ => {}
     }
     let held = choice == Choice::Keys && form.hold;
-    if !held && !matches!(choice, Choice::Level | Choice::Few) {
+    // An app button asks by itself where it matters (going live, stopping), and no other wish is kept.
+    if !held && !matches!(choice, Choice::Level | Choice::Few | Choice::App) {
         list.push(Wish::Ask);
     }
     list

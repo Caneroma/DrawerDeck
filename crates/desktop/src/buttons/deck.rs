@@ -9,17 +9,20 @@ use deck_host::macros::MacroKind;
 use deck_host::macros::places::Place;
 use deck_host::macros::tiles::{self, Size, Tile};
 use deck_host::macros::{MacroDefinition, MacroStore};
-use deck_protocol::{Macro, MacroState, SwitchState};
+use deck_protocol::{InfoTone, Macro, MacroState, SwitchState};
 use eframe::egui::{
     self, Align2, Color32, Id, Key, LayerId, Order, Pos2, Rect, ScrollArea, Sense, Shape, Stroke,
     Ui, UiBuilder, Vec2, emath::TSTransform, pos2, vec2,
 };
 
+use super::app_tile;
 use super::choices;
 use super::controls::Kind;
 use super::deck_media;
 use super::model::{self, Cell, Item, Status};
 use super::places::{self, Cells};
+use super::way::app_pick;
+use super::way::connection;
 use super::{ButtonsView, Snapshot, deck_controls, keyboard, ops};
 use crate::look::colors::Tint;
 use crate::look::colors::{
@@ -29,6 +32,7 @@ use crate::look::fonts;
 use crate::look::icons;
 use crate::look::key::{self, DeckKey, DeckOptions, Lamp, Skin};
 use crate::look::motion::{self, EASE, Spring, Tween};
+use crate::look::tone::{self, Shade};
 use crate::macros::colour::nearest_colour;
 use crate::macros::model::MacroForm;
 use crate::macros::picture::picture_for;
@@ -107,6 +111,16 @@ pub(super) struct Look {
     off: Option<bool>,
     /// An info tile: its value on the face (see `DeckKey::info`).
     info: Option<bool>,
+    /// An info tile's tone: the colour of its picture, and its outline (see `DeckKey::shade`).
+    shade: Option<Shade>,
+    /// An info tile's meter, from 0 to 1, when its value has one.
+    meter: Option<f32>,
+    /// An app button that cannot be used now: flat, its words soft.
+    dim: bool,
+    /// An app button that opens a list of rows: an arrow at its foot.
+    arrow: bool,
+    /// An app button's words may take two lines.
+    wrap: bool,
 }
 
 impl Look {
@@ -125,6 +139,11 @@ impl Look {
             on: false,
             off: None,
             info: None,
+            shade: None,
+            meter: None,
+            dim: false,
+            arrow: false,
+            wrap: false,
         }
     }
 
@@ -201,7 +220,16 @@ pub(super) fn look_for(view: &ButtonsView, snap: &Snapshot, item: &Item) -> Look
     match &view.edit.item {
         Some(edited) if edited == item => {
             let form = view.edit.named_form();
+            let said = match item {
+                Item::Stored(id) => app_state(snap, id)
+                    .and_then(|state| state.info.as_ref())
+                    .filter(|info| !info.label.is_empty())
+                    .map(|info| info.label.clone()),
+            };
             let mut look = shown_as_form(look, &form);
+            if let Some(said) = said {
+                look.name = said;
+            }
             // What is being set up and cannot work yet says so.
             if look.word.is_empty() && look.time.is_empty() && look.lamp.is_none() {
                 let ready = super::edit_save::stored_form(&form);
@@ -254,6 +282,19 @@ pub(super) fn look_of(item: &Item, snap: &Snapshot) -> Look {
 /// A stored button: its picture and colour, and what is known of its state or,
 /// without one, the lamp and second line of its last run.
 fn stored_look(def: &MacroDefinition, snap: &Snapshot, id: &str) -> Look {
+    // A button from a file that the person has not allowed yet: dimmed, and it runs nothing.
+    if !def.allowed {
+        let rest = Look::rest(
+            def.label.clone(),
+            picture_for(&def.icon, def.site_icon.is_some()),
+            tint_of(&def.color),
+        );
+        return Look {
+            word: "Not allowed yet".to_string(),
+            skin: Some(Skin::plain(INFO_DIM_FACE, INFO_DIM_SIDE)),
+            ..rest
+        };
+    }
     // A hold-to-talk tile stands as at rest on the window's deck, by what it does: the phone shows its state.
     if def.kind == MacroKind::Talk {
         let form = MacroForm {
@@ -269,6 +310,9 @@ fn stored_look(def: &MacroDefinition, snap: &Snapshot, id: &str) -> Look {
     }
     if def.kind == MacroKind::Info {
         return info_look(def, snap, id);
+    }
+    if def.kind == MacroKind::App {
+        return app_look(def, snap, id);
     }
     let rest = Look::rest(
         def.label.clone(),
@@ -428,6 +472,14 @@ const INFO_FACE: egui::Color32 = egui::Color32::from_rgb(0x0E, 0x16, 0x28);
 const INFO_SIDE: egui::Color32 = egui::Color32::from_rgb(0x2A, 0x37, 0x53);
 const INFO_DIM_FACE: egui::Color32 = egui::Color32::from_rgb(0x0B, 0x11, 0x20);
 const INFO_DIM_SIDE: egui::Color32 = egui::Color32::from_rgb(0x16, 0x1F, 0x33);
+/// The face of an app key that cannot be used now.
+const FLAT_FACE: egui::Color32 = egui::Color32::from_rgb(0x1B, 0x25, 0x3A);
+
+/// Whether an info tile shows its warning (amber, with the lamp): only while it is asked, and only for a
+/// value without a tone, since a tone says what the value needs (its outline, picture and line).
+fn info_warns(asked: bool, shade: Option<Shade>, needs_look: bool) -> bool {
+    asked && shade.is_none() && needs_look
+}
 
 /// A stored info tile: its name at the top, the value the PC last read under it (no picture), and a red
 /// lamp only when that value needs a look. Nothing is asked for it here; while nobody asks, it is dimmed.
@@ -443,11 +495,19 @@ fn info_look(def: &MacroDefinition, snap: &Snapshot, id: &str) -> Look {
     } else {
         (INFO_DIM_FACE, INFO_DIM_SIDE)
     };
-    let warn = asked && value.is_some_and(|value| value.warn);
+    // A tile with a tone has the picture of its kind, in the tone's colour, and its tone says what it
+    // needs: the old warning (amber, lamp) is left to a value without a tone.
+    let shade = value.and_then(|value| tone::of(value.tone()));
+    let warn = info_warns(asked, shade, value.is_some_and(|value| value.warn));
+    let picture = match (shade, def.info.as_ref()) {
+        (Some(_), Some(spec)) => connection::ready_of(spec.shows).map_or("", |ready| ready.picture),
+        _ => "",
+    };
     // A red lamp only when the value needs a look: no dark lamp, and no picture.
     let lamp = warn.then_some(Lamp::On);
     Look {
         word: value.map_or_else(String::new, |value| value.value.clone()),
+        time: value.map_or_else(String::new, |value| value.line.clone()),
         lamp,
         skin: Some(Skin {
             face,
@@ -455,7 +515,113 @@ fn info_look(def: &MacroDefinition, snap: &Snapshot, id: &str) -> Look {
             lit: None,
         }),
         info: Some(warn),
-        ..Look::rest(def.label.clone(), "", tint_of(&def.color))
+        shade,
+        meter: value
+            .and_then(|value| value.meter)
+            .map(|meter| meter as f32),
+        ..Look::rest(def.label.clone(), picture, tint_of(&def.color))
+    }
+}
+
+/// What the PC last read of an app button.
+fn app_state<'a>(snap: &'a Snapshot, id: &str) -> Option<&'a MacroState> {
+    snap.info.iter().find(|state| state.macro_id == id)
+}
+
+/// The tile of an app button that is not an ordinary key (scenes, a wheel, a game's picture),
+/// when `item` is one.
+fn app_face<'a>(
+    snap: &'a Snapshot,
+    item: &Item,
+    art: &app_pick::Art,
+) -> Option<app_tile::Face<'a>> {
+    let Item::Stored(id) = item;
+    let def = snap.definition(id).filter(|def| def.allowed)?;
+    let spec = def.app.as_ref()?;
+    let state = app_state(snap, id);
+    let kind = app_tile::kind_of(spec, state.and_then(|state| state.info.as_ref()))?;
+    let small = tiles::size_of(def) == Size::new(2, 1);
+    Some(
+        app_tile::Face::new(
+            kind,
+            &def.label,
+            picture_for(&def.icon, false),
+            tint_of(&def.color),
+            spec,
+            state,
+            snap.now,
+            art,
+        )
+        .with_voice(snap.voice.clone(), small),
+    )
+}
+
+/// An app button as an ordinary key, as the devices draw it: the PC's label while it sends one,
+/// its words, lit with its lamp and the time it counts, running, stopped by itself (amber),
+/// failed, or lying flat.
+fn app_look(def: &MacroDefinition, snap: &Snapshot, id: &str) -> Look {
+    let rest = Look::rest(
+        def.label.clone(),
+        picture_for(&def.icon, false),
+        tint_of(&def.color),
+    );
+    let Some(info) = app_state(snap, id).and_then(|state| state.info.as_ref()) else {
+        return rest;
+    };
+    let words = if info.value.is_empty() {
+        info.line.clone()
+    } else {
+        info.value.clone()
+    };
+    let name = if info.label.is_empty() {
+        def.label.clone()
+    } else {
+        info.label.clone()
+    };
+    let rest = Look {
+        name,
+        word: words.clone(),
+        arrow: !info.rows.is_empty(),
+        wrap: true,
+        ..rest
+    };
+    if info.dimmed {
+        return Look {
+            skin: Some(Skin::plain(FLAT_FACE, FLAT_FACE)),
+            dim: true,
+            ..rest
+        };
+    }
+    if info.lit {
+        let time = (info.started_ms > 0)
+            .then(|| app_tile::counted(snap.now.saturating_sub(info.started_ms), true));
+        return Look {
+            time: time.unwrap_or_default(),
+            lamp: Some(Lamp::On),
+            lit: true,
+            on: true,
+            ..rest
+        };
+    }
+    match info.tone() {
+        InfoTone::Running => Look {
+            lamp: Some(Lamp::Running),
+            on: true,
+            ..rest
+        },
+        InfoTone::Waits => Look {
+            lamp: Some(Lamp::Open),
+            shade: Some(Shade {
+                colour: AMBER.bright,
+                outline: false,
+            }),
+            ..rest
+        },
+        InfoTone::Failed => Look {
+            arrow: rest.arrow,
+            ..failed_look(rest, &words)
+        },
+        _ => rest,
     }
 }
 
@@ -486,6 +652,11 @@ pub(super) fn deck_key_of(id: Id, look: &Look, width: f32) -> DeckKey<'_> {
         failed: look.failed,
         held: false,
         info: look.info,
+        shade: look.shade,
+        meter: look.meter,
+        dim: look.dim,
+        arrow: look.arrow,
+        wrap: look.wrap,
     }
 }
 
@@ -863,6 +1034,16 @@ impl ButtonsView {
         shown: &Cells,
         events: &mut Events,
     ) {
+        // A running time of an app button is painted again each second.
+        if snap
+            .info
+            .iter()
+            .filter_map(|state| state.info.as_ref())
+            .any(|info| info.lit && info.started_ms > 0)
+        {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs(1));
+        }
         let mut lifted: Option<(Item, Rect)> = None;
         let elsewhere = self.frame_is_elsewhere(ui);
         for (item, cell) in display.iter().zip(cells) {
@@ -873,6 +1054,18 @@ impl ButtonsView {
                 .is_some_and(|d| d.lifted && d.item == *item)
             {
                 lifted = Some((item.clone(), rect));
+                continue;
+            }
+            if let Some(face) = app_face(snap, item, &self.art) {
+                let chosen = !elsewhere && self.chosen.as_ref() == Some(item);
+                let out =
+                    deck_media::press(ui, rect, item, |painter| face.paint(painter, rect, chosen));
+                if out.clicked {
+                    events.clicked = Some(item.clone());
+                }
+                if out.pressed && self.drag.is_none() {
+                    events.pressed = Some((item.clone(), rect));
+                }
                 continue;
             }
             if let Some(def) = deck_media::media_of(item, snap) {
@@ -943,7 +1136,8 @@ impl ButtonsView {
             let look = look_for(self, snap, &item);
             let control = deck_controls::control_of(&item, snap);
             let media = deck_media::media_of(&item, snap);
-            self.paint_lifted(ui, &item, &look, rect, control, media);
+            let app = app_face(snap, &item, &self.art);
+            self.paint_lifted(ui, &item, &look, rect, control, media, app);
         }
     }
 
@@ -969,6 +1163,7 @@ impl ButtonsView {
     /// over everything, so that it can be taken up to the tabs. Over another
     /// deck's tab it is small and hangs under the pointer, so that the tab's name
     /// can be read.
+    #[allow(clippy::too_many_arguments)]
     fn paint_lifted(
         &self,
         ui: &mut Ui,
@@ -977,6 +1172,7 @@ impl ButtonsView {
         rect: Rect,
         control: Option<(&MacroDefinition, Kind)>,
         media: Option<&MacroDefinition>,
+        app: Option<app_tile::Face>,
     ) {
         let layer = LayerId::new(Order::Foreground, Id::NULL.with("deck-lifted"));
         let small = self
@@ -1009,6 +1205,11 @@ impl ButtonsView {
                         });
                     }
                     // A music or AI limits tile is lifted as it is drawn, without a press.
+                    None if app.is_some() => {
+                        if let Some(face) = app {
+                            face.paint(ui.painter(), rect, true);
+                        }
+                    }
                     None if media.is_some() => {
                         if let Some(def) = media {
                             deck_media::face(ui.painter(), rect, def, true);
@@ -1271,6 +1472,23 @@ mod tests {
             assert!(line.iter().any(|p| (p.y - side).abs() < 0.01));
         }
     }
+
+    /// A value with a tone shows its tone, not the old warning; a value without one keeps it, and nothing
+    /// is warned while nobody asks.
+    #[test]
+    fn a_value_with_a_tone_shows_no_warning_and_one_without_keeps_it() {
+        let shade = Some(Shade {
+            colour: crate::look::colors::WARN_FILL,
+            outline: true,
+        });
+        assert!(
+            !info_warns(true, shade, true),
+            "a tone carries the tile, not the warning"
+        );
+        assert!(info_warns(true, None, true));
+        assert!(!info_warns(true, None, false));
+        assert!(!info_warns(false, None, true), "nobody asks");
+    }
 }
 
 #[cfg(test)]
@@ -1290,6 +1508,7 @@ mod state_tests {
         Snapshot {
             info: Vec::new(),
             info_asked: false,
+            voice: None,
             defs: MacroRegistry::from_toml(BUTTONS)
                 .expect("buttons")
                 .macros()
@@ -1326,6 +1545,63 @@ mod state_tests {
 
     fn look(snap: &Snapshot, id: &str) -> Look {
         look_of(&Item::Stored(id.to_string()), snap)
+    }
+
+    /// An app button's key says what the PC read, as the devices draw it.
+    #[test]
+    fn an_app_key_is_lit_amber_flat_or_has_its_arrow_as_the_pc_says() {
+        const APP: &str = "[[macros]]\nid = \"box\"\nlabel = \"Blog\"\nkind = \"app\"\n\
+            app = \"docker\"\ndoes = \"container\"\ntarget = \"blog\"\n";
+        let mut snap = snap(None, None);
+        snap.defs = MacroRegistry::from_toml(APP)
+            .expect("buttons")
+            .macros()
+            .to_vec();
+        let mut read = |info: deck_protocol::InfoValue| {
+            snap.info = vec![MacroState {
+                macro_id: "box".into(),
+                info: Some(info),
+                ..MacroState::default()
+            }];
+            look(&snap, "box")
+        };
+        let value = |words: &str| deck_protocol::InfoValue {
+            value: words.into(),
+            ..Default::default()
+        };
+        let lit = read(deck_protocol::InfoValue {
+            lit: true,
+            label: "Live".into(),
+            started_ms: NOW - 761_000,
+            ..value("")
+        });
+        assert_eq!(
+            (lit.name.as_str(), lit.time.as_str(), lit.lamp, lit.lit),
+            ("Live", "0:12:41", Some(Lamp::On), true)
+        );
+        let waits = read(deck_protocol::InfoValue {
+            tone: InfoTone::Waits as i32,
+            ..value("Stopped by itself")
+        });
+        assert_eq!(
+            (waits.name.as_str(), waits.lamp),
+            ("Blog", Some(Lamp::Open))
+        );
+        assert!(waits.shade.is_some() && !waits.dim);
+        let flat = read(deck_protocol::InfoValue {
+            dimmed: true,
+            line: "Choose it on the PC".into(),
+            ..value("")
+        });
+        assert_eq!(
+            (flat.word.as_str(), flat.dim, flat.lamp),
+            ("Choose it on the PC", true, None)
+        );
+        let list = read(deck_protocol::InfoValue {
+            rows: vec![Default::default()],
+            ..value("3 of 4 running")
+        });
+        assert!(list.arrow);
     }
 
     #[test]
@@ -1498,6 +1774,50 @@ mod state_tests {
 
     /// A stored info tile on the deck: its name, the value the PC last read and a red lamp
     /// when it needs a look. While nobody asks for it the tile is dimmed, and nothing is asked.
+    /// A tile whose value has a tone takes the tone's colour on its picture, the outline
+    /// of WAITS and FAILED, and the meter of its value.
+    #[test]
+    fn a_tile_with_a_tone_takes_its_picture_colour_outline_and_meter() {
+        const INFO: &str = "[[macros]]\nid = \"pulls\"\nlabel = \"Pulls\"\nkind = \"info\"\n\
+            [macros.info]\nshows = \"pulls\"\n";
+        let mut snap = snap(None, None);
+        snap.defs = MacroRegistry::from_toml(INFO)
+            .expect("buttons")
+            .macros()
+            .to_vec();
+        let value = deck_protocol::InfoValue {
+            value: "3".into(),
+            meter: Some(0.5),
+            tone: deck_protocol::InfoTone::Waits as i32,
+            at_ms: NOW,
+            ..Default::default()
+        };
+        snap.info = vec![MacroState {
+            macro_id: "pulls".into(),
+            state: SwitchState::Off as i32,
+            since_ms: 0,
+            closed_at_ms: 0,
+            opening: false,
+            value: None,
+            chosen: None,
+            gone: Vec::new(),
+            closed_by_link: false,
+            info: Some(value),
+        }];
+        snap.info_asked = true;
+        let def = snap.defs[0].clone();
+        let look = stored_look(&def, &snap, "pulls");
+        assert_eq!(look.picture, "git-pull-request");
+        assert_eq!(
+            look.shade,
+            Some(crate::look::tone::Shade {
+                colour: crate::look::colors::AMBER.bright,
+                outline: true
+            })
+        );
+        assert_eq!(look.meter, Some(0.5));
+    }
+
     #[test]
     fn an_info_tile_shows_its_last_value_and_dims_while_nobody_asks() {
         const INFO: &str = "[[macros]]\nid = \"disk\"\nlabel = \"Disk\"\nkind = \"info\"\n\
@@ -1515,6 +1835,7 @@ mod state_tests {
             at_ms: NOW,
             kind: deck_protocol::InfoKind::Ok as i32,
             zone: String::new(),
+            ..Default::default()
         };
         snap.info = vec![MacroState {
             macro_id: "disk".into(),

@@ -42,8 +42,18 @@ pub(super) fn paint(
     def: &MacroDefinition,
     chosen: bool,
 ) -> MediaOut {
+    press(ui, rect, item, |painter| face(painter, rect, def, chosen))
+}
+
+/// A tile that only takes a press to be chosen or a drag: `draw` paints it and names it.
+pub(super) fn press(
+    ui: &mut Ui,
+    rect: Rect,
+    item: &Item,
+    draw: impl FnOnce(&Painter) -> String,
+) -> MediaOut {
     let response = ui.interact(rect, key_id(item), Sense::click_and_drag());
-    let label = face(ui.painter(), rect, def, chosen);
+    let label = draw(ui.painter());
     response.widget_info(|| WidgetInfo::labeled(Role::Group, true, label.clone()));
     let pressed = response.hovered() && ui.input(|input| input.pointer.primary_pressed());
     MediaOut {

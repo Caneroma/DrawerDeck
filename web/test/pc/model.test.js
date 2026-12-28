@@ -291,9 +291,10 @@ test('names: with more than one group the group comes first and the plain words 
   ]);
 });
 
-test('aiService: the three known services keep their id, any other service is "other"', () => {
+test('aiService: the four known services keep their id, any other service is "other"', () => {
   assert.equal(aiService('claude'), 'claude');
   assert.equal(aiService('opencode'), 'opencode');
+  assert.equal(aiService('codex'), 'codex');
   assert.equal(aiService('antigravity'), 'antigravity');
   assert.equal(aiService('something-new'), 'other');
   assert.equal(aiService(undefined), 'other');

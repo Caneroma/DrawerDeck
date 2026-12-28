@@ -4,7 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  levelKind, isBlind, readOf, shownValue, failWord, percentText, createSetSender, createTurnSender, stepCounter, createLevelView,
+  levelKind, isBlind, readOf, saidOf, shownValue, failWord, percentText, createSetSender, createTurnSender, stepCounter, createLevelView,
+  choicePicture,
 } from '../../public/js/deck/level-model.js';
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -191,4 +192,36 @@ test('createLevelView: a move that is not sent (less than a percent) is shown un
   assert.equal(v.show({ value: 0.5, state: S0, held: true, online: true, busy: false }), 0.503, 'the finger sees its move');
   assert.equal(v.show({ value: 0.5, state: S0, held: false, online: true, busy: false }), 0.503, 'until the first list after the answer');
   assert.equal(v.show({ value: 0.5, state: {}, held: false, online: true, busy: false }), 0.5, 'then the PC\'s number again');
+});
+
+test('the mute key: an app button with a wheel of 2 tiles or more, and the wheel at least 80 px beside the key', async () => {
+  const { hasMuteKey, isMuted, muteKeyFits } = await import('../../public/js/deck/level-model.js');
+  const app = { acts: true, wide: 2 };
+  const info = (value, lit) => ({ info: { value, lit } });
+  assert.equal(hasMuteKey(app, undefined), true);
+  assert.equal(hasMuteKey({ acts: false }, info('50%', true)), true);
+  assert.equal(hasMuteKey({ acts: false }, { info: { value: '50%' } }), false);   // a PC volume wheel: no key
+  assert.equal(isMuted(app, info('Muted', false)), true);
+  assert.equal(isMuted(app, info('50%', true)), false);
+  assert.equal(isMuted({ acts: false }, { info: { value: "Muted" } }), false);
+  // a 1-tile wheel has no key; a 2-tile card of 150 px has one (150 - 24 - 46 - 10 = 70 is under 80: no)
+  assert.equal(muteKeyFits({ acts: true, wide: 1 }, undefined, 400), false);
+  assert.equal(muteKeyFits(app, undefined, 150), false);
+  assert.equal(muteKeyFits(app, undefined, 165), true);   // 165 - 24 - 46 - 10 = 85
+  assert.equal(muteKeyFits({ acts: false, wide: 2 }, undefined, 400), false);
+});
+
+test('saidOf: a dimmed program says why it cannot be read; a program that answers says nothing', () => {
+  assert.equal(saidOf({ state: 'SWITCH_STATE_UNKNOWN', info: { value: 'OBS is closed', dimmed: true } }), 'OBS is closed');
+  assert.equal(saidOf({ state: 'SWITCH_STATE_ON', info: { value: 'Game', dimmed: false } }), '');
+  assert.equal(saidOf({ state: 'SWITCH_STATE_UNKNOWN' }), '');
+  assert.equal(saidOf(undefined), '');
+});
+
+test('choicePicture: a choice with a picture of its own keeps it; one without shows the button\'s picture, as the button does', () => {
+  const button = { icon: ':squares-four', iconHash: '' };
+  assert.equal(choicePicture({ icon: ':speaker' }, button), 'speaker');
+  assert.equal(choicePicture({ icon: '' }, button), 'squares-four');
+  assert.equal(choicePicture({ icon: '' }, { icon: '', iconHash: 'ab12' }), 'globe');
+  assert.equal(choicePicture({ icon: '' }, { icon: '', iconHash: '' }), 'star');
 });

@@ -85,6 +85,8 @@ pub struct DeckApp {
     pub(crate) shortcuts: shortcuts_sheet::Sheet,
     /// The section shown while the host runs. Starting and error screens ignore it.
     pub(crate) section: Section,
+    /// The info tiles' watch, held while the window shows Your Decks and is visible, as a device holds it.
+    pub(crate) info_watch: Option<deck_host::infos::service::InfoWatch>,
     /// The notices hidden with "Later" until the next start.
     pub(crate) notices_later: Vec<Kind>,
     /// Whether the window had the focus last frame; it checks again when it gets it.
@@ -134,6 +136,7 @@ impl DeckApp {
             quit_panel: quit::Panel::default(),
             shortcuts: shortcuts_sheet::Sheet::default(),
             section,
+            info_watch: None,
             notices_later: Vec::new(),
             was_focused: true,
             buttons: ButtonsView::new(),

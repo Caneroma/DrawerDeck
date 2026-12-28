@@ -15,7 +15,8 @@ use time::OffsetDateTime;
 use super::civil::{DAY, Kind, days_from_civil, parse_stamp};
 use super::lines::{self, Prop, unescape};
 use super::repeat::{Parsed, Rule, Work, occurrences, parse_rule};
-use super::zone::Zone;
+use super::zone::{Zone, named};
+use crate::local_time::pc_offset;
 
 /// The most bytes of a file that are read.
 pub const MAX_BYTES: usize = 5 * 1024 * 1024;
@@ -68,14 +69,16 @@ impl std::fmt::Debug for Meeting {
 }
 
 /// The meetings of a calendar file that start from `now` and before `until`, the first
-/// `max` of them in order. The PC's zone is the one of the clock.
-pub fn next_meetings(
+/// `max` of them in order, and whether one of the meetings in that span names a zone that
+/// neither the file nor the table knows (its time is then the PC's zone). The PC's zone
+/// is the one of the clock, asked again at each call.
+pub fn next_meetings_flagged(
     text: &[u8],
     now: OffsetDateTime,
     until: OffsetDateTime,
     max: usize,
-) -> Vec<Meeting> {
-    next_meetings_with(
+) -> (Vec<Meeting>, bool) {
+    read_with(
         text,
         now.unix_timestamp(),
         until.unix_timestamp(),
@@ -92,12 +95,22 @@ pub fn next_meetings_with(
     max: usize,
     local: &dyn Fn(i64) -> i32,
 ) -> Vec<Meeting> {
+    read_with(text, now, until, max, local).0
+}
+
+fn read_with(
+    text: &[u8],
+    now: i64,
+    until: i64,
+    max: usize,
+    local: &dyn Fn(i64) -> i32,
+) -> (Vec<Meeting>, bool) {
     let first_instant = days_from_civil(1, 1, 1) * DAY;
     let last_instant = days_from_civil(9999, 12, 31) * DAY + DAY - 1;
     let now = now.max(first_instant);
     let until = until.min(last_instant);
     if max == 0 || until <= now {
-        return Vec::new();
+        return (Vec::new(), false);
     }
     let text = &text[..text.len().min(MAX_BYTES)];
     let (event_props, zone_props) = collect(lines::parse(text));
@@ -111,6 +124,7 @@ pub fn next_meetings_with(
         }
     }
     let events: Vec<Event> = event_props.iter().map(|props| Event::read(props)).collect();
+    add_table_zones(&events, &mut zones);
     let window = Window {
         now,
         until,
@@ -146,6 +160,7 @@ pub fn next_meetings_with(
         .collect();
     let mut work = Work { left: READ_WORK };
     let mut found: Vec<Found> = Vec::new();
+    let mut unknown = false;
     let keep_at_most = max.saturating_mul(2).max(64);
     for (index, event) in events.iter().enumerate() {
         let Some(start) = event.start.as_ref() else {
@@ -157,6 +172,7 @@ pub fn next_meetings_with(
         let zone = zone_for(start, &LOCAL_ZONE, &zones);
         let first = zone.to_utc(start.wall, local);
         let span = span_of(event, first, zone, &window);
+        let names_unknown = unknown_zone(start, &zones);
         if event.recurrence.is_some() {
             if !cancelled.contains(event.uid.as_str()) && in_window(first, &window) {
                 found.push(Found {
@@ -164,6 +180,7 @@ pub fn next_meetings_with(
                     end: first.saturating_add(span),
                     event: index,
                 });
+                unknown |= names_unknown;
             }
         } else {
             let excluded: BTreeSet<i64> = event
@@ -189,6 +206,7 @@ pub fn next_meetings_with(
                         end: at.saturating_add(span),
                         event: index,
                     });
+                    unknown |= names_unknown;
                 }
             }
         }
@@ -198,7 +216,7 @@ pub fn next_meetings_with(
     }
     prune(&mut found, &events, max);
 
-    found
+    let meetings = found
         .into_iter()
         .filter_map(|f| {
             let event = &events[f.event];
@@ -210,126 +228,42 @@ pub fn next_meetings_with(
                 uid: event.uid.clone(),
             })
         })
-        .collect()
+        .collect();
+    (meetings, unknown)
 }
 
-/// The local calendar fields of a moment, as the C runtime gives them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LocalFields {
-    pub year: i64,
-    /// 1 to 12.
-    pub month: i64,
-    pub day: i64,
-    pub hour: i64,
-    pub minute: i64,
-    pub second: i64,
-}
+// shortcut: 64 table names per reading; a file with more distinct zone names gets the PC's zone for the rest, upgrade if real files need more.
+const MAX_TABLE_NAMES: usize = 64;
 
-/// The offset from UTC, in seconds, of a moment whose local fields are `local`.
-pub fn offset_from_fields(local: LocalFields, utc: i64) -> i32 {
-    // Fields the runtime would never give are refused: the offset is then 0.
-    let plausible = (-9_999..=9_999).contains(&local.year)
-        && (1..=12).contains(&local.month)
-        && (1..=31).contains(&local.day)
-        && (0..=23).contains(&local.hour)
-        && (0..=59).contains(&local.minute)
-        && (0..=60).contains(&local.second);
-    if !plausible {
-        return 0;
-    }
-    let days = days_from_civil(local.year, local.month, local.day);
-    let secs = local.hour * 3600 + local.minute * 60 + local.second;
-    // Wide arithmetic, so that no moment overflows: an offset that does not fit is 0.
-    let local_secs = i128::from(days) * i128::from(DAY) + i128::from(secs);
-    i32::try_from(local_secs - i128::from(utc)).unwrap_or(0)
-}
-
-/// The local fields of a moment, from the C runtime; None when it cannot say.
-#[cfg(unix)]
-fn local_fields(utc: i64) -> Option<LocalFields> {
-    let time = utc as libc::time_t;
-    // SAFETY: `localtime_r` reads `time` and writes only into `tm`, a zeroed struct of our own.
-    let tm = unsafe {
-        let mut tm: libc::tm = std::mem::zeroed();
-        if libc::localtime_r(&time, &mut tm).is_null() {
-            return None;
+/// Adds to `zones` the zones of the names the events use that the file does not explain
+/// and the table knows. Each name is looked up once.
+fn add_table_zones(events: &[Event], zones: &mut BTreeMap<String, Zone>) {
+    let mut looked: BTreeSet<&str> = BTreeSet::new();
+    let names = events
+        .iter()
+        .flat_map(Event::stamps)
+        .filter_map(|s| s.tzid.as_deref());
+    for id in names {
+        if zones.contains_key(id) || looked.contains(id) {
+            continue;
         }
-        tm
-    };
-    Some(fields_of(
-        i64::from(tm.tm_year),
-        i64::from(tm.tm_mon),
-        i64::from(tm.tm_mday),
-        i64::from(tm.tm_hour),
-        i64::from(tm.tm_min),
-        i64::from(tm.tm_sec),
-    ))
-}
-
-/// The local fields of a moment, from the C runtime; None when it cannot say.
-#[cfg(windows)]
-fn local_fields(utc: i64) -> Option<LocalFields> {
-    use std::ffi::c_int;
-    use std::mem::MaybeUninit;
-
-    /// The first nine fields of the C `struct tm`, which is all that is read.
-    #[repr(C)]
-    struct Tm {
-        tm_sec: c_int,
-        tm_min: c_int,
-        tm_hour: c_int,
-        tm_mday: c_int,
-        tm_mon: c_int,
-        tm_year: c_int,
-        tm_wday: c_int,
-        tm_yday: c_int,
-        tm_isdst: c_int,
-    }
-
-    unsafe extern "C" {
-        fn _localtime64_s(out: *mut Tm, time: *const i64) -> c_int;
-    }
-
-    let mut out = MaybeUninit::<Tm>::uninit();
-    // SAFETY: `_localtime64_s` returns 0 and fills `out` on success; `out` is read only then.
-    let tm = unsafe {
-        if _localtime64_s(out.as_mut_ptr(), &utc) != 0 {
-            return None;
+        if looked.len() == MAX_TABLE_NAMES {
+            break;
         }
-        out.assume_init()
-    };
-    Some(fields_of(
-        i64::from(tm.tm_year),
-        i64::from(tm.tm_mon),
-        i64::from(tm.tm_mday),
-        i64::from(tm.tm_hour),
-        i64::from(tm.tm_min),
-        i64::from(tm.tm_sec),
-    ))
-}
-
-/// The local fields of a moment; a platform without the C runtime's clock says none.
-#[cfg(not(any(unix, windows)))]
-fn local_fields(_utc: i64) -> Option<LocalFields> {
-    None
-}
-
-/// The C runtime's `struct tm` numbers (years since 1900, months from 0) as the fields.
-fn fields_of(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64) -> LocalFields {
-    LocalFields {
-        year: year + 1900,
-        month: month + 1,
-        day,
-        hour,
-        minute,
-        second,
+        looked.insert(id);
+        if let Some(zone) = named(id) {
+            zones.insert(id.to_string(), zone);
+        }
     }
 }
 
-/// The PC's offset from UTC at a moment, in seconds: the local fields the C runtime gives,
-/// minus UTC. 0 when the runtime cannot say.
-pub fn pc_offset(utc: i64) -> i32 {
-    local_fields(utc).map_or(0, |local| offset_from_fields(local, utc))
+/// Whether a time names a zone that the file does not explain, the table does not know
+/// and that is not UTC: its meeting is then at the PC's zone.
+fn unknown_zone(stamp: &Stamp, zones: &BTreeMap<String, Zone>) -> bool {
+    match stamp.tzid.as_deref() {
+        Some(id) => !zones.contains_key(id) && !matches!(id, "UTC" | "Etc/UTC"),
+        None => false,
+    }
 }
 
 struct Window<'a> {
@@ -446,6 +380,16 @@ struct Event {
 }
 
 impl Event {
+    /// Every time of the event: its start, end, single dates and exceptions.
+    fn stamps(&self) -> impl Iterator<Item = &Stamp> {
+        self.start
+            .iter()
+            .chain(self.end.iter())
+            .chain(self.recurrence.iter())
+            .chain(self.rdates.iter())
+            .chain(self.exdates.iter())
+    }
+
     fn read(props: &[Prop]) -> Event {
         let mut event = Event {
             uid: String::new(),
@@ -697,3 +641,7 @@ mod tests;
 #[cfg(test)]
 #[path = "read_limits_tests.rs"]
 mod limits;
+
+#[cfg(test)]
+#[path = "names_tests.rs"]
+mod names;

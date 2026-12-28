@@ -1,17 +1,18 @@
 // The row at the top of a phone: which cells there are, their order and switches (kept on the device), and which of them
 // are shown now. Pure: no DOM. The row is in deck/row.js; the sheet to change it in deck/row-edit.js.
 import { test } from 'node:test';
+import { limitsOf } from '../../public/js/pc/model.js';
 import assert from 'node:assert/strict';
-import { CELLS, rowDefault, rowOrderOf, parseRow, moveCell, setCellOn, rowCells, listedCells, providerCellName, waitingKeys, freshOf, startStep, atStartOf } from '../../public/js/deck/row-model.js';
+import { CELLS, PROVIDER_CELLS, hasNumbers, rowDefault, rowOrderOf, parseRow, moveCell, setCellOn, rowCells, listedCells, providerCellName, waitingKeys, freshOf, startStep, atStartOf } from '../../public/js/deck/row-model.js';
 
 const ids = (order) => order.map((c) => c.id);
 const on = (order) => order.filter((c) => c.on).map((c) => c.id);
-const NONE = { system: true, usage: true, laptop: false, providers: [], alerts: false, chats: false, timerRunning: false };
+const NONE = { system: true, laptop: false, providers: [], alerts: false, chats: false, timerRunning: false };
 
-test('the default row: as today (Processor, Graphics, Memory, Claude), plus Alerts and AI chats; Alerts first', () => {
+test('the default row: Processor, Graphics, Memory and the four AI limits, plus Alerts and AI chats; Alerts first', () => {
   const d = rowDefault();
   assert.equal(d[0].id, 'alerts', 'Alerts stands first');
-  assert.deepEqual(on(d), ['alerts', 'processor', 'graphics', 'memory', 'claude', 'chats']);
+  assert.deepEqual(on(d), ['alerts', 'processor', 'graphics', 'memory', 'claude', 'opencode', 'codex', 'antigravity', 'chats']);
   assert.deepEqual(ids(d), CELLS, 'every cell is in the list, in the usual order');
 });
 
@@ -35,6 +36,16 @@ test('a cell that is new to the stored row appears at its usual place, switched 
   assert.equal(order.find((c) => c.id === 'timer').on, false);
 });
 
+test('a stored row without Codex gets Codex between OpenCode and Antigravity, switched on; the stored switches stay', () => {
+  const stored = [{ id: 'alerts', on: true }, { id: 'claude', on: false }, { id: 'opencode', on: false }, { id: 'antigravity', on: true }];
+  const order = rowOrderOf(stored);
+  assert.equal(order.find((c) => c.id === 'codex').on, true, 'on by default');
+  assert.equal(ids(order).indexOf('codex'), ids(order).indexOf('opencode') + 1);
+  assert.equal(ids(order).indexOf('codex'), ids(order).indexOf('antigravity') - 1);
+  assert.equal(order.find((c) => c.id === 'claude').on, false, 'a switch the person set stays');
+  assert.equal(order.find((c) => c.id === 'opencode').on, false);
+});
+
 test('moving a cell swaps it with its neighbour; Alerts never moves, and no cell goes in front of it', () => {
   const d = rowDefault();
   const up = moveCell(d, 'memory', -1);
@@ -50,19 +61,48 @@ test('a switch: Alerts can be switched off, nothing else changes', () => {
   assert.equal(off[0].id, 'alerts');
 });
 
-test('the cells shown: switched on and there now; Battery only with a battery, OpenCode and Antigravity only with them', () => {
-  const laptop = { ...NONE, laptop: true, alerts: true, chats: true, providers: ['opencode'], timerRunning: true };
-  const d = setCellOn(setCellOn(setCellOn(rowDefault(), 'battery', true), 'opencode', true), 'antigravity', true);
+test('the cells shown: switched on and there now; Battery only with a battery; each AI program only with its limits', () => {
+  const laptop = { ...NONE, laptop: true, alerts: true, chats: true, providers: ['claude', 'opencode'], timerRunning: true };
+  const d = setCellOn(rowDefault(), 'battery', true);
   assert.deepEqual(rowCells(d, laptop), ['alerts', 'processor', 'graphics', 'memory', 'battery', 'claude', 'opencode', 'chats']);
-  assert.deepEqual(rowCells(d, { ...laptop, laptop: false, providers: [] }), ['alerts', 'processor', 'graphics', 'memory', 'claude', 'chats'], 'no battery, no OpenCode');
-  assert.deepEqual(rowCells(rowDefault(), { ...NONE, alerts: false }), ['processor', 'graphics', 'memory', 'claude'], 'no alerts, no chats');
-  assert.deepEqual(rowCells(setCellOn(rowDefault(), 'timer', true), { ...NONE, timerRunning: false }), ['processor', 'graphics', 'memory', 'claude'], 'the timer shows while one runs');
-  assert.deepEqual(rowCells(d, { ...NONE, system: false, usage: false }), [], 'a page the PC does not allow shows no reading');
+  assert.deepEqual(rowCells(d, { ...laptop, laptop: false }), ['alerts', 'processor', 'graphics', 'memory', 'claude', 'opencode', 'chats'], 'no battery');
+  assert.deepEqual(rowCells(rowDefault(), { ...NONE, alerts: false, providers: ['claude'] }), ['processor', 'graphics', 'memory', 'claude'], 'no alerts, no chats');
+  assert.deepEqual(rowCells(setCellOn(rowDefault(), 'timer', true), { ...NONE, timerRunning: false, providers: ['claude'] }), ['processor', 'graphics', 'memory', 'claude'], 'the timer shows while one runs');
+  assert.deepEqual(rowCells(rowDefault(), { ...NONE, system: false, providers: [] }), [], 'a page the PC does not allow shows no reading');
+});
+
+const NOW = 1_800_000_000_000;
+const win = (usedPercent) => ({ id: 'w', label: '5 hours', kind: 'WINDOW_KIND_FIVE_HOUR', usedPercent, resetsAtMs: NOW + 3_600_000, status: 'WINDOW_STATUS_OK' });
+const prov = (id, state, windows) => ({ id, displayName: id, state, message: '', groups: windows ? [{ id: 'g', label: 'G', windows }] : [], updatedAtMs: NOW - 1000, nextRefreshAtMs: 0, plan: '' });
+const withNumbers = (providers) => limitsOf({ fetchedAtMs: NOW, providers }, NOW).filter(hasNumbers).map((p) => p.id);
+
+test('a program has a cell only with numbers: none for a PC with none; an unsigned program has none, however the others are', () => {
+  assert.deepEqual(withNumbers([]), []);
+  assert.deepEqual(withNumbers([prov('antigravity', 'USAGE_STATE_AUTH_REQUIRED', null)]), []);
+  assert.deepEqual(withNumbers([prov('claude', 'USAGE_STATE_OK', [win(43)]), prov('antigravity', 'USAGE_STATE_AUTH_REQUIRED', null)]), ['claude'], 'Claude plus an unsigned Antigravity: only Claude');
+  assert.deepEqual(withNumbers([prov('antigravity', 'USAGE_STATE_OK', [])]), [], 'a program with no windows has no numbers');
+});
+
+test('a program with numbers has a cell alone too; the cell comes when numbers arrive and goes when the sign-in does', () => {
+  assert.deepEqual(withNumbers([prov('codex', 'USAGE_STATE_OK', [win(35)])]), ['codex']);
+  assert.deepEqual(withNumbers([prov('antigravity', 'USAGE_STATE_AUTH_REQUIRED', null)]), [], 'signed out: no cell');
+  assert.deepEqual(withNumbers([prov('antigravity', 'USAGE_STATE_OK', [win(12)])]), ['antigravity'], 'the numbers come later: the cell comes');
+  assert.deepEqual(withNumbers([prov('claude', 'USAGE_STATE_OK', [win(43)])]), ['claude']);
+  assert.deepEqual(withNumbers([prov('claude', 'USAGE_STATE_AUTH_REQUIRED', null)]), [], 'the sign-in goes away and the cell with it');
+});
+
+test('the AI limits: a PC with none, one, two and all four shows exactly those, Codex in its usual place', () => {
+  const shown = (providers) => rowCells(rowDefault(), { ...NONE, providers }).filter((id) => PROVIDER_CELLS.includes(id));
+  assert.deepEqual(shown([]), []);
+  assert.deepEqual(shown(['codex']), ['codex']);
+  assert.deepEqual(shown(['opencode', 'codex']), ['opencode', 'codex']);
+  assert.deepEqual(shown(['antigravity', 'codex', 'claude', 'opencode']), ['claude', 'opencode', 'codex', 'antigravity']);
 });
 
 test('the Edit list: the cells there could be, Battery only on a laptop, the AI limits only when the PC has them', () => {
   assert.deepEqual(listedCells(rowDefault(), { ...NONE, providers: ['claude'] }).map((c) => c.id), ['alerts', 'processor', 'graphics', 'memory', 'claude', 'chats', 'timer']);
   assert.deepEqual(listedCells(rowDefault(), { ...NONE, laptop: true, providers: ['claude', 'opencode'] }).map((c) => c.id), ['alerts', 'processor', 'graphics', 'memory', 'battery', 'claude', 'opencode', 'chats', 'timer']);
+  assert.deepEqual(listedCells(rowDefault(), { ...NONE, providers: ['codex'] }).map((c) => c.id), ['alerts', 'processor', 'graphics', 'memory', 'codex', 'chats', 'timer']);
 });
 
 test('a provider cell names the limit it shows: "Claude 5 h", "Claude week", "OpenCode Go month"; with no numbers its own name', () => {

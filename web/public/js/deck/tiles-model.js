@@ -4,18 +4,25 @@
 // side column (pc/model.js); nothing is drawn here.
 
 import { limitsOf, limitLines } from '../pc/model.js';
+import { isConnectionKind } from './conn-model.js';
 
 // the control names and numbers of the PC's Control enum (protocol/deck/v1/deck.proto)
-const KINDS = { CONTROL_MUSIC: 'music', 4: 'music', CONTROL_LIMITS: 'limits', 5: 'limits', CONTROL_TIMER: 'timer', 6: 'timer', CONTROL_TALK: 'talk', 7: 'talk', CONTROL_INFO: 'info', 8: 'info' };
-const NAMES = { claude: 'Claude', opencode: 'OpenCode', antigravity: 'Antigravity' };
+const KINDS = { CONTROL_MUSIC: 'music', 4: 'music', CONTROL_LIMITS: 'limits', 5: 'limits', CONTROL_TIMER: 'timer', 6: 'timer', CONTROL_TALK: 'talk', 7: 'talk', CONTROL_INFO: 'info', 8: 'info', CONTROL_VOICE: 'voice', 9: 'voice' };
+const NAMES = { claude: 'Claude', opencode: 'OpenCode', codex: 'Codex', antigravity: 'Antigravity' };
 const NO_NUMBERS = 'No numbers right now. The PC tries again by itself.';
 const OFF_HERE = 'Off on this device';
 const TILE_PERIOD = Object.freeze({ 'This week': 'Week', 'This month': 'Month' });   // the tile's words for the periods
 const MOST_ROWS = 3;   // the AI limits tile shows at most this many periods (the ones that run out first)
 
-/** 'music', 'limits', 'timer', 'talk', 'info' or null: the kind of tile a button is. */
+/** 'music', 'limits', 'timer', 'talk', 'info', 'voice' or null: the kind of tile a button is. */
 export function tileKindOf(macro) {
   return KINDS[macro?.control] ?? null;
+}
+
+/** Which look a tile has: 'conn' for an info tile of a connection (deck/conn-tile.js), else tileKindOf's kind (null for a button). */
+export function tileSlotOf(macro) {
+  if (tileKindOf(macro) === 'info' && isConnectionKind(macro?.infoOf)) return 'conn';
+  return tileKindOf(macro);
 }
 
 /** Whether a page of buttons has a Music tile: then the music bar is hidden while that page is the one in view. */

@@ -201,7 +201,7 @@ fn rest_of(
     let mut rest: Vec<WhileHeld> = extra.to_vec();
     let mut ids: Vec<String> = extra_ids.to_vec();
     for definition in service.definitions() {
-        if definition.kind == MacroKind::Talk && &mic_of(&definition) == mic {
+        if definition.allowed && definition.kind == MacroKind::Talk && &mic_of(&definition) == mic {
             rest.push(definition.while_held.unwrap_or_default());
             ids.push(definition.id.clone());
         }
@@ -454,6 +454,7 @@ impl MacroService {
         let definition = self
             .definition(macro_id)
             .ok_or_else(|| super::MacroError::NotFound(macro_id.to_string()))?;
+        definition.check_allowed()?;
         if definition.kind != MacroKind::Talk {
             return Err(super::MacroError::InvalidConfig(
                 "not a talk button".to_string(),

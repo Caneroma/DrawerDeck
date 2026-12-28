@@ -1,6 +1,6 @@
 //! Input event validation, dispatch, and platform input injection.
 
-mod desktop;
+pub(crate) mod desktop;
 mod holds;
 #[cfg(target_os = "linux")]
 mod kde;

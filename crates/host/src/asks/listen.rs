@@ -56,16 +56,26 @@ impl Drop for Listener {
 /// Starts the listener on loopback. The port is the one kept in `port_file` when that can be
 /// used, so that it stays the same; otherwise a free one, which is then kept there.
 pub async fn start(port_file: Option<PathBuf>, secret: String, ask: AskFn) -> io::Result<Listener> {
+    start_path(PATH, port_file, secret, ask).await
+}
+
+/// The same for another path of the same listener, as Codex's hook has (`codex_hook::PATH`).
+pub async fn start_path(
+    path: &'static str,
+    port_file: Option<PathBuf>,
+    secret: String,
+    ask: AskFn,
+) -> io::Result<Listener> {
     let wanted = port_file.as_deref().and_then(read_port).unwrap_or(0);
     let listener = match bind_kept(wanted).await {
         Some(listener) => listener,
         None => TcpListener::bind(("127.0.0.1", 0)).await?,
     };
     let addr = listener.local_addr()?;
-    if let Some(path) = &port_file {
-        write_port(path, addr.port())?;
+    if let Some(file) = &port_file {
+        write_port(file, addr.port())?;
     }
-    running(listener, secret, ask)
+    running(listener, path, secret, ask)
 }
 
 /// Starts the listener on loopback at exactly `port`, for a switch that stays on after a restart.
@@ -74,13 +84,25 @@ pub async fn start_at(port: u16, secret: String, ask: AskFn) -> io::Result<Liste
     let listener = bind_kept(port)
         .await
         .ok_or_else(|| io::Error::new(io::ErrorKind::AddrInUse, "the port is taken"))?;
-    running(listener, secret, ask)
+    running(listener, PATH, secret, ask)
 }
 
-fn running(listener: TcpListener, secret: String, ask: AskFn) -> io::Result<Listener> {
+fn running(
+    listener: TcpListener,
+    path: &'static str,
+    secret: String,
+    ask: AskFn,
+) -> io::Result<Listener> {
     let addr = listener.local_addr()?;
     let permits = Arc::new(Semaphore::new(MAX_AT_ONCE));
-    let task = tokio::spawn(accept_loop(listener, addr.port(), secret, ask, permits));
+    let task = tokio::spawn(accept_loop(
+        listener,
+        addr.port(),
+        path,
+        secret,
+        ask,
+        permits,
+    ));
     Ok(Listener { addr, task })
 }
 
@@ -102,6 +124,7 @@ async fn bind_kept(port: u16) -> Option<TcpListener> {
 async fn accept_loop(
     listener: TcpListener,
     port: u16,
+    path: &'static str,
     secret: String,
     ask: AskFn,
     permits: Arc<Semaphore>,
@@ -112,7 +135,7 @@ async fn accept_loop(
         };
         let (secret, ask, permits) = (secret.clone(), Arc::clone(&ask), Arc::clone(&permits));
         tokio::spawn(async move {
-            serve(stream, port, &secret, ask, permits).await;
+            serve(stream, port, path, &secret, ask, permits).await;
         });
     }
 }
@@ -120,6 +143,7 @@ async fn accept_loop(
 async fn serve(
     mut stream: TcpStream,
     port: u16,
+    path: &'static str,
     secret: &str,
     ask: AskFn,
     permits: Arc<Semaphore>,
@@ -141,7 +165,7 @@ async fn serve(
         || !key_ok;
     let refused = if head.method != "POST" {
         Some(respond(Status::MethodNotAllowed, "Only POST."))
-    } else if head.target != PATH {
+    } else if head.target != path {
         Some(respond(Status::NotFound, "Not here."))
     } else if foreign {
         Some(respond(Status::Forbidden, "Refused."))

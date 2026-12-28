@@ -84,6 +84,7 @@ fn event_with_macro_list_roundtrip() {
     };
     let original = Event {
         body: Some(event::Body::MacroList(MacroList {
+            deck_programs: Vec::new(),
             macros: vec![macro_item],
             runs: vec![run],
             states: Vec::new(),
@@ -124,6 +125,7 @@ fn event_with_host_config_roundtrip() {
     let original = Event {
         body: Some(event::Body::HostConfig(HostConfig {
             revision: 3,
+            chat_programs: vec![],
             pages: vec![
                 PageConfig {
                     id: "macros".into(),
@@ -434,6 +436,7 @@ struct EarlierMacroList {
 #[test]
 fn an_earlier_app_reads_a_list_with_states_and_skips_what_it_does_not_know() {
     let list = MacroList {
+        deck_programs: Vec::new(),
         macros: vec![Macro {
             id: "mic".into(),
             label: "Mic".into(),
@@ -711,6 +714,7 @@ fn an_info_state_keeps_every_field_on_the_wire() {
             at_ms: 1_234_567,
             kind: InfoKind::Old as i32,
             zone: "Europe/Berlin".into(),
+            ..InfoValue::default()
         }),
         ..MacroState::default()
     };
@@ -828,6 +832,7 @@ fn run_macro_from_step_roundtrips_and_defaults_to_the_start() {
         macro_id: "work".into(),
         confirm_acknowledged: false,
         from_step: 3,
+        ..Default::default()
     };
     let decoded = RunMacroRequest::decode(request.encode_to_vec().as_slice()).unwrap();
     assert_eq!(decoded.from_step, 3);
@@ -836,6 +841,7 @@ fn run_macro_from_step_roundtrips_and_defaults_to_the_start() {
             macro_id: "work".into(),
             confirm_acknowledged: true,
             from_step: 0,
+            ..Default::default()
         }
         .encode_to_vec()
         .as_slice(),
@@ -882,4 +888,169 @@ fn macro_metadata_carries_the_step_names_in_order() {
         ["Open OBS", "Press Ctrl + 1", "Wait 3 s"]
     );
     assert!(Macro::default().step_names.is_empty());
+}
+
+/// An info tile's tone, rows, title, hint and the PC's "can open" keep their values on the wire.
+#[test]
+fn an_info_value_keeps_its_tone_rows_and_opens_on_the_wire() {
+    let state = MacroState {
+        macro_id: "pulls".into(),
+        info: Some(InfoValue {
+            value: "2".into(),
+            line: "2 open".into(),
+            kind: InfoKind::Ok as i32,
+            tone: InfoTone::Waits as i32,
+            rows: vec![
+                InfoRow {
+                    title: "owner/notes #3".into(),
+                    line: "Checks pass".into(),
+                    tone: InfoTone::Good as i32,
+                    id: "row".into(),
+                    can: RowCan::Start as i32,
+                    ask: String::new(),
+                },
+                InfoRow {
+                    title: "owner/notes #4".into(),
+                    line: "Failed: sign".into(),
+                    tone: InfoTone::Failed as i32,
+                    id: "row".into(),
+                    can: RowCan::Start as i32,
+                    ask: String::new(),
+                },
+            ],
+            rows_title: "Pull requests".into(),
+            rows_hint: "Tap to open on the PC".into(),
+            opens: true,
+            ..InfoValue::default()
+        }),
+        ..MacroState::default()
+    };
+    let decoded = MacroState::decode(state.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(decoded, state);
+    let info = decoded.info.expect("info is sent");
+    assert_eq!(info.tone, InfoTone::Waits as i32);
+    assert_eq!(info.rows.len(), 2);
+    assert_eq!(info.rows[1].tone, InfoTone::Failed as i32);
+    assert_eq!(info.rows_title, "Pull requests");
+    assert!(info.opens);
+}
+
+/// The tone and rows of an info value from an earlier PC are simply absent.
+#[test]
+fn an_info_value_from_an_earlier_pc_has_no_rows_and_no_tone() {
+    let old = InfoValue {
+        value: "94%".into(),
+        line: "2 min ago".into(),
+        kind: InfoKind::Ok as i32,
+        ..InfoValue::default()
+    };
+    let decoded = InfoValue::decode(old.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(decoded.tone, InfoTone::Unspecified as i32);
+    assert!(decoded.rows.is_empty());
+    assert!(decoded.rows_title.is_empty());
+    assert!(!decoded.opens);
+}
+
+/// The info tone values keep their numbers on the wire.
+#[test]
+fn info_tone_values_match_wire_contract() {
+    assert_eq!(InfoTone::Unspecified as i32, 0);
+    assert_eq!(InfoTone::Good as i32, 1);
+    assert_eq!(InfoTone::Waits as i32, 2);
+    assert_eq!(InfoTone::Failed as i32, 3);
+    assert_eq!(InfoTone::Running as i32, 4);
+    assert_eq!(InfoTone::Later as i32, 5);
+}
+
+/// `OpenInfo` is request field 30 and carries the button's id, nothing more.
+#[test]
+fn open_info_request_roundtrip() {
+    let original = Request {
+        id: 7,
+        body: Some(request::Body::OpenInfo(OpenInfoRequest {
+            macro_id: "tile-pulls".into(),
+        })),
+    };
+    let bytes = original.encode_to_vec();
+    let decoded = Request::decode(bytes.as_slice()).unwrap();
+    assert_eq!(decoded, original);
+    match decoded.body {
+        Some(request::Body::OpenInfo(open)) => assert_eq!(open.macro_id, "tile-pulls"),
+        other => panic!("not OpenInfo: {other:?}"),
+    }
+    // Field 30, wire type 2 (length delimited): tag (30 << 3) | 2 = 242, as two bytes.
+    assert!(bytes.windows(2).any(|pair| pair == [0xF2, 0x01]));
+}
+
+#[test]
+fn run_requests_carry_the_question_the_person_saw_roundtrip() {
+    let macro_run = RunMacroRequest {
+        macro_id: "live".into(),
+        confirm_acknowledged: true,
+        from_step: 0,
+        asked: "Go live now?".into(),
+    };
+    let bytes = macro_run.encode_to_vec();
+    assert_eq!(
+        RunMacroRequest::decode(bytes.as_slice()).unwrap(),
+        macro_run
+    );
+
+    let row_run = RunRowRequest {
+        macro_id: "obs".into(),
+        row_id: "row-4".into(),
+        confirm_acknowledged: true,
+        asked: "Stop it now?".into(),
+        can: RowCan::Stop as i32,
+    };
+    let bytes = row_run.encode_to_vec();
+    assert_eq!(RunRowRequest::decode(bytes.as_slice()).unwrap(), row_run);
+}
+
+#[test]
+fn voice_person_and_sound_roundtrip() {
+    let original = Voice {
+        people: vec![voice::Person {
+            name: "Sam".into(),
+            id: "p-1".into(),
+            volume: 150,
+            hushed: true,
+            ..Default::default()
+        }],
+        sound: Some(VoiceSound {
+            mic_level: 62,
+            sound_level: 120,
+            push_to_talk: true,
+        }),
+        ..Default::default()
+    };
+    let decoded = Voice::decode(original.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(decoded, original);
+    assert_eq!(decoded.people[0].volume, 150);
+    assert_eq!(decoded.sound.unwrap().sound_level, 120);
+}
+
+#[test]
+fn set_voice_person_and_set_voice_levels_roundtrip() {
+    let person = SetVoicePersonRequest {
+        person: "p-1".into(),
+        volume: Some(0),
+        hushed: Some(true),
+    };
+    let decoded = SetVoicePersonRequest::decode(person.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(decoded, person);
+    assert_eq!(
+        decoded.volume,
+        Some(0),
+        "an explicit 0 is kept, not read as absent"
+    );
+
+    let set = SetVoiceRequest {
+        mic_level: Some(0),
+        push_to_talk: Some(false),
+        ..Default::default()
+    };
+    let decoded = SetVoiceRequest::decode(set.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(decoded, set);
+    assert_eq!(decoded.muted, None);
 }

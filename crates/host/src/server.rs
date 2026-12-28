@@ -30,20 +30,25 @@ use crate::connections::store::ConnectionsStore;
 use crate::devices::{DeviceStore, DeviceSummary};
 use crate::error::HostError;
 pub use crate::error::ServerError;
+use crate::follow::FrontService;
 use crate::identity::HostIdentity;
 use crate::infos::service::{InfoService, InfoSources, NativeSources};
 use crate::input::{HoldTimes, InputController};
 use crate::layout::LayoutStore;
 use crate::levels::{LevelService, LevelTools};
 use crate::macros::MacroService;
+use crate::macros::program_keys;
 use crate::media::MediaService;
 use crate::mic::MicService;
+use crate::network::{EVERY as NETWORK_EVERY, NetworkService, TcpProbe, ThisPcLink};
+use crate::on_air::{NativeReader, OnAirService};
 use crate::pairing::{
     APPROVAL_TIMEOUT, ApprovalRequest, ClientKind, DepartureFlag, PairingApprover, PairingManager,
     VerifiedPairing, auth_signing_bytes, verify_device_signature,
 };
 use crate::power::PowerBackend;
 use crate::router::{Router, RouterServices};
+use crate::speed::SpeedService;
 use crate::system::SystemService;
 use crate::timers::TimerService;
 use crate::usage::UsageService;
@@ -99,6 +104,8 @@ pub struct ServerDeps {
     pub web: WebConfig,
     /// Where a device's wish to show a place on the PC goes: the window's. `None` on a PC without one.
     pub show_on_pc: Option<std::sync::mpsc::Sender<crate::show_on_pc::ShowOnPc>>,
+    /// The link of each other program (OBS, Docker, Steam); empty when none is put in.
+    pub apps: crate::apps::AppLinks,
 }
 
 /// Handle for managing paired devices while the server runs. Removing a
@@ -282,14 +289,21 @@ pub struct Server {
     power: Arc<dyn PowerBackend>,
     levels: LevelService,
     infos: InfoService,
+    /// The info sources a dev host or a test gave; `None` reads this PC's own.
+    info_sources: Option<Arc<dyn InfoSources>>,
     chats: ChatService,
     timers: TimerService,
     alerts: AlertService,
     asks: AskService,
     mic: MicService,
+    network: NetworkService,
+    speed: SpeedService,
+    on_air: OnAirService,
+    front: FrontService,
     web: WebConfig,
     /// The window's end of the devices' wishes to show a place on the PC.
     show_on_pc: crate::show_on_pc::WindowWishes,
+    apps: crate::apps::AppLinks,
     /// Serializes pairing verification, host approval, device persistence, and
     /// token consumption so a single-use token can never admit two devices.
     pairing_gate: Mutex<()>,
@@ -303,6 +317,27 @@ pub struct Server {
     sessions: Sessions,
 }
 
+/// The info tiles' service: the given sources, or this PC's own that read `network`.
+fn native_infos(
+    sources: Option<&Arc<dyn InfoSources>>,
+    usage: &UsageService,
+    alerts: &AlertService,
+    network: &NetworkService,
+    macros: &MacroService,
+    apps: &crate::apps::AppLinks,
+) -> InfoService {
+    let sources = match sources {
+        Some(sources) => Arc::clone(sources),
+        None => Arc::new(
+            NativeSources::new(usage.clone())
+                .with_alerts(alerts.clone())
+                .with_network(network.clone())
+                .with_apps(apps.clone()),
+        ),
+    };
+    InfoService::new(sources, Arc::new(macros.clone()))
+}
+
 impl Server {
     pub fn new(deps: ServerDeps) -> Self {
         let (revoked, _) = broadcast::channel(REVOCATION_CAPACITY);
@@ -311,11 +346,22 @@ impl Server {
         // given here, so that every host that starts a server has them.
         deps.macros.watch_sound(Arc::clone(&deps.levels));
         let levels = LevelService::new(deps.levels, Arc::new(deps.macros.clone()));
-        let infos = InfoService::new(
-            Arc::new(NativeSources::new(deps.usage.clone()).with_alerts(deps.alerts.clone())),
-            Arc::new(deps.macros.clone()),
+        let network = NetworkService::start(
+            Arc::new(TcpProbe::this_pc()),
+            Arc::new(ThisPcLink),
+            NETWORK_EVERY,
+        );
+        let infos = native_infos(
+            None,
+            &deps.usage,
+            &deps.alerts,
+            &network,
+            &deps.macros,
+            &deps.apps,
         );
         let devices = Arc::new(std::sync::Mutex::new(deps.devices));
+        let on_air = OnAirService::new(Arc::new(NativeReader::new(deps.macros.clone())));
+        let front = FrontService::new(program_keys::this_pc_front(), Arc::clone(&deps.layout));
         // The asks of the AI chats: a device holds a right as its stored record says now, so a
         // right taken away counts at once. The service needs the runtime that runs the server.
         let asks = AskService::start();
@@ -346,12 +392,18 @@ impl Server {
             power: deps.power,
             levels,
             infos,
+            info_sources: None,
             chats: deps.chats,
             timers: deps.timers,
             alerts: deps.alerts,
             mic: deps.mic,
+            network,
+            on_air,
+            front,
+            speed: SpeedService::this_pc(None),
             web: deps.web,
             show_on_pc: crate::show_on_pc::WindowWishes::new(deps.show_on_pc),
+            apps: deps.apps,
             pairing_gate: Mutex::new(()),
             approval_timeout: APPROVAL_TIMEOUT,
             hold_times: HoldTimes::default(),
@@ -387,8 +439,40 @@ impl Server {
     /// The sources of the info tiles, for a dev host (pretended disks) and for tests. The
     /// buttons are this server's.
     pub fn with_info_sources(mut self, sources: Arc<dyn InfoSources>) -> Self {
-        self.infos = InfoService::new(sources, Arc::new(self.macros.clone()));
+        self.info_sources = Some(sources);
+        self.rebuild_infos();
         self
+    }
+
+    /// On air of this server: this PC's, or a pretended one for a dev host and for tests.
+    pub fn with_on_air(mut self, on_air: OnAirService) -> Self {
+        self.on_air = on_air;
+        self
+    }
+
+    /// The speed test of this server: this PC's, or a pretended one for a dev host and for tests.
+    pub fn with_speed(mut self, speed: SpeedService) -> Self {
+        self.speed = speed;
+        self
+    }
+
+    /// The network of this server: this PC's, or a pretended one for a dev host and for tests.
+    /// The info tiles read the same one, unless their sources were given.
+    pub fn with_network(mut self, network: NetworkService) -> Self {
+        self.network = network;
+        self.rebuild_infos();
+        self
+    }
+
+    fn rebuild_infos(&mut self) {
+        self.infos = native_infos(
+            self.info_sources.as_ref(),
+            &self.usage,
+            &self.alerts,
+            &self.network,
+            &self.macros,
+            &self.apps,
+        );
     }
 
     /// Let held keys go after `times` instead of the usual ones. For tests.
@@ -1028,7 +1112,12 @@ async fn run_authenticated(
             alerts: server.alerts.clone(),
             asks: server.asks.clone(),
             mic: server.mic.clone(),
+            network: server.network.clone(),
+            speed: server.speed.clone(),
+            on_air: server.on_air.clone(),
+            front: server.front.clone(),
             show_on_pc: server.show_on_pc.clone(),
+            apps: server.apps.clone(),
         },
         scopes,
         out_tx.clone(),

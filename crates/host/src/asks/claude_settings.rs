@@ -5,18 +5,20 @@
 //! JSON object, or whose `hooks` have an unexpected form, is refused and not touched. A
 //! symbolic link is followed and stays a link. A file changed meanwhile is read again.
 
-use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use super::json_text::{self, TextError};
 use super::listen::{KEY_HEADER, PATH};
+use super::settings_file::{self, FileError};
 
 /// The copy made beside the settings file the first time the asks are switched on.
 pub const COPY_NAME: &str = "settings.json.before-drawerdeck";
 /// How long Claude Code waits for the hook: a little over the time the device has.
 pub const HOOK_TIMEOUT_SECS: u64 = 65;
+/// The event of `hooks` that holds our entry.
+const EVENT: &str = "PermissionRequest";
 /// How many times a file changed meanwhile is read again before giving up.
 const TRIES: usize = 3;
 /// The note for a settings file that turns off all hooks.
@@ -39,6 +41,25 @@ pub enum SettingsError {
     Changed,
     Unreadable,
     Unwritable,
+}
+
+impl From<TextError> for SettingsError {
+    fn from(error: TextError) -> Self {
+        match error {
+            TextError::NotAnObject => SettingsError::NotAnObject,
+            TextError::HooksUnexpected(what) => SettingsError::HooksUnexpected(what),
+        }
+    }
+}
+
+impl From<FileError> for SettingsError {
+    fn from(error: FileError) -> Self {
+        match error {
+            FileError::Changed => SettingsError::Changed,
+            FileError::Unreadable => SettingsError::Unreadable,
+            FileError::Unwritable => SettingsError::Unwritable,
+        }
+    }
 }
 
 impl SettingsError {
@@ -106,7 +127,7 @@ pub fn with_change_before_rename(
     mut before_rename: impl FnMut(),
 ) -> Result<(), SettingsError> {
     for _ in 0..TRIES {
-        let original = read_optional(path)?;
+        let original = settings_file::read_optional(path)?;
         let text = match &original {
             Some(bytes) => {
                 String::from_utf8(bytes.clone()).map_err(|_| SettingsError::NotAnObject)?
@@ -126,17 +147,17 @@ pub fn with_change_before_rename(
             (Some(_), Change::On { .. }) => Some(edit(&text, &Change::Off)?),
             _ => None,
         };
-        let written = write_checked(
+        let written = settings_file::write_checked(
             path,
             original.as_deref(),
             &edited,
-            copy.as_deref(),
+            copy.as_deref().map(|text| (COPY_NAME, text)),
             &mut before_rename,
         );
         match written {
             Ok(()) => return Ok(()),
-            Err(SettingsError::Changed) => continue,
-            Err(other) => return Err(other),
+            Err(FileError::Changed) => continue,
+            Err(other) => return Err(other.into()),
         }
     }
     Err(SettingsError::Changed)
@@ -145,7 +166,7 @@ pub fn with_change_before_rename(
 /// The state of the file: off, on, or refused, with a note when Claude Code's own settings
 /// turn hooks off or a managed file may override ours.
 pub fn read_status(path: &Path, managed: Option<&Path>) -> Status {
-    let text = match read_optional(path) {
+    let text = match settings_file::read_optional(path) {
         Ok(None) => {
             return Status::Off {
                 note: managed_note(managed),
@@ -155,7 +176,7 @@ pub fn read_status(path: &Path, managed: Option<&Path>) -> Status {
             Ok(text) => text,
             Err(_) => return Status::Refused(SettingsError::NotAnObject.sentence()),
         },
-        Err(error) => return Status::Refused(error.sentence()),
+        Err(error) => return Status::Refused(SettingsError::from(error).sentence()),
     };
     if let Err(error) = edit(&text, &Change::Off) {
         return Status::Refused(error.sentence());
@@ -170,11 +191,7 @@ pub fn read_status(path: &Path, managed: Option<&Path>) -> Status {
     } else {
         managed_note(managed)
     };
-    let ours = value
-        .get("hooks")
-        .and_then(|hooks| hooks.get("PermissionRequest"))
-        .and_then(Value::as_array)
-        .is_some_and(|list| list.iter().any(is_ours));
+    let ours = !json_text::ours_of(&value, EVENT, is_ours).is_empty();
     if ours {
         Status::On { note }
     } else {
@@ -184,16 +201,18 @@ pub fn read_status(path: &Path, managed: Option<&Path>) -> Status {
 
 /// The port and the secret of our entry in the file, when it holds one: what a restart goes on with.
 pub fn our_entry(path: &Path) -> Option<(u16, String)> {
-    let bytes = read_optional(path).ok()??;
+    let bytes = settings_file::read_optional(path).ok()??;
     let value: Value = serde_json::from_slice(&bytes).ok()?;
-    let hook = ours_of(&value).into_iter().find_map(|element| {
-        element
-            .get("hooks")?
-            .as_array()?
-            .iter()
-            .find(|hook| is_our_hook(hook))
-            .cloned()
-    })?;
+    let hook = json_text::ours_of(&value, EVENT, is_ours)
+        .into_iter()
+        .find_map(|element| {
+            element
+                .get("hooks")?
+                .as_array()?
+                .iter()
+                .find(|hook| is_our_hook(hook))
+                .cloned()
+        })?;
     let port = hook
         .get("url")?
         .as_str()?
@@ -214,7 +233,7 @@ fn managed_note(managed: Option<&Path>) -> Option<&'static str> {
 
 /// The text of the file with the change: a parsed check first, then the edits by spans, and
 /// the result is checked before it is used (see `check_edit`).
-fn edit(text: &str, change: &Change) -> Result<String, SettingsError> {
+pub(crate) fn edit(text: &str, change: &Change) -> Result<String, SettingsError> {
     let out = edit_unchecked(text, change)?;
     check_edit(text, &out, change)?;
     Ok(out)
@@ -239,79 +258,13 @@ pub(crate) fn check_edit(
         Change::On { url, secret } => vec![entry(url, secret)],
         Change::Off => Vec::new(),
     };
-    if ours_of(&after) != wanted || without_ours(&before) != without_ours(&after) {
+    if json_text::ours_of(&after, EVENT, is_ours) != wanted
+        || json_text::without_ours(&before, &[EVENT], is_ours, is_our_hook)
+            != json_text::without_ours(&after, &[EVENT], is_ours, is_our_hook)
+    {
         return Err(unexpected_edit());
     }
     Ok(())
-}
-
-/// The entries of `hooks.PermissionRequest` that are ours.
-fn ours_of(value: &Value) -> Vec<Value> {
-    value
-        .get("hooks")
-        .and_then(|hooks| hooks.get("PermissionRequest"))
-        .and_then(Value::as_array)
-        .map(|list| {
-            list.iter()
-                .filter(|element| is_ours(element))
-                .cloned()
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// The value without our hooks: an entry that holds only ours is taken out, one that holds
-/// others loses only ours, and an empty list or object left is taken out.
-fn without_ours(value: &Value) -> Value {
-    let mut value = value.clone();
-    let hooks_empty = match value.get_mut("hooks").and_then(Value::as_object_mut) {
-        Some(hooks) => {
-            strip_list(hooks);
-            hooks.is_empty()
-        }
-        None => false,
-    };
-    if hooks_empty && let Some(root) = value.as_object_mut() {
-        root.remove("hooks");
-    }
-    value
-}
-
-fn strip_list(hooks: &mut serde_json::Map<String, Value>) {
-    let Some(list) = hooks
-        .get_mut("PermissionRequest")
-        .and_then(Value::as_array_mut)
-    else {
-        return;
-    };
-    let kept: Vec<Value> = list
-        .iter()
-        .filter_map(|element| {
-            if !is_ours(element) {
-                return Some(element.clone());
-            }
-            let others: Vec<Value> = element
-                .get("hooks")
-                .and_then(Value::as_array)
-                .map(|hooks| {
-                    hooks
-                        .iter()
-                        .filter(|hook| !is_our_hook(hook))
-                        .cloned()
-                        .collect()
-                })
-                .unwrap_or_default();
-            (!others.is_empty()).then(|| {
-                let mut element = element.clone();
-                element["hooks"] = Value::Array(others);
-                element
-            })
-        })
-        .collect();
-    *list = kept;
-    if list.is_empty() {
-        hooks.remove("PermissionRequest");
-    }
 }
 
 fn edit_unchecked(text: &str, change: &Change) -> Result<String, SettingsError> {
@@ -319,57 +272,16 @@ fn edit_unchecked(text: &str, change: &Change) -> Result<String, SettingsError> 
     if !value.is_object() {
         return Err(SettingsError::NotAnObject);
     }
-    let mut out = text.to_string();
     // Take our entries out first: a change puts exactly one back, and Off leaves none.
-    loop {
-        let root = object_at(&out, first_non_ws(&out).ok_or(SettingsError::NotAnObject)?)
-            .ok_or(SettingsError::NotAnObject)?;
-        let Some(hooks) = find_member(&root, "hooks") else {
-            break;
-        };
-        let hooks_obj = object_at(&out, hooks.start)
-            .ok_or(SettingsError::HooksUnexpected("hooks is not an object"))?;
-        let Some(list) = find_member(&hooks_obj, "PermissionRequest") else {
-            break;
-        };
-        let elements = array_at(&out, list.start).ok_or(SettingsError::HooksUnexpected(
-            "PermissionRequest is not a list",
-        ))?;
-        let Some(index) = elements.iter().position(|e| is_ours(&parse_span(&out, e))) else {
-            break;
-        };
-        let element = elements[index];
-        let inner = hook_spans(&out, element)?;
-        let hooks: Vec<Value> = inner.iter().map(|span| parse_span(&out, span)).collect();
-        if let Some(at) = hooks.iter().position(is_our_hook)
-            && hooks.iter().any(|hook| !is_our_hook(hook))
-        {
-            // The entry holds somebody else's hook too: only ours goes.
-            out = remove_element(&out, &inner, at);
-            continue;
-        }
-        out = remove_element(&out, &elements, index);
-        // Off leaves what it made nothing of: an empty list and hooks that hold only it are taken away.
-        if *change == Change::Off {
-            out = prune_empty_hooks(&out)?;
-        }
+    let mut out = json_text::remove_ours(text, EVENT, is_ours, is_our_hook)?;
+    if *change == Change::Off && out != text {
+        // Off leaves what the removal made nothing of: an empty list and hooks that hold only it.
+        out = json_text::prune_event(&out, EVENT)?;
     }
     if let Change::On { url, secret } = change {
-        out = add_entry(&out, &entry(url, secret).to_string())?;
+        out = json_text::add_element(&out, EVENT, &entry(url, secret).to_string())?;
     }
     Ok(out)
-}
-
-/// The spans of the hooks of one entry of `PermissionRequest`.
-fn hook_spans(text: &str, element: Span) -> Result<Vec<Span>, SettingsError> {
-    let object = object_at(text, element.start)
-        .ok_or(SettingsError::HooksUnexpected("an entry is not an object"))?;
-    let Some(hooks) = find_member(&object, "hooks") else {
-        return Ok(Vec::new());
-    };
-    array_at(text, hooks.start).ok_or(SettingsError::HooksUnexpected(
-        "the hooks of an entry are not a list",
-    ))
 }
 
 /// Whether a hook is ours: an http hook to this listener's path on loopback.
@@ -379,356 +291,6 @@ fn is_our_hook(hook: &Value) -> bool {
             .get("url")
             .and_then(Value::as_str)
             .is_some_and(is_our_url)
-}
-
-/// Adds the entry at the end of `hooks.PermissionRequest`, creating what is missing.
-fn add_entry(text: &str, entry_json: &str) -> Result<String, SettingsError> {
-    let root_open = first_non_ws(text).ok_or(SettingsError::NotAnObject)?;
-    let root = object_at(text, root_open).ok_or(SettingsError::NotAnObject)?;
-    let Some(hooks) = find_member(&root, "hooks") else {
-        let member = format!("\"hooks\": {{\"PermissionRequest\": [{entry_json}]}}");
-        return Ok(insert_member(text, &root, &member));
-    };
-    let hooks_obj = object_at(text, hooks.start)
-        .ok_or(SettingsError::HooksUnexpected("hooks is not an object"))?;
-    let Some(list) = find_member(&hooks_obj, "PermissionRequest") else {
-        let member = format!("\"PermissionRequest\": [{entry_json}]");
-        return Ok(insert_member(text, &hooks_obj, &member));
-    };
-    let elements = array_at(text, list.start).ok_or(SettingsError::HooksUnexpected(
-        "PermissionRequest is not a list",
-    ))?;
-    Ok(match elements.last() {
-        None => insert_at(text, list.start + 1, entry_json),
-        Some(last) => insert_at(text, last.end, &format!(", {entry_json}")),
-    })
-}
-
-/// Takes out the member of a list that is one of ours, with the comma that goes with it.
-fn remove_element(text: &str, elements: &[Span], index: usize) -> String {
-    let element = elements[index];
-    let (from, to) = if let Some(next) = elements.get(index + 1) {
-        (element.start, next.start)
-    } else if index > 0 {
-        (elements[index - 1].end, element.end)
-    } else {
-        (element.start, element.end)
-    };
-    let mut out = String::with_capacity(text.len());
-    out.push_str(&text[..from]);
-    out.push_str(&text[to..]);
-    out
-}
-
-/// After Off: a `PermissionRequest` list left empty, and a `hooks` object that holds nothing
-/// else, are taken away, so that a file that had none is as it was.
-fn prune_empty_hooks(text: &str) -> Result<String, SettingsError> {
-    let root_open = first_non_ws(text).ok_or(SettingsError::NotAnObject)?;
-    let root = object_at(text, root_open).ok_or(SettingsError::NotAnObject)?;
-    let Some(hooks) = find_member(&root, "hooks") else {
-        return Ok(text.to_string());
-    };
-    let hooks_obj = object_at(text, hooks.start)
-        .ok_or(SettingsError::HooksUnexpected("hooks is not an object"))?;
-    let Some(list) = find_member(&hooks_obj, "PermissionRequest") else {
-        return Ok(text.to_string());
-    };
-    let elements = array_at(text, list.start).ok_or(SettingsError::HooksUnexpected(
-        "PermissionRequest is not a list",
-    ))?;
-    if !elements.is_empty() {
-        return Ok(text.to_string());
-    }
-    if hooks_obj.members.len() == 1 {
-        let without = remove_member(text, &root, hooks.key_start, hooks.end);
-        return Ok(without);
-    }
-    Ok(remove_member(text, &hooks_obj, list.key_start, list.end))
-}
-
-fn remove_member(text: &str, object: &Object, key_start: usize, value_end: usize) -> String {
-    let index = object
-        .members
-        .iter()
-        .position(|m| m.key_start == key_start)
-        .unwrap_or_default();
-    let (from, to) = if let Some(next) = object.members.get(index + 1) {
-        (key_start, next.key_start)
-    } else if index > 0 {
-        (object.members[index - 1].end, value_end)
-    } else {
-        (key_start, value_end)
-    };
-    let mut out = String::with_capacity(text.len());
-    out.push_str(&text[..from]);
-    out.push_str(&text[to..]);
-    out
-}
-
-fn insert_member(text: &str, object: &Object, member: &str) -> String {
-    match object.members.last() {
-        None => insert_at(text, object.open + 1, member),
-        Some(last) => insert_at(text, last.end, &format!(", {member}")),
-    }
-}
-
-fn insert_at(text: &str, at: usize, piece: &str) -> String {
-    let mut out = String::with_capacity(text.len() + piece.len());
-    out.push_str(&text[..at]);
-    out.push_str(piece);
-    out.push_str(&text[at..]);
-    out
-}
-
-/// A byte range of a value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Span {
-    pub start: usize,
-    pub end: usize,
-}
-
-/// A member of an object: its key's start, its value's span.
-#[derive(Debug, Clone)]
-pub struct Member {
-    pub key: String,
-    pub key_start: usize,
-    pub start: usize,
-    pub end: usize,
-}
-
-/// An object's braces and members.
-#[derive(Debug, Clone)]
-pub struct Object {
-    pub open: usize,
-    pub members: Vec<Member>,
-}
-
-fn find_member(object: &Object, key: &str) -> Option<Member> {
-    object.members.iter().find(|m| m.key == key).cloned()
-}
-
-fn parse_span(text: &str, span: &Span) -> Value {
-    serde_json::from_str(&text[span.start..span.end]).unwrap_or(Value::Null)
-}
-
-fn first_non_ws(text: &str) -> Option<usize> {
-    text.bytes().position(|b| !b.is_ascii_whitespace())
-}
-
-fn skip_ws(bytes: &[u8], mut i: usize) -> usize {
-    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-        i += 1;
-    }
-    i
-}
-
-/// The end of the JSON value that starts at `i`, found without reading its meaning.
-fn value_end(bytes: &[u8], i: usize) -> Option<usize> {
-    match *bytes.get(i)? {
-        b'"' => string_end(bytes, i),
-        b'{' | b'[' => {
-            let mut depth = 0usize;
-            let mut j = i;
-            while j < bytes.len() {
-                match bytes[j] {
-                    b'"' => j = string_end(bytes, j)? - 1,
-                    b'{' | b'[' => depth += 1,
-                    b'}' | b']' => {
-                        depth -= 1;
-                        if depth == 0 {
-                            return Some(j + 1);
-                        }
-                    }
-                    _ => {}
-                }
-                j += 1;
-            }
-            None
-        }
-        _ => {
-            let mut j = i;
-            while j < bytes.len()
-                && !matches!(bytes[j], b',' | b'}' | b']' | b' ' | b'\t' | b'\r' | b'\n')
-            {
-                j += 1;
-            }
-            Some(j)
-        }
-    }
-}
-
-/// The index after the closing quote of the string that opens at `i`.
-fn string_end(bytes: &[u8], i: usize) -> Option<usize> {
-    let mut j = i + 1;
-    while j < bytes.len() {
-        match bytes[j] {
-            b'\\' => j += 2,
-            b'"' => return Some(j + 1),
-            _ => j += 1,
-        }
-    }
-    None
-}
-
-/// The members of the object that opens at `open`.
-fn object_at(text: &str, open: usize) -> Option<Object> {
-    let bytes = text.as_bytes();
-    if bytes.get(open) != Some(&b'{') {
-        return None;
-    }
-    let mut members = Vec::new();
-    let mut i = skip_ws(bytes, open + 1);
-    loop {
-        if *bytes.get(i)? == b'}' {
-            return Some(Object { open, members });
-        }
-        let key_start = i;
-        let key_end = string_end(bytes, i)?;
-        let key: String = serde_json::from_str(&text[key_start..key_end]).ok()?;
-        i = skip_ws(bytes, key_end);
-        if *bytes.get(i)? != b':' {
-            return None;
-        }
-        let start = skip_ws(bytes, i + 1);
-        let end = value_end(bytes, start)?;
-        members.push(Member {
-            key,
-            key_start,
-            start,
-            end,
-        });
-        i = skip_ws(bytes, end);
-        match *bytes.get(i)? {
-            b',' => i = skip_ws(bytes, i + 1),
-            b'}' => return Some(Object { open, members }),
-            _ => return None,
-        }
-    }
-}
-
-/// The elements of the array that opens at `open`.
-fn array_at(text: &str, open: usize) -> Option<Vec<Span>> {
-    let bytes = text.as_bytes();
-    if bytes.get(open) != Some(&b'[') {
-        return None;
-    }
-    let mut elements = Vec::new();
-    let mut i = skip_ws(bytes, open + 1);
-    loop {
-        if *bytes.get(i)? == b']' {
-            return Some(elements);
-        }
-        let end = value_end(bytes, i)?;
-        elements.push(Span { start: i, end });
-        i = skip_ws(bytes, end);
-        match *bytes.get(i)? {
-            b',' => i = skip_ws(bytes, i + 1),
-            b']' => return Some(elements),
-            _ => return None,
-        }
-    }
-}
-
-/// Reads a file's bytes: None when it does not exist. A symbolic link that points nowhere is
-/// refused, so that no file is made where a link was.
-fn read_optional(path: &Path) -> Result<Option<Vec<u8>>, SettingsError> {
-    match fs::read(path) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            if fs::symlink_metadata(path).is_ok() {
-                return Err(SettingsError::Unreadable);
-            }
-            Ok(None)
-        }
-        Err(_) => Err(SettingsError::Unreadable),
-    }
-}
-
-/// Writes the new text beside the file and moves it over the file, when the file still holds
-/// the text it held when it was read. Follows a symbolic link. Owner-only when new.
-fn write_checked(
-    path: &Path,
-    original: Option<&[u8]>,
-    new: &str,
-    copy: Option<&str>,
-    before_rename: &mut impl FnMut(),
-) -> Result<(), SettingsError> {
-    let target = match fs::canonicalize(path) {
-        Ok(target) => target,
-        Err(_) if fs::symlink_metadata(path).is_ok() => return Err(SettingsError::Unwritable),
-        Err(_) => path.to_path_buf(),
-    };
-    let dir = target
-        .parent()
-        .ok_or(SettingsError::Unwritable)?
-        .to_path_buf();
-    if let Some(text) = copy {
-        keep_copy(&dir, text)?;
-    }
-    let mode = match fs::metadata(&target) {
-        Ok(meta) => permissions_mode(&meta),
-        Err(_) => 0o600,
-    };
-    let temp = dir.join(format!(".settings.json.drawerdeck-{}.tmp", random_hex()));
-    write_new_file(&temp, new.as_bytes(), mode).map_err(|_| SettingsError::Unwritable)?;
-    before_rename();
-    let now = read_optional(&target).map_err(|_| {
-        let _ = fs::remove_file(&temp);
-        SettingsError::Unreadable
-    })?;
-    if now.as_deref() != original {
-        let _ = fs::remove_file(&temp);
-        return Err(SettingsError::Changed);
-    }
-    fs::rename(&temp, &target).map_err(|_| {
-        let _ = fs::remove_file(&temp);
-        SettingsError::Unwritable
-    })
-}
-
-/// The copy beside the file, made at each switching on: the file as it is without our entry.
-/// Written beside the copy's place and moved over it, owner-only.
-fn keep_copy(dir: &Path, text: &str) -> Result<(), SettingsError> {
-    let copy = dir.join(COPY_NAME);
-    let temp = dir.join(format!(".{COPY_NAME}-{}.tmp", random_hex()));
-    write_new_file(&temp, text.as_bytes(), 0o600).map_err(|_| SettingsError::Unwritable)?;
-    fs::rename(&temp, &copy).map_err(|_| {
-        let _ = fs::remove_file(&temp);
-        SettingsError::Unwritable
-    })
-}
-
-fn write_new_file(path: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()> {
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(mode);
-    }
-    #[cfg(not(unix))]
-    let _ = mode;
-    let mut file = options.open(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()
-}
-
-#[cfg(unix)]
-fn permissions_mode(meta: &fs::Metadata) -> u32 {
-    use std::os::unix::fs::PermissionsExt;
-    meta.permissions().mode() & 0o777
-}
-
-#[cfg(not(unix))]
-fn permissions_mode(_: &fs::Metadata) -> u32 {
-    0o600
-}
-
-fn random_hex() -> String {
-    use rand::RngCore;
-    let mut bytes = [0u8; 8];
-    rand::rngs::OsRng.fill_bytes(&mut bytes);
-    hex::encode(bytes)
 }
 
 /// The settings file in a Claude Code configuration folder.

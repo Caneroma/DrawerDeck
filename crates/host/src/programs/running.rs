@@ -92,11 +92,22 @@ pub fn runs_as(command: &str, args: &[String], resolved: Option<&str>) -> RunsAs
             ..RunsAs::default()
         };
     }
-    let needs: Vec<String> = args
+    let mut needs: Vec<String> = args
         .iter()
         .filter(|a| !a.starts_with("@@"))
         .cloned()
         .collect();
+    // A `--` at the end only introduces what is opened, so a program started
+    // without those options is the same program.
+    if !is_runner(file_name(command)) && needs.last().is_some_and(|a| a == "--") {
+        needs.pop();
+        if needs
+            .last()
+            .is_some_and(|a| a.starts_with("--") && !a.contains('='))
+        {
+            needs.pop();
+        }
+    }
     let mut names: Vec<String> = Vec::new();
     for name in [Some(file_name(command)), resolved.map(file_name)]
         .into_iter()
@@ -173,6 +184,14 @@ mod tests {
     fn a_name_with_brackets_does_not_hide_the_session() {
         assert_eq!(parse_stat(b"12 (a) (b) S 3 4 5 0 -1"), Some((b'S', 3, 5)));
         assert_eq!(parse_stat(b"12"), None);
+    }
+
+    #[test]
+    fn a_trailing_double_dash_and_the_option_before_it_are_not_needed() {
+        let needs = |command: &str, args: &[&str]| program(command, args, None).runs_as.needs;
+        assert!(needs("/usr/bin/discord", &["--url", "--"]).is_empty());
+        assert_eq!(needs("app", &["--new-window", "x"]), ["--new-window", "x"]);
+        assert_eq!(needs("app", &["--flag=1", "--"]), ["--flag=1"]);
     }
 
     fn program(command: &str, args: &[&str], resolved: Option<&str>) -> Program {

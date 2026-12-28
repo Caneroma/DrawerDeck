@@ -10,6 +10,7 @@ use toml::{Table, Value};
 
 use super::script::{Interpreter, MAX_SCRIPT_BYTES};
 use crate::connections::calendar::civil;
+use crate::connections::handle::valid_project;
 use crate::usage;
 
 /// What a button of the info tile says when it is run.
@@ -23,10 +24,12 @@ const MAX_SCRIPT_WARN: u32 = 1_000_000;
 /// The seconds a script's `every` may be: 10, 60 or 300; none: 60.
 const EVERY_SECS: [u32; 3] = [10, 60, 300];
 /// The fields a table `[macros.info]` may have, for any kind of info.
-const SPEC_FIELDS: [&str; 10] = [
+const SPEC_FIELDS: [&str; 12] = [
     "shows",
     "path",
     "provider",
+    "project",
+    "workflow",
     "period",
     "date",
     "zone",
@@ -35,11 +38,13 @@ const SPEC_FIELDS: [&str; 10] = [
     "script",
     "every",
 ];
+/// The most characters of a workflow file's name.
+const MAX_WORKFLOW_CHARS: usize = 100;
 
 /// What an info tile shows. A new kind is a variant here, a word in `as_str` and
 /// `parse`, and its fields in `fields`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum Shows {
     /// The free space of a disk.
     Disk,
@@ -57,9 +62,48 @@ pub enum Shows {
     Meeting,
     /// The last line a script of the person's prints.
     Script,
+    /// My open pull requests in the chosen projects, and their checks.
+    Pulls,
+    /// The newest release of a project, or the run that makes it.
+    Release,
+    /// The newest run of a workflow of a project.
+    Workflow,
+    /// The unread issues and mentions of GitHub.
+    Inbox,
+    /// How many meetings are left today.
+    Today,
+    /// How many AI chats of a program work and wait.
+    Chats,
+    /// The newest AI chat of a program.
+    NewestChat,
+    /// The last alert of the person's own scripts.
+    Alert,
+    /// Whether the internet of this PC answers, and how fast.
+    Internet,
 }
 
 impl Shows {
+    /// Every kind, in the order the words are listed in.
+    pub const ALL: [Shows; 17] = [
+        Self::Disk,
+        Self::Limit,
+        Self::Days,
+        Self::City,
+        Self::Reviews,
+        Self::Build,
+        Self::Meeting,
+        Self::Script,
+        Self::Pulls,
+        Self::Release,
+        Self::Workflow,
+        Self::Inbox,
+        Self::Today,
+        Self::Chats,
+        Self::NewestChat,
+        Self::Alert,
+        Self::Internet,
+    ];
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Disk => "disk",
@@ -70,22 +114,21 @@ impl Shows {
             Self::Build => "build",
             Self::Meeting => "meeting",
             Self::Script => "script",
+            Self::Pulls => "pulls",
+            Self::Release => "release",
+            Self::Workflow => "workflow",
+            Self::Inbox => "inbox",
+            Self::Today => "today",
+            Self::Chats => "chats",
+            Self::NewestChat => "newest_chat",
+            Self::Alert => "alert",
+            Self::Internet => "internet",
         }
     }
 
     /// The kind a word of the file names; none for a word no kind has.
     pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "disk" => Some(Self::Disk),
-            "limit" => Some(Self::Limit),
-            "days" => Some(Self::Days),
-            "city" => Some(Self::City),
-            "reviews" => Some(Self::Reviews),
-            "build" => Some(Self::Build),
-            "meeting" => Some(Self::Meeting),
-            "script" => Some(Self::Script),
-            _ => None,
-        }
+        Self::ALL.into_iter().find(|shows| shows.as_str() == value)
     }
 
     /// The fields of `[macros.info]` that belong to this kind, `shows` included.
@@ -97,8 +140,17 @@ impl Shows {
             Self::City => &["shows", "zone"],
             Self::Reviews | Self::Build | Self::Meeting => &["shows"],
             Self::Script => &["shows", "interpreter", "script", "every", "warn_over"],
+            Self::Pulls | Self::Inbox | Self::Today | Self::Alert | Self::Internet => &["shows"],
+            Self::Release => &["shows", "project"],
+            Self::Workflow => &["shows", "project", "workflow"],
+            Self::Chats | Self::NewestChat => &["shows", "provider"],
         }
     }
+}
+
+/// The words of `shows`, as the message lists them: `disk, limit, ...`.
+fn shows_words() -> String {
+    Shows::ALL.map(Shows::as_str).join(", ")
 }
 
 /// The window of an AI limit: the five hours, the week or the month.
@@ -137,8 +189,12 @@ pub struct InfoSpec {
     pub shows: Shows,
     /// An absolute path of a disk; none: the system's disk.
     pub path: Option<String>,
-    /// The provider of an AI limit: `claude`, `opencode` or `antigravity`.
+    /// The provider of an AI limit or of AI chats: `claude`, `opencode` or `antigravity`.
     pub provider: Option<String>,
+    /// A GitHub project, `owner/name`, for a release or a workflow.
+    pub project: Option<String>,
+    /// The file name of a workflow, such as `ci.yml`; none: every workflow of the project.
+    pub workflow: Option<String>,
     pub period: Option<Period>,
     /// A date, `YYYY-MM-DD`, that exists.
     pub date: Option<String>,
@@ -169,6 +225,8 @@ impl std::fmt::Debug for InfoSpec {
             .field("shows", &self.shows)
             .field("path", &self.path)
             .field("provider", &self.provider)
+            .field("project", &self.project)
+            .field("workflow", &self.workflow)
             .field("period", &self.period)
             .field("date", &self.date)
             .field("zone", &self.zone)
@@ -199,7 +257,7 @@ pub(super) fn parse(table: &Table) -> Result<InfoSpec, String> {
     let shows = match table.get("shows") {
         None => return Err("field 'info.shows' is required".to_string()),
         Some(Value::String(value)) => Shows::parse(value)
-            .ok_or_else(|| "field 'info.shows' must be disk, limit, days, or city".to_string())?,
+            .ok_or_else(|| format!("field 'info.shows' must be one of {}", shows_words()))?,
         Some(_) => return Err("field 'info.shows' must be a string".to_string()),
     };
     if let Some(key) = table
@@ -251,6 +309,8 @@ pub(super) fn parse(table: &Table) -> Result<InfoSpec, String> {
         shows,
         path: text("path")?,
         provider: text("provider")?,
+        project: text("project")?,
+        workflow: text("workflow")?,
         period,
         date: text("date")?,
         zone: text("zone")?,
@@ -269,6 +329,8 @@ pub(super) fn check(spec: &InfoSpec) -> Result<(), String> {
     let set = [
         ("path", spec.path.is_some()),
         ("provider", spec.provider.is_some()),
+        ("project", spec.project.is_some()),
+        ("workflow", spec.workflow.is_some()),
         ("period", spec.period.is_some()),
         ("date", spec.date.is_some()),
         ("zone", spec.zone.is_some()),
@@ -292,20 +354,20 @@ pub(super) fn check(spec: &InfoSpec) -> Result<(), String> {
             }
         }
         Shows::Limit => {
-            let provider = spec
-                .provider
-                .as_deref()
-                .ok_or_else(|| "field 'info.provider' is required".to_string())?;
-            if !usage::PROVIDER_IDS.contains(&provider) {
-                return Err(format!(
-                    "field 'info.provider' must be a provider: {}",
-                    usage::PROVIDER_IDS.join(", ")
-                ));
-            }
+            check_provider(spec)?;
             if spec.period.is_none() {
                 return Err("field 'info.period' is required".to_string());
             }
         }
+        Shows::Chats | Shows::NewestChat => check_provider(spec)?,
+        Shows::Release => check_project(spec)?,
+        Shows::Workflow => {
+            check_project(spec)?;
+            if let Some(file) = &spec.workflow {
+                check_workflow_file(file)?;
+            }
+        }
+        Shows::Pulls | Shows::Inbox | Shows::Today | Shows::Alert | Shows::Internet => {}
         Shows::Days => {
             let date = spec
                 .date
@@ -338,6 +400,46 @@ pub(super) fn check(spec: &InfoSpec) -> Result<(), String> {
         .is_some_and(|warn| !warn_range(spec.shows).contains(&warn))
     {
         return Err(warn_message(spec.shows));
+    }
+    Ok(())
+}
+
+/// The provider of an AI limit or of AI chats: one of `usage::PROVIDER_IDS`.
+fn check_provider(spec: &InfoSpec) -> Result<(), String> {
+    let provider = spec
+        .provider
+        .as_deref()
+        .ok_or_else(|| "field 'info.provider' is required".to_string())?;
+    if !usage::PROVIDER_IDS.contains(&provider) {
+        return Err(format!(
+            "field 'info.provider' must be a provider: {}",
+            usage::PROVIDER_IDS.join(", ")
+        ));
+    }
+    Ok(())
+}
+
+/// The GitHub project of a release or a workflow: `owner/name`, as the Connections page checks it.
+fn check_project(spec: &InfoSpec) -> Result<(), String> {
+    let project = spec
+        .project
+        .as_deref()
+        .ok_or_else(|| "field 'info.project' is required".to_string())?;
+    if !valid_project(project) {
+        return Err("field 'info.project' must be owner/name, such as river-dev/notes".to_string());
+    }
+    Ok(())
+}
+
+/// A workflow's file name: 1 to 100 of letters, digits, `.`, `_` and `-`, ending in `.yml` or `.yaml`.
+fn check_workflow_file(file: &str) -> Result<(), String> {
+    let plain = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-');
+    let ends = file.ends_with(".yml") || file.ends_with(".yaml");
+    if file.is_empty() || file.len() > MAX_WORKFLOW_CHARS || !file.bytes().all(plain) || !ends {
+        return Err(
+            "field 'info.workflow' must be a workflow file name: 1 to 100 letters, digits, '.', '_' or '-', ending in .yml or .yaml"
+                .to_string(),
+        );
     }
     Ok(())
 }
@@ -420,6 +522,8 @@ pub(super) fn lines(spec: &InfoSpec) -> Vec<(&'static str, String)> {
     for (key, value) in [
         ("path", &spec.path),
         ("provider", &spec.provider),
+        ("project", &spec.project),
+        ("workflow", &spec.workflow),
         ("date", &spec.date),
         ("zone", &spec.zone),
     ] {

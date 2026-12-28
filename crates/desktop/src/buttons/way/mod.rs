@@ -5,9 +5,12 @@
 //! search. Nothing is stored here; a button is stored only when it is added.
 //! The sheet that draws it is `sheet`, with one file for each page.
 
+pub mod app_pick;
 pub mod change;
 pub mod choose;
 pub mod cities;
+pub mod connection;
+pub mod connection_page;
 pub mod few_pick;
 pub mod find;
 pub mod hero;
@@ -31,6 +34,7 @@ pub mod picture_find;
 pub mod pictures;
 pub mod press;
 pub mod program_pick;
+pub mod project_pick;
 pub mod reach;
 pub mod recorder;
 pub mod results;
@@ -61,6 +65,7 @@ use crate::buttons::edit_model::Outcome;
 use crate::buttons::overlay::Search as Field;
 use crate::macros::colour::nearest_swatch;
 use crate::macros::model::MacroForm;
+use deck_host::apps::Does;
 
 /// A page of the way. What a page leads to from the search, and what its
 /// sentence says while nothing is answered.
@@ -109,6 +114,16 @@ pub enum Page {
     Info(Option<deck_host::macros::info::Shows>),
     /// "What happens when you press it?": the steps of a button of several steps, in order.
     Steps,
+    /// The sources of OBS for the camera card (`app_pick`).
+    Camera,
+    /// The page of one connection: its cards, "What should the tile show?".
+    Connection(connection::Connection),
+    /// "Which project?": the project of a release, a workflow or a website of a project.
+    Project(project_pick::For),
+    /// "Which one?": the workflow of the project chosen, and its name.
+    Workflow,
+    /// "Which ...?": what an app button of OBS, Docker or Steam acts on, chosen from its list.
+    App(deck_host::apps::Does),
 }
 
 /// What the search asked for together with "Press keys".
@@ -289,6 +304,10 @@ pub struct Way {
     pub stepping: Option<steps::Stepping>,
     /// The steps of the last try of a button of several steps, with their states, while it is shown.
     pub run_rows: Vec<steps::RunRow>,
+    /// What the project pages (release, workflow, website of a project) have chosen.
+    pub projects: project_pick::Pick,
+    /// The list of an app button's target, as the page of its card has it.
+    pub apps: app_pick::Pick,
 }
 
 /// The state of "Try it" on the last page.
@@ -354,6 +373,8 @@ impl Way {
             steps: steps::Pick::default(),
             stepping: None,
             run_rows: Vec::new(),
+            projects: project_pick::Pick::default(),
+            apps: app_pick::Pick::default(),
         }
     }
 
@@ -464,6 +485,12 @@ impl Way {
         };
         way.change = Some(change);
         way.forward(page.clone());
+        // An app button with a target goes on to its list; Back shows its connection's cards.
+        if let Some(form) = way.change.as_ref().map(|change| change.form.clone())
+            && let Some(list) = app_pick::changing(&mut way.apps, &form)
+        {
+            way.forward(list);
+        }
         if matches!(page, Page::Keys { .. }) {
             way.keys = Recorder::with_keys(recorded);
         }
@@ -514,6 +541,28 @@ impl Way {
 
     /// Goes on to `page`; the page it came from stays under it for Back.
     pub fn forward(&mut self, page: Page) {
+        // A project page starts with nothing chosen: what was chosen before is cleared.
+        // Opening a project page asks GitHub for its lists; a workflow page asks for its project's.
+        match &page {
+            Page::Project(_) => {
+                self.projects = project_pick::Pick::default();
+                crate::connections::lists::source().ask_projects();
+            }
+            Page::Workflow => {
+                if let Some(project) = self.projects.chosen.clone() {
+                    crate::connections::lists::source().ask_workflows(&project);
+                }
+            }
+            Page::App(does) => {
+                self.apps.open(*does, false);
+                app_pick::reopen(*does);
+            }
+            Page::Camera => {
+                self.apps.open(Does::Source, true);
+                app_pick::reopen(Does::Source);
+            }
+            _ => {}
+        }
         self.name_edit = None;
         if page == Page::Steps {
             self.arrive_at_list();

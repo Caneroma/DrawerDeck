@@ -134,7 +134,7 @@ pub(super) struct Thing {
     pub(super) make: Make,
 }
 
-pub(super) static THINGS: [Thing; 29] = [
+pub(super) static THINGS: [Thing; 26] = [
     Thing {
         title: "Mute my mic",
         line: "The button shows if it is on",
@@ -282,7 +282,7 @@ pub(super) static THINGS: [Thing; 29] = [
     Thing {
         title: LIMITS_TITLE,
         line: "How much of your limit is used",
-        words: "limit usage claude tokens opencode antigravity",
+        words: "limit usage claude tokens opencode codex antigravity",
         picture: "gauge",
         colour: VIOLET,
         make: Make::Limits,
@@ -314,34 +314,10 @@ pub(super) static THINGS: [Thing; 29] = [
     Thing {
         title: "AI limit",
         line: "How much is used",
-        words: "ai limit claude tokens used opencode antigravity",
+        words: "ai limit claude tokens used opencode codex antigravity",
         picture: "sparkle",
         colour: VIOLET,
         make: Make::Info(Some(Shows::Limit)),
-    },
-    Thing {
-        title: "Next meeting",
-        line: "What comes next",
-        words: "meeting calendar event appointment",
-        picture: "calendar-blank",
-        colour: BLUE,
-        make: Make::Info(Some(Shows::Meeting)),
-    },
-    Thing {
-        title: "Reviews (GitHub)",
-        line: "How many wait for you",
-        words: "reviews review pull request github wait",
-        picture: "git-pull-request",
-        colour: BLUE,
-        make: Make::Info(Some(Shows::Reviews)),
-    },
-    Thing {
-        title: "Build (GitHub)",
-        line: "Passed or failed",
-        words: "build ci github passed failed checks",
-        picture: "git-branch",
-        colour: BLUE,
-        make: Make::Info(Some(Shows::Build)),
     },
     Thing {
         title: "Days until",
@@ -381,9 +357,10 @@ pub(super) const ALREADY_LINE: &str = "Already on this deck";
 
 /// The providers an AI limits tile can show, with the name and the words they are told by,
 /// in the order of "Which one?".
-pub(crate) const PROVIDERS: [(&str, &str, &str, &str); 3] = [
+pub(crate) const PROVIDERS: [(&str, &str, &str, &str); 4] = [
     ("claude", "Claude", "asterisk", CORAL),
     ("opencode", "OpenCode Go", "code", CYAN),
+    ("codex", "Codex", "brain", GREEN),
     ("antigravity", "Antigravity", "planet", VIOLET),
 ];
 
@@ -597,7 +574,9 @@ pub(super) fn thing_form(title: &str) -> MacroForm {
         .expect("a thing of the table");
     match thing_found(thing).lead {
         Lead::Form(form) => *form,
-        Lead::Page(_) => unreachable!("a thing that is not made by its tile has no form"),
+        Lead::Page(_) | Lead::Connections => {
+            unreachable!("a thing that is not made by its tile has no form")
+        }
     }
 }
 

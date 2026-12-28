@@ -3,18 +3,23 @@
 //! times and the offset come in as arguments.
 
 use deck_protocol::{
-    DiskUsage, InfoKind, ProviderUsage, UsageGroup, UsageState, UsageWindow, WindowKind,
+    ChatState, DiskUsage, InfoKind, InfoTone, LinkKind, NetworkReading, NetworkState,
+    ProviderUsage, UsageGroup, UsageState, UsageWindow, WindowKind,
 };
 
 use super::{
-    CalendarState, CalendarView, GithubState, GithubView, ScriptReading, build, city, days, disk,
-    first_number, last_line, limit, meeting, reviews, script,
+    CalendarState, CalendarView, GithubState, GithubView, ScriptReading, alert, build, chats, city,
+    days, disk, first_number, internet, last_line, limit, meeting, newest_chat,
+    program_of_provider, reviews, script, today,
 };
+use crate::chats::ChatView;
 use crate::connections::github::parse::{Checks, Graph, Pr};
 use crate::macros::info::Period;
 
 const GB: u64 = 1_000_000_000;
 const MINUTE_MS: u64 = 60_000;
+const HOUR_MS: u64 = 60 * MINUTE_MS;
+const DAY_MS: u64 = 24 * HOUR_MS;
 /// 2026-12-27 12:00 UTC, a Sunday.
 const NOW_MS: u64 = 1_798_372_800_000;
 
@@ -485,6 +490,7 @@ fn graph() -> Graph {
             pr("acme/web", 5, Checks::Pending),
             pr("other/tool", 6, Checks::Failed),
         ],
+        ..Default::default()
     }
 }
 
@@ -493,6 +499,7 @@ fn github(state: GithubState, reading: Option<(Graph, u64)>, projects: &[&str]) 
         state,
         reading,
         projects: projects.iter().map(|p| p.to_string()).collect(),
+        ..Default::default()
     }
 }
 
@@ -542,6 +549,7 @@ fn build_shows_the_worst_state_of_my_pull_requests_in_the_chosen_projects() {
                 Graph {
                     reviews: Vec::new(),
                     mine,
+                    ..Default::default()
                 },
                 NOW_MS,
             )),
@@ -599,6 +607,7 @@ fn build_shows_the_worst_state_of_my_pull_requests_in_the_chosen_projects() {
                 Graph {
                     reviews: Vec::new(),
                     mine: vec![pr("other/tool", 1, Checks::Failed)],
+                    ..Default::default()
                 },
                 NOW_MS,
             )),
@@ -800,4 +809,265 @@ fn a_script_line_of_70_characters_shows_60_of_them() {
     let shown = last_line(&line).expect("a line");
     assert_eq!(shown.chars().count(), 60);
     assert_eq!(shown, line.chars().take(60).collect::<String>());
+}
+
+fn chat(program: &'static str, title: &str, state: ChatState, since_ms: u64) -> ChatView {
+    ChatView {
+        id: 1,
+        program,
+        title: title.into(),
+        state,
+        since_ms,
+    }
+}
+
+const CLAUDE: &str = "Claude Code";
+
+#[test]
+fn chats_count_the_working_and_the_waiting_of_one_program() {
+    let views = [
+        chat(CLAUDE, "Fix the sign", ChatState::Working, NOW_MS),
+        chat(CLAUDE, "Review", ChatState::Working, NOW_MS),
+        chat(CLAUDE, "Plan", ChatState::NeedsYou, NOW_MS),
+        chat("OpenCode", "Other", ChatState::NeedsYou, NOW_MS),
+        chat(CLAUDE, "Old", ChatState::Done, NOW_MS),
+    ];
+    let value = chats(&views, CLAUDE, NOW_MS, 2);
+    assert_eq!(value.value, "3");
+    assert_eq!(value.line, "2 work, 1 waits");
+    assert_eq!(value.tone, InfoTone::Waits as i32);
+    let working_only = chats(&views[..2], CLAUDE, NOW_MS, 2);
+    assert_eq!(working_only.line, "2 work");
+    assert_eq!(working_only.tone, InfoTone::Running as i32);
+}
+
+#[test]
+fn chats_with_none_left_say_no_chat_now() {
+    let value = chats(
+        &[chat(CLAUDE, "Old", ChatState::Done, NOW_MS)],
+        CLAUDE,
+        NOW_MS,
+        2,
+    );
+    assert_eq!(value.value, "0");
+    assert_eq!(value.line, "No chat now");
+    assert_eq!(value.tone, InfoTone::Later as i32);
+    assert_eq!(chats(&[], CLAUDE, NOW_MS, 2).line, "No chat now");
+}
+
+#[test]
+fn newest_chat_is_the_title_and_its_state_in_words() {
+    let title = "x".repeat(70);
+    let views = [
+        chat(CLAUDE, "Older", ChatState::Working, NOW_MS - 5 * MINUTE_MS),
+        chat(CLAUDE, &title, ChatState::NeedsYou, NOW_MS),
+        chat(
+            "Antigravity",
+            "Elsewhere",
+            ChatState::Failed,
+            NOW_MS + MINUTE_MS,
+        ),
+    ];
+    let value = newest_chat(&views, CLAUDE, NOW_MS);
+    assert_eq!(value.value, "x".repeat(60));
+    assert_eq!(value.line, "Waiting for your answer");
+    assert_eq!(value.tone, InfoTone::Waits as i32);
+    let done = newest_chat(
+        &[chat(
+            CLAUDE,
+            "Done one",
+            ChatState::Done,
+            NOW_MS - 5 * MINUTE_MS,
+        )],
+        CLAUDE,
+        NOW_MS,
+    );
+    assert_eq!(done.line, "Done, 5 min ago");
+    assert_eq!(done.tone, InfoTone::Good as i32);
+    for (state, line) in [
+        (ChatState::Working, "Working"),
+        (ChatState::Stopped, "Stopped"),
+        (ChatState::Failed, "Failed"),
+    ] {
+        assert_eq!(
+            newest_chat(&[chat(CLAUDE, "t", state, NOW_MS)], CLAUDE, NOW_MS).line,
+            line
+        );
+    }
+    let none = newest_chat(&[], CLAUDE, NOW_MS);
+    assert_eq!(none.value, "");
+    assert_eq!(none.line, "No chat now");
+}
+
+#[test]
+fn a_provider_word_names_its_chat_program() {
+    assert_eq!(program_of_provider("claude"), Some("Claude Code"));
+    assert_eq!(program_of_provider("opencode"), Some("OpenCode"));
+    assert_eq!(program_of_provider("antigravity"), Some("Antigravity"));
+    assert_eq!(program_of_provider("gemini"), None);
+}
+
+fn today_view(meetings: Vec<(u64, String)>) -> CalendarView {
+    CalendarView {
+        state: CalendarState::Connected,
+        read_at_ms: Some(NOW_MS),
+        meetings,
+    }
+}
+
+#[test]
+fn today_counts_the_meetings_of_today_that_are_left() {
+    let view = today_view(vec![
+        (NOW_MS - MINUTE_MS, "Passed".into()),
+        (NOW_MS + HOUR_MS, "Team call".into()),
+        (NOW_MS + 2 * HOUR_MS, "Review".into()),
+        (NOW_MS + 2 * DAY_MS, "Later".into()),
+    ]);
+    let value = today(&view, NOW_MS, 0, 2).expect("a reading");
+    assert_eq!(value.value, "2");
+    assert_eq!(value.line, "left today");
+    assert_eq!(value.kind, InfoKind::Ok as i32);
+}
+
+#[test]
+fn today_with_none_left_says_so_and_a_stale_or_failed_read_is_old_or_no_answer() {
+    let none = today(&today_view(Vec::new()), NOW_MS, 0, 2).expect("a reading");
+    assert_eq!(none.value, "0");
+    assert_eq!(none.line, "None left today");
+    let old = CalendarView {
+        read_at_ms: Some(NOW_MS - 31 * MINUTE_MS),
+        ..today_view(vec![(NOW_MS + HOUR_MS, "Call".into())])
+    };
+    let stale = today(&old, NOW_MS, 0, 2).expect("a reading");
+    assert_eq!(stale.kind, InfoKind::Old as i32);
+    assert_eq!(stale.line, "From 11:29");
+    let failed = CalendarView {
+        state: CalendarState::Failed,
+        read_at_ms: None,
+        meetings: Vec::new(),
+    };
+    assert_eq!(
+        today(&failed, NOW_MS, 0, 2).expect("a reading").kind,
+        InfoKind::NoAnswer as i32
+    );
+    let waiting = CalendarView {
+        state: CalendarState::NotLookedAt,
+        read_at_ms: None,
+        meetings: Vec::new(),
+    };
+    assert_eq!(today(&waiting, NOW_MS, 0, 2), None);
+}
+
+#[test]
+fn alert_is_the_last_words_of_the_own_scripts_and_their_age() {
+    let words = "w".repeat(70);
+    let value = alert(
+        &[
+            (NOW_MS - HOUR_MS, "Older".into()),
+            (NOW_MS - 5 * MINUTE_MS, words),
+        ],
+        NOW_MS,
+    );
+    assert_eq!(value.value, "w".repeat(60));
+    assert_eq!(value.line, "5 min ago");
+    let none = alert(&[], NOW_MS);
+    assert_eq!(none.value, "");
+    assert_eq!(none.line, "No alert yet");
+}
+
+#[test]
+fn on_a_one_wide_tile_the_chats_line_names_the_part_that_waits_and_today_says_left() {
+    let views = [
+        chat(CLAUDE, "Fix", ChatState::Working, NOW_MS),
+        chat(CLAUDE, "Plan", ChatState::NeedsYou, NOW_MS),
+    ];
+    let narrow = chats(&views, CLAUDE, NOW_MS, 1);
+    assert_eq!(
+        (narrow.value.as_str(), narrow.line.as_str()),
+        ("2", "1 waits")
+    );
+    let working = chats(&views[..1], CLAUDE, NOW_MS, 1);
+    assert_eq!(
+        (working.value.as_str(), working.line.as_str()),
+        ("1", "1 work")
+    );
+    let meetings = today_view(vec![
+        (NOW_MS + HOUR_MS, "Call".into()),
+        (NOW_MS + 2 * HOUR_MS, "Review".into()),
+    ]);
+    let left = today(&meetings, NOW_MS, 0, 1).expect("a reading");
+    assert_eq!((left.value.as_str(), left.line.as_str()), ("2", "left"));
+    let none = today(&today_view(Vec::new()), NOW_MS, 0, 1).expect("a reading");
+    assert_eq!(
+        (none.value.as_str(), none.line.as_str()),
+        ("0", "none left")
+    );
+}
+
+/// A network reading of `state`, with an answer of `answer` ms and offline since `since_ms`.
+fn network(state: NetworkState, answer: Option<f64>, since_ms: u64) -> NetworkReading {
+    NetworkReading {
+        link: LinkKind::Cable as i32,
+        state: state as i32,
+        answer_ms: answer,
+        offline_since_ms: since_ms,
+    }
+}
+
+#[test]
+fn internet_works_shows_the_answer_time_in_green() {
+    let value = internet(&network(NetworkState::Works, Some(12.4), 0), NOW_MS, 0, 2).unwrap();
+    assert_eq!(value.value, "Works");
+    assert_eq!(value.line, "12 ms");
+    assert_eq!(value.tone, InfoTone::Good as i32);
+    assert!(!value.warn);
+    assert_eq!(value.kind, InfoKind::Ok as i32);
+    assert_eq!(value.at_ms, NOW_MS);
+}
+
+#[test]
+fn internet_slow_shows_the_answer_time_in_amber() {
+    let value = internet(&network(NetworkState::Slow, Some(240.0), 0), NOW_MS, 0, 2).unwrap();
+    assert_eq!(value.value, "Slow");
+    assert_eq!(value.line, "240 ms");
+    assert_eq!(value.tone, InfoTone::Waits as i32);
+}
+
+#[test]
+fn internet_offline_says_since_when_in_the_pc_clock_and_claims_no_time() {
+    // 12:00 UTC, which is 13:00 on the PC with an offset of one hour.
+    let value = internet(
+        &network(NetworkState::Offline, None, NOW_MS),
+        NOW_MS,
+        3_600,
+        2,
+    )
+    .unwrap();
+    assert_eq!(value.value, "No internet");
+    assert_eq!(value.line, "Since 13:00");
+    assert_eq!(value.tone, InfoTone::Failed as i32);
+    assert_eq!(value.at_ms, NOW_MS);
+}
+
+#[test]
+fn internet_not_read_yet_has_no_value() {
+    assert_eq!(
+        internet(&network(NetworkState::Unspecified, None, 0), NOW_MS, 0, 2),
+        None
+    );
+}
+
+#[test]
+fn internet_with_a_number_that_is_not_there_claims_no_time() {
+    let value = internet(&network(NetworkState::Works, None, 0), NOW_MS, 0, 2).unwrap();
+    assert_eq!(value.value, "Works");
+    assert_eq!(value.line, "");
+}
+
+#[test]
+fn internet_one_wide_has_no_room_for_no_internet_and_says_off() {
+    let value = internet(&network(NetworkState::Offline, None, NOW_MS), NOW_MS, 0, 1).unwrap();
+    assert_eq!(value.value, "Off");
+    assert_eq!(value.line, "Since 12:00");
+    assert_eq!(value.tone, InfoTone::Failed as i32);
 }

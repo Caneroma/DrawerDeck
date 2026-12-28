@@ -57,7 +57,7 @@ Where the outputs are used:
   Medium, transparent, for dark and for light pages.
 - `docs/screenshots/`: the pictures of the README, taken from the running app in its test mode with made-up data:
   `hero.png`, `make-a-button.gif`, `pc-new-button.png`, `phone-pages.png`, `tablet-deck.png`,
-  `tablet-pc.png` and `tablet-touchpad.png`. The songs, covers, chats and readings in them are invented.
+  `tablet-pc.png` and `tablet-touchpad.png`. The songs, covers, chats, people and readings in them are invented.
 
 ## Regenerate
 

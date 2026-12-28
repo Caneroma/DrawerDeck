@@ -202,9 +202,9 @@ fn macros_example_steps_button_loads_when_uncommented() {
         .find("# [[macros]]\n# id = \"invented_work_start\"")
         .expect("the steps button is in the example");
     let end = text[start..]
-        .find("# The info tile shows")
+        .find("# A button of OBS")
         .map(|offset| start + offset)
-        .expect("the info tiles follow");
+        .expect("the button of OBS follows");
     let uncommented: String = text[start..end]
         .lines()
         .map(|line| {
@@ -225,6 +225,28 @@ fn macros_example_steps_button_loads_when_uncommented() {
         button.steps.iter().map(steps_name).collect::<Vec<_>>(),
         ["Open Notes", "Let it open", "Press Ctrl + 1", "Volume 60%"]
     );
+}
+
+/// The button of OBS is commented out in the example. Uncommented, it loads with its scenes.
+#[test]
+fn macros_example_obs_button_loads_when_uncommented() {
+    let path = Path::new("../../examples/macros.example.toml");
+    let text = std::fs::read_to_string(path).expect("macros example reads");
+    let start = text
+        .find("# [[macros]]\n# id = \"invented_scenes\"")
+        .expect("the OBS button is in the example");
+    let end = text[start..]
+        .find("# The info tile shows")
+        .map(|offset| start + offset)
+        .expect("the info tiles follow");
+    let uncommented: String = text[start..end]
+        .lines()
+        .map(|line| format!("{}\n", line.strip_prefix("# ").unwrap_or(line)))
+        .collect();
+    let registry = MacroRegistry::from_toml(&uncommented).expect("the OBS button loads");
+    let button = registry.get("invented_scenes").expect("the OBS button");
+    assert_eq!(button.kind, MacroKind::App);
+    assert_eq!(button.app.as_ref().map(|spec| spec.targets.len()), Some(3));
 }
 
 fn steps_name(step: &deck_host::macros::steps::Step) -> String {

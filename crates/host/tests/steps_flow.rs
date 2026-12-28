@@ -200,6 +200,7 @@ async fn the_names_are_listed_and_a_run_of_every_step_succeeds_over_the_connecti
                 macro_id: "work".into(),
                 confirm_acknowledged: false,
                 from_step: 0,
+                ..Default::default()
             }),
         )
         .await;
@@ -227,6 +228,7 @@ async fn a_step_that_cannot_work_is_refused_as_not_ready_and_nothing_runs() {
                 macro_id: "bad".into(),
                 confirm_acknowledged: false,
                 from_step: 0,
+                ..Default::default()
             }),
         )
         .await;
@@ -250,6 +252,7 @@ async fn a_start_past_the_last_step_is_an_invalid_argument() {
                 macro_id: "work".into(),
                 confirm_acknowledged: false,
                 from_step: 9,
+                ..Default::default()
             }),
         )
         .await;
@@ -268,6 +271,7 @@ async fn a_stop_in_the_middle_of_a_wait_ends_the_run_and_skips_the_rest() {
                 macro_id: "long".into(),
                 confirm_acknowledged: false,
                 from_step: 0,
+                ..Default::default()
             }),
         )
         .await;

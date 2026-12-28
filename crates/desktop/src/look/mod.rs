@@ -19,6 +19,7 @@ pub mod notice;
 pub mod one_of;
 pub mod seg;
 pub mod switch;
+pub mod tone;
 pub mod wheel;
 
 #[cfg(test)]

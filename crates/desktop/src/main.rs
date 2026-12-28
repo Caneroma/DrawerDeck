@@ -188,6 +188,15 @@ fn run_alert(words: &str) -> i32 {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Codex's hook runs before anything else: no log, no window, no data-folder work.
+    if args.first().map(String::as_str) == Some(deck_host::codex_hooks::ARGUMENT) {
+        deck_host::codex_hook::run_client(
+            &default_data_dir(),
+            &mut std::io::stdin().lock(),
+            &mut std::io::stdout().lock(),
+        );
+        std::process::exit(0);
+    }
     if let Some(words) = alert_words(&args) {
         std::process::exit(run_alert(&words));
     }

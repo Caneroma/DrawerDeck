@@ -1,8 +1,11 @@
 //! Invented calendars only: made-up names, addresses and meetings. Times are seconds
 //! of UTC from `at`; the PC's zone is a fake one, chosen by each test.
 
-use super::{LocalFields, Meeting, next_meetings_with, offset_from_fields, pc_offset};
+use super::{Meeting, next_meetings_with};
 use crate::connections::calendar::civil::{DAY, civil_from_days, days_from_civil};
+#[cfg(unix)]
+use crate::local_time::{CLOCK_TEST, pc_offset};
+use crate::local_time::{LocalFields, offset_from_fields};
 
 /// Unix seconds (UTC) of a made-up date and time.
 fn at(y: i64, m: i64, d: i64, h: i64, mi: i64) -> i64 {
@@ -551,6 +554,7 @@ fn the_pc_offset_agrees_with_the_runtime_on_this_machine() {
     let utc = at(2026, 7, 1, 12, 0);
     #[cfg(unix)]
     {
+        let _lock = CLOCK_TEST.lock().unwrap_or_else(|e| e.into_inner());
         let time = utc as libc::time_t;
         // SAFETY: `localtime_r` writes into the zeroed `tm` of this test only.
         let gmtoff = unsafe {

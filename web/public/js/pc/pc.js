@@ -8,6 +8,9 @@ import { createRunMemory, keyView } from '../deck/model.js';
 import { limitsOf, powerOf, powerOutcome, POWER, aiService, batteryOf } from './model.js';
 import { createReadings, paintLimit } from './parts.js';
 import { createChatKeys, createChatSay } from '../deck/chats.js';
+import { chatOffWords, chatQuietWords } from '../deck/chats-model.js';
+import { createNetworkBox } from './network-box.js';
+import { openSpeedSheet } from './speed-sheet.js';
 
 const CLOCK_MS = 30_000;          // "Resets in" goes on by itself while the page shows
 
@@ -38,6 +41,11 @@ export function createPc({ root, store, kept, chats }) {
     h('span', { class: 'sl bat-name' }, 'Battery'), h('p', { class: 'bat-level' }, batteryBig, batteryLeft),
     batteryWords, batteryMeter, batteryHealth);
   readings.el.append(battery);
+  // ---- the Network box, after Battery: the rates, the sentence and Test speed, which opens the speed test sheet (pc/speed-sheet.js)
+  let shutSpeed = null;            // the speed test sheet's close, while it is open
+  const openSpeed = () => { if (!shutSpeed) shutSpeed = openSpeedSheet({ root, store, onClosed: () => { shutSpeed = null; } }); };
+  const network = createNetworkBox({ onTest: openSpeed });
+  readings.el.append(network.el);
   function paintBattery(system) {
     const b = batteryOf(system);
     battery.hidden = !b;
@@ -58,19 +66,25 @@ export function createPc({ root, store, kept, chats }) {
   const chatKeys = createChatKeys({ full: true, tap: (v) => openChatTap({ root, store, program: v.name }), pressable: (v) => v.state === 'needs' });
   const say = createChatSay(root);
   const chatHead = h('h2', {}, 'AI chats');
-  const chatOff = h('div', { class: 'chat-off', hidden: true }, h('b', {}, 'AI chats are off for this device.'), h('p', {}, 'On the PC: Connections, Claude Code, Sees the chats.'));
+  const offBox = () => { const b = h('b'), p = h('p'); return { el: h('div', { class: 'chat-off', hidden: true }, b, p), b, p }; };
+  const chatOff = offBox();          // no right: above the chats
+  const chatOffPrograms = offBox();  // programs switched off on the PC: under the chats that do show
   const chatQuiet = h('p', { class: 'well quiet soft', hidden: true });
   const chatGrid = h('div', { class: 'chatgrid' });
-  const chatsBox = h('section', { class: 'chats', hidden: true }, chatHead, chatOff, chatQuiet, chatGrid);
-  // the words under the chats: the right is off (how to switch it on), the PC is away, or nothing is working
-  function paintChats(right, views, on) {
+  const chatsBox = h('section', { class: 'chats', hidden: true }, chatHead, chatOff.el, chatQuiet, chatGrid, chatOffPrograms.el);
+  function paintOff(box, words) {
+    box.el.hidden = !words;
+    if (words) { setText(box.b, words.head); setText(box.p, words.body); }
+  }
+  // the words under the chats: the right is off (how to switch it on), a program is switched off on the PC, the PC is away,
+  // or nothing is working
+  function paintChats(right, views, on, programs) {
     if (right !== 'given' && right !== 'missing') { chatsBox.hidden = true; chatKeys.arrange(chatGrid, []); return; }
     chatsBox.hidden = false;
-    // no right: the device is told where to switch it on (the look of the box of the PC page's off state)
-    chatOff.hidden = right !== 'missing';
-    const words = right === 'missing' ? ''
-      : !on ? 'AI chats show again when the PC is back.'
-      : views.length === 0 ? 'No AI chats are working right now.' : '';
+    const off = chatOffWords(programs, right);
+    paintOff(chatOff, right === 'missing' ? off : null);
+    paintOff(chatOffPrograms, right === 'given' ? off : null);
+    const words = right === 'missing' ? '' : !on ? 'AI chats show again when the PC is back.' : chatQuietWords(programs, right, views);
     setText(chatQuiet, words);
     chatQuiet.hidden = !words;
     chatKeys.arrange(chatGrid, views.map((v) => chatKeys.keyOf(v)));
@@ -202,10 +216,11 @@ export function createPc({ root, store, kept, chats }) {
     if (flags.system) {
       readings.paint(kept);
       paintBattery(kept.system);
+      network.paint(kept, s.network, s.pcClockOffsetMs ?? 0);
     }
     ai.hidden = !flags.usage;
     if (flags.usage) paintLimits(s);
-    paintChats(chats ? chats.right() : null, chats ? chats.views() : [], on);
+    paintChats(chats ? chats.right() : null, chats ? chats.views() : [], on, s.chatPrograms);
     paintPower(s);
     clearTimeout(timer);
     // the next change of a chat's shown time is waited for too, so that "Just now" turns into "1 min" on its own
@@ -223,7 +238,8 @@ export function createPc({ root, store, kept, chats }) {
       unsubscribe = store.subscribe(onStore);
       clock = setInterval(paint, CLOCK_MS);
     }
-    for (const [stream, on] of [['system', flags.system], ['usage', flags.usage]]) {
+    // the network reading is asked for only while the box is on the page (the PC may ask the internet then)
+    for (const [stream, on] of [['system', flags.system], ['network', flags.system], ['usage', flags.usage]]) {
       if (on && !watched.has(stream)) { watched.add(stream); store.watch(stream); }
       else if (!on && watched.has(stream)) { watched.delete(stream); store.unwatch(stream); }
     }
@@ -243,6 +259,7 @@ export function createPc({ root, store, kept, chats }) {
     watched.clear();
     chats?.use('pc', false);
     shutAsk();
+    shutSpeed?.();
     el.hidden = true;
   }
 

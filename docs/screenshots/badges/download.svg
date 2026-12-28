@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="157" height="22" role="img" aria-label="DrawerDeck: download">
+<title>DrawerDeck: download</title>
+<clipPath id="r"><rect width="157" height="22" rx="5"/></clipPath>
+<g clip-path="url(#r)"><rect width="86" height="22" fill="#222B40"/><rect x="86" width="71" height="22" fill="#74A8FF"/></g>
+<g font-family="Verdana,DejaVu Sans,Geneva,sans-serif" font-size="11" text-anchor="middle">
+<text x="43.0" y="15" fill="#fff" textLength="68">DrawerDeck</text>
+<text x="121.5" y="15" fill="#0B1020" textLength="53">download</text>
+</g>
+</svg>

@@ -109,6 +109,13 @@ impl AnswerSwitch for OpenCodeState<'_> {
     }
 }
 
+/// Codex's answering switch: on while devices may answer its asks.
+impl AnswerSwitch for deck_host::codex_switch::CodexSwitch {
+    fn state(&self) -> Option<bool> {
+        Some(self.answers_on())
+    }
+}
+
 impl AnswerSwitch for deck_host::asks::handle::AskHandle {
     fn state(&self) -> Option<bool> {
         match self.state() {

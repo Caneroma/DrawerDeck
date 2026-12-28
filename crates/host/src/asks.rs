@@ -10,11 +10,13 @@ pub mod book;
 pub mod claude;
 pub mod claude_settings;
 pub mod handle;
+pub mod json_text;
 pub mod listen;
 pub mod opencode;
 pub mod opencode_run;
 pub mod opencode_switch;
 pub mod service;
+pub mod settings_file;
 pub mod wire;
 
 /// How long the hook waits for a device to answer. Past it, the PC asks on its own.

@@ -146,6 +146,10 @@ fn parse(text: &str) -> Option<State> {
                 .get("lead")
                 .and_then(|value| value.as_integer())
                 .and_then(|minutes| u32::try_from(minutes).ok());
+            connection.port = entry
+                .get("port")
+                .and_then(|value| value.as_integer())
+                .and_then(|port| u16::try_from(port).ok());
             if let Some(projects) = entry.get("projects") {
                 connection.projects = projects
                     .as_array()?
@@ -192,6 +196,14 @@ fn with_connections(raw: &toml::Table, next: &Connections) -> toml::Table {
             }
             None => {
                 entry.remove("lead");
+            }
+        }
+        match connection.port {
+            Some(port) => {
+                entry.insert("port".to_string(), toml::Value::Integer(i64::from(port)));
+            }
+            None => {
+                entry.remove("port");
             }
         }
         if connection.projects.is_empty() {

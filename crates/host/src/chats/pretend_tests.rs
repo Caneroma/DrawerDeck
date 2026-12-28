@@ -39,7 +39,9 @@ async fn the_dev_chats_are_claude_working_and_asking_and_opencode_done_after_a_w
     assert_eq!(
         shown,
         [
+            ("Write the setup notes".to_string(), ChatState::NeedsYou),
             ("Plan the trip".to_string(), ChatState::NeedsYou),
+            ("Rename the config keys".to_string(), ChatState::Working),
             ("Tidy the photo folder".to_string(), ChatState::Working),
             ("Fix the login page".to_string(), ChatState::Done),
         ]

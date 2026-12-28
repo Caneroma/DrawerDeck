@@ -324,6 +324,7 @@ async fn running_a_button_that_holds_taps_its_keys() {
         macro_id: "talk".to_string(),
         confirm_acknowledged: false,
         from_step: 0,
+        ..Default::default()
     });
     ok(pc.send(&mut phone, run).await);
     assert!(pc.down().is_empty());

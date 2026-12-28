@@ -325,6 +325,7 @@ async fn a_level_button_is_not_run_and_choose_is_refused() {
                 macro_id: "vol".into(),
                 confirm_acknowledged: false,
                 from_step: 0,
+                ..Default::default()
             }),
         )
         .await;

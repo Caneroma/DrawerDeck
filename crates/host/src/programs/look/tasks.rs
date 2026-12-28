@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use super::super::records::{Proc, mic_users::user_of_pid};
-use super::super::{MicUser, Program, running};
+use super::super::{MicUser, Program, clean_name, running};
 
 /// One process of the user, as far as a look needs it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,6 +61,38 @@ pub fn camera_users(tasks: &[Task], programs: &[Program], own_pid: u32) -> Vec<M
         };
         if !found.iter().any(|known| key_of(known) == key_of(&user)) {
             found.push(user);
+        }
+    }
+    found
+}
+
+/// Each process with a camera device open once: the name its process is known by, and the name of the
+/// listed program it belongs to, if any. The app's own processes are left out.
+pub fn camera_holders(
+    tasks: &[Task],
+    programs: &[Program],
+    own_pid: u32,
+) -> Vec<(String, Option<String>)> {
+    let map = lookup_of(tasks);
+    let lookup = |pid| map.get(&pid).cloned();
+    let mut found: Vec<(String, Option<String>)> = Vec::new();
+    for task in tasks
+        .iter()
+        .filter(|task| task.video && !is_own(task, own_pid))
+    {
+        let holder = match attributed(task.pid, &lookup, programs, DEPTH) {
+            Some(user) => {
+                let listed = user
+                    .program
+                    .and_then(|index| programs.get(index))
+                    .map(|program| clean_name(&program.name))
+                    .filter(|name| !name.is_empty());
+                (user.name, listed)
+            }
+            None => (task.proc.names.first().cloned().unwrap_or_default(), None),
+        };
+        if !found.contains(&holder) {
+            found.push(holder);
         }
     }
     found

@@ -147,11 +147,15 @@ request and input event; the phone UI is not a security boundary.
 | Scope | Value | Allows |
 |---|---|---|
 | `SCOPE_USAGE_READ` | 1 | `Watch`/`Unwatch` `STREAM_USAGE`, `RefreshUsage` |
-| `SCOPE_SYSTEM_READ` | 2 | `Watch`/`Unwatch` `STREAM_SYSTEM` |
-| `SCOPE_MACROS_READ` | 3 | `Watch`/`Unwatch` `STREAM_MACROS`, `STREAM_MIC_LEVEL` |
-| `SCOPE_MACROS_RUN` | 4 | `RunMacro` |
-| `SCOPE_INPUT_CONTROL` | 5 | `InputEvent` (touchpad, keyboard, text) |
+| `SCOPE_SYSTEM_READ` | 2 | `Watch`/`Unwatch` `STREAM_SYSTEM`, `STREAM_MEDIA`, `STREAM_NETWORK`, `STREAM_SPEED_TEST`, `STREAM_ON_AIR` |
+| `SCOPE_MACROS_READ` | 3 | `Watch`/`Unwatch` `STREAM_MACROS`, `STREAM_TIMERS`, `STREAM_MIC_LEVEL`, `STREAM_FRONT`, and `STREAM_VOICE` for a device in Discord's list; `GetMacroIcon` |
+| `SCOPE_MACROS_RUN` | 4 | `RunMacro`, `StopMacro`, `RunRow`, `OpenInfo`, `Choose`, `SetLevel`, `TurnKeys`, `HoldKeys`, `ReleaseKeys`, `SetTimer`, `StopTimer`, `MuteMic`, `StartSpeedTest`, `StopSpeedTest`; `JoinVoice` and `SetVoice` for a device in Discord's list |
+| `SCOPE_INPUT_CONTROL` | 5 | `InputEvent` (touchpad, keyboard, text), `MediaControl` |
 | `SCOPE_SYSTEM_POWER` | 6 | `SystemPower` (power off, suspend, restart, lock) |
+| `SCOPE_CHATS_READ` | 7 | `Watch`/`Unwatch` `STREAM_CHATS`, `ShowOnPc`. Off at first, granted per device in the window |
+| `SCOPE_CHATS_ANSWER` | 8 | `Watch`/`Unwatch` `STREAM_CHAT_ASKS`, `AnswerChat`; needs `SCOPE_CHATS_READ` as well. Off at first, granted per device in the window |
+
+`STREAM_ALERTS` needs no scope: the list a device gets holds only what its scopes and the lists of the connections allow.
 
 `Ping` requires any authenticated non-unspecified scope. `Watch`/`Unwatch` require the scope
 matching the requested stream; `Unwatch` with a valid stream but missing scope returns
@@ -266,6 +270,10 @@ devices.json         paired device records: device_id, name, public_key_der (bas
 cache/usage.bin      protobuf usage snapshot cache (normalized data, no secrets)
 desktop.json         desktop window settings: keep_running_on_close, start_at_login,
                      auto_update_check, power_buttons, last_section (0600 on Unix)
+connections.toml     what is on under Connections, and each one's list of devices (0600 on Unix)
+obs-password         the password of OBS' remote control (0600 on Unix)
+discord.json         the owner's Discord app and its sign-in (0600 on Unix)
+codex-hook.json      the loopback address and secret for Codex's hook, while the listener runs (0600 on Unix)
 deck-desktop.log     desktop-app diagnostics only (append-only; no tokens, keys, or text)
 ```
 
@@ -458,6 +466,7 @@ not use a provider login for media.
 | `command` | `SCOPE_MACROS_RUN` | Opens the program in `command` with `args`, `cwd` and `env` from `macros.toml`, using an argument array and no shell. Confirmation and busy checks apply. See [Opened programs](#opened-programs). | Name, icon, colour and state only. |
 | `hotkey` | `SCOPE_MACROS_RUN` | Presses the chord in `keys` through the host's input controller. Chords are written by the PC owner. No `SCOPE_INPUT_CONTROL` check is made. A button with `hold = true` keeps them down (see [Held keys](#held-keys)). | Name, icon, colour, state and that it holds. The keys are not sent. |
 | `url` | `SCOPE_MACROS_RUN` | Starts the platform opener (`xdg-open`, `open` or `rundll32 url.dll,FileProtocolHandler`) with the link as one argument. Only `http` and `https` links are accepted. The opener is on its own, as an [opened program](#opened-programs) is. | Name, icon, colour and state only. The link, path and query are not logged. The output tail reads `Opened <host>`. |
+| `app` | `SCOPE_MACROS_RUN` | Asks OBS, Docker, Steam or Discord to do the one thing the button names, while that program is on under Connections. See [Buttons of other programs](#buttons-of-other-programs). | Name, icon, colour, state, and what the button shows, such as the scene that is on. |
 | `script` | `SCOPE_MACROS_RUN` | Writes the script text to a new file in the temp directory and runs it with an explicit interpreter argv (see below). | Name, icon, colour and state only. The script text, the interpreter and the file path are not sent or logged. What the script printed is not sent. |
 
 ### Opened programs
@@ -516,8 +525,8 @@ the programs, processes and audio devices are never sent.
 
 An info tile (`kind = "info"`) shows one short text or number and is never run. Its values are read only while a device
 watches the buttons. Each connection gets them by its own scopes: a disk needs `SYSTEM_READ`, an AI limit `USAGE_READ`, the
-days until a date and the time in another city nothing more than the buttons. GitHub's reviews and builds and the next
-meeting go only to the devices in that connection's list, while the connection is on; the list is read again every second. A
+days until a date and the time in another city nothing more than the buttons. GitHub's values, the meetings, the last
+alert of your scripts and what an AI chat does go only to the devices in that connection's list, while the connection is on; the list is read again every second. A
 device that may not see a value gets "Off on this device" and nothing of it. The path of a disk is never sent, and no value,
 path or provider number is logged.
 
@@ -542,12 +551,23 @@ button, also for a start at a later step. Nothing of the steps goes into the log
 
 ### AI chats
 
-A device with the AI chats right (`CHATS_READ`) sees of each chat of Claude Code, OpenCode and Antigravity: the program, the title
+A device with the AI chats right (`CHATS_READ`) sees of each chat of Claude Code, Codex, OpenCode and Antigravity: the program, the title
 (at most 80 characters, without control characters and marks that turn text around), its state, and since when. It never
 gets what is written in a chat, a question, a folder or an id of the program, and with this right alone it cannot answer a
 chat. No device can stop or start one.
 Titles can be private, so no device sees a chat until "Sees the chats" is switched on for it in Connections, and each program
 has a switch of its own there.
+
+### Codex (chats and answers)
+
+Codex's hook is a command that Codex runs for each event, with the event's JSON on stdin. The command hands only the
+session id, the event name, the folder, the model, the turn, the tool and its input to the running app over loopback, with
+a secret in a header. The address and the secret are in `codex-hook.json` in the data folder, owner-only, written when the
+listener starts and removed when it stops. Nothing is logged. The prompt, the last message and the transcript path are not
+read by the command or the app; the tool's response is not read either. The command prints only the decision's behaviour
+and message, and only for a permission request that a device with the answer right (`SCOPE_CHATS_ANSWER` and `SCOPE_CHATS_READ`, as
+for Claude Code and OpenCode) answers while Codex's switch is on; every failure prints nothing and exits 0. There is no
+device list of its own for Codex.
 
 ### Alerts
 
@@ -570,10 +590,61 @@ every list. A connection only reads; nothing is changed at the place it reads fr
   alert was taken and the one line to print. Any program of the same user's session can call that method, so a script
   alert is as trusted as the person's session. The words are cleaned (no control characters, at most 120 characters) and
   at most 20 are taken in a minute. They are kept in memory only, are never logged, and never put in an error text. The
-  command prints one line: a refused alert says why, and no line repeats the words. Windows has no such method yet and
-  says so.
+  command prints one line: a refused alert says why, and no line repeats the words. On Windows the command sends them to a
+  loopback door (`alert-door.json`, owner-only in the data folder) that is open only while the connection is on; the same
+  service takes them.
 - A device that gets a connection's alert gets one short line (`source`, `what`, `name`) and nothing else
   (`docs/protocol.md`).
+
+#### Buttons of other programs
+
+A button of OBS, Docker or Steam needs `SCOPE_MACROS_RUN` like any button and has no list of devices: whoever may press buttons
+may press it. Discord has its own list. A device sends only the button's id, or for a list the row it chose from what the PC
+sent; it can name no container, game, scene or channel of its own. While a program is off under Connections, its buttons do
+nothing and nothing is read. What is read is read only while a device or the window shows it.
+
+- **OBS:** its own remote control (obs-websocket 5) on 127.0.0.1 only, port 4455 or the one you set. The password is in
+  `obs-password` in the data folder; it is used for the handshake, sent to no device and never logged. The names of scenes and sources
+  that a button uses go to the devices that see the button. Going live and stopping it ask first on the device.
+- **Docker:** the program `docker` of this PC, as your user, with an argument array and no shell: `ps`, `start` and `stop`, of
+  containers in its own list only. Nothing is created, removed, pulled or run, and no log, environment or command
+  of a container is read. Stopping asks first. **Whoever may use `docker` can take over the PC,** which is why a device can do
+  no more than start and stop.
+- **Steam:** Steam's files are read, never written, with size limits. A press opens `steam://rungameid/<number>` for a game from
+  that list. The game's picture is sent as the picture of its button. Nothing is ended.
+
+#### Discord, through an app of your own
+
+- The PC talks to Discord's app over its local socket (on Windows a named pipe). Its web address is asked only to exchange, renew
+  and take back the sign-in: over HTTPS, redirects off, at most 15 s and 64 KB. The sign-in is asked for in Discord itself.
+- `discord.json` in the data folder holds the id and secret of your app and the tokens, owner-only on Unix. **Disconnect** takes the
+  sign-in back at Discord and deletes them. No secret, code or token reaches a device, a log or an error text.
+- The rights asked for are `rpc`, `rpc.voice.read`, `rpc.voice.write`, `rpc.notifications.read` and `identify`. DrawerDeck
+  cannot write messages, and older ones are never read.
+- Only a device in Discord's list gets anything: the channel, who is in it and who speaks, and the channels it may join, under ids
+  that the PC makes up. What you switch off (mic and sound, joining and leaving, who is in the channel) is not sent and is
+  refused when a device asks for it. The mic and sound settings (levels, push to talk) and a person's volume or mute for
+  this PC only are asked under the same rights: a device sends the person's id from the channel the PC is in, never Discord's, and
+  a stranger's id is refused. A mention gives one line; the words of a message are in it only when you switch that on, at most
+  60 characters.
+
+- The pictures of the people in your channel come from Discord's picture server (`cdn.discordapp.com`), only while a device that may
+  see who is there, or the window, shows the tile. No account, code or token goes along. Each picture is drawn anew as a 96 by 96
+  PNG and kept in the owner-only folder `discord-pictures` of the data folder (at most 300; **Disconnect** deletes the folder). A
+  device gets it under an id of the PC's own, never Discord's id, hash or address.
+
+#### A deck that follows a program
+
+While a deck follows a program, the PC asks once a second which window is in front: KWin on KDE Plasma, Windows itself on
+Windows. A device is told only which deck goes with it and the program's name as the list of programs has it, and only when a
+deck follows that program. No window title is sent, and nothing of it is stored or logged.
+
+#### A deck as a file
+
+A `.deck` file is data that may be hostile. It is read up to 1 MB, checked like `macros.toml`, and reading it runs, opens and
+fetches nothing. The window shows what every button would do before the deck is added. **No button of it runs until you
+allow it on the PC;** what the file itself says about that is ignored. When a deck is saved, the variables of its scripts and
+programs (`env`), devices and sign-ins are left out. Commands and scripts are written whole.
 
 #### Google Calendar, by its secret address
 
@@ -746,6 +817,24 @@ of a second and is thrown away. The mic is not opened for it. What is still owed
 data directory, owner-only: it holds the names under which the sound server knows the program. After a crash it is made
 good at the next start.
 
+### Network, speed test and On air
+
+- **The answer time** of the internet is a connection opened to one of three addresses (`ANSWER_ADDRESSES`: 1.1.1.1 and 1.0.0.1 of Cloudflare, 8.8.8.8 of Google; all port 443) every
+  ten seconds, and only while a device watches `STREAM_NETWORK` (the network box) or an Internet tile is shown. The address that answered last is asked first; the others only when it does not answer. Nothing is sent over it and
+  the connection is closed at once. Two checks in a row in which no address answers mean no internet.
+- **The speed test** talks to one test server (`SPEED_SERVER`, `speed.cloudflare.com`) and only after a person presses Start:
+  downloads and uploads of at most 8 seconds or 80 MB down and 20 MB up, several streams side by side. Redirects are not
+  followed, no cookies are kept, the client name is generic, and what is received is counted and dropped. An upload part is
+  held in memory while it is sent (1 MB). Stop, the last watching device leaving, or a limit ends it at once.
+- The speed test keeps its last three results in `speed-tests.json` in the data folder: the time and the three numbers, nothing
+  of the connection, its address or the name of a Wi-Fi network. Whether the connection is metered is read from NetworkManager
+  on Linux; the PC says nothing when it does not know.
+- **On air** reads the names of the programs that use the mic or a camera, with the time they were first seen, and whether the
+  mic is muted. On Linux that is the sound server's recordings, the camera users in `/proc`; on Windows the sessions of the mic
+  and the `ConsentStore\webcam` keys, read with `reg query` and no window. The app's own microphone is never listed. No sound,
+  picture or window title leaves the PC. It is read only while a device watches, at most every two seconds.
+- Muting the mic from a device (`MuteMic`) needs `SCOPE_MACROS_RUN` and does what the mic button does; nothing else changes.
+
 ### How loud the mic is
 
 A mic button of the PC's own mic can show how loud it is (`STREAM_MIC_LEVEL`, `SCOPE_MACROS_READ`). For that the host opens
@@ -892,15 +981,16 @@ verified in headless Chromium only (see [smoke-test.md](smoke-test.md)).
 
 - **No remote access or VPN built in.** Phone and PC control traffic is LAN-only with no
   relay or account service; do not port-forward TCP 47653 to the internet. The PC host still
-  makes outbound requests to the configured Claude/OpenCode APIs (and optional local `agy`
-  CLI / optional local LibreHardwareMonitor server); see the credential section above. Use a
+  makes outbound requests to the configured Claude/OpenCode APIs, to GitHub, Google Calendar and
+  Discord when you switch them on, and for the network box and the speed test (and runs the optional local
+  `agy` and `codex` CLIs); see the sections above. Use a
   VPN such as WireGuard or Tailscale later if remote access is needed. Bind `0.0.0.0:47653`
   only on networks you trust (Windows Firewall should allow only the Private profile).
 - **Device removal is in the desktop window only.** The terminal host has no remove command. Edit
   `devices.json` with the host stopped, as described above. Phone Forget leaves the host record
   intact.
-- **No per-device scope editing UI** after pairing; scopes are granted at pairing time and
-  stored in `devices.json`.
+- **Little per-device scope editing** after pairing: the window changes who sees the AI chats, who may answer them, and
+  the power buttons for all devices. The other scopes are granted at pairing time and stored in `devices.json`.
 - **A device that leaves gets no card, or loses its card.** A request waits in line behind the
   one on the PC, one at a time, and the two minutes start when its card shows; on Linux they do not
   count time the PC is asleep. While it waits in line or on the card, a device that closes or sends

@@ -14,6 +14,8 @@ use eframe::egui::{
     WidgetInfo, pos2, vec2,
 };
 
+use super::app_pick;
+use super::connection_page;
 use super::hero_control;
 use super::hero_few;
 use super::info_hero;
@@ -22,6 +24,7 @@ use super::limit_pick;
 use super::nav::{self, Dir};
 use super::parts;
 use super::program_pick;
+use super::project_pick;
 use super::sentence::{self, Piece};
 use super::steps;
 use super::talk;
@@ -31,7 +34,9 @@ use super::{
     Backed, OneOf, Only, Page, Then, Way, hero, last, open, path, pc, pictures, press, script_page,
     sound, teach, what,
 };
+use crate::buttons::app_tile;
 use crate::buttons::choices::Choice;
+use crate::buttons::deck::tint_of;
 use crate::buttons::deck_media;
 use crate::buttons::levels::Levels;
 use crate::buttons::overlay;
@@ -39,6 +44,7 @@ use crate::buttons::programs::Programs;
 use crate::look::colors::{PANEL, SOFT, TEXT};
 use crate::look::{fonts, key, motion};
 use crate::macros::model::MacroForm;
+use crate::macros::picture::picture_for;
 use deck_host::macros::registry::MacroKind;
 use deck_host::programs::look::Seen;
 
@@ -342,6 +348,11 @@ pub fn question(way: &Way) -> String {
         Page::Talk => talk::TITLE,
         Page::Info(_) => info_page::TITLE,
         Page::Steps => steps::TITLE,
+        Page::Connection(connection) => connection.name(),
+        Page::Project(_) => project_pick::PROJECT_TITLE,
+        Page::Workflow => project_pick::WORKFLOW_TITLE,
+        Page::App(does) => app_pick::question(*does),
+        Page::Camera => app_pick::CAMERA.title,
     };
     words.to_string()
 }
@@ -473,6 +484,13 @@ fn paint(
     // The info tile page has its own left side: the tile as it will show, and its sentence.
     let (try_top, hero_step) = if matches!(way.page(), Page::Info(_)) {
         (None, info_hero::paint(ui, hero, way))
+    } else if let Page::Connection(connection) = *way.page() {
+        connection_page::paint_hero(ui, hero, connection);
+        (None, Step::Stay)
+    } else if matches!(way.page(), Page::Project(_) | Page::Workflow) {
+        let page = way.page().clone();
+        project_pick::paint_hero(ui, hero, &page, way);
+        (None, Step::Stay)
     } else {
         (
             paint_hero(ui, hero, way, programs, compact, levels),
@@ -501,6 +519,11 @@ fn paint(
             | Page::Limits
             | Page::Talk
             | Page::Info(_)
+            | Page::Connection(_)
+            | Page::Project(_)
+            | Page::Workflow
+            | Page::App(_)
+            | Page::Camera
             | Page::Steps
             | Page::Teach
             | Page::Script
@@ -510,6 +533,8 @@ fn paint(
     let room = if whole { ask } else { body };
     let mut page = ui.new_child(egui::UiBuilder::new().max_rect(room.translate(vec2(offset, 0.0))));
     page.multiply_opacity(alpha);
+    // The connection's arrow is Back: it is the page's own, so the foot has none there.
+    let mut back_pressed = false;
     let mut step = match way.page().clone() {
         Page::Open => open::show(&mut page, body, way, programs, enter),
         Page::Last => last::show(&mut page, ask, foot, way, programs),
@@ -537,12 +562,32 @@ fn paint(
         Page::Talk => talk::show(&mut page, ask, foot, way, programs.list()),
         Page::Info(_) => info_page::show(&mut page, ask, foot, way),
         Page::Steps => steps::show(&mut page, ask, foot, way),
-        _ => what::show(&mut page, body, way, programs, compact, enter),
+        Page::Connection(connection) => {
+            let press = connection_page::show(&mut page, ask, way, connection);
+            back_pressed = press.back;
+            press.step
+        }
+        Page::Project(kind) => project_pick::show_project(&mut page, ask, foot, way, kind),
+        Page::Workflow => {
+            let (step, back) = project_pick::show_workflow(&mut page, ask, foot, way);
+            back_pressed = back;
+            step
+        }
+        Page::App(does) => app_pick::show(&mut page, ask, foot, way, does),
+        Page::Camera => app_pick::show(&mut page, ask, foot, way, deck_host::apps::Does::Source),
+        // The first page has no Back, so its list takes the room the foot would keep.
+        _ => {
+            let first = if way.depth() > 1 { body } else { ask };
+            what::show(&mut page, first, way, programs, compact, enter)
+        }
     };
     if step == Step::Stay {
         step = hero_step;
     }
-    if way.depth() > 1 {
+    if back_pressed {
+        step = back_or_store(way);
+    }
+    if way.depth() > 1 && !matches!(way.page(), Page::Connection(_)) {
         let back = Rect::from_min_size(foot.left_top(), vec2(120.0, FOOT_BUTTON));
         if parts::button(
             ui,
@@ -638,8 +683,16 @@ fn paint_hero(
         return None;
     }
     let painter = ui.painter().clone();
+    // A list of an app's targets shows the button as what is chosen there makes it.
+    let listed = match way.page() {
+        Page::App(does) => app_pick::button_of(*does, &way.apps),
+        Page::Camera => app_pick::button_of(deck_host::apps::Does::Source, &way.apps),
+        _ => None,
+    }
+    .map(|form| super::Made::new(Choice::App, form));
     // On "How do you want to use it?" of a change, the level chosen is shown (read only), not the stored button.
-    let shown = hero_control::on_use_page(way.page(), way.made.as_ref(), way.change.as_ref());
+    let shown = listed
+        .or_else(|| hero_control::on_use_page(way.page(), way.made.as_ref(), way.change.as_ref()));
     let on_use = matches!(way.page(), Page::Use(_));
     // A wheel, a slider and one of a few are the same control on the hero: as wide as the column.
     let level = shown
@@ -659,12 +712,36 @@ fn paint_hero(
     let timer = shown
         .as_ref()
         .is_some_and(|made| made.form.kind == MacroKind::Timer);
+    // An app button that is not an ordinary key is drawn as its tile is.
+    let app = shown.as_ref().and_then(|made| {
+        let spec = made.form.app.as_ref()?;
+        let kind = app_tile::kind_of(spec, None)
+            .filter(|kind| *kind != app_tile::Kind::Scenes || spec.targets.len() > 1)?;
+        Some((kind, made.clone()))
+    });
     let side = if few && compact {
         FEW_SIDE_COMPACT
     } else {
         HERO_SIDE
     };
     let size = match (level, compact) {
+        _ if app
+            .as_ref()
+            .is_some_and(|(kind, _)| *kind == app_tile::Kind::Game) =>
+        {
+            let width = hero.width() - 2.0 * HERO_SIDE;
+            vec2(width, width * app_tile::GAME_SHAPE)
+        }
+        _ if app
+            .as_ref()
+            .is_some_and(|(kind, _)| *kind == app_tile::Kind::Voice) =>
+        {
+            let width = hero.width() - 2.0 * HERO_SIDE;
+            vec2(width, width * app_tile::VOICE_SHAPE)
+        }
+        _ if app.is_some() && !compact => vec2(hero.width() - 2.0 * HERO_SIDE, LEVEL_HEIGHT),
+        // In a short window the scenes' names need the column's width.
+        _ if app.is_some() => vec2(hero.width() - 24.0, COMPACT_LEVEL_HEIGHT),
         _ if timer => {
             let side = if compact { COMPACT_KEY.y } else { HERO_KEY.y };
             vec2(side, side)
@@ -728,6 +805,26 @@ fn paint_hero(
                     made.form.limits.as_deref(),
                     false,
                 );
+            } else if !way.flying
+                && let Some((kind, made)) = app.as_ref()
+                && let Some(spec) = made.form.app.as_ref()
+            {
+                // Where it is drawn is kept: a button that is added flies from here.
+                ui.ctx()
+                    .data_mut(|data| data.insert_temp(crate::buttons::flight::hero_id(), key));
+                app_tile::Face::new(
+                    *kind,
+                    &made.form.label,
+                    picture_for(&made.form.icon, false),
+                    tint_of(&made.form.colour),
+                    spec,
+                    None,
+                    // The Voice tile counts its channel's time here too.
+                    crate::device_model::now_unix_ms(),
+                    &way.apps.art,
+                )
+                .with_voice(super::app_pick::voice_now(), false)
+                .paint(&painter, key, false);
             } else if !way.flying && !matches!(made.choice, Choice::Level | Choice::Few) {
                 hero::hero_key(ui, key, made);
             }
@@ -772,7 +869,11 @@ fn paint_hero(
         paint_dots(&painter, hero, way.step());
     }
     // A level has no "Try it": its control on this page turns the PC at once.
-    (way.made.is_some() && !level && !media && way.page() == &Page::Last)
+    // An app button runs through its program's link, never from here.
+    let app = shown
+        .as_ref()
+        .is_some_and(|made| made.form.kind == MacroKind::App);
+    (way.made.is_some() && !level && !media && !app && way.page() == &Page::Last)
         .then_some(say_top + lines as f32 * SAY_LINE + TRY_GAP)
 }
 
@@ -953,7 +1054,7 @@ fn paint_blank(painter: &egui::Painter, key: Rect) {
 }
 
 /// The outline of a rounded rectangle as points, clockwise from the top left.
-fn rounded_points(rect: Rect, radius: f32) -> Vec<Pos2> {
+pub(super) fn rounded_points(rect: Rect, radius: f32) -> Vec<Pos2> {
     let corners = [
         (rect.left() + radius, rect.top() + radius, PI),
         (rect.right() - radius, rect.top() + radius, PI + FRAC_PI_2),

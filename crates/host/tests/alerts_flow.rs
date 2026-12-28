@@ -127,6 +127,7 @@ async fn a_failed_script_raises_failed_by_the_buttons_name_and_a_tap_takes_it() 
                 macro_id: "backup".to_string(),
                 confirm_acknowledged: false,
                 from_step: 0,
+                ..Default::default()
             }),
         )
         .await;

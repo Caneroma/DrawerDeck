@@ -108,6 +108,10 @@
 @container itile (min-width: 80px) and (max-width: 95px) {
   .new .itile .tn { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 14px; }
 }
+/* a 1 by 1 tile with no line under its value gives its name two lines of whole words, as a tile of 80 to 95 px has them */
+@container itile (max-width: 129.99px) {
+  .new .key.itile.noline .tn { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+}
 @container itile (max-width: 79px) {
   .new .key.itile .cap { padding: 7px 6px 6px; }
   .new .itile .tn { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 11px; line-height: 13px; }
@@ -121,6 +125,8 @@
 }
 @media (min-width: 900px) and (min-height: 481px) {
   .new .tray .key.itile .cap { padding: 16px 18px 14px; }
+  .new .tray .key.ctile { --lip: 0px; }   /* as the 1 by 1 and 2 by 1 tiles of the Deck: the tray's lip would make a connection tile 8 px shorter than its neighbour */
+  .new .tray .key.itile .ic, .new .tray .key.itile .ic svg { width: 28px; height: 28px; }   /* the globe's box is its picture: it does not stick out of the tile */
   .new .itile .tn { font-size: 15px; line-height: 18px; }
   .new .itile .tv { font-size: 26px; line-height: 30px; }
   .new .itile .tl { font-size: 15px; line-height: 18px; }
@@ -232,3 +238,402 @@
 @media (min-width: 900px) and (min-height: 481px) { .new .ringhead.in-name { margin-top: -22px; } }
 .new .top.ring-named { position: relative; }
 .new .top.ring-named > .who.named-over h1, .new .top.ring-named > .who.named-over .link { opacity: 0; }
+
+/* ---- the tile of a connection (deck/conn-tile.js; the look is docs/mockups/step-36): sunk, with no side and no lamp. One by one:
+   the value and the picture in one row (they never overlap), then the name and the PC's line. Two by one: the picture and the
+   name at the top, the value, the line and a meter. A tile with rows is a button with an arrow pointing down. A tile narrower than
+   80 px (a phone 360 wide or less, four in a row) has no picture: its arrow stands at the top right, and its value and line have the
+   whole width. A waiting or failed tile has an outline. */
+.new .ctile { --lip: 0px; --y: 0px; cursor: default; }
+.new .ctile::before { display: none; }
+.new .ctile.down { --y: 0px; }
+.new .ctile.rows { cursor: pointer; }
+.new .ctile[role=button]:focus-visible { outline: 0; }
+.new .ctile[role=button]:focus-visible .cap { box-shadow: inset 0 0 0 2px var(--text); }
+.new .ctile .cap { flex-direction: column; justify-content: space-between; gap: 0; min-width: 0; padding: 7px 9px 6px; background: #0E1628; box-shadow: inset 0 0 0 1.5px #2A3753; transform: none; }
+.new .ctile .row0, .new .ctile .row1 { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.new .ctile .row0 { align-items: flex-start; }
+.new .ctile.wide .cap { padding: 9px 12px 8px; }
+.new .ctile .ic { display: flex; flex: none; margin: 0; color: var(--b); }
+.new .panel .key.ctile .ic svg { width: 18px; height: 18px; }
+.new .panel .key.ctile:not(.wide) .ic svg { width: 16px; height: 16px; }
+.new .ctile.offline .ic, .new .ctile.offline .tn, .new .ctile.offline .tv, .new .ctile.offline .tl { color: var(--soft); }
+.new .ctile .tn { font-size: 12.5px; line-height: 15px; color: var(--soft); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; min-width: 0; }
+.new .ctile.wide .tn { flex: 1; font-size: 13px; line-height: 16px; -webkit-line-clamp: 1; }
+.new .ctile .tv { display: block; flex: 1 1 auto; min-width: 0; font-size: 22px; line-height: 26px; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.new .ctile:not(.wide).vlong .tv { font-size: 15px; line-height: 18px; }   /* a value of three characters or more: smaller, so that it stands beside the picture */
+.new .ctile.wide .tv { flex: none; margin-top: 1px; font-size: 20px; line-height: 22px; }   /* at its own height: the space between the words is the tile's */
+.new .ctile.wide .tmeter { margin-top: 2px; }
+.new .panel .key.ctile.wide .row1 .ic svg { width: 16px; height: 16px; }
+.new .ctile.long .tv { font-size: 16px; line-height: 24px; }
+.new .ctile.long.wide .tv { font-size: 15px; line-height: 22px; }
+.new .ctile .tl { font-size: 12.5px; line-height: 15px; color: var(--soft); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.new .ctile.rows:not(.wide) .tl { padding-right: 14px; }   /* the arrow at the foot right, on a phone of 84 px and more */
+.new .ctile.wide .tl { display: block; margin-top: 1px; white-space: nowrap; text-overflow: ellipsis; -webkit-line-clamp: 1; }
+.new .ctile .tn, .new .ctile .tl, .new .ctile .tmeter { flex: none; }   /* squeezed by the column, a line or a meter was cut: they keep their height */
+.new .ctile .tl[hidden], .new .ctile .tv[hidden], .new .ctile .tmeter[hidden], .new .ctile .arr[hidden] { display: none; }
+.new .ctile .arr { position: absolute; right: 8px; bottom: 7px; display: flex; color: var(--soft); }
+.new .ctile .arr svg { width: 16px; height: 16px; }
+.new .ctile.wide .arr { top: 9px; bottom: auto; right: 10px; }
+.new .ctile .tmeter { display: block; height: 4px; margin-top: 4px; border-radius: 4px; background: #1C3345; overflow: hidden; }
+.new .ctile .tmeter i { display: block; height: 100%; width: calc(var(--v, 0) * 100%); border-radius: 4px; background: #52CDEB; transition: width .3s var(--ease); }
+@media (prefers-reduced-motion: reduce) { .new .ctile .tmeter i { transition: none; } }
+.new .ctile[data-s=old] .tn, .new .ctile[data-s=old] .tv { opacity: .55; }
+.new .ctile[data-s=off] .tn { opacity: .6; }
+.new .ctile.waits .cap { box-shadow: inset 0 0 0 2px #FFBE55; }
+.new .ctile.waits .tl { color: #FFBE55; }
+.new .ctile.failed .cap { box-shadow: inset 0 0 0 2px #FF7A66; }
+.new .ctile.failed .tl { color: #FF7A66; }
+/* the PC away: the tile lies flat in its own face, with no outline and no colour of its state (docs/design.md, the PC away) */
+.new .ctile.offline .cap { background: #1B253A; box-shadow: inset 0 0 0 1.5px #2A3753; }
+.new .ctile.offline .tmeter i { background: #3A4867; }
+/* a 1 by 1 tile of 80 to 95 px (a phone of 412 wide): its picture stays, so a longer value is a little smaller still */
+@container tile (min-width: 80px) and (max-width: 95px) {
+  .new .panel .key.ctile:not(.wide) .cap { padding: 7px 7px 6px; }   /* room for the value beside the picture */
+  .new .ctile:not(.wide).vlong .tv { font-size: 14px; line-height: 18px; }
+}
+/* the 1 by 1 tile of 60 to 75 px (320 and 360) and the 2 by 1 tiles of 130 to 159 px: 6 px above and below, so the value, the name and the meter stay whole */
+@container tile (max-width: 159.99px) {
+  .new .panel .key.ctile.wide .cap { padding: 6px 8px; }
+  .new .ctile.wide .tv { margin-top: 0; font-size: 18px; line-height: 18px; }
+  .new .ctile.wide .tmeter { margin-top: 1px; height: 3px; }
+}
+/* a tile narrower than 80 px (a phone 360 wide and less, and 320): no picture, the arrow at the top right, the value and the line over the whole width; one line of
+   name (cut with dots), a value and a line that stay whole (docs/design.md, the table of tiles, and the 320 px phone) */
+@container tile (max-width: 79.99px) {
+  .new .panel .key.ctile:not(.wide) .cap { padding: 7px 5px; }   /* client.css sets the small tiles' padding with more weight: this one wins; the same distance as a 2 by 1 tile */
+  .new .ctile:not(.wide) .ic { display: none; }
+  .new .ctile:not(.wide) .arr { top: 4px; right: 4px; bottom: auto; }
+  .new .ctile:not(.wide) .arr svg { width: 12px; height: 12px; }
+  .new .ctile:not(.wide) .tv { padding-right: 0; font-size: 18px; line-height: 18px; }
+  .new .ctile:not(.wide).vlong .tv { font-size: 14px; line-height: 16px; }
+  .new .ctile.rows:not(.wide) .tv { padding-right: 12px; }
+  .new .ctile .tn { font-size: 10.5px; line-height: 12px; -webkit-line-clamp: 1; }
+  .new .ctile .tl { font-size: 10.5px; line-height: 12px; padding-right: 0; -webkit-line-clamp: 2; }
+  .new .ctile:not(.wide).noline .tn { -webkit-line-clamp: 2; }   /* no line under the value: the whole name, on two lines */
+}
+@container tile (max-width: 75px) {
+  .new .panel .key.ctile:not(.wide) .cap { padding: 6px 5px; }
+  .new .ctile:not(.wide).noline .tn { font-size: 9.5px; line-height: 11px; }   /* the 320 phone: the two words of a name still fit on their lines */
+}
+/* the tablet: larger names and lines, the tablet's face padding (as the look of the tablet's buttons) */
+@media (min-width: 900px) and (min-height: 481px) {
+  .new .ctile:not(.wide) .cap { padding: 14px 16px 12px; }
+  .new .ctile.wide .cap { padding: 16px 18px 14px; }
+  .new .panel .key.ctile:not(.wide) .ic svg { width: 22px; height: 22px; }
+  .new .panel .key.ctile.wide .row1 .ic svg { width: 22px; height: 22px; }
+  .new .ctile:not(.wide) .tv { font-size: 26px; line-height: 30px; }
+  .new .ctile:not(.wide).vlong .tv { font-size: 20px; line-height: 24px; }
+  .new .ctile .tn, .new .ctile.wide .tn, .new .ctile .tl { font-size: 15px; line-height: 18px; }
+  .new .ctile .tmeter { height: 5px; }
+  .new .ctile .arr svg { width: 18px; height: 18px; }
+  .new .ctile.wide .tv { font-size: 26px; line-height: 30px; }
+}
+/* a phone 320 or 360 wide: a 2 by 1 tile has its words and its meter in about 60 px */
+@media (max-width: 359px) {
+  .new .ctile.wide .cap { padding: 5px 8px 4px; }
+  .new .panel .key.ctile.wide .row1 .ic svg { width: 14px; height: 14px; }
+  .new .ctile.wide .tn { font-size: 11.5px; line-height: 14px; }
+  .new .ctile.wide .tl { margin-top: 0; font-size: 11.5px; line-height: 13px; }
+}
+
+/* the sheet of a connection's rows (deck/info-sheet.js): the title, a hint under it or above the key, the rows, and the blue key.
+   Only the rows scroll: the title and the key stay in sight (on a phone held sideways, and with ten rows). A card on a tablet, as
+   the steps' sheet is. Only the key is pressed. */
+.new .ssheet { display: flex; flex-direction: column; gap: 10px; padding-bottom: 8px; min-height: 0; flex: 1 1 auto; }
+.new .ssheet h2 { flex: none; margin-bottom: 2px; font-size: 22px; line-height: 1.15; }
+.new .srows { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px; scrollbar-width: thin; }
+.new .srows .srow { flex: none; min-height: 56px; }
+.new .srow.wait .ic { color: #FFBE55; }
+.new .info-sheet .srow b { color: var(--text); }   /* a row's title is bright; its line takes the soft colour (or coral when it failed) */
+.new .info-sheet .srow.run .ic { color: var(--soft); }   /* a running row has the ordinary look */
+.new .srow.todo { opacity: .6; }
+.new .srow.todo .ic { color: var(--soft); }
+.new .ssheet .shint { flex: none; margin: 0; font-size: 15px; line-height: 1.35; color: var(--soft); }
+.new .ssheet .key.btn { flex: none; width: 100%; }
+.new .ssheet .reason { flex: none; margin: 0; font-size: 16px; line-height: 1.35; color: #FF7A66; font-weight: 500; }
+.new .sheet:has(.info-sheet) .body { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; overflow: hidden; }
+@media (min-width: 900px) and (min-height: 481px) {
+  .new .sheet:has(.info-sheet) { inset: 0; max-height: none; padding: 0; background: none; box-shadow: none; border-radius: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+  .new .sheet:has(.info-sheet) .grab { display: none; }
+  .new .sheet:has(.info-sheet) .body { pointer-events: auto; box-sizing: border-box; width: min(560px, calc(100% - 48px)); max-height: calc(100% - 48px); padding: 20px 22px; border-radius: 26px; background: #1B2740; box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .1); }
+}
+/* a phone on its side (under 481 high): no handle, and short rows, so that the title, the rows, the hint and the key stand in the
+   sheet (the rows scroll between them only when there are many) */
+@media (max-height: 480px) {
+  .new .sheet:has(.info-sheet) .grab { display: none; }
+  .new .sheet:has(.info-sheet) .body { padding: 14px 18px; }
+  .new .ssheet { gap: 6px; }
+  .new .ssheet h2 { font-size: 18px; }
+  .new .srows { gap: 2px; }
+  .new .srows .srow { min-height: 40px; padding: 4px 12px; }
+  .new .srows .srow b { font-size: 15px; }
+  .new .ssheet .key.btn { min-height: 44px; }
+}
+
+/* ---- a game of another program (deck/info-tile.js with a picture): the picture fills the face, the name is bold on a dark fade
+   at the bottom (1 by 1 shows the middle of the picture); lit: a ring and the lamp; running: its time in the line; dimmed: flat.
+   The other buttons of programs are ordinary keys (deck/deck.js), with an arrow (.go) when they open a list of rows. */
+.new .key.itile[data-lit="1"] .lamp { display: block; background: var(--lamp); box-shadow: 0 0 10px 1px rgba(255, 59, 47, .6); }
+.new .key.itile[data-lit="1"] .tn { padding-right: 22px; }
+.new .key.itile.dim { cursor: default; }
+.new .key.itile.dim .tbody { opacity: .5; }
+.new .itile .art { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+.new .itile .art[hidden] { display: none; }
+.new .key.itile.art .cap { overflow: hidden; background: #0B1120; box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .14); }
+.new .key.itile.art .lamp { z-index: 2; top: 9px; right: 9px; }
+.new .key.itile.art .tbody { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; padding: 18px 10px 11px; background: linear-gradient(rgba(11, 17, 32, 0), rgba(11, 17, 32, .92) 58%); }
+.new .key.itile.art .tn, .new .key.itile.art .tl, .new .key.itile.art.acts[data-lit="1"] .tn, .new .key.itile.art.acts[data-lit="1"] .tl { color: #D3DBEC; }
+.new .key.itile.art .tv { display: none; }
+.new .key.itile.art .tn { font-weight: 600; }
+.new .key.itile.art .tl { white-space: normal; font-size: 12px; line-height: 14px; }
+.new .key.itile.art[data-lit="1"] .cap::after { content: ""; position: absolute; inset: 0; z-index: 3; border-radius: inherit; box-shadow: inset 0 0 0 3px var(--text, #EEF2FA); pointer-events: none; }
+.new .key.itile.art.dim .art { filter: grayscale(1) brightness(.4); }
+.new .key.itile.art .tmeter { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; margin: 0; border-radius: 0; }
+
+/* the switch of a row of a program's list (deck/info-sheet.js): on for a row that stops, off for one that starts */
+.info-sheet .srow .rsw { position: relative; flex: none; width: 52px; height: 30px; margin-left: auto; padding: 0; border: 0; border-radius: 15px; background: #2A3753; }
+.info-sheet .srow .rsw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #A3B0CB; transition: transform .15s; }
+.info-sheet .srow .rsw[aria-checked=true] { background: #52CDEB; }
+.info-sheet .srow .rsw[aria-checked=true]::after { transform: translateX(22px); background: #fff; }
+.info-sheet .srow .rsw:disabled { opacity: .5; }
+.info-sheet .sall { display: flex; gap: 10px; margin-top: 10px; }
+.new .info-sheet .sall .key { flex: 1 1 0; width: auto; min-width: 0; }
+.info-sheet .sall[hidden] { display: none; }
+
+/* a button of another program that is dimmed (OBS closed, the PC away): it lies flat, its name only */
+.new .key.app[aria-disabled=true] .cap { background: #1B253A; color: var(--soft); box-shadow: none; }
+.new .key.app[aria-disabled=true] .ic, .new .key.app[aria-disabled=true] .st { color: var(--soft); }
+.new .key.app[aria-disabled=true] .lamp { display: none; }
+/* a key that stopped by itself (the amber state): its words are amber and may take two lines */
+.new .key[data-state=auto] { --y: 3px; }
+.new .key[data-state=auto] .lamp { display: block; width: 15px; background: var(--run); box-shadow: 0 0 10px 1px rgba(255, 195, 77, .5); }
+.new .key[data-state=auto] .st { height: auto; color: var(--run); font-weight: 500; }
+.new .key[data-state=auto] .st span { white-space: normal; }
+/* a wheel of a dimmed program (the mic in OBS, closed): it lies flat */
+.new .ctl.dimmed .wheel { opacity: .4; }
+.new .ctl.dimmed .h .ic { color: var(--soft); }
+/* the words of a program's key take two lines before they are cut: "Running, 3 h", "Stopped by itself"; the name too, at 320 */
+.new .key.app .st, .new .grid.short.short .key.app.two .st, .new .pwr .key.app.two .st { height: auto; }
+.new .key.app .st span { white-space: normal; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 12px; line-height: 13px; }
+.new .key.app .nm, .new .one .key .nm { white-space: normal; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+@media (max-width: 370px) { .new .key.app .st span { font-size: 10px; line-height: 11px; } .new .key.app.lamped:not([data-size="1x1"]) .nm { padding-right: 24px; }
+  /* 1 by 1: the lamp at the top right, the name at the foot over the full width; a running key's pill would cover it, so it is round */
+  .new .panel .grid.short .key.lamped[data-size="1x1"] .nm { margin-top: auto; max-height: 2.3em; white-space: normal; }
+  .new .panel .grid.short .key.lamped.two:not(.tight)[data-size="1x1"] .lamp { top: 2px; right: 2px; transform: scale(.65); }   /* beside its words of state the name starts high */
+  .new .panel .grid.short .key[data-size="1x1"][data-state=running] .lamp { width: 15px; background: var(--run); }
+  .new .panel .grid.short .key[data-size="1x1"][data-state=running] .lamp::after { display: none; } }
+/* a 1 by 1 program key on a narrow phone: no picture, so its name and its two-line state fit the short key */
+@media (max-width: 370px) { .new .key.app[data-size="1x1"] .ic { display: none; } .new .key.app[data-size="1x1"] .nm { font-size: 13.5px; line-height: 14px; } }
+@media (max-width: 370px) { .new .panel .grid.short .one .key .nm { font-size: 13px; line-height: 14px; max-height: 2.1em; } }
+@media (max-width: 370px) { .new .panel .one .key .cap { padding: 5px 6px 4px; } .new .panel .one .key .ic { display: none; } .new .panel .one { grid-template-columns: repeat(var(--parts, 3), minmax(0, 1fr)); } }
+/* a name in a panel (the scenes, a program's key) wraps in two lines, as the rest of the key; not cut at the edge */
+.new .panel .grid.short .one .key .nm, .new .panel .grid.short .key.app .nm, .new .grid.short .key.app.two:not([data-size="1x1"]) .nm { display: -webkit-box; max-height: 2.3em; white-space: normal; overflow: hidden; }
+.new .panel .one .key .nm > span:not(.ln), .new .panel .key.app .nm > span:not(.ln) { display: inline; white-space: normal; overflow: visible; text-overflow: clip; }
+/* a program's key keeps the height of its name and its state: the column does not squeeze them */
+.new .key.app .cap > .nm, .new .key.app .cap > .st, .new .key.app .cap > .ic { flex: none; }
+/* the arrow of a key that opens a list of rows (a project's containers): at the lower right corner, beside the words; dark on a lit key */
+.new .key.app.opens .cap { position: relative; }
+.new .key.app.opens .go { position: absolute; left: auto; top: auto; right: 10px; bottom: 8px; z-index: 2; display: flex; color: var(--soft); pointer-events: none; }
+.new .key.app.opens .go svg { width: 18px; height: 18px; }
+.new .key.app.opens[data-state=on] .go { color: var(--ink); }
+/* the sheet of a program: its line under the title, and each row without a picture: its title, its state, then its switch */
+.new .info-sheet .ssub { margin: -6px 0 8px; font-size: 15px; }
+.new .info-sheet .prow .tx { flex: 1; min-width: 0; }
+.new .info-sheet .prow .rstate { flex: none; font-size: 14px; color: var(--soft); white-space: nowrap; }
+
+/* The Voice tile (deck/voice-tile.js; the look is docs/mockups/step-31): sunk like a tile that only shows, its corner the key's (15px,
+   20px on the tablet). The size of a tile comes from the deck's grid (inline); the 2 by 1 tile and the side section are the small
+   and side kinds. */
+.new .vtile { position: relative; display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px; border-radius: 15px; background: #0E1628; box-shadow: inset 0 0 0 1.5px #2A3753; color: var(--text); }
+/* the 2 by 1 tile, two columns: the key of the channels (name, faces, time) and the Mic key over the full height */
+.new .vtile.small { display: grid; grid-template-columns: minmax(0, 1fr) clamp(44px, 30%, 64px); grid-template-rows: minmax(0, 1fr); gap: 6px; padding: 5px 6px; container: vsmall / inline-size; }
+.new .vtile.small .vhead, .new .vtile.small .vlow { min-height: 0; }
+.new .vtile.side { flex: none; gap: 10px; padding: 12px 14px 14px; background: var(--well); box-shadow: none; border-radius: 14px; }
+.new .vtile.side .vfaces, .new .vtile.side .vout { display: none; }
+.new .vtile.side.in .vout { display: none; }
+.new .vtile.side.out .vout { display: grid; }
+.new .vtile.side.in .vfaces { display: none; }
+.new .vhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.new .vname { display: flex; align-items: center; gap: 10px; flex: 0 1 auto; min-width: 0; min-height: 42px; padding: 3px 12px 4px; border: 0; border-radius: 12px; background: #25324C; box-shadow: 0 3px 0 #0A101D, inset 0 1px 0 rgba(255, 255, 255, .08); color: inherit; font: inherit; text-align: left; }
+.new .vname.down { transform: translateY(2px); box-shadow: 0 1px 0 #0A101D, inset 0 1px 0 rgba(255, 255, 255, .08); }
+.new .vtile.small .vhead { grid-column: 1; align-items: stretch; }
+.new .vtile.small .vname { flex: 1; flex-direction: column; align-items: stretch; justify-content: space-between; gap: 2px; min-height: 0; padding: 0; background: none; box-shadow: none; }
+.new .vpill { display: flex; align-items: center; align-self: flex-start; gap: 4px; max-width: 100%; min-width: 0; padding: 1px 6px 2px; border-radius: 8px; background: #25324C; box-shadow: 0 2px 0 #0A101D, inset 0 1px 0 rgba(255, 255, 255, .08); }
+.new .vtile.small .vn { font-size: 14px; line-height: 18px; }
+.new .vtile.small .vs { display: none; }
+.new .vrow { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; padding: 0 0 4px 4px; }
+.new .vtile.small .vtime { font-size: 12px; }
+.new .vtile.small .vname .go svg { width: 12px; height: 12px; }
+.new .vtile.small .vfaces { min-width: 0; min-height: 20px; gap: 0; margin: 0; }
+.new .vtile.small .fw + .fw { margin-left: -5px; }
+.new .vtile.small .vfaces .vface { width: 22px; height: 22px; font-size: 11px; }
+@media (max-width: 370px) { .new .vtile.small .vfaces .vface { width: 20px; height: 20px; } }
+.new .vtile.small .vface.talk { box-shadow: 0 0 0 1.5px #0E1628, 0 0 0 3.5px #4FD69A; }
+.new .vtile.small .vface .mb { right: -3px; bottom: -3px; width: 11px; height: 11px; }
+.new .vtile.small .vface .mb svg { width: 8px; height: 8px; }
+/* the arrow and the time only where the tile has the room (its inner width) */
+@container vsmall (max-width: 149.99px) {
+  .new .vtile.small .vname .go, .new .vtile.small .vtime { display: none; }
+}
+.new .vt { display: block; min-width: 0; }
+.new .vn { display: block; font-size: 18px; font-weight: 500; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.new .vs { display: block; font-size: 13px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.new .vs:empty { display: none; }
+.new .vtime { flex: none; font-size: 15px; color: var(--soft); font-variant-numeric: tabular-nums; line-height: 1.4; }
+.new .vname .go { display: flex; flex: none; color: var(--soft); }
+.new .vname .go svg { width: 16px; height: 16px; }
+.new .vname[aria-disabled="true"] { pointer-events: none; }
+.new .vtile.off .vname .go, .new .vtile.off .vtime { display: none; }
+/* The Voice tile in a channel (layout A, docs/mockups/step-38): the head holds the channel's key and three square keys with pictures
+   only; the people sit in the middle of what is left (faces, the names under them, or one person with the name beside the face). */
+.new .vtile.tile { gap: 10px; padding: 10px 12px; }
+.new .vtile.tile .vhead { flex: none; height: 44px; }
+.new .vtile.tile .vname { flex: 1 1 0; min-height: 44px; padding: 3px 12px 4px; }
+.new .vtile.tile .vn { font-size: 17px; }
+.new .vtile.tile .vs { font-size: 12.5px; }
+.new .vtile.tile .vbtns { display: grid; grid-auto-flow: column; grid-auto-columns: 44px; gap: 6px; flex: none; }
+.new .vtile.tile .vb { width: 44px; height: 44px; min-height: 0; padding: 0; }
+.new .vtile.tile .vb .cap { min-height: 0; height: 100%; padding: 0; gap: 0; }
+.new .vtile.tile .vb .ic svg { width: 22px; height: 22px; }
+.new .vtile.tile .vb .lb, .new .vtile.tile .vb .bw { display: none; }
+.new .vtile.tile .vb.mut .ic { position: relative; color: #FF7A66; }
+.new .vtile.tile .vb.deaf.mut .ic::after { content: ""; position: absolute; left: 50%; top: -1px; bottom: -1px; width: 2.5px; margin-left: -1.25px; border-radius: 2px; background: #FF7A66; box-shadow: 0 0 0 2px #2A3650; transform: rotate(-42deg); }
+.new .vtile.off .vbtns, .new .vtile.out .vbtns { display: none; }
+.new .vtile.tile .vlow { display: flex; flex-direction: column; justify-content: center; flex: 1; min-height: 0; }
+.new .vtile.tile .vfaces { display: flex; align-items: flex-start; gap: 12px; margin: auto 0; min-height: 0; }
+.new .vtile.tile .fw { width: var(--fs, 52px); }
+.new .vtile.tile .vface { width: var(--fs, 52px); height: var(--fs, 52px); font-size: calc(var(--fs, 52px) * .365); }
+.new .vtile.tile .fs { display: none; }
+.new .vtile.tile .vfaces.names .fn { display: block; width: 100%; margin-top: 4px; font-size: 12.5px; line-height: 15px; color: var(--soft); text-align: center; }
+.new .vtile.tile .vfaces.names .fnm { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.new .vtile.tile .fw:has(.talk) .fn { color: var(--text); }
+.new .vtile.tile .vfaces.solo .fw { width: auto; flex-direction: row; align-items: center; gap: 10px; }
+.new .vtile.tile .vfaces.solo .fn { display: block; font-size: 16px; font-weight: 500; color: var(--text); text-align: left; }
+.new .vtile.tile .vfaces.solo .fs { display: block; font-size: 12.5px; font-weight: 400; color: var(--soft); }
+.new .fw[hidden] { display: none; }
+.new .vtile.tile.nofaces .vlow { display: none; }
+.new .vtile.tile.nofaces { justify-content: center; }
+@media (min-width: 900px) and (min-height: 481px) {
+  .new .vtile.tile { border-radius: 20px; padding: 18px; gap: 14px; }
+  .new .vtile.tile .vhead { height: 52px; }
+  .new .vtile.tile .vname { min-height: 52px; }
+  .new .vtile.tile .vn { font-size: 19px; }
+  .new .vtile.tile .vs { font-size: 14px; }
+  .new .vtile.tile .vbtns { grid-auto-columns: 52px; }
+  .new .vtile.tile .vb { width: 52px; height: 52px; }
+  .new .vtile.tile .vb .ic svg { width: 24px; height: 24px; }
+  .new .vtile.tile .vfaces.names .fn { font-size: 13px; }
+}
+.new .vtile.off { justify-content: center; text-align: center; }
+.new .vtile.off .vhead { justify-content: center; }
+.new .vtile.off .vn { color: var(--soft); }
+.new .vtile.off .vname { padding: 0; background: none; box-shadow: none; }
+.new .vtile.off .vlow, .new .vtile.off .vout, .new .vtile.out .vlow { display: none; }
+.new .vtile:not(.out) .vout { display: none; }
+.new .vtile.out .vout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin-top: auto; }
+.new .vfaces { display: flex; align-items: flex-start; gap: 8px; min-height: 40px; margin: auto 0; }
+.new .fw { display: flex; flex-direction: column; align-items: center; flex: none; }
+.new .fn { display: none; }
+.new .vface { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--b); color: var(--ink); font-size: 15px; font-weight: 500; box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .35); }
+.new .vface[data-c=coral] { --b: #FF7A66; } .new .vface[data-c=cyan] { --b: #52CDEB; } .new .vface[data-c=violet] { --b: #AC93FF; }
+.new .vface[data-c=amber] { --b: #FFBE55; } .new .vface[data-c=slate] { --b: #D5DDEE; } .new .vface[data-c=green] { --b: #4FD69A; } .new .vface[data-c=blue] { --b: #74A8FF; }
+.new .vface.more { background: #2E3B56; color: var(--text); font-size: 14px; }
+.new .vface.talk { box-shadow: 0 0 0 2px #0E1628, 0 0 0 4.5px #4FD69A; }
+.new .vtile.side .vface.talk { box-shadow: 0 0 0 2px var(--well), 0 0 0 4.5px #4FD69A; }
+.new .vface .mb { position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--ink); color: #FF7A66; }
+.new .vface .mb svg { width: 12px; height: 12px; }
+.new .vface .vpic { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.new .vbtns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+/* a key the person switched off on the PC is not there (hidden); the keys that stay share the width */
+.new .vtile .vb[hidden], .new .vtile .vj[hidden], .new .vtile .vname .go[hidden] { display: none; }
+.new .vtile.no-keys .vbtns { display: none; }
+.new .vname.plain { background: none; box-shadow: none; padding: 0; }
+.new .vname.plain .vpill { background: none; box-shadow: none; padding: 0; }
+.new .vtile.small.no-mic .vhead { grid-column: 1 / -1; }
+.new .vtile.small.no-mic .vlow { display: none; }
+.new .vtile.small.no-mic .vpill { align-self: stretch; }
+.new .vb .cap { flex-direction: column; justify-content: center; gap: 0; min-height: 52px; padding: 6px; text-align: center; }
+.new .vb .bw { font-size: 13px; font-weight: 400; line-height: 1.25; }
+.new .vb.lit .bw { font-weight: 500; }
+.new .vj .cap { min-height: 52px; padding: 0 8px; }
+.new .vout { gap: 8px; }
+.new .vtile.small .vlow { grid-column: 2; }
+.new .vtile.small .vbtns { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; }
+.new .vtile.small .vb .cap { min-height: 0; padding: 0 2px; }
+.new .vtile.small .vb.deaf, .new .vtile.small .vb.leave { display: none; }
+.new .vtile.small .vopen .cap { min-height: 0; padding: 0 8px; white-space: normal; text-align: center; }
+.new .vtile.small .vout, .new .vtile.small.out .vout, .new .vtile.small.out .vlow { display: none; }
+/* no channel: the words take the whole tile, on two lines where one is too short */
+.new .vtile.small.off .vhead, .new .vtile.small.out .vhead { grid-column: 1 / -1; align-items: center; }
+.new .vtile.small.off .vname, .new .vtile.small.out .vname { justify-content: center; }
+.new .vtile.small.off .vpill { align-self: center; padding: 0; background: none; box-shadow: none; }
+.new .vtile.small.out .vpill { align-self: center; }
+.new .vtile.small.off .vn, .new .vtile.small.out .vn { white-space: normal; line-height: 17px; text-wrap: balance; }
+.new .vtile.small.off .vrow, .new .vtile.small.out .vrow { display: none; }
+.new .vtile.side .vb .cap, .new .vtile.side .vj .cap { min-height: 46px; }
+.new .vtile.side .vn { font-size: 16px; }
+.new .vtile.off .vb, .new .vtile.off .vj { pointer-events: none; }
+.new .vb[aria-disabled="true"], .new .vj[aria-disabled="true"] { opacity: .55; }
+.new .vtile.out .vj[hidden] { display: none; }
+.new .vopen { align-self: center; width: 62%; margin: 4px 0; }
+.new .vopen[hidden] { display: none; }
+.new .vopen .cap { min-height: 64px; }
+.new .vtile.small .vopen { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; z-index: 1; }   /* a closed Discord on a 2 by 1 tile: the whole tile is the key */
+@media (min-width: 900px) and (min-height: 481px) {
+  .new .vtile.small { border-radius: 20px; padding: 10px 12px; }
+  .new .vtile.small .vn { font-size: 18px; line-height: 22px; }
+  .new .vtile.small .vtime { font-size: 15px; }
+  .new .vtile.small .vfaces .vface { width: 24px; height: 24px; font-size: 12px; }
+}
+/* the sheet of the voice channels (deck/voice-sheet.js) */
+.new .vsheet .srv { margin-top: 6px; font-size: 14px; font-weight: 500; color: var(--soft); }
+.new .chrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 62px; }
+.new .chrow + .chrow { border-top: 1px solid var(--line); }
+.new .chrow .tx { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.new .chrow .tx b { font-size: 16px; font-weight: 500; }
+.new .chrow .inside { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.new .chrow .vjoin { flex: none; width: 108px; }
+@media (prefers-reduced-motion: reduce) { .new .vtile * { transition: none; animation: none; } }
+/* the faces of the 4 by 2 tile as buttons, while the PC sends the sound: the tap area is at least 44 px (deck/voice-tile.js) */
+.new .vtile.tile .vfaces > .fbtn { min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.new .vtile.tile .vfaces > .fbtn:focus-visible { outline: 2px solid #52CDEB; outline-offset: 2px; border-radius: 50%; }
+/* the sheet "Voices" (deck/voice-people.js; the look is docs/mockups/step-39) */
+.new .vpeople { display: flex; flex-direction: column; gap: 14px; padding: 2px 4px 4px; }
+.new .vstrip { display: flex; gap: 6px; overflow-x: auto; padding: 4px 2px 2px; scrollbar-width: none; }
+.new .vstrip::-webkit-scrollbar { display: none; }
+.new .vsf { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 56px; padding: 0; border: 0; background: none; color: var(--soft); font: inherit; cursor: pointer; }
+.new .vsf .vface { width: 46px; height: 46px; font-size: 17px; }
+.new .vsf.on .vface { box-shadow: 0 0 0 2px #0E1628, 0 0 0 4.5px #E8EEF9; }
+.new .vsf.on .vface.talk { box-shadow: 0 0 0 2px #0E1628, 0 0 0 4px #E8EEF9, 0 0 0 6.5px #4FD69A; }
+.new .vsn { max-width: 100%; font-size: 12.5px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.new .vsf.on .vsn { color: var(--text); }
+.new .vpane { display: flex; flex-direction: column; gap: 12px; }
+.new .vpane.hushed .sh-fader { opacity: .45; }
+.new .sh-who { display: flex; align-items: baseline; gap: 10px; }
+.new .sh-name { font-size: 22px; font-weight: 500; line-height: 1.2; }
+.new .sh-state { font-size: 16px; color: var(--soft); }
+.new .sh-row { display: flex; align-items: center; gap: 12px; }
+.new .sh-fader { position: relative; flex: 1; min-width: 0; height: 48px; }
+.new .sh-fader .tick { position: absolute; left: 50%; top: 14px; bottom: 14px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--soft); opacity: .7; pointer-events: none; }
+.new .sh-val { flex: none; min-width: 62px; text-align: right; font-size: 18px; font-variant-numeric: tabular-nums; }
+.new .sh-t { display: flex; justify-content: space-between; font-size: 15px; line-height: 1.3; }
+.new .sh-t .sh-val { min-width: 0; font-size: 15px; color: var(--soft); }
+.new .sh-lab { flex: 1; min-width: 0; }
+.new .sh-lab .sh-fader { height: 44px; }
+.new .sh-keys { display: flex; gap: 10px; }
+.new .sh-keys .key { flex: 1; min-width: 0; height: 48px; }
+.new .sh-mfm.on { background: #0E1628; box-shadow: inset 0 0 0 1.5px #2A3753; }
+.new .sh-mfm.on .ic { color: #FF7A66; }
+.new .sh-note, .new .vnote { margin: 0; font-size: 14px; line-height: 1.3; color: var(--soft); }
+.new .vpane > .sh-row > .key.square { flex: none; width: 48px; height: 48px; align-self: flex-end; }
+.new .vpane > .sh-row > .key.square.hushed { background: #0E1628; box-shadow: inset 0 0 0 1.5px #2A3753; }
+.new .vpane > .sh-row > .key.square.hushed .ic { color: #FF7A66; }
+.new .sw-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.new .sw-row .sw56 { height: 56px; }
+.new .sw-row .sw56 .cap { flex-direction: row; align-items: center; gap: 10px; padding: 0 16px; }
+.new .sw-row .sw56 .ic svg { width: 22px; height: 22px; }
+.new .sw-row .sw56 .lb { flex: 1; min-width: 0; font-size: 15px; text-align: left; }
+.new .sw-row .sw56 .bw { font-size: 14px; color: var(--soft); }
+.new .sw-row .sw56.lit .bw { color: inherit; }
+@media (max-width: 430px) { .new .ctl.wheelctl .h { font-size: 13px; } }   /* "Output Volume 120%" stands whole on a phone */

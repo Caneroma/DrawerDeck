@@ -189,8 +189,8 @@ newest published release. Users cannot be pushed back to an older version by the
 
 1. Stop the spread first: on the release page, edit the release and tick "Set as a pre-release",
    or delete it. The update check then falls back to the previous published release.
-2. Delete the tag if it must not exist: `git push --delete origin v0.1.2` and `git tag -d v0.1.2`.
-3. Fix the problem and ship a higher version, for example `0.1.3`. Do not reuse the same version
+2. Delete the tag if it must not exist: `git push --delete origin v0.3.1` and `git tag -d v0.3.1`.
+3. Fix the problem and ship a higher version, for example `0.3.2`. Do not reuse the same version
    number, because the app compares versions and would not offer a rebuilt file with the same number.
 4. If a user already installed the bad build, the fixed release is what they receive on their next
    check. Versions never move backwards in the update check.

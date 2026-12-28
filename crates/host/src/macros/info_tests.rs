@@ -420,3 +420,222 @@ fn script_and_the_new_kinds_read_back_the_same_when_written() {
         assert_eq!(again.macros(), registry.macros(), "{body}");
     }
 }
+
+/// The words of `shows` the file may take, each with a table that is valid for it.
+fn new_word_tables() -> [(&'static str, &'static str); 9] {
+    [
+        ("pulls", "shows = \"pulls\""),
+        (
+            "release",
+            "shows = \"release\"\nproject = \"river-dev/notes\"",
+        ),
+        (
+            "workflow",
+            "shows = \"workflow\"\nproject = \"river-dev/notes\"\nworkflow = \"ci.yml\"",
+        ),
+        ("inbox", "shows = \"inbox\""),
+        ("today", "shows = \"today\""),
+        ("chats", "shows = \"chats\"\nprovider = \"claude\""),
+        (
+            "newest_chat",
+            "shows = \"newest_chat\"\nprovider = \"opencode\"",
+        ),
+        ("alert", "shows = \"alert\""),
+        ("internet", "shows = \"internet\""),
+    ]
+}
+
+#[test]
+fn every_word_of_shows_parses_to_its_kind_and_is_listed_once() {
+    let words: Vec<&str> = Shows::ALL.iter().map(|shows| shows.as_str()).collect();
+    assert_eq!(words.len(), 17, "{words:?}");
+    let mut sorted = words.clone();
+    sorted.sort_unstable();
+    sorted.dedup();
+    assert_eq!(sorted.len(), words.len(), "{words:?}");
+    for shows in Shows::ALL {
+        assert_eq!(Shows::parse(shows.as_str()), Some(shows));
+    }
+    assert_eq!(Shows::parse("newestchat"), None);
+    assert!(Shows::ALL.contains(&Shows::NewestChat));
+}
+
+#[test]
+fn every_new_word_reads_writes_and_reads_back_the_same() {
+    for (word, table) in new_word_tables() {
+        let body = format!("\n[macros.info]\n{table}\n");
+        let registry = MacroRegistry::from_toml(&info(&body))
+            .unwrap_or_else(|problem| panic!("{word}: {problem}"));
+        let metadata = &registry.metadata()[0];
+        assert_eq!(metadata.info_of, word);
+        assert!(!format!("{metadata:?}").contains("river-dev"), "{word}");
+        let written = registry.to_toml();
+        let again = MacroRegistry::from_toml(&written).expect("the written file loads");
+        assert_eq!(again.macros(), registry.macros(), "{word}");
+    }
+    let release = MacroRegistry::from_toml(&info(
+        "\n[macros.info]\nshows = \"release\"\nproject = \"river-dev/notes\"\n",
+    ))
+    .unwrap();
+    let spec = release.get("tile").unwrap().info.clone().unwrap();
+    assert_eq!(spec.shows, Shows::Release);
+    assert_eq!(spec.project.as_deref(), Some("river-dev/notes"));
+    assert_eq!(spec.workflow, None);
+}
+
+#[test]
+fn workflow_reads_its_file_and_every_one_when_none() {
+    let one = MacroRegistry::from_toml(&info(
+        "\n[macros.info]\nshows = \"workflow\"\nproject = \"river-dev/notes\"\nworkflow = \"release.yaml\"\n",
+    ))
+    .unwrap();
+    let spec = one.get("tile").unwrap().info.clone().unwrap();
+    assert_eq!(spec.workflow.as_deref(), Some("release.yaml"));
+    let every = MacroRegistry::from_toml(&info(
+        "\n[macros.info]\nshows = \"workflow\"\nproject = \"river-dev/notes\"\n",
+    ))
+    .unwrap();
+    assert_eq!(
+        every.get("tile").unwrap().info.as_ref().unwrap().workflow,
+        None
+    );
+}
+
+#[test]
+fn release_and_workflow_need_a_project_as_owner_slash_name() {
+    for shows in ["release", "workflow"] {
+        let missing = error_of(&info(&format!("\n[macros.info]\nshows = \"{shows}\"\n")));
+        assert!(
+            missing.contains("field 'info.project' is required"),
+            "{shows}: {missing}"
+        );
+        let bad = error_of(&info(&format!(
+            "\n[macros.info]\nshows = \"{shows}\"\nproject = \"river-dev\"\n"
+        )));
+        assert!(
+            bad.contains("field 'info.project' must be owner/name"),
+            "{shows}: {bad}"
+        );
+    }
+}
+
+#[test]
+fn workflow_file_is_1_to_100_of_letters_digits_and_marks_ending_yml_or_yaml() {
+    let project = "project = \"river-dev/notes\"\n";
+    let long_name = format!("{}.yml", "a".repeat(96));
+    let too_long = format!("{}.yml", "a".repeat(97));
+    for good in [
+        "ci.yml",
+        "release.yaml",
+        "build_1-test.yml",
+        long_name.as_str(),
+    ] {
+        let body =
+            format!("\n[macros.info]\nshows = \"workflow\"\n{project}workflow = \"{good}\"\n");
+        assert!(MacroRegistry::from_toml(&info(&body)).is_ok(), "{good}");
+    }
+    for bad in [
+        "",
+        "ci.txt",
+        "ci",
+        "sub/ci.yml",
+        "my ci.yml",
+        too_long.as_str(),
+    ] {
+        let body =
+            format!("\n[macros.info]\nshows = \"workflow\"\n{project}workflow = \"{bad}\"\n");
+        let problem = error_of(&info(&body));
+        assert!(
+            problem.contains("field 'info.workflow' must be a workflow file name"),
+            "{bad}: {problem}"
+        );
+    }
+}
+
+#[test]
+fn chats_and_newest_chat_need_one_of_the_three_providers() {
+    for shows in ["chats", "newest_chat"] {
+        let missing = error_of(&info(&format!("\n[macros.info]\nshows = \"{shows}\"\n")));
+        assert!(
+            missing.contains("field 'info.provider' is required"),
+            "{missing}"
+        );
+        let unknown = error_of(&info(&format!(
+            "\n[macros.info]\nshows = \"{shows}\"\nprovider = \"gemini\"\n"
+        )));
+        assert!(
+            unknown.contains(
+                "field 'info.provider' must be a provider: claude, opencode, codex, antigravity"
+            ),
+            "{unknown}"
+        );
+    }
+}
+
+#[test]
+fn a_field_that_no_new_word_takes_is_refused() {
+    let cases = [
+        ("pulls", "project = \"river-dev/notes\"", "project"),
+        ("inbox", "provider = \"claude\"", "provider"),
+        ("today", "workflow = \"ci.yml\"", "workflow"),
+        ("alert", "path = \"/srv\"", "path"),
+        (
+            "release",
+            "workflow = \"ci.yml\"\nproject = \"river-dev/notes\"",
+            "workflow",
+        ),
+        (
+            "chats",
+            "period = \"week\"\nprovider = \"claude\"",
+            "period",
+        ),
+        (
+            "newest_chat",
+            "project = \"river-dev/notes\"\nprovider = \"claude\"",
+            "project",
+        ),
+    ];
+    for (shows, extra, key) in cases {
+        let problem = error_of(&info(&format!(
+            "\n[macros.info]\nshows = \"{shows}\"\n{extra}\n"
+        )));
+        assert!(
+            problem.contains(&format!("'info.{key}' is not valid for shows '{shows}'")),
+            "{shows}: {problem}"
+        );
+    }
+}
+
+#[test]
+fn an_unknown_shows_names_every_word_from_one_list() {
+    let problem = error_of(&info("\n[macros.info]\nshows = \"weather\"\n"));
+    for shows in Shows::ALL {
+        assert!(problem.contains(shows.as_str()), "{problem}");
+    }
+}
+
+#[test]
+fn a_0_3_0_file_with_build_reviews_and_meeting_reads_as_before() {
+    let text = "[[macros]]\nid = \"b\"\nlabel = \"Build\"\nkind = \"info\"\n[macros.info]\nshows = \"build\"\n\
+        [[macros]]\nid = \"r\"\nlabel = \"Reviews\"\nkind = \"info\"\n[macros.info]\nshows = \"reviews\"\n\
+        [[macros]]\nid = \"m\"\nlabel = \"Meeting\"\nkind = \"info\"\n[macros.info]\nshows = \"meeting\"\n";
+    let registry = MacroRegistry::from_toml(text).expect("a 0.3.0 file loads");
+    let metadata = registry.metadata();
+    let infos: Vec<&str> = metadata.iter().map(|tile| tile.info_of.as_str()).collect();
+    assert_eq!(infos, ["build", "reviews", "meeting"]);
+    let again = MacroRegistry::from_toml(&registry.to_toml()).expect("written back");
+    assert_eq!(again.macros(), registry.macros());
+}
+
+#[test]
+fn internet_reads_with_no_field_of_its_own_and_refuses_one() {
+    let registry = MacroRegistry::from_toml(&info("\n[macros.info]\nshows = \"internet\"\n"))
+        .expect("internet is a kind");
+    let spec = registry.get("tile").unwrap().info.clone().unwrap();
+    assert_eq!(spec.shows, Shows::Internet);
+    assert_eq!(Shows::parse("internet"), Some(Shows::Internet));
+    let text = error_of(&info(
+        "\n[macros.info]\nshows = \"internet\"\nzone = \"Europe/Paris\"\n",
+    ));
+    assert!(text.contains("not valid for shows 'internet'"), "{text}");
+}

@@ -251,6 +251,18 @@ impl Book {
     }
 
     /// Ends every ask with no outcome kept: the app is closing. Returns their ids.
+    /// Takes out the waiting asks of one program. Their ids are returned.
+    pub fn clear_source(&mut self, source: &str) -> Vec<String> {
+        let ids: Vec<String> = self
+            .asks
+            .values()
+            .filter(|ask| ask.source == source)
+            .map(|ask| ask.id.clone())
+            .collect();
+        self.asks.retain(|_, ask| ask.source != source);
+        ids
+    }
+
     pub fn clear(&mut self) -> Vec<String> {
         let ids: Vec<String> = self.asks.keys().cloned().collect();
         self.asks.clear();

@@ -72,10 +72,27 @@ pub fn pretend_sources() -> Vec<Arc<dyn ChatSource>> {
         "Fix the login page",
         Some(ChatState::Done),
     )]);
+    let codex = vec![vec![
+        chat(
+            "pretend-codex-config",
+            "Rename the config keys",
+            Some(ChatState::Working),
+        ),
+        chat(
+            "pretend-codex-notes",
+            "Write the setup notes",
+            Some(ChatState::NeedsYou),
+        ),
+    ]];
     vec![
         Arc::new(PretendSource {
             program: "Claude Code",
             reads: claude,
+            round: Mutex::new(0),
+        }),
+        Arc::new(PretendSource {
+            program: "Codex",
+            reads: codex,
             round: Mutex::new(0),
         }),
         Arc::new(PretendSource {

@@ -3,6 +3,7 @@
 // are in model.js and player.js; the look comes from look/core.js.
 import { h, setText, setWords, drawIcon, retryPictures, button, deckKey, sheet, menu, seg, slider, buzz, cancelPress, calm } from '../look/core.js';
 import { createChatSay } from './chats.js';
+import { offLineOf } from './chats-model.js';
 import { createRow } from './row.js';
 import { createHolding } from './holding.js';
 import { askSheet } from './ask.js';
@@ -14,15 +15,24 @@ import { nameLayout } from './small.js';
 import { createLevel } from './level.js';
 import { createMicSlot } from './mic-slot.js';
 import { createMicSound, micSlotOf, wantsMicLevel, levelOf, lampCountOf, quietView, slotRoomOf } from './mic-level-model.js';
-import { levelKind, isBlind } from './level-model.js';
+import { levelKind, isBlind, saidOf } from './level-model.js';
 import { createMusicTile } from './music-tile.js';
-import { tileKindOf } from './tiles-model.js';
+import { tileKindOf, tileSlotOf } from './tiles-model.js';
 import { untilNextMinute } from '../pc/model.js';
 import { createBarFollow } from './bar-follow.js';
 import { createLimitsTile } from './limits-tile.js';
 import { createTimerTile } from './timer-tile.js';
 import { createTalkTile } from './talk-tile.js';
 import { createInfoTile } from './info-tile.js';
+import { infoPictureOf } from './info-model.js';
+import { tapKindOf } from './info-tap-model.js';
+import { openInfoSheet } from './info-sheet.js';
+import { askOf, splitRows, isAppKey, appKeyView, askKeyOf } from './app-model.js';
+import { createConnTile } from './conn-tile.js';
+import { createVoiceTile } from './voice-tile.js';
+import { openVoiceSheet } from './voice-sheet.js';
+import { openVoicePeopleSheet } from './voice-people.js';
+import { connectionPicture, namedIn } from './conn-model.js';
 import { latestStepsRun, stepsView, sheetRows, sheetActions, notReadyRows, stepsSayOf, DONE_MS } from './steps-model.js';
 import { openStepsSheet } from './steps-sheet.js';
 import { openTimerSheet } from './timer-sheet.js';
@@ -31,6 +41,10 @@ import { volumeRow, createCover, positionSlider, paintNowPlaying } from './music
 import { createSide } from './side.js';
 import { SIDE_EVENT } from './side-edit.js';
 import { createDrawer } from './drawer.js';
+import { followStart, followStep, HAND_MS } from './follow.js';
+import { drawnAs, isBarred } from './barred-model.js';
+import { followLine } from './follow-line.js';
+import { followChoice } from '../settings/follow-choice.js';
 import { enabledPages } from '../core/layout.js';
 import { browserStorage } from '../core/persist.js';
 
@@ -79,7 +93,7 @@ function viewOf(macro, look, online, known, pcNow) {
  *  the one player the Music page shares (made in ui/shell.js), so that the volume is the same on both. `chats` is the AI
  *  chats (deck/chats-watch.js); `onPc()` leads to the PC page. `ringing` is the page's registry of the timers that ring (the
  *  shell shares it with the header key); without one the Deck makes its own. */
-export function createDeck({ root, store, kept, player, chats, onPc = () => {}, ringing: shared = null }) {
+export function createDeck({ root, store, kept, player, chats, onPc = () => {}, ringing: shared = null, follow = followChoice }) {
   let memory = createRunMemory();   // for the life of the page, so that a run's end is not lost on another tab
   let states = createStates();      // on, muted and running, as the PC says it
   let deviceSeen;                   // the PC the memory belongs to: another PC starts with none
@@ -92,6 +106,12 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
   let first = true;               // still in the flat first load
   let lastOnline = false;
   let lastMacros = null;
+  // a deck that follows the program in front (deck/follow.js): the rules' state, the hand's time, the fingers down, the line
+  let followState = followStart();
+  let handAt = -Infinity;          // when the person last changed the deck by hand: nothing moves by itself for 5 s after it
+  let followWait = null;           // ms until a held move may go (deck/follow.js `wait`): the page wakes then, 250 ms while a hold is busy
+  let fingers = 0;                 // fingers down on the Deck
+  let frontWatched = false;        // the program in front is watched now (on show and Follow my PC on)
   // the mic's level (deck/mic-level-model.js): watched only while a mic button of the page in view is on, and its lamps
   // are painted on a timer only while it is watched (every 50 ms, 4 times a second with reduced motion)
   const micSound = createMicSound();
@@ -100,6 +120,9 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
   let micLast = { shown: 0, quiet: false };   // the lamps' level and whether it is quiet, from the last step
   let micQuiet = false;           // the mic key says No sound now
   let micWatched = false;         // the level is watched now
+  let voiceWatched = false;       // the Discord voice is watched now (a Voice tile is on a page, or its sheet is open)
+  let voiceClose = null;          // the sheet of the voice channels, while it is open
+  let voicePeopleClose = null;    // the sheet of the people of the channel (a face of the Voice tile), while it is open
   let micTimer = null;
   let micRefused = false;         // the PC refused the level on this connection: no second try until it connects again
   let micReady = false;           // the connection was ready at the last news
@@ -118,9 +141,15 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
   const stepsStarted = new Set();
   const stepsRefused = new Map();   // macro id -> the PC's sentence for a press it refused (NOT_READY), until the next press
   const stepsViews = new Map();     // macro id -> { view, rows, actions, run } as the Deck last painted it
+  const connViews = new Map();      // macro id -> the view of a connection tile as the Deck last painted it (its rows are its sheet's)
+  const appNotes = new Map();       // macro id -> { text, until } the PC's words for a refused tap on a button of another program
+  const infoViews = new Map();      // macro id -> the info of a button of another program (OBS, Docker, Steam) as the Deck last painted it
+  const artUrls = new Map();        // macro id -> { hash, url }: a game's picture, fetched once for each icon hash
+  let appSheet = null;              // { id, sheet } while the sheet of a button's rows is open
   const stepsAccepted = new Set();  // steps buttons whose press the PC accepted since the Deck last painted them: "Sent" is said once
   const stepsSaid = new Map();      // steps button -> the words the line last said for its steps (stepsSayOf)
   let stepsSheet = null;            // { id, sheet } while the sheet of a steps button is open
+  let connSheet = null;             // { id, sheet } while the rows of a connection tile are open
   let stepsWait = null;             // ms until a Done ends: the Deck paints again then
   // the keys of the buttons that are held: down with the finger
   const holding = createHolding({
@@ -157,7 +186,7 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
     learnRinging(ringing, s.timers ? list : null, { receivedAt: at, nowAt: t0 });
     return ringingOf(list, ringing, { canRun: (s.scopes ?? []).includes('SCOPE_MACROS_RUN'), online: online(), receivedAt: at, nowAt: t0 });
   }
-  const row = createRow({ root, store, kept, onPc, ringing });
+  const row = createRow({ root, store, kept, onPc, ringing, openTile: openTileFor });
   const say = createChatSay(root);
   const strip = h('div', { class: 'strip', role: 'group', 'aria-label': 'Readings, alerts, AI chats and timers' }, row.el);
   function paintStrip(s, ringNow) {
@@ -173,7 +202,7 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
   }
 
   // ---- the tablet's side column: the same news, shown at length
-  const side = createSide({ root, kept, store, onPc, ringing });
+  const side = createSide({ root, kept, store, onPc, ringing, openTile: openTileFor, openVoice: () => openVoiceChannels() });
   function paintSide(s, ringNow) {
     const allowed = enabledPages(s.layout);
     const views = chats ? chats.views() : [];
@@ -181,7 +210,7 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
     const running = (s.timers?.timers ?? []).filter((t) => t.state === 'TIMER_STATE_RUNNING' || t.state === 2);
     const shown = side.paint({
       system: allowed.includes('system'), usage: allowed.includes('usage'), pcNow: Date.now() + s.pcClockOffsetMs, online: online(),
-      chatList: views, alerts, timers: running, receivedAt: s.timersAt ?? 0, nowAt: performance.now(), ringList: ringNow,
+      chatList: views, chatsOff: offLineOf(s.chatPrograms, s.chatsRight), alerts, timers: running, receivedAt: s.timersAt ?? 0, nowAt: performance.now(), ringList: ringNow, voice: s.voice ?? null,
     });
     el.classList.toggle('noside', shown.length === 0);   // the column shows nothing: the keys take the whole width
   }
@@ -235,8 +264,10 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
   };
   const canRun = () => (store.getState().scopes ?? []).includes('SCOPE_MACROS_RUN');
   // the Music tile, the AI limits tile and the timer tile: made once per macro, and made again when the PC makes it another kind
+  // a Voice tile is one slot for the 4 by 2 and another for the 2 by 1 (its look and its faces differ)
+  const slotOf = (m) => (tileSlotOf(m) === 'voice' && sizeOf(m).high === 1 ? 'voice-small' : tileSlotOf(m));
   function tileFor(m) {
-    const kind = tileKindOf(m);
+    const kind = slotOf(m);
     let entry = tileEls.get(m.id);
     if (!entry || entry.kind !== kind) {
       entry?.tile?.halt?.();
@@ -244,14 +275,16 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
       const tile = kind === 'limits' ? createLimitsTile()
         : kind === 'timer' ? createTimerTile({ onTap: timerTap, onUp: () => buzz(TIMER_UP_PATTERN), ringing })
         : kind === 'talk' ? createTalkTile({ id: m.id, store, online })
-        : kind === 'info' ? createInfoTile({ id: m.id })
+        : kind === 'conn' ? createConnTile({ id: m.id, onOpen: openConnSheet })
+        : kind === 'voice' || kind === 'voice-small' ? createVoiceTile({ kind: kind === 'voice' ? 'tile' : 'small', onOpen: openVoiceChannels, onFace: openVoicePeople, onJoin: (id) => store.joinVoice(id), onSet: (change) => store.setVoice(change), onPicture: (picture) => store.getVoicePicture(picture) })
+        : kind === 'info' ? createInfoTile({ id: m.id, onTap: infoTap })
         : createMusicTile({ store, player, online, repaint: () => paint() });
       entry = { kind, tile };
       tileEls.set(m.id, entry);
     }
     return entry.tile;
   }
-  const elementOf = (m) => (levelKind(m) ? levelFor(m).el : tileKindOf(m) ? tileFor(m).el : keyFor(m.id));
+  const elementOf = (m) => (drawnAs(m) === 'level' ? levelFor(m).el : drawnAs(m) === 'tile' ? tileFor(m).el : keyFor(m.id));
   // A 1x1 key's name is put on its lines, and its state is kept or left out (deck/small.js decides; deck/small-name.js
   // measures). That is worked out only when the name, the kind of state (not its time) or the size of the tiles changes
   // (sizeGen counts the changes of size): a paint that changes nothing reads no layout.
@@ -278,6 +311,7 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
     key.dataset.fit = sig;
     const name = nm.dataset.words;
     key.classList.remove('tight');
+    nm.style.fontSize = '';
     if (key.dataset.size !== '1x1') { delete nm.dataset.words; setWords(nm, name); return; }   // a wider key keeps its words
     const tile = key.offsetWidth;
     let layout = nameLayout({ tile, state: kind, fits: true });
@@ -286,7 +320,14 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
       setSmallName(key, 2);
       layout = nameLayout({ tile, state: kind, fits: naturalFits(key) });
     }
-    setSmallName(key, layout.lines);
+    // a name that does not fit one line takes both where nothing is lost: the lamp says the state too (On, the ring of a muted
+    // mic, a start), or a program's key has nothing to say under its name
+    const said = kind === 'lamp' || key.classList.contains('warned') || key.dataset.state === 'running';
+    const free = (said && key.classList.contains('lamped')) || (kind === 'none' && key.classList.contains('app'));
+    if (!setSmallName(key, layout.lines) && layout.lines === 1 && tile < 100 && free) {
+      layout = { lines: 2, state: false };
+      setSmallName(key, 2);
+    }
     key.classList.toggle('tight', tile < 100 && !layout.state);   // a phone's lamp says On or Off; the line under the name is left out
   }
   function fitAll() { sizeGen += 1; for (const key of keyEls.values()) fitName(key); }
@@ -294,7 +335,7 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
   // (deck/grid.js). A page's buttons are put in its grid again only when their list, places or sizes change.
   function arrange(p) {
     const shown = arrangementOf(p.macros);
-    const sig = shown.macros.map((m) => `${m.id} ${levelKind(m) ?? tileKindOf(m) ?? ''} ${JSON.stringify([m.place, m.wide, m.high])}`).join('\n');
+    const sig = shown.macros.map((m) => `${m.id} ${drawnAs(m)} ${levelKind(m) ?? tileKindOf(m) ?? ''} ${JSON.stringify([m.place, m.wide, m.high])}`).join('\n');
     if (p.sig !== sig) {
       p.sig = sig;
       letGoHeld();   // a key that is moved under a finger no longer hears it lift
@@ -305,11 +346,14 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
       el.dataset.size = `${size.wide}x${size.high}`;
       el.style.gridColumn = at ? `${at.column + 1} / span ${size.wide}` : `span ${size.wide}`;
       el.style.gridRow = at ? `${at.row + 1} / span ${size.high}` : `span ${size.high}`;
+      // a button the person has not allowed yet (a deck from a file): the one check for every kind of button. It lies dim, says
+      // so (client.css), and takes no touch: its element ignores the finger, and the press handlers see nothing.
+      el.classList.toggle('barred', isBarred(m));
     }
   }
   function fill(p, macros) {
     p.macros = macros;
-    const data = JSON.stringify(macros.map((m) => [m.id, levelKind(m), tileKindOf(m), m.choices?.length, m.place, m.wide, m.high]));
+    const data = JSON.stringify(macros.map((m) => [m.id, levelKind(m), tileKindOf(m), m.choices?.length, m.place, m.wide, m.high, !!m.notAllowed]));
     if (p.data === data) return;
     p.data = data;
     arrange(p);
@@ -369,7 +413,9 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
   }
   // the page names come twice: under the readings (phone) and in the header (tablet); both show the one page state
   const allButton = () => {
-    const b = button({ icon: 'squares-four', square: true, title: LIST_WORDS.all, tap: () => openAll(b) });
+    const b = button({ label: '+0', title: LIST_WORDS.all, cls: 'more', tap: () => openAll(b) });
+    b.querySelector('.cap').append(h('span', { class: 'ic', icon: 'caret-down', 'aria-hidden': 'true' }));
+    b.count = n => { b.querySelector('.lb').textContent = `+${n}`; b.setAttribute('aria-label', `${LIST_WORDS.all}, ${n} more`); };
     return b;
   };
   const pageNames = (cls) => {
@@ -381,14 +427,27 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
   const names2 = pageNames('seg2');   // the header's row, for the tablet and the phone on its side
   names2.hidden = true;   // shown by syncPages, once the Deck shows
   const namesAll = [namesSeg, names2];
-  const paintNames = () => namesAll.forEach((n) => n.update());
+  const paintNames = () => { namesAll.forEach((n) => n.update()); paintSigns(); };
+  // a deck with a program of its own (the PC's deck programs) shows the program's small sign on its tab
+  function paintSigns() {
+    const programs = new Set((catalog?.deckPrograms ?? []).map((d) => d.deck));
+    for (const n of namesAll) [...n.row.querySelectorAll('button')].forEach((b, i) => {
+      b.querySelector('.fsign')?.remove();
+      if (!programs.has(pageList[i]?.name)) return;
+      const sign = h('i', { class: 'fsign', 'aria-hidden': 'true' });
+      drawIcon(sign, 'app-window');
+      b.prepend(sign);
+    });
+  }
 
   function openPage(i) {
     target = i; mine = pageList[i].name; savePage(mine);
     setPanels();
     syncMicWatch();
+    syncVoiceWatch();
   }
   function goTo(i) {
+    handAt = Date.now();
     const far = Math.abs(i - target) > 1;
     openPage(i);
     if (!far) return swipe.go(i);
@@ -396,23 +455,31 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
   }
   const swipe = slider(pager, track, {
     pages: () => pageList.length, at: () => target,
-    turn: (i) => openPage(i),
+    turn: (i) => { handAt = Date.now(); openPage(i); },
     moving: (i) => namesAll.forEach((n) => n.place(i)),
     hold: (on) => { namesAll.forEach((n) => n.classList.toggle('dragging', on)); if (!on) { paintNames(); bar.settle(target); paint(); } },
   });
 
   const el = h('section', { class: 'page p-deck', hidden: true }, strip, namesSeg, pager, side.el);
+  el.addEventListener('pointerdown', () => { fingers += 1; });
+  for (const end of ['pointerup', 'pointercancel']) el.addEventListener(end, () => { fingers = Math.max(0, fingers - 1); });
 
   function online() { return store.getState().connection === 'ready'; }
 
   // ---- presses
   // `from` starts a button of several steps at that step (1 for the first); 0 is the first step too
-  function runMacro(id, confirmed, from = 0) {
+  // `asked` is the question the person confirmed, word for word ("" when none): the PC refuses when it is not the question now
+  function runMacro(id, confirmed, from = 0, asked = '') {
     memory.pressed(id);
     stepsRefused.delete(id);
     states.press(id, Date.now());
     paint();
-    store.runMacro(id, confirmed, from).then((result) => {
+    store.runMacro(id, confirmed, from, asked).then((result) => {
+      // a button of another program that the PC refuses says why on its key (the PC's words), for a moment
+      if (!result.ok && result.message && macroOf.get(id)?.acts) {
+        appNotes.set(id, { text: result.message, until: Date.now() + HINT_MS });
+        setTimeout(paint, HINT_MS + 20);
+      }
       memory.answered(id);
       // what the PC's answer means: an accepted press is started (the run shows when the list has it, never a failure); NOT_READY
       // keeps its sentence; a refusal because the button already runs is its own run's; any other refusal says Failed
@@ -451,6 +518,111 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
       onClosed: () => { if (stepsSheet?.id === id) stepsSheet = null; },
     });
     stepsSheet = { id, sheet };
+  }
+  // the rows of a connection tile: its sheet (deck/info-sheet.js) shows them while the tile has rows, and the button's rows open it
+  function connSheetOf(id) {
+    const v = connViews.get(id);
+    if (!macroOf.has(id) || !v || v.rows.length === 0) return null;
+    return { title: v.rowsTitle, rows: v.rows, hint: v.rowsHint, opens: v.opens && canRun() };
+  }
+  // the sheet of the voice channels: the Voice is watched while it is open (syncVoiceWatch)
+  function openVoiceChannels() {
+    if (voiceClose) return;
+    voiceClose = openVoiceSheet({ root, store, onClose: () => { voiceClose = null; syncVoiceWatch(); } });
+    syncVoiceWatch();
+  }
+  // the sheet of a person (or You) of the channel: a face of the Voice tile opens it
+  function openVoicePeople(who) {
+    voiceClose?.();
+    voicePeopleClose?.();
+    voicePeopleClose = openVoicePeopleSheet({ root, store, who, onClose: () => { voicePeopleClose = null; syncVoiceWatch(); } });
+    syncVoiceWatch();
+  }
+  // the Voice is watched while the Deck shows a Voice tile or a sheet of the Voice is open, and not otherwise
+  function syncVoiceWatch() {
+    const tile = [...pageList.flatMap((p) => p.macros ?? [])].some((m) => tileKindOf(m) === 'voice');
+    const want = showing && (tile || voiceClose !== null || voicePeopleClose !== null);
+    if (want === voiceWatched) return;
+    voiceWatched = want;
+    if (want) store.watch('voice');
+    else store.unwatch('voice');
+  }
+  function openConnSheet(id) {
+    if (connSheet?.id === id || !connSheetOf(id)) return;
+    closeConn();
+    const sheet = openInfoSheet({
+      root, id,
+      current: () => connSheetOf(id),
+      open: (macroId) => store.openInfo(macroId),
+      onClosed: () => { if (connSheet?.id === id) connSheet = null; },
+    });
+    connSheet = { id, sheet };
+  }
+  // ---- the buttons of other programs: a tap runs one (a question first when the PC sends one), a press on a list opens its rows
+  function infoTap(id) {
+    const kind = tapKindOf(infoViews.get(id), online());
+    if (kind === 'sheet') return openAppSheet(id);
+    if (kind !== 'act') return;
+    const v = infoViews.get(id);
+    if (!canRun() || !online() || v.info?.dimmed) return;   // the PC refuses a run of a dimmed button: nothing is sent
+    const question = askOf(v.info);
+    if (question) shutAsk = askSheet({ root, question, note: v.info?.askLine || undefined, action: askKeyOf(v.info), onGo: () => runMacro(id, true, 0, question) });
+    else runMacro(id, false);
+  }
+  // the rows of a button: its sheet, a switch for each row the PC says a tap can change, and the keys of all of them
+  function appSheetOf(id) {
+    const v = infoViews.get(id);
+    if (!macroOf.has(id) || !v || !v.rows) return null;
+    const { switches, all } = splitRows(v.info.rows);
+    return { title: v.info.rowsTitle || v.label, sub: v.info.line, rows: switches, all, hint: v.info.rowsHint, opens: false };
+  }
+  // `go(sheet)` runs a row on the sheet it opens (after a question's red key)
+  function openAppSheet(id, go = null) {
+    if (appSheet?.id === id || !appSheetOf(id)) return;
+    closeApp();
+    const sheet = openInfoSheet({
+      root, id,
+      current: () => appSheetOf(id),
+      runRow: (rowId, confirmed, asked, can) => store.runRow(id, rowId, confirmed, asked, can),
+      // the question replaces the rows' sheet (as a steps sheet's question does): the rows are opened again after it, by the red key
+      // (and the row runs there, so a refusal shows in them) or by Cancel and a tap beside it
+      askFirst: ({ question, action, go: again }) => {
+        appSheet = null;
+        shutAsk = askSheet({ root, question, action, onGo: () => openAppSheet(id, again), onClose: () => openAppSheet(id) });
+      },
+      onClosed: () => { if (appSheet?.id === id) appSheet = null; },
+    });
+    appSheet = { id, sheet };
+    go?.(sheet);
+  }
+  function closeApp() {
+    appSheet?.sheet.close();
+    appSheet = null;
+  }
+  // a game's picture: fetched once for each icon hash (through GetMacroIcon), then kept as an object URL; the Deck paints again when it comes
+  function artOf(m) {
+    if (!m.iconHash) return null;
+    const hit = artUrls.get(m.id);
+    if (hit?.hash === m.iconHash) return hit.url;
+    artUrls.set(m.id, { hash: m.iconHash, url: null });
+    store.getMacroIcon(m.id, m.iconHash).then((icon) => {
+      if (!icon || artUrls.get(m.id)?.hash !== m.iconHash) return;
+      artUrls.get(m.id).url = URL.createObjectURL(new Blob([icon.data], { type: icon.mime || 'image/png' }));
+      paint();
+    });
+    return null;
+  }
+  function closeConn() {
+    connSheet?.sheet.close();
+    connSheet = null;
+  }
+  // a release that waits for approval opens the tile of its project: the one release or workflow tile whose name is in the alert's
+  // words, and only when it has rows. Else false, and the caller opens the alerts' sheet.
+  function openTileFor(alert) {
+    const hits = [...macroOf.values()].filter((m) => ['release', 'workflow'].includes(m.infoOf) && namedIn(m.label, alert?.name) && connSheetOf(m.id));
+    if (hits.length !== 1) return false;
+    openConnSheet(hits[0].id);
+    return true;
   }
   function closeSteps() {
     stepsSheet?.sheet.close();
@@ -495,7 +667,7 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
   }
   // a key that holds its keys puts them down at the touch; returns what lifting the finger does
   function keysFor(id) {
-    if (!macroOf.get(id)?.holdsKeys || !online()) return null;
+    if (!macroOf.get(id)?.holdsKeys || macroOf.get(id)?.notAllowed || !online()) return null;
     memory.pressed(id);      // an earlier failure is over
     memory.answered(id);
     const lift = holding.down(id);
@@ -504,6 +676,9 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
   }
   function pressId(id) {
     const macro = macroOf.get(id);
+    if (macro?.notAllowed) return announce({ name: macro.label, say: 'Allow it on the PC first' });
+    // a button of another program: its tap runs it, or opens its rows (infoTap)
+    if (macro && (macro.acts || isAppKey(macro))) return infoTap(id);
     if (!macro || !online() || levelKind(macro)) return;
     // a steps button that runs, stopped or could not start: a tap opens its sheet (Stop, or Try again, Start over, Check again)
     const steps = stepsViews.get(id);
@@ -648,7 +823,7 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
     for (const run of s.macros?.runs ?? []) if (run.steps?.length && run.state === 'MACRO_RUN_STATE_RUNNING') stepsSeen.add(run.runId);
     if (on !== lastOnline) {
       lastOnline = on;
-      if (!on) { shutAsk(); shutAll(); closeSteps(); }
+      if (!on) { shutAsk(); shutAll(); closeSteps(); closeConn(); closeApp(); }
       if (on && !first) wave();
     }
     pager.classList.toggle('offline', !on || first);
@@ -658,31 +833,76 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
     macroOf.clear();
     for (const page of shown) for (const m of page.macros) macroOf.set(m.id, m);
     syncPages(pages, catalog !== null);
+    follows(s);
     for (const id of holding.ids()) if (!macroOf.get(id)?.holdsKeys) { holding.up(id); keyEls.get(id)?.letGo?.(); }
     for (const id of [...keyEls.keys()]) if (!macroOf.has(id)) { keyEls.delete(id); wasState.delete(id); hints.delete(id); stepsViews.delete(id); stepsSaid.delete(id); }
+    for (const id of [...connViews.keys()]) if (!macroOf.has(id)) connViews.delete(id);
+    for (const id of [...infoViews.keys()]) if (!macroOf.has(id)) infoViews.delete(id);
     for (const [id, { lv }] of [...levelEls]) if (!macroOf.has(id)) { lv.stop(); levelEls.delete(id); }
     for (const [id, { tile }] of [...tileEls]) if (!macroOf.has(id)) { tile.halt?.(); tile.dispose?.(); tileEls.delete(id); }
     for (const id of [...micSlots.keys()]) if (!macroOf.has(id)) { micSlots.delete(id); micSaid.delete(id); }
     let limitsTick = null;   // ms until the PC's clock shows a new minute, when a limits tile shows a time
     const stateOf = new Map((s.macros?.states ?? []).map((st) => [st.macroId, st]));
     for (const page of shown) for (const m of page.macros) {
-      if (levelKind(m)) { levelFor(m).update(m, stateOf.get(m.id), { online: on }); continue; }
-      if (tileKindOf(m) === 'music') { tileFor(m).paint(page.name === pageList[target]?.name); continue; }
-      if (tileKindOf(m) === 'info') {
-        tileFor(m).paint({ name: m.label, info: stateOf.get(m.id)?.info, pcNow: now + s.pcClockOffsetMs, online: on });
+      // a button not allowed yet is drawn as a plain key: its own kind is let go and not built (deck/barred-model.js)
+      if (isBarred(m)) {
+        const lvl = levelEls.get(m.id), t = tileEls.get(m.id);
+        if (lvl) { lvl.lv.stop(); levelEls.delete(m.id); }
+        if (t) { t.tile.halt?.(); t.tile.dispose?.(); tileEls.delete(m.id); }
+      } else if (drawnAs(m) === 'level') {
+        // a level of a program that is closed (dimmed by the PC) lies flat, as a key does
+        const dimmed = stateOf.get(m.id)?.info?.dimmed === true;
+        const lv = levelFor(m);
+        // a dimmed one that says why (OBS closed) is still online for its word
+        lv.update(m, stateOf.get(m.id), { online: on && (!dimmed || saidOf(stateOf.get(m.id)) !== '') });
+        lv.el.classList.toggle('dimmed', dimmed);
         continue;
       }
-      if (tileKindOf(m) === 'talk') {
+      if (drawnAs(m) === 'tile' && tileKindOf(m) === 'music') { tileFor(m).paint(page.name === pageList[target]?.name); continue; }
+      if (drawnAs(m) === 'tile' && tileSlotOf(m) === 'conn') {
+        connViews.set(m.id, tileFor(m).paint({ name: m.label, picture: connectionPicture(m), info: stateOf.get(m.id)?.info, pcNow: now + s.pcClockOffsetMs, online: on, wide: sizeOf(m).wide > 1 }));
+        continue;
+      }
+      // a button of another program: a key, lit, running, waiting or dimmed as the PC says; a list of rows has an arrow
+      if (!isBarred(m) && isAppKey(m)) {
+        const info = stateOf.get(m.id)?.info;
+        const rowsOf = (info?.rows?.length ?? 0) > 0;
+        infoViews.set(m.id, { info, label: m.label, acts: m.acts === true, rows: rowsOf });
+        const key = keyFor(m.id);
+        key.classList.add('app');
+        key.classList.toggle('opens', rowsOf);
+        if (rowsOf && !key.querySelector('.go')) key.querySelector('.cap').append(h('span', { class: 'go', 'aria-hidden': 'true', icon: 'caret-down' }));
+        if (!rowsOf) key.querySelector('.go')?.remove();
+        const note = appNotes.get(m.id);
+        const said = note && note.until > now ? note.text : null;
+        key.update({ icon: pictureFor(m), color: nearestColour(m.color), ...appKeyView({ macro: m, info, online: on, pcNow: now + s.pcClockOffsetMs }), ...(said ? { word: said, say: said } : {}) });
+        fitName(key);
+        continue;
+      }
+      if (drawnAs(m) === 'tile' && tileKindOf(m) === 'info') {
+        const info = stateOf.get(m.id)?.info;
+        infoViews.set(m.id, { info, label: m.label, acts: m.acts === true, rows: false });
+        tileFor(m).paint({ name: m.label, picture: infoPictureOf(m.infoOf), info, pcNow: now + s.pcClockOffsetMs, online: on, acts: m.acts === true, art: artOf(m) });
+        continue;
+      }
+      if (drawnAs(m) === 'tile' && tileKindOf(m) === 'voice') {
+        // a device the PC sends no Voice to: the button's own words say why ("Off on this device"), when it says so
+        const info = stateOf.get(m.id)?.info;
+        const note = (info?.dimmed === true || info?.kind === 'INFO_KIND_OLD') ? (info.line ?? '') : '';
+        tileFor(m).paint({ voice: s.voice ?? null, pcNow: now + s.pcClockOffsetMs, online: on, note });
+        continue;
+      }
+      if (drawnAs(m) === 'tile' && tileKindOf(m) === 'talk') {
         const mic = stateOf.get(m.id);
         tileFor(m).paint({ on: mic?.state === 'SWITCH_STATE_ON', closedByLink: mic?.closedByLink === true, mutes: m.heldMutes === true });
         continue;
       }
-      if (tileKindOf(m) === 'timer') {
+      if (drawnAs(m) === 'tile' && tileKindOf(m) === 'timer') {
         const entry = (s.timers?.timers ?? []).find((t) => t.macroId === m.id);
         tileFor(m).paint({ macroId: m.id, entry, receivedAt: s.timersAt ?? 0, nowAt: performance.now(), online: on, canRun: canRun(), seen: page.name === pageList[target]?.name });
         continue;
       }
-      if (tileKindOf(m) === 'limits') {
+      if (drawnAs(m) === 'tile' && tileKindOf(m) === 'limits') {
         const pcNow = now + s.pcClockOffsetMs;
         tileFor(m).paint({ provider: m.limitsOf, usage: kept.usage, pcNow, allowed: enabledPages(s.layout).includes('usage'), label: m.label });
         limitsTick = untilNextMinute(pcNow);
@@ -694,6 +914,8 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
       else hints.delete(m.id);
       const steps = stepsOf(m, s, now + s.pcClockOffsetMs);
       if (steps.view.state !== 'none') view = { ...view, state: 'ready', icon: pictureFor(m), word: steps.view.word, time: '', say: steps.view.word, lamp: false };
+      // a button of a deck added from a file that is not allowed yet: dimmed, and the PC refuses it (docs/features/decks-follow-and-file.md)
+      if (m.notAllowed) view = { ...view, away: true, state: 'ready', word: 'Not allowed yet', time: '', lamp: false, say: 'Not allowed yet' };
       if (m.showsMicLevel) view = micPaint(m, key, view, states.of(m.id, now)?.on ?? null, on, levelOf(s));
       else micSlots.get(m.id)?.slot.show(false);
       key.update(view);
@@ -724,10 +946,13 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
       if (!cur || cur.actions.length === 0) closeSteps();
       else stepsSheet.sheet.refresh();
     }
+    connSheet?.sheet.refresh();   // the rows of a connection tile follow its reading; the sheet closes when the tile is gone
+    appSheet?.sheet.refresh();    // the rows of a button of another program follow its state the same way
     paintStrip(s, ringNow);
     paintSide(s, ringNow);
     paintDock();
     syncMicWatch();
+    syncVoiceWatch();
     schedule(now, limitsTick);
   }
   // one timer, for the next change the memory knows of; nothing ticks otherwise
@@ -735,7 +960,7 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
     clearTimeout(timer);
     timer = null;
     // a chat's shown time changes by the minute: the page wakes for it, so "Just now" turns into "1 min" on its own
-    const waits = [memory.next(now), states.next(now), chats?.nextChangeMs() ?? null, row.nextMs(), side.nextMs(), limitsTick, stepsWait, ...[...hints.values()].map((until) => Math.max(1, until - now))].filter((ms) => ms !== null);
+    const waits = [memory.next(now), states.next(now), chats?.nextChangeMs() ?? null, row.nextMs(), side.nextMs(), limitsTick, stepsWait, followWait, ...[...hints.values()].map((until) => Math.max(1, until - now))].filter((ms) => ms !== null);
     if (waits.length) timer = setTimeout(paint, Math.min(...waits));
   }
   function wave() {
@@ -818,6 +1043,8 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
     clock = setInterval(() => paint(), CLOCK_MS);
     globalThis.requestAnimationFrame?.(fitAll);   // shown now: the names are measured once the page is laid out
     for (const stream of WATCHED) store.watch(stream);
+    syncVoiceWatch();
+    syncFrontWatch();
     listen(true);
     onStore();
   }
@@ -831,7 +1058,9 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
     unsubscribe?.();
     unsubscribe = null;
     for (const stream of WATCHED) store.unwatch(stream);
+    syncFrontWatch();
     syncMicWatch();   // not shown any more: the level is let go
+    if (voiceWatched) { voiceWatched = false; store.unwatch('voice'); }
     chats?.use('deck', false);
     for (const { lv } of levelEls.values()) lv.stop();
     for (const { tile } of tileEls.values()) tile.halt?.();
@@ -850,6 +1079,47 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
     shutAsk();
     shutAll();
     closeSteps();
+  }
+
+  // ---- a deck that follows the program in front of the PC (deck/follow.js): the rules say what, these carry it out
+  // the program in front is watched only while the Deck is on show and Follow my PC is on
+  function syncFrontWatch() {
+    const want = showing && follow.on();
+    if (want === frontWatched) return;
+    frontWatched = want;
+    if (want) store.watch('front');
+    else { store.unwatch('front'); followState = followStart(); }
+  }
+  follow.subscribe(() => { syncFrontWatch(); paint(); });
+  function follows(s) {
+    const now = Date.now(), busy = fingers > 0 || holding.ids().length > 0 || root.querySelector('.sheet, .scrim') !== null;
+    const r = followStep(followState, {
+      on: follow.on() && showing, linked: online(), front: s.front ?? null, pages: pageList.map((p) => p.name),
+      current: pageList[target]?.name ?? '', handAt, now, busy,
+    });
+    followState = r.state;
+    followWait = followState.wait ? (busy ? 250 : Math.max(1, handAt + HAND_MS - now)) : null;
+    const act = r.act, i = act ? pageList.findIndex((p) => p.name === act.deck) : -1;
+    if (!act || i < 0) return;
+    if (act.kind === 'glow') return glowTab(i);
+    // after this paint: the slide may paint again when it ends, and a paint does not start inside another
+    queueMicrotask(() => {
+      if (!showing) return;
+      openPage(i);
+      if (act.quick || calm()) swipe.jump(i); else swipe.go(i);
+      paintNames();
+      if (act.line) followLine.show(act.line);
+    });
+  }
+  // the tab of a deck glows once (a move it could not make, or the way back that waited)
+  function glowTab(i) {
+    for (const n of namesAll) {
+      const b = n.row.querySelectorAll('button')[i];
+      if (!b) continue;
+      b.classList.remove('glow');
+      void b.offsetWidth;
+      b.classList.add('glow');
+    }
   }
 
   // a change to what rings, from the shell's registry: the Deck paints again only while it is on show

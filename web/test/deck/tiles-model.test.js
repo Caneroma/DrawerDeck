@@ -2,7 +2,7 @@
 // the music bar, when the Music tile runs its ticker, and which AI limit rows the AI limits tile shows.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tileKindOf, hasMusicTile, musicTicks, limitTileOf, limitSentence, shortNote, rowWordsOf } from '../../public/js/deck/tiles-model.js';
+import { tileKindOf, tileSlotOf, hasMusicTile, musicTicks, limitTileOf, limitSentence, shortNote, rowWordsOf } from '../../public/js/deck/tiles-model.js';
 
 const DAY = 86_400_000;
 const MIN = 60_000;
@@ -140,4 +140,13 @@ test('one group only: the period alone, "5 h" under 400 wide; the tablet keeps t
   assert.equal(rowWordsOf({ period: '5 hours', group: '' }, { multi: false, phone: true, narrow: true }), '5 h');
   assert.equal(rowWordsOf({ period: 'Week', group: '' }, { multi: false, phone: true, narrow: true }), 'Week');
   assert.equal(rowWordsOf({ period: 'Week', group: '' }, { multi: false, phone: false, narrow: false }), 'Week');
+});
+
+test('an info tile of a connection has its own slot (conn); the older info tiles stay info', () => {
+  assert.equal(tileSlotOf({ control: 'CONTROL_INFO', infoOf: 'release' }), 'conn');
+  assert.equal(tileSlotOf({ control: 8, infoOf: 'newest_chat' }), 'conn');
+  assert.equal(tileSlotOf({ control: 'CONTROL_INFO', infoOf: 'disk' }), 'info');
+  assert.equal(tileSlotOf({ control: 'CONTROL_INFO', infoOf: 'build' }), 'info', 'build of 0.3.0 keeps its own look');
+  assert.equal(tileSlotOf({ control: 'CONTROL_MUSIC' }), 'music');
+  assert.equal(tileSlotOf({ control: 'CONTROL_BUTTON' }), null);
 });

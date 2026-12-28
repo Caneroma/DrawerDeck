@@ -336,6 +336,7 @@ async fn a_talk_button_is_held_and_never_run() {
                 macro_id: "talk".to_string(),
                 confirm_acknowledged: false,
                 from_step: 0,
+                ..Default::default()
             }),
         )
         .await;

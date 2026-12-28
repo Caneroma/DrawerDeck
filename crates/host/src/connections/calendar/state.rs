@@ -20,6 +20,9 @@ pub enum Status {
     Failed,
 }
 
+/// The line the window adds when a meeting's time zone is one nobody knows.
+pub const UNKNOWN_ZONE: &str = "Some meetings have an unknown time zone. Their time may be off.";
+
 /// The sentence the window shows for a state.
 pub fn sentence(status: &Status) -> String {
     match status {

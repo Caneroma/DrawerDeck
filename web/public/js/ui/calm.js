@@ -10,6 +10,8 @@ import { browserStorage } from '../core/persist.js';
 import { clockText, timeValue, msToNextMinute } from './clock.js';
 import { calmTimerLine } from '../deck/timer-model.js';
 import { calmAlertLines } from '../deck/alert-words.js';
+import { onAirLine } from './on-air-model.js';
+import { createSignChoice } from './on-air-sign.js';
 
 export const CALM_KEY = 'open-deck.calm-clock';
 export const IDLE_MS = 5 * 60_000;     // without a touch, key or mouse movement
@@ -85,6 +87,7 @@ export function createCalm({
   chats,
   player,
   choice = createCalmChoice(),
+  sign = createSignChoice(),
   doc = document,
   now = () => new Date(),
   perf = () => performance.now(),
@@ -134,6 +137,7 @@ export function createCalm({
     covered = true;
     store.watch('media');          // the song, and the chats: what the clock shows
     store.watch('timers');         // and the timers (watched first: the page behind lets its own go after this)
+    store.watch('onAir');          // and what is on air: the line, or the sign that replaces the time
     onCover();
     chats?.use('calm', true);
     unsubscribeStore = store.subscribe(paint);
@@ -156,6 +160,7 @@ export function createCalm({
     onWake();                      // the page behind takes its watches first; then the cover's are let go
     store.unwatch('media');
     store.unwatch('timers');
+    store.unwatch('onAir');
     chats?.use('calm', false);
     if (armed) resetIdle();
   }
@@ -170,6 +175,11 @@ export function createCalm({
     const inner = make('div', 'in');
     const time = make('time', 't');
     const date = make('div', 'd');
+    // what is on air: a red lamp and its words under the date; with the large sign on, the sign takes the place of the time
+    const air = make('div', 'air'), airLamp = make('i'), airWords = make('span', 'w');
+    air.append(airLamp, airWords);
+    const signBox = make('div', 'sign'), signWord = make('div', 'so'), signTime = make('div', 'st');
+    signBox.append(signWord, signTime);
     const timerLine = make('div', 'tl');
     const timerDot = make('i');
     const timerWords = make('span', 'w');
@@ -184,10 +194,10 @@ export function createCalm({
     song.append(songIcon, songWords);
     waits.append(lamp, waitWords);
     const alertMore = make('div', 'waitmore');
-    inner.append(time, date, timerLine, song, waits, alertMore);
+    inner.append(time, signBox, date, air, timerLine, song, waits, alertMore);
     el.append(inner);
     root.append(el);
-    overlay = { el, inner, time, date, timerLine, timerDot, timerWords, song, songWords, waits, waitWords, alertMore };
+    overlay = { el, inner, time, date, air, airLamp, airWords, signBox, signWord, signTime, timerLine, timerDot, timerWords, song, songWords, waits, waitWords, alertMore };
   }
 
   // the words and places of the cover, now: at the start, every minute, and whenever the store has news while it is there
@@ -199,8 +209,19 @@ export function createCalm({
     overlay.el.classList.toggle('night', night);
     overlay.time.textContent = clockText(date);
     overlay.time.setAttribute('datetime', timeValue(date));
-    overlay.date.hidden = night;
+    // what is on air: the line under the date (the lamp stays at night, the words do not); the large sign instead of the time, when chosen
+    const onAir = online ? onAirLine(store.getState().onAir, { online }) : null;
+    const signOn = Boolean(onAir) && sign.on();
+    overlay.time.hidden = signOn;
+    overlay.signBox.hidden = !signOn;
+    overlay.signWord.textContent = signOn ? 'On air' : '';
+    overlay.signTime.textContent = signOn ? clockText(date) : '';
+    overlay.date.hidden = night || signOn;
     overlay.date.textContent = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(date);
+    overlay.air.hidden = !onAir || signOn;
+    overlay.airLamp.classList.toggle('hollow', onAir?.lamp === 'muted');
+    overlay.airWords.hidden = night;
+    overlay.airWords.textContent = onAir ? onAir.words : '';
     // the timer that ends first: its words by day, and at night only the amber dot when it is up; nothing when the PC is away
     const line = online ? calmTimerLine(store.getState().timers?.timers, { receivedAt: store.getState().timersAt ?? 0, nowAt: perf() }) : null;
     overlay.timerLine.hidden = !line || (night && !line.up);

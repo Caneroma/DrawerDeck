@@ -9,7 +9,13 @@ const KIND = {
   INFO_KIND_OLD: 'old', 2: 'old',
   INFO_KIND_NO_ANSWER: 'none', 3: 'none',
 };
-const AGO = /(\d+) (s|min|h|days?) ago$/;
+export const AGO = /(\d+) (s|min|h|days?) ago$/;
+// the info tiles with a picture of their own (the Internet tile's globe); the tone of the reading colours it, as a connection's does
+const INFO_PICTURES = Object.freeze({ internet: 'globe' });
+/** The picture of an info tile by its `info_of`, or null: only the Internet tile has one. */
+export function infoPictureOf(infoOf) {
+  return Object.hasOwn(INFO_PICTURES, infoOf) ? INFO_PICTURES[infoOf] : null;
+}
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 
 /** The time of a city now, as the device writes it ("17:05"), or null when the device does not know the city. */
@@ -40,18 +46,26 @@ export function agoLine(line, atMs, pcNow) {
  * { state: 'empty' | 'ok' | 'need' | 'old' | 'none', name, value, line, meter, warn, dim, tick }: `tick` says the words count on
  * (a city's time, a line with "ago") and the tile is painted again once a while.
  */
+/** A line that only repeats the tile's name ("CI" under "CI") is left out: the name is already on the tile. */
+export function lineFor(line, name) {
+  const text = String(line ?? '');
+  const same = text.trim() !== '' && text.trim().toLowerCase() === String(name ?? '').trim().toLowerCase();
+  return same ? '' : text;
+}
+
 export function infoView({ name = '', info, pcNow = 0, nowMs = Date.now(), online = true } = {}) {
   const off = !online;
   if (!info) return { state: 'empty', name, value: DASH, line: 'No value yet', meter: null, warn: false, dim: off, tick: false };
   if (info.zone) {
     const time = cityTime(info.zone, nowMs);
     if (time === null) return { state: 'none', name, value: DASH, line: 'No answer', meter: null, warn: false, dim: true, tick: false };
-    return { state: 'ok', name, value: time, line: agoLine(info.line, info.atMs, pcNow), meter: null, warn: false, dim: off, tick: true };
+    return { state: 'ok', name, value: time, line: lineFor(agoLine(info.line, info.atMs, pcNow), name), meter: null, warn: false, dim: off, tick: true };
   }
   const state = KIND[info.kind] ?? 'ok';
   const value = state === 'none' && !info.value ? 'No answer' : (info.value || DASH);
-  const line = agoLine(info.line, info.atMs, pcNow);
-  const counts = line !== String(info.line ?? '');
+  const said = agoLine(info.line, info.atMs, pcNow);
+  const line = lineFor(said, name);
+  const counts = said !== String(info.line ?? '');
   const meter = Number.isFinite(info.meter) ? Math.min(1, Math.max(0, info.meter)) : null;
   if (state === 'ok' && info.warn) return { state: 'need', name, value, line, meter, warn: true, dim: off, tick: counts };
   return { state, name, value, line, meter, warn: false, dim: off || state === 'old' || state === 'none', tick: counts };

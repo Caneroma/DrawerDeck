@@ -42,6 +42,8 @@ struct Inner {
     nudge: Notify,
     /// The programs that are off: not read, and none of their chats is shown.
     off: Mutex<Vec<&'static str>>,
+    /// The chats Codex's hook reports, on this PC only.
+    codex: Option<Arc<super::codex::CodexBook>>,
 }
 
 /// What one turn of a program's loop did.
@@ -82,6 +84,13 @@ impl Drop for ChatWatch {
 
 impl ChatService {
     pub fn new(sources: Vec<Arc<dyn ChatSource>>) -> Self {
+        Self::build(sources, None)
+    }
+
+    fn build(
+        sources: Vec<Arc<dyn ChatSource>>,
+        codex: Option<Arc<super::codex::CodexBook>>,
+    ) -> Self {
         let (views, _) = watch::channel(Vec::new());
         let reader = Reader {
             running: vec![false; sources.len()],
@@ -96,18 +105,32 @@ impl ChatService {
                 reader: Mutex::new(reader),
                 nudge: Notify::new(),
                 off: Mutex::new(Vec::new()),
+                codex,
             }),
         }
     }
 
-    /// The three programs of this PC.
+    /// The programs of this PC. Codex's chats are the book the Codex hook writes to.
     pub fn system() -> Self {
         let locations = Locations::system();
-        Self::new(vec![
-            Arc::new(ClaudeSource::new(locations.clone())),
-            Arc::new(OpenCodeSource::new(locations.clone())),
-            Arc::new(AntigravitySource::new(locations)),
-        ])
+        let book = super::codex::CodexBook::new();
+        Self::build(
+            vec![
+                Arc::new(ClaudeSource::new(locations.clone())),
+                Arc::new(super::codex::CodexSource::new(
+                    locations.clone(),
+                    Arc::clone(&book),
+                )),
+                Arc::new(OpenCodeSource::new(locations.clone())),
+                Arc::new(AntigravitySource::new(locations)),
+            ],
+            Some(book),
+        )
+    }
+
+    /// The book the Codex hook writes to, on a PC with the programs.
+    pub fn codex_book(&self) -> Option<Arc<super::codex::CodexBook>> {
+        self.inner.codex.clone()
     }
 
     /// The pretended programs of a dev host.
@@ -133,11 +156,21 @@ impl ChatService {
             .collect()
     }
 
+    /// The programs that are off now, by name.
+    pub fn off_programs(&self) -> Vec<&'static str> {
+        lock(&self.inner.off).clone()
+    }
+
     /// Sets the programs that are off, by name. An off program is not read and its chats
     /// leave the list at once; a program that is on again is read again at once.
     pub fn set_off(&self, programs: Vec<&'static str>) {
         *lock(&self.inner.off) = programs;
         self.inner.nudge.notify_waiters();
+    }
+
+    /// How many watches of the chats are held now.
+    pub fn watchers(&self) -> usize {
+        *self.inner.watchers.borrow()
     }
 
     /// The chats shown now, as the last read left them. Empty while nobody watches.

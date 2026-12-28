@@ -15,6 +15,7 @@ use eframe::egui::{self, Id, Rect, Ui, pos2, vec2};
 
 use super::Way;
 use super::cities::{self, City};
+use super::connection;
 use super::last;
 use super::parts::{self, Card, Label, row, scrolled};
 use super::results;
@@ -68,8 +69,8 @@ pub fn period_choices(provider: &str, chosen: Period) -> Vec<Period> {
     }
     list
 }
-pub(super) const PROVIDER_WORDS: [&str; 3] = ["Claude", "OpenCode Go", "Antigravity"];
-const PROVIDER_IDS: [&str; 3] = ["claude", "opencode", "antigravity"];
+pub(super) const PROVIDER_WORDS: [&str; 4] = ["Claude", "OpenCode Go", "Codex", "Antigravity"];
+const PROVIDER_IDS: [&str; 4] = ["claude", "opencode", "codex", "antigravity"];
 pub(super) const MONTHS: [&str; 12] = [
     "January",
     "February",
@@ -86,6 +87,7 @@ pub(super) const MONTHS: [&str; 12] = [
 ];
 const CHOOSE_CITY: &str = "Choose a city first.";
 const CHOOSE_KIND: &str = "Choose what to show first.";
+const CHOOSE_PROJECT: &str = "Choose a project first.";
 const WRITE_SOMETHING: &str = "Write something first.";
 const WRITE_DATE: &str = "Write the date first.";
 const NO_DATE: &str = "This date does not exist.";
@@ -116,6 +118,7 @@ const SALT: &str = "way-info";
 const GB: f64 = 1_000_000_000.0;
 
 /// One ready-made kind on the page: its card's words and look.
+#[derive(Debug, PartialEq, Eq)]
 pub struct Ready {
     pub shows: Shows,
     pub title: &'static str,
@@ -125,7 +128,7 @@ pub struct Ready {
 }
 
 /// The cards of the page, in order.
-pub const CARDS: [Ready; 8] = [
+pub const CARDS: [Ready; 5] = [
     Ready {
         shows: Shows::Disk,
         title: "Disk",
@@ -139,27 +142,6 @@ pub const CARDS: [Ready; 8] = [
         line: "How much is used",
         picture: "sparkle",
         colour: results::VIOLET,
-    },
-    Ready {
-        shows: Shows::Meeting,
-        title: "Next meeting",
-        line: "What comes next",
-        picture: "calendar-blank",
-        colour: results::BLUE,
-    },
-    Ready {
-        shows: Shows::Reviews,
-        title: "Reviews (GitHub)",
-        line: "How many wait for you",
-        picture: "git-pull-request",
-        colour: results::BLUE,
-    },
-    Ready {
-        shows: Shows::Build,
-        title: "Build (GitHub)",
-        line: "Passed or failed",
-        picture: "git-branch",
-        colour: results::BLUE,
     },
     Ready {
         shows: Shows::Days,
@@ -189,6 +171,7 @@ pub fn ready(shows: Shows) -> &'static Ready {
     CARDS
         .iter()
         .find(|card| card.shows == shows)
+        .or_else(|| connection::ready_of(shows))
         .expect("every kind has a card")
 }
 
@@ -225,6 +208,10 @@ pub struct Pick {
     pub every: usize,
     pub warn_on: bool,
     pub warn: String,
+    /// The GitHub project, `owner/name`, of a release or a workflow tile.
+    pub project: Option<String>,
+    /// The workflow's file, `ci.yml`; none: every workflow of the project.
+    pub workflow: Option<String>,
 }
 
 impl Default for Pick {
@@ -242,6 +229,8 @@ impl Default for Pick {
             every: 1,
             warn_on: false,
             warn: "90".to_string(),
+            project: None,
+            workflow: None,
         }
     }
 }
@@ -254,6 +243,8 @@ impl Pick {
             ..Self::default()
         };
         pick.disk = spec.path.clone();
+        pick.project = spec.project.clone();
+        pick.workflow = spec.workflow.clone();
         pick.provider = spec
             .provider
             .as_deref()
@@ -335,11 +326,25 @@ impl Pick {
             Some(Shows::Reviews) => "Reviews".to_string(),
             Some(Shows::Build) => "Build".to_string(),
             Some(Shows::Days) => "Days until".to_string(),
+            Some(Shows::Release) => self
+                .project
+                .as_deref()
+                .map_or("Release".to_string(), |project| {
+                    project.rsplit('/').next().unwrap_or(project).to_string()
+                }),
+            Some(Shows::Workflow) => "Workflow".to_string(),
             Some(Shows::City) => match &self.city {
                 Some((name, _)) => format!("Time in {name}"),
                 None => "Time in a city".to_string(),
             },
             Some(Shows::Script) => "My script".to_string(),
+            Some(Shows::Pulls) => "Pull requests".to_string(),
+            Some(Shows::Inbox) => "Inbox".to_string(),
+            Some(Shows::Today) => "Meetings today".to_string(),
+            Some(Shows::Chats) => format!("{} chats", PROVIDER_WORDS[self.provider]),
+            Some(Shows::NewestChat) => "Newest chat".to_string(),
+            Some(Shows::Alert) => "Last alert".to_string(),
+            Some(Shows::Internet) => "Internet".to_string(),
             None => "Show something".to_string(),
         }
     }
@@ -517,6 +522,8 @@ pub fn spec(pick: &Pick, script: &str) -> Result<InfoSpec, &'static str> {
         interpreter: None,
         script: None,
         every: None,
+        project: None,
+        workflow: None,
     };
     match shows {
         Shows::Disk => {
@@ -527,6 +534,14 @@ pub fn spec(pick: &Pick, script: &str) -> Result<InfoSpec, &'static str> {
             spec.provider = Some(PROVIDER_IDS[pick.provider].to_string());
             spec.period = Some(pick.period);
             spec.warn_over = warn_over(pick, 1, 100, WARN_PERCENT)?;
+        }
+        Shows::Chats | Shows::NewestChat => {
+            spec.provider = Some(PROVIDER_IDS[pick.provider].to_string())
+        }
+        Shows::Release => spec.project = Some(project_of(pick)?),
+        Shows::Workflow => {
+            spec.project = Some(project_of(pick)?);
+            spec.workflow.clone_from(&pick.workflow);
         }
         Shows::Days => spec.date = Some(date_of(pick)?),
         Shows::City => {
@@ -542,12 +557,25 @@ pub fn spec(pick: &Pick, script: &str) -> Result<InfoSpec, &'static str> {
             spec.every = Some(EVERY_SECS[pick.every]);
             spec.warn_over = warn_over(pick, 0, 1_000_000, WARN_SCRIPT)?;
         }
-        Shows::Reviews | Shows::Build | Shows::Meeting => {}
+        // The newer kinds take no field from the window yet (their page is not made).
+        Shows::Reviews
+        | Shows::Build
+        | Shows::Meeting
+        | Shows::Pulls
+        | Shows::Inbox
+        | Shows::Today
+        | Shows::Alert
+        | Shows::Internet => {}
     }
     Ok(spec)
 }
 
 /// The date of "Days until", written `YYYY-MM-DD`, when all three parts are there and it exists.
+/// The project a release or a workflow tile is for.
+fn project_of(pick: &Pick) -> Result<String, &'static str> {
+    pick.project.clone().ok_or(CHOOSE_PROJECT)
+}
+
 fn date_of(pick: &Pick) -> Result<String, &'static str> {
     let month = pick.month.ok_or(WRITE_DATE)?;
     let day: u32 = pick.day.trim().parse().map_err(|_| WRITE_DATE)?;
@@ -853,7 +881,19 @@ fn fields(ui: &mut Ui, shows: Shows, way: &mut Way, width: f32) -> Step {
                 way.info.every = index;
             }
         }
-        Shows::Reviews | Shows::Build | Shows::Meeting => {}
+        // The newer kinds get their fields when their page is made.
+        Shows::Reviews
+        | Shows::Build
+        | Shows::Meeting
+        | Shows::Pulls
+        | Shows::Release
+        | Shows::Workflow
+        | Shows::Inbox
+        | Shows::Today
+        | Shows::Chats
+        | Shows::NewestChat
+        | Shows::Alert
+        | Shows::Internet => {}
     }
     if way.info.warns() {
         ui.add_space(GROUP_GAP - 8.0);
@@ -1185,13 +1225,7 @@ mod tests {
         assert!(!pick(Shows::Limit).warn_on);
         assert!(!pick(Shows::Script).warn_on);
         assert_eq!(pick(Shows::Script).warn, "0");
-        for shows in [
-            Shows::Meeting,
-            Shows::Reviews,
-            Shows::Build,
-            Shows::Days,
-            Shows::City,
-        ] {
+        for shows in [Shows::Days, Shows::City] {
             assert!(!pick(shows).warns(), "{shows:?} has no warning row");
         }
     }
@@ -1316,9 +1350,6 @@ mod tests {
             [
                 Shows::Disk,
                 Shows::Limit,
-                Shows::Meeting,
-                Shows::Reviews,
-                Shows::Build,
                 Shows::Days,
                 Shows::City,
                 Shows::Script
@@ -1375,6 +1406,8 @@ mod tests {
         limit.provider = 1;
         assert_eq!(limit.default_name(), "OpenCode Go limit");
         limit.provider = 2;
+        assert_eq!(limit.default_name(), "Codex limit");
+        limit.provider = 3;
         assert_eq!(limit.default_name(), "Antigravity limit");
         assert_eq!(pick(Shows::Disk).default_name(), "Disk");
         assert_eq!(pick(Shows::Meeting).default_name(), "Next meeting");

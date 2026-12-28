@@ -3,6 +3,7 @@
 //! shows, and for a script "Try it". The sentences are the page's own words; nothing
 //! here reads a value, `info_look` asks for it.
 
+use crate::look::tone::{self, Shade};
 use std::time::Duration;
 
 use deck_protocol::InfoValue;
@@ -18,10 +19,10 @@ use deck_host::macros::info::InfoSpec;
 use deck_host::macros::info::Shows;
 
 /// The tile on the left: its width and height, and how far below the top it stands.
-const TILE_WIDTH: f32 = 178.0;
-const TILE_HEIGHT: f32 = 112.0;
+pub(super) const TILE_WIDTH: f32 = 178.0;
+pub(super) const TILE_HEIGHT: f32 = 112.0;
 /// The tile stands where the other pages' left-column tiles stand.
-const TILE_TOP: f32 = super::sheet::HERO_TOP;
+pub(super) const TILE_TOP: f32 = super::sheet::HERO_TOP;
 /// The sunk face of the tile and its edge, as the phone draws an info tile.
 const FACE: egui::Color32 = egui::Color32::from_rgb(0x0E, 0x16, 0x28);
 const EDGE: egui::Color32 = egui::Color32::from_rgb(0x2A, 0x37, 0x53);
@@ -33,18 +34,28 @@ const PRESS_TRY: &str = "Press Try it";
 /// What a script not tried yet says on its last page, where there is no "Try it".
 const NOT_TRIED: &str = "Not tried yet";
 const SENTENCE_SIZE: f32 = 16.0;
-const SENTENCE_GAP: f32 = 18.0;
+pub(super) const SENTENCE_GAP: f32 = 18.0;
+/// The picture of a tone, its room before the name, and the meter of the value.
+const PICTURE: f32 = 16.0;
+const PICTURE_ROOM: f32 = 24.0;
+const METER_BELOW: f32 = 30.0;
+const METER_HEIGHT: f32 = 4.0;
+const METER_TRACK: egui::Color32 = egui::Color32::from_rgb(0x1C, 0x33, 0x45);
 const TRY_HEIGHT: f32 = 44.0;
 const TRY_WORDS: &str = "Try it";
 
 /// What the tile says in words: its value, its line, and whether it needs a look.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Words {
     pub value: String,
     pub line: String,
     pub warn: bool,
     /// Not a value yet: "One moment" or "Press Try it" stands in its place, in the soft colour.
     pub soft: bool,
+    /// The tone of the value: the picture of the tile in its colour, and its outline.
+    pub shade: Option<Shade>,
+    /// The meter of the value, from 0 to 1, when it has one.
+    pub meter: Option<f32>,
 }
 
 /// The words of the tile for the value it shows. None while it is not read yet: then `waiting` gives
@@ -56,12 +67,16 @@ pub fn words_of(shown: Option<&InfoValue>, waiting: Option<&'static str>) -> Wor
             line: value.line.clone(),
             warn: value.warn,
             soft: false,
+            shade: tone::of(value.tone()),
+            meter: value.meter.map(|meter| meter as f32),
         },
         None => Words {
             value: waiting.unwrap_or(ONE_MOMENT).to_string(),
             line: String::new(),
             warn: false,
             soft: true,
+            shade: None,
+            meter: None,
         },
     }
 }
@@ -112,6 +127,18 @@ pub fn said(pick: &Pick) -> Vec<(bool, String)> {
             strong("whether your builds passed or failed"),
             plain("."),
         ],
+        // The window has no page for the newer kinds yet: nothing is said of them here.
+        Some(
+            Shows::Pulls
+            | Shows::Release
+            | Shows::Workflow
+            | Shows::Inbox
+            | Shows::Today
+            | Shows::Chats
+            | Shows::NewestChat
+            | Shows::Alert
+            | Shows::Internet,
+        ) => Vec::new(),
         Some(Shows::Days) => {
             let date = match (pick.month, pick.day.trim().parse::<u32>()) {
                 (Some(month), Ok(day)) => format!("{day} {}", MONTHS[(month - 1) as usize]),
@@ -183,6 +210,7 @@ pub fn paint(ui: &mut Ui, hero: Rect, way: &mut Way) -> Step {
         ui,
         hero,
         &way.info.default_name(),
+        way.info.shows,
         way.info_look.shown(),
         waiting,
     );
@@ -238,10 +266,16 @@ fn draw_sentence(ui: &mut Ui, hero: Rect, top: f32, pieces: &[(bool, String)]) -
     height
 }
 
+/// A sentence under the tile of a page that is not a tile of its own: the same place and words.
+pub fn draw_sentence_pieces(ui: &mut Ui, hero: Rect, pieces: &[(bool, String)]) {
+    let top = hero.top() + TILE_TOP + TILE_HEIGHT + SENTENCE_GAP;
+    draw_sentence(ui, hero, top, pieces);
+}
+
 /// The left side of a made info tile on its name page: the tile as it will show, and what it shows.
 pub fn draw_made(ui: &mut Ui, hero: Rect, name: &str, spec: &InfoSpec, shown: Option<&InfoValue>) {
     let waiting = (spec.shows == Shows::Script && shown.is_none()).then_some(NOT_TRIED);
-    draw_tile(ui, hero, name, shown, waiting);
+    draw_tile(ui, hero, name, Some(spec.shows), shown, waiting);
     let top = hero.top() + TILE_TOP + TILE_HEIGHT + SENTENCE_GAP;
     draw_sentence(ui, hero, top, &said(&Pick::of_spec(spec)));
 }
@@ -251,6 +285,7 @@ pub fn draw_tile(
     ui: &mut Ui,
     hero: Rect,
     name: &str,
+    kind: Option<Shows>,
     shown: Option<&InfoValue>,
     waiting: Option<&'static str>,
 ) {
@@ -258,7 +293,9 @@ pub fn draw_tile(
         pos2(hero.center().x - TILE_WIDTH / 2.0, hero.top() + TILE_TOP),
         vec2(TILE_WIDTH, TILE_HEIGHT),
     );
-    paint_tile(ui, tile, name, &words_of(shown, waiting));
+    // A tile with a tone has the picture of its kind, in the tone's colour.
+    let picture = kind.map_or("", |kind| info_page::ready(kind).picture);
+    paint_tile(ui, tile, name, picture, &words_of(shown, waiting));
 }
 
 /// `words` as they fit in `width` in `font` on one line: the rest is cut and "…" says so.
@@ -285,7 +322,7 @@ fn cut_to(painter: &egui::Painter, words: &str, font: &egui::FontId, width: f32)
 }
 
 /// The tile as it stands on the page: its name, its value and line, and the lamp when it needs a look.
-fn paint_tile(ui: &mut Ui, at: Rect, name: &str, words: &Words) {
+fn paint_tile(ui: &mut Ui, at: Rect, name: &str, picture: &'static str, words: &Words) {
     let painter = ui.painter().clone();
     painter.rect_filled(at, crate::look::key::corners(14.0), FACE);
     painter.rect_stroke(
@@ -294,16 +331,57 @@ fn paint_tile(ui: &mut Ui, at: Rect, name: &str, words: &Words) {
         egui::Stroke::new(1.5, EDGE),
         egui::StrokeKind::Inside,
     );
+    // The picture of a tone stands before the name, in its colour; WAITS and FAILED are outlined.
+    let picture_room = match words.shade {
+        Some(_) if !picture.is_empty() => PICTURE_ROOM,
+        _ => 0.0,
+    };
+    if let Some(shade) = words.shade {
+        if !picture.is_empty() {
+            crate::look::key::picture(
+                &painter,
+                at.left_top() + vec2(14.0 + PICTURE / 2.0, 14.0 + PICTURE / 2.0),
+                picture,
+                PICTURE,
+                shade.colour,
+            );
+        }
+        if shade.outline {
+            painter.rect_stroke(
+                at,
+                crate::look::key::corners(14.0),
+                egui::Stroke::new(2.0, shade.colour),
+                egui::StrokeKind::Inside,
+            );
+        }
+    }
     // A name too long for the tile is cut with "…", never drawn under the lamp.
     let name_font = fonts::medium(14.0);
-    let name = cut_to(&painter, name, &name_font, TILE_WIDTH - 44.0);
+    let name = cut_to(&painter, name, &name_font, TILE_WIDTH - 44.0 - picture_room);
     painter.text(
-        at.left_top() + vec2(14.0, 14.0),
+        at.left_top() + vec2(14.0 + picture_room, 14.0),
         egui::Align2::LEFT_TOP,
         name,
         name_font,
         TEXT,
     );
+    if let Some(meter) = words.meter {
+        let track = Rect::from_min_size(
+            at.left_bottom() + vec2(14.0, -METER_BELOW),
+            vec2(TILE_WIDTH - 28.0, METER_HEIGHT),
+        );
+        painter.rect_filled(
+            track,
+            crate::look::key::corners(METER_HEIGHT / 2.0),
+            METER_TRACK,
+        );
+        let fill = Rect::from_min_size(
+            track.min,
+            vec2(track.width() * meter.clamp(0.0, 1.0), METER_HEIGHT),
+        );
+        let colour = words.shade.map_or(TEXT, |shade| shade.colour);
+        painter.rect_filled(fill, crate::look::key::corners(METER_HEIGHT / 2.0), colour);
+    }
     if words.warn {
         painter.circle_filled(at.right_top() + vec2(-18.0, 20.0), 6.0, LAMP);
     }
@@ -439,6 +517,31 @@ mod tests {
         assert!(waiting.soft);
     }
 
+    /// A value with a tone is drawn in its colour, outlined when it waits, with its meter.
+    #[test]
+    fn a_tone_colours_the_tile_and_a_waiting_one_is_outlined() {
+        let value = InfoValue {
+            value: "3".into(),
+            meter: Some(0.25),
+            tone: deck_protocol::InfoTone::Waits as i32,
+            ..Default::default()
+        };
+        let words = words_of(Some(&value), None);
+        assert_eq!(
+            words.shade,
+            Some(crate::look::tone::Shade {
+                colour: crate::look::colors::AMBER.bright,
+                outline: true
+            })
+        );
+        assert_eq!(words.meter, Some(0.25));
+        let plain = words_of(Some(&InfoValue::default()), None);
+        assert_eq!(
+            plain.shade, None,
+            "a value without a tone keeps its own look"
+        );
+    }
+
     #[test]
     fn a_value_that_needs_a_look_says_so() {
         let value = InfoValue {
@@ -449,6 +552,7 @@ mod tests {
             at_ms: 1,
             kind: deck_protocol::InfoKind::Ok as i32,
             zone: String::new(),
+            ..Default::default()
         };
         let words = words_of(Some(&value), None);
         assert_eq!(words.value, "94%");

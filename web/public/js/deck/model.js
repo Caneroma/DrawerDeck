@@ -3,7 +3,6 @@
 
 import { macroSections } from '../pages/macros-sections.js';
 import { classifySensor, primaryTemperatureIndex } from '../pages/system-model.js';
-import { ageOf, startedAgain } from '../pc/model.js';
 
 const RUNNING_AFTER_MS = 250;   // a press shows running only after this long, so a quick one shows sent
 const SENT_MS = 900;
@@ -274,16 +273,14 @@ export function keyView(base, look, icon) {
 }
 
 const clampPercent = (v) => Math.min(100, Math.max(0, Math.round(v)));
-const dash = (label, ai = false) => ({ label, text: '–', percent: 0, ai });
+const dash = (label) => ({ label, text: '–', percent: 0, ai: false });
 
 /**
- * The readings strip, up to four: Processor, Graphics, Memory and Claude. `layoutIds` are the pages the
- * PC allows; the system readings need `system`, Claude needs `usage`. Before the first numbers the
- * labels show a dash. Graphics falls back to the graphics temperature, and is left out with neither.
- * `when` is { pcNow }, the PC's clock now, for the out-of-date rule (pc/model.js): Claude's numbers that are old are
- * grey (`old`), and a window that started again since shows a dash.
+ * The readings strip, up to three: Processor, Graphics and Memory. `layoutIds` are the pages the PC allows; they need
+ * `system`. Before the first numbers the labels show a dash. Graphics falls back to the graphics temperature, and is left
+ * out with neither. The AI limits are cells of their own (deck/row.js).
  */
-export function readingsOf(system, usage, layoutIds, { pcNow = Date.now() } = {}) {
+export function readingsOf(system, layoutIds) {
   const out = [];
   if (layoutIds.includes('system')) {
     if (!system) {
@@ -309,25 +306,6 @@ export function readingsOf(system, usage, layoutIds, { pcNow = Date.now() } = {}
         out.push({ label: 'Memory', text: `${mem}%`, percent: mem, ai: false });
       } else {
         out.push(dash('Memory'));
-      }
-    }
-  }
-  if (layoutIds.includes('usage')) {
-    if (!usage) {
-      out.push(dash('Claude', true));
-    } else {
-      const provider = usage.providers?.find((p) => p.id === 'claude');
-      const window = provider?.groups?.[0]?.windows?.[0];
-      if (window) {
-        const old = ageOf(provider, pcNow) !== null;
-        if (startedAgain(window, provider, pcNow)) {
-          out.push({ label: 'Claude', text: '–', percent: 0, ai: true, old });
-        } else if (Number.isFinite(window.usedPercent)) {
-          const used = clampPercent(window.usedPercent);
-          out.push({ label: 'Claude', text: `${Math.round(window.usedPercent)}%`, percent: used, ai: true, old });
-        } else {
-          out.push(dash('Claude', true));
-        }
       }
     }
   }

@@ -9,6 +9,8 @@ mod nvidia;
 #[cfg(target_os = "linux")]
 mod power_use;
 pub mod wake;
+#[cfg(any(windows, test))]
+mod win_power;
 
 #[cfg(target_os = "linux")]
 use nvidia::{NvidiaTurns, Turn};
@@ -392,14 +394,13 @@ impl SystemSource for NativeSystemSource {
                 Some(power),
             )
         };
-        // Windows reads no power for now: the snapshot has no power readings there.
+        // Windows: the power comes after the sensors below, from LibreHardwareMonitor and the battery.
         #[cfg(not(target_os = "linux"))]
-        let (gpu_usage_percent, gpu_memory_used_bytes, gpu_memory_total_bytes, power): (
+        let (gpu_usage_percent, gpu_memory_used_bytes, gpu_memory_total_bytes): (
             Option<f64>,
             Option<u64>,
             Option<u64>,
-            Option<deck_protocol::PowerReadings>,
-        ) = (None, None, None, None);
+        ) = (None, None, None);
 
         if let (Some(url), Some(client)) = (&self.lhm_url, &self.client) {
             match fetch_lhm(client, url).await {
@@ -419,6 +420,17 @@ impl SystemSource for NativeSystemSource {
                 }
             }
         }
+
+        #[cfg(not(target_os = "linux"))]
+        let power = {
+            let (processor_watts, graphics_watts) = lhm::power_of(&sensors);
+            Some(deck_protocol::PowerReadings {
+                processor_watts,
+                graphics_watts,
+                graphics_asleep: false,
+                battery: win_power::read_now().and_then(win_power::reading_of),
+            })
+        };
 
         Ok(SystemSnapshot {
             timestamp_ms: now_ms(),

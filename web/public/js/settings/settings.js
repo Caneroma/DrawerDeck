@@ -4,7 +4,9 @@
 import { h, button, fader, toggle, sheet, setText } from '../look/core.js';
 import { HOME_GUIDES, HOME_NOTES, watchHomeScreen } from './home-screen.js';
 import { createKeepAwake } from './keep-awake.js';
+import { followChoice } from './follow-choice.js';
 import { createCalmChoice } from '../ui/calm.js';
+import { createSignChoice } from '../ui/on-air-sign.js';
 import { askSheet } from '../deck/ask.js';
 import { touchpadPrefs } from '../pages/touchpad-prefs.js';
 import { MIN_SENSITIVITY, MAX_SENSITIVITY } from '../pages/gestures-constants.js';
@@ -26,7 +28,7 @@ const row = (label, control) => h('div', { class: 'setrow' }, h('span', { class:
 /** Makes the Settings sheet. `root` is where sheets open; `fullscreen` is { supported, active(), set(on), onChange(fn) } where
  *  onChange returns its unsubscribe; `homeScreen` is watchHomeScreen()'s controller, made at page start; `onClose()` runs however
  *  the sheet closes. Returns { open(), close() }: open() says whether it opened now. */
-export function createSettings({ root, store, fullscreen, homeScreen = watchHomeScreen(), keepAwake = createKeepAwake(), calm = createCalmChoice(), onClose = () => {} }) {
+export function createSettings({ root, store, fullscreen, homeScreen = watchHomeScreen(), keepAwake = createKeepAwake(), calm = createCalmChoice(), sign = createSignChoice(), follow = followChoice, onClose = () => {} }) {
   let shutSheet = null;     // the sheet's close, while it is open
   let shutGuide = null;     // the home screen guide's close, while it is open
   let quiet = false;        // Settings closes for the guide without telling the shell, which would move the hash
@@ -135,6 +137,12 @@ export function createSettings({ root, store, fullscreen, homeScreen = watchHome
       h('span', { class: 'keep-label' }, h('span', { class: 't16' }, 'Calm clock'), h('span', { class: 'keep-note soft shown' }, 'A dim clock after 5 minutes without a touch.')),
       calmSwitch));
     unsubscribes.push(calm.subscribe(() => calmSwitch.update()));
+    // the large On air sign, off at first: the calm clock shows On air in place of the time while something is on air (ui/on-air-sign.js)
+    const signSwitch = toggle({ label: 'Large On air sign', get: () => sign.on(), set: (on) => sign.set(on) });
+    rows.push(h('div', { class: 'setrow' },
+      h('span', { class: 'keep-label' }, h('span', { class: 't16' }, 'Large On air sign'), h('span', { class: 'keep-note soft shown' }, 'The clock shows On air while the mic or a camera is on.')),
+      signSwitch));
+    unsubscribes.push(sign.subscribe(() => signSwitch.update()));
     if (fullscreen.supported) {
       const full = toggle({ label: 'Full screen', get: () => fullscreen.active(), set: (on) => fullscreen.set(on) });
       rows.push(row('Full screen', full));
@@ -145,6 +153,12 @@ export function createSettings({ root, store, fullscreen, homeScreen = watchHome
     if (homeRow) rows.push(homeRow);
     const sideRow = row('Right side', button({ label: 'Edit', tap: openSide }));
     sideRow.classList.add('tabletonly');
+    // Follow my PC: a deck moves to the program in front of the PC (deck/follow.js), kept on this device
+    const followSwitch = toggle({ label: 'Follow my PC', get: () => follow.on(), set: (on) => follow.set(on) });
+    rows.push(h('div', { class: 'setrow' },
+      h('span', { class: 'keep-label' }, h('span', { class: 't16' }, 'Follow my PC'), h('span', { class: 'keep-note soft shown' }, 'A deck comes to the front with its program on the PC.')),
+      followSwitch));
+    unsubscribes.push(follow.subscribe(() => followSwitch.update()));
     rows.push(row('Pointer speed', speed), row('Three fingers', button({ label: 'Change', tap: openThree })), sideRow, row('PC', name));
     // the Gestures row: what the fingers can do, with its list one tap away
     rows.push(h('div', { class: 'setrow' },

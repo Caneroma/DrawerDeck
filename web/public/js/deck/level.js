@@ -2,9 +2,10 @@
 // a slider in a card, and one of a few as a block of keys. The rules are in level-model.js; the wheel and the slider are
 // the look's (look/core.js), the keys are the Deck's own (deckKey). One object is made per macro and kind; deck.js keeps it
 // while the PC keeps the macro, and gives it each list the PC sends.
-import { h, setText, drawIcon, wheel, fader, deckKey } from '../look/core.js';
+import { h, setText, drawIcon, button, wheel, fader, deckKey } from '../look/core.js';
 import {
   readOf, failWord, percentText, createSetSender, createTurnSender, stepCounter, createLevelView,
+  hasMuteKey, isMuted, muteKeyFits, saidOf, choicePicture, pcPercentOf, keyIconOf,
 } from './level-model.js';
 import { nearestColour, pictureFor } from './model.js';
 
@@ -20,6 +21,7 @@ const BLIND_SAID = 'Turn to press keys';
  */
 export function createLevel({ id, kind, blind = false, store, repaint }) {
   let macro = null, read = { value: null, word: null, chosen: null, missing: [] }, online = false, away = true;
+  let said = '';   // why a dimmed program cannot be read (OBS closed): the wheel's word, a scenes button's spoken label
   const view = createLevelView();   // what a wheel or a slider shows: the device's own value, or the PC's
   let shown = 0;                    // the value a wheel or slider shows now
   let lastState;                    // the PC's state as the Deck last gave it
@@ -28,6 +30,9 @@ export function createLevel({ id, kind, blind = false, store, repaint }) {
   let pick = null;                  // the output the person chose, shown until the PC says so (one of a few)
   let pos = 0;                      // a wheel of keys: where it is, without an end
   let turnTimer = null;
+  let muted = false;                // a wheel of an app button: its program says the input is muted
+  let muteKey = null;               // ...and its square key, at the wheel's left (drawn only where it fits)
+  const grow = globalThis.ResizeObserver ? new ResizeObserver(() => paintMute()) : null;   // the card changes size
 
   // ---- sending: one value on the way at a time, the newest waiting one goes next
   const setter = createSetSender({
@@ -91,10 +96,16 @@ export function createLevel({ id, kind, blind = false, store, repaint }) {
       label: '', notches: 10, free: blind, numbered: !blind,
       get: () => (blind ? pos : shown),
       set: write,
-      quiet: () => ({ muted: away, away }),
+      quiet: () => ({ muted: away || muted, away }),
       text: (v) => (blind ? BLIND_SAID : away ? (read.word ?? '') : percentText(v)),
     });
-    card = h('div', { class: 'ctl' + (blind ? ' blind' : ' wheelctl'), role: 'group' }, h('div', { class: 'h' }, icon, name, num), wheelEl);
+    if (blind) {
+      card = h('div', { class: 'ctl blind', role: 'group' }, h('div', { class: 'h' }, icon, name, num), wheelEl);
+    } else {
+      muteKey = button({ icon: 'microphone', square: true, color: 'slate', title: 'Mute', tap: pressMute });
+      muteKey.hidden = true;
+      card = h('div', { class: 'ctl wheelctl', role: 'group' }, h('div', { class: 'h' }, name, num), h('div', { class: 'vol' }, muteKey, wheelEl));   // the mute key shows the picture: the name has the room
+    }
   } else if (kind === 'slider') {
     sliderEl = fader({
       label: '', wheel: true,
@@ -112,13 +123,17 @@ export function createLevel({ id, kind, blind = false, store, repaint }) {
   card.dataset.id = id;
   // a finger on the card is not a swipe between pages: only the page's own pointer starts those
   card.addEventListener('pointerdown', (e) => e.stopPropagation());
+  grow?.observe(card);
 
   // ---- the value a wheel or slider shows, the words and the number
   function sync(m, state, opts) {
     macro = m;
     online = opts.online;
     lastState = state;
+    muted = isMuted(m, state);
     read = readOf(m, state, { gone: state?.gone ?? [] });
+    said = saidOf(state);
+    if (said) read = { ...read, word: kind === 'one' ? null : said };
     if (kind !== 'one') {
       // a finger on it, or a turn of its own on its way: the PC does not move it then
       const held = wheelEl ? wheelEl.grabbing() || wheelEl.moving() : sliderEl.grabbing();
@@ -127,7 +142,7 @@ export function createLevel({ id, kind, blind = false, store, repaint }) {
       if (!view.pending() && read.value !== null) lastSent = Math.round(read.value * 100) / 100;
       away = !online || read.word !== null || (!blind && read.value === null);
     } else {
-      away = !online || read.word !== null;
+      away = !online || read.word !== null || Boolean(said);
     }
   }
 
@@ -146,6 +161,7 @@ export function createLevel({ id, kind, blind = false, store, repaint }) {
     sliderEl?.classList.toggle('nolen', away);
     (wheelEl ?? sliderEl).update();
     present();
+    paintMute();
   }
 
   // what the card shows of the value: the number, or the PC's word for why there is none; a failure says its two words
@@ -154,10 +170,11 @@ export function createLevel({ id, kind, blind = false, store, repaint }) {
     if (failure) text = failure.word;
     else if (!online) text = '';
     else if (read.word) text = read.word;
-    else if (!blind && (read.value !== null || view.pending())) text = percentText(shown);
+    else if (muted) text = 'Muted';
+    else if (!blind && (read.value !== null || view.pending())) text = (!view.pending() && pcPercentOf(lastState)) || percentText(shown);
     setText(num, blind ? '' : text);
     num.classList.toggle('bad', Boolean(failure));
-    num.classList.toggle('soft', Boolean(read.word) || Boolean(failure));
+    num.classList.toggle('soft', Boolean(read.word) || Boolean(failure) || muted);
     // a number is claimed only for what can be read: not playing, not here and not known yet have a word, no number
     if (wheelEl) { wheelEl.say(); if (away || blind) wheelEl.removeAttribute('aria-valuenow'); }
     else { sliderEl.update(); if (away) sliderEl.removeAttribute('aria-valuenow'); }
@@ -169,7 +186,7 @@ export function createLevel({ id, kind, blind = false, store, repaint }) {
     const sig = choices.map((c) => `${c.id}\n${c.label}\n${c.icon}`).join('\n');
     if (sig !== keyChoices) {
       keyChoices = sig;
-      keys = choices.map((c) => deckKey({ id: c.id, name: c.label, color: colour, icon: 'star', state: 'ready' }, { tap: () => chooseOne(c.id) }));
+      keys = choices.map((c) => deckKey({ id: c.id, name: c.label, color: colour, icon: choicePicture(c, m), state: 'ready' }, { tap: () => chooseOne(c.id) }));
       block.replaceChildren(...keys);
     }
     block.style.setProperty('--parts', Math.max(1, choices.length));
@@ -184,12 +201,11 @@ export function createLevel({ id, kind, blind = false, store, repaint }) {
       else if (failure && failure.key === c.id) word = failure.word;
       else if (read.word) word = read.word;
       else if (gone) word = 'Not connected';
-      else if (isOn) word = 'On';
-      else word = 'Off';
+      else word = '';   // the chosen one is lit; the others say nothing: the name is the whole key
       keys[i].update({
-        id: c.id, name: c.label, color: colour, icon: pictureFor({ icon: c.icon, iconHash: '' }),
+        id: c.id, name: c.label, color: colour, icon: choicePicture(c, m),
         // every output that can be chosen has its lamp, dark until it is the one chosen; one not connected has none
-        state: isOn ? 'on' : 'ready', lamp: !gone, word, time: '', say: '', away: !online || gone || read.word !== null,
+        state: isOn ? 'on' : 'ready', lamp: !gone, word, time: '', say: said, away: !online || gone || read.word !== null || Boolean(said),
       });
       keys[i].setAttribute('role', 'radio');
       keys[i].setAttribute('aria-checked', String(isOn));
@@ -210,6 +226,37 @@ export function createLevel({ id, kind, blind = false, store, repaint }) {
     });
   }
 
+  // the mute key of an app button: its tap runs the button (the program mutes or opens the input); a refusal says why for 3 s
+  function pressMute() {
+    if (!online || away) return;
+    store.runMacro(id).then((answer) => {
+      if (!answer.ok) say(answer.message || failWord(answer.code, kind));
+    });
+  }
+  function say(word) {
+    failure = { word, key: null };
+    clearTimeout(failTimer);
+    failTimer = setTimeout(() => { failure = null; repaint(); }, WORD_MS);
+    repaint();
+  }
+  // the key follows the mute and the PC's state; it is drawn only where the wheel keeps the drawing's width
+  function paintMute() {
+    if (!muteKey || !macro) return;
+    grow?.observe(card);
+    drawIcon(muteKey.querySelector('.ic'), muted ? 'speaker-slash' : keyIconOf(macro));
+    muteKey.classList.toggle('hushed', muted);
+    muteKey.setAttribute('aria-pressed', String(muted));
+    muteKey.setAttribute('aria-disabled', String(away));
+    muteKey.setAttribute('aria-label', `${muted ? 'Open' : 'Mute'} ${macro.label || macro.id}`);
+    muteKey.hidden = !muteKeyFits(macro, lastState, card.clientWidth);
+    if (muteKey.hidden) return;
+    // the key is as high as the wheel, from the wheel's top; it is drawn only where it stays clear of the head line
+    const wheelBox = (wheelEl ?? sliderEl).getBoundingClientRect(), head = card.querySelector('.h').getBoundingClientRect();
+    muteKey.style.height = `${Math.round(wheelBox.height)}px`;
+    const key = muteKey.getBoundingClientRect(), box = card.getBoundingClientRect();
+    muteKey.hidden = !(wheelBox.height > 0 && key.top >= head.bottom && key.bottom <= box.bottom);
+  }
+
   /** A finger on it lets go now (the device turned, the page was left): what it has is kept and sent. */
   function letGo() {
     if (kind === 'one') return;
@@ -221,6 +268,7 @@ export function createLevel({ id, kind, blind = false, store, repaint }) {
     turnTimer = null;
     clearTimeout(failTimer);
     failure = null;
+    grow?.disconnect();
   }
   /** Another PC: nothing of the old one stays on the control. */
   function reset() {

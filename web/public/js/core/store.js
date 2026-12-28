@@ -34,6 +34,8 @@ export { initialState, STREAM_NAMES };
 
 const PROVIDER_COOLDOWN_MS = 60000;
 const ARTWORK_CACHE_SIZE = 16;
+// a voice picture whose question failed is asked again after this long
+const VOICE_PICTURE_RETRY_MS = 60_000;
 const NO_RETRY_CODES = new Set(["LOST", "NOT_CONNECTED", "TIMEOUT"]);
 const BAD_PAIRING_LINK = "That does not look like a DrawerDeck pairing link.";
 
@@ -110,6 +112,10 @@ export function createStore(deps = {}) {
   const watchCounts = new Map();
   const artwork = new Map();
   const artworkPending = new Map();
+  // the people's pictures (GetVoicePicture) by wire id: a picture that came is kept; a question that failed is asked again after 60 s
+  const voicePictures = new Map();
+  const voicePicturePending = new Map();
+  const voicePictureFailed = new Map();
   const iconCache = new Map();
   let layoutRevision = -1;
   let layoutLive = false;
@@ -135,7 +141,7 @@ export function createStore(deps = {}) {
     layoutLive = true;
     cancelLayoutFallback();
     const layout = layoutFromPages(config.pages);
-    set({ layout });
+    set({ layout, chatPrograms: config.chatPrograms ?? [] });
     const hostId = state().hostId;
     if (hostId) writeLayout(storage, hostId, layout);
   }
@@ -212,6 +218,9 @@ export function createStore(deps = {}) {
     watchCounts.clear();
     artwork.clear();
     artworkPending.clear();
+    voicePictures.clear();
+    voicePicturePending.clear();
+    voicePictureFailed.clear();
     iconCache.clear();
     set({ ...initialState(), connection: "failed", error: t("pair.unknownDevice"), connectWord: "removed" });
   }
@@ -260,6 +269,11 @@ export function createStore(deps = {}) {
       if (was === is) box.quiet({ micLevel: event.micLevel });
       else set({ micLevel: event.micLevel });
     }
+    else if (event.speedTest) set({ speedTest: event.speedTest });
+    else if (event.onAir) set({ onAir: event.onAir });
+    else if (event.network) set({ network: event.network });
+    else if (event.voice) set({ voice: event.voice });
+    else if (event.front) set({ front: event.front });
     else if (event.hostConfig) acceptLayout(event.hostConfig);
   }
 
@@ -378,6 +392,9 @@ export function createStore(deps = {}) {
     watchCounts.clear();
     artwork.clear();
     artworkPending.clear();
+    voicePictures.clear();
+    voicePicturePending.clear();
+    voicePictureFailed.clear();
     iconCache.clear();
     try {
       await keys.forget();
@@ -441,9 +458,11 @@ export function createStore(deps = {}) {
 
   // `fromStep` starts a button of several steps at that step (counted from 1); 0 or 1 is the first step. A refusal says its
   // code too: NOT_READY means a step cannot work and nothing ran.
-  async function runMacro(macroId, confirmAcknowledged = false, fromStep = 0) {
+  // `asked` is the question the person saw and confirmed, word for word ("" when none was asked): the PC refuses when it is not the
+  // question now ("It changed meanwhile. Look again.").
+  async function runMacro(macroId, confirmAcknowledged = false, fromStep = 0, asked = "") {
     const result = await connection.request({
-      runMacro: { macroId, confirmAcknowledged: confirmAcknowledged === true, fromStep: Math.max(0, Math.trunc(Number(fromStep)) || 0) },
+      runMacro: { macroId, confirmAcknowledged: confirmAcknowledged === true, fromStep: Math.max(0, Math.trunc(Number(fromStep)) || 0), asked: String(asked ?? "") },
     });
     if (!result.ok) return { ok: false, message: result.message, runId: null, code: result.code };
     return { ok: true, message: null, runId: result.response.runAck?.runId ?? "" };
@@ -481,6 +500,11 @@ export function createStore(deps = {}) {
     return ask({ turnKeys: { macroId, steps: Math.min(20, Math.max(-20, number)) } });
   };
   const choose = (macroId, choice) => ask({ choose: { macroId, choice: Number(choice) } });
+  // Opens the page of an info tile on the PC (GitHub's page for a GitHub tile): an Ack when it was opened, else the PC's words.
+  const openInfo = (macroId) => askKeys({ openInfo: { macroId } });
+  // A row of a button of another program (OBS, Docker, Steam): the PC runs it or refuses with its words. `confirmed` answers its question.
+  // `asked`: the row's question as the person confirmed it; `can`: what the row offered when it was tapped (RowCan name, or "")
+  const runRow = (macroId, rowId, confirmed = false, asked = "", can = "") => askKeys({ runRow: { macroId, rowId, confirmAcknowledged: confirmed === true, asked: String(asked ?? ""), can: can || "ROW_CAN_NONE" } });
   // The timer tile: the PC starts it for a length (1 second to 24 hours) and a name it cleans; stopping rests it.
   const setTimer = (macroId, name, lengthMs) => ask({ setTimer: { macroId, name: String(name ?? ""), lengthMs: Math.round(Number(lengthMs)) } });
   const stopTimer = (macroId) => ask({ stopTimer: { macroId } });
@@ -504,6 +528,54 @@ export function createStore(deps = {}) {
   /** Asks the PC to power off, sleep or restart. The PC enforces scope 6; a refusal comes back as a message. */
   async function systemPower(action) {
     const result = await connection.request({ systemPower: { action } });
+    return result.ok ? { ok: true, message: null, code: null } : { ok: false, message: result.message, code: result.code };
+  }
+
+  /** Starts a speed test on the PC (the PC runs one at a time; a test that runs already is joined). Needs SCOPE_MACROS_RUN and
+   *  a watch of the speed test. A refusal comes back as its code and message. */
+  async function startSpeedTest() {
+    const result = await connection.request({ startSpeedTest: {} });
+    return result.ok ? { ok: true, message: null, code: null } : { ok: false, message: result.message, code: result.code };
+  }
+
+  /** Joins the Discord voice channel with this id (an id of the Voice's channels). Needs SCOPE_MACROS_RUN and a device on Discord's own list. */
+  async function joinVoice(channelId) {
+    const result = await connection.request({ joinVoice: { channelId: String(channelId) } });
+    return result.ok ? { ok: true, message: null, code: null } : { ok: false, message: result.message, code: result.code };
+  }
+
+  /** Mutes or deafens the person's Discord, or leaves its channel; a field left out stays as it is. `show` brings Discord to the
+   *  front on the PC, and opens it when it is closed. Needs SCOPE_MACROS_RUN and a device on Discord's own list. */
+  async function setVoice({ muted, deafened, leave = false, show = false, micLevel, soundLevel, pushToTalk } = {}) {
+    const change = { leave: leave === true };
+    if (show === true) change.show = true;
+    if (typeof muted === "boolean") change.muted = muted;
+    if (typeof deafened === "boolean") change.deafened = deafened;
+    if (Number.isFinite(micLevel)) change.micLevel = micLevel;
+    if (Number.isFinite(soundLevel)) change.soundLevel = soundLevel;
+    if (typeof pushToTalk === "boolean") change.pushToTalk = pushToTalk;
+    const result = await connection.request({ setVoice: change });
+    return result.ok ? { ok: true, message: null, code: null } : { ok: false, message: result.message, code: result.code };
+  }
+
+  /** Sets one person's volume (0 to 200, 100 normal) or mutes them for this PC only (`hushed`); a field left out stays as it is. */
+  async function setVoicePerson({ person, volume, hushed } = {}) {
+    const change = { person: String(person) };
+    if (Number.isFinite(volume)) change.volume = volume;
+    if (typeof hushed === "boolean") change.hushed = hushed;
+    const result = await connection.request({ setVoicePerson: change });
+    return result.ok ? { ok: true, message: null, code: null } : { ok: false, message: result.message, code: result.code };
+  }
+
+  /** Stops the speed test that runs on the PC, whichever device started it. */
+  async function stopSpeedTest() {
+    const result = await connection.request({ stopSpeedTest: {} });
+    return result.ok ? { ok: true, message: null, code: null } : { ok: false, message: result.message, code: result.code };
+  }
+
+  /** Mutes or unmutes the PC's mic, as its mic button does. Needs SCOPE_MACROS_RUN. */
+  async function muteMic(muted) {
+    const result = await connection.request({ muteMic: { muted: muted === true } });
     return result.ok ? { ok: true, message: null, code: null } : { ok: false, message: result.message, code: result.code };
   }
 
@@ -546,6 +618,25 @@ export function createStore(deps = {}) {
       return value;
     });
     artworkPending.set(artworkId, pending);
+    return pending;
+  }
+
+  /** The picture of a person in the voice channel ({ mime, data }), or null. Asked once while it waits; a picture that came is kept. */
+  async function getVoicePicture(picture) {
+    if (!picture) return null;
+    if (voicePictures.has(picture)) return voicePictures.get(picture);
+    if (voicePicturePending.has(picture)) return voicePicturePending.get(picture);
+    if (voicePictureFailed.has(picture) && Date.now() - voicePictureFailed.get(picture) < VOICE_PICTURE_RETRY_MS) return null;
+    if (!isReady()) return null;
+    const pending = connection.request({ getVoicePicture: { picture } }).then((result) => {
+      voicePicturePending.delete(picture);
+      const item = result.ok ? result.response.voicePicture : null;
+      const value = item && item.data && item.data.length > 0 ? { mime: item.mime, data: item.data } : null;
+      if (value) voicePictures.set(picture, value);
+      else voicePictureFailed.set(picture, Date.now());
+      return value;
+    });
+    voicePicturePending.set(picture, pending);
     return pending;
   }
 
@@ -610,6 +701,8 @@ export function createStore(deps = {}) {
     setLevel,
     turnKeys,
     choose,
+    openInfo,
+    runRow,
     setTimer,
     stopTimer,
     clearAlerts,
@@ -618,9 +711,16 @@ export function createStore(deps = {}) {
     setVolume,
     setMute,
     systemPower,
+    startSpeedTest,
+    stopSpeedTest,
+    muteMic,
+    joinVoice,
+    setVoice,
+    setVoicePerson,
     showOnPc,
     ownDeviceName,
     getMediaArtwork,
+    getVoicePicture,
     getMacroIcon,
     sendInput,
   };

@@ -339,3 +339,90 @@ fn the_processes_of_the_own_user_show_which_programs_are_open() {
         .collect();
     assert_eq!(open, ["Later", "Open"]);
 }
+
+#[test]
+fn a_start_line_written_with_spaces_is_read_as_the_program_and_its_arguments() {
+    let pc = Pc::new();
+    let exe = "/home/x/.config/discord/app-1.0.177/Discord";
+    pc.entry(
+        "system",
+        "discord.desktop",
+        "Name=Discord\nExec=/usr/bin/discord --url -- %u",
+    );
+    let process = |pid: u32, line: &str, started: u64| {
+        let stat = format!("{pid} (Discord) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 {started} 0");
+        pc.write(&format!("proc/{pid}/comm"), b"Discord\n");
+        pc.write(&format!("proc/{pid}/cmdline"), line.as_bytes());
+        pc.write(&format!("proc/{pid}/stat"), stat.as_bytes());
+        std::os::unix::fs::symlink(exe, pc.at(&format!("proc/{pid}/exe"))).expect("exe");
+    };
+    std::fs::create_dir_all(pc.at("proc/self")).expect("self");
+    // A helper counts by name, as a program without arguments does (a browser's too).
+    process(21, &format!("{exe} --type=zygote --no-sandbox"), 100);
+    let programs = pc.list();
+    let open = |programs: &[Program]| -> Vec<String> {
+        running(&pc.at("proc"), programs)
+            .into_iter()
+            .map(|i| programs[i].name.clone())
+            .collect()
+    };
+    assert_eq!(open(&programs), ["Discord"]);
+    process(20, &format!("{exe} --url --"), 200);
+    assert_eq!(open(&programs), ["Discord"]);
+    let of_20 = super::process(&pc.at("proc/20")).expect("process");
+    assert_eq!(of_20.args, ["--url", "--"]);
+    assert!(of_20.names.iter().any(|n| n == "Discord"));
+}
+
+#[test]
+fn discord_started_plain_or_with_other_options_is_open() {
+    let exe = "/home/x/.config/discord/app-1.0.177/Discord";
+    let open_with = |line: &str| -> bool {
+        let pc = Pc::new();
+        pc.entry(
+            "system",
+            "discord.desktop",
+            "Name=Discord\nExec=/usr/bin/discord --url -- %u",
+        );
+        pc.write("proc/20/comm", b"Discord\n");
+        pc.write("proc/20/cmdline", line.as_bytes());
+        pc.write(
+            "proc/20/stat",
+            b"20 (Discord) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 100 0",
+        );
+        std::os::unix::fs::symlink(exe, pc.at("proc/20/exe")).expect("exe");
+        std::fs::create_dir_all(pc.at("proc/self")).expect("self");
+        !running(&pc.at("proc"), &pc.list()).is_empty()
+    };
+    assert!(open_with(exe), "started plain");
+    assert!(
+        open_with(&format!("{exe} --start-minimized")),
+        "started with another option"
+    );
+}
+
+#[test]
+fn a_path_with_a_space_and_no_arguments_stays_one_name_and_another_line_is_kept() {
+    let pc = Pc::new();
+    let exe = "/opt/my app/tool";
+    let process = |pid: u32, line: &str| {
+        pc.write(&format!("proc/{pid}/comm"), b"tool\n");
+        pc.write(&format!("proc/{pid}/cmdline"), line.as_bytes());
+        pc.write(
+            &format!("proc/{pid}/stat"),
+            b"1 (tool) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 1 0",
+        );
+        std::os::unix::fs::symlink(exe, pc.at(&format!("proc/{pid}/exe"))).expect("exe");
+    };
+    process(30, exe);
+    let alone = super::process(&pc.at("proc/30")).expect("process");
+    assert!(alone.args.is_empty());
+    assert!(alone.names.iter().any(|n| n == "tool"));
+    process(31, "other --url --");
+    assert!(
+        super::process(&pc.at("proc/31"))
+            .expect("process")
+            .args
+            .is_empty()
+    );
+}

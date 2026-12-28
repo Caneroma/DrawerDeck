@@ -1,8 +1,9 @@
 //! What the code of this module may and may not do, checked on its source text. The
 //! checks read only the code above each file's test module and skip comments.
 
-const FILES: [(&str, &str); 11] = [
+const FILES: [(&str, &str); 12] = [
     ("source.rs", include_str!("source.rs")),
+    ("codex.rs", include_str!("codex.rs")),
     ("title.rs", include_str!("title.rs")),
     ("tracker.rs", include_str!("tracker.rs")),
     ("run.rs", include_str!("run.rs")),
@@ -99,4 +100,27 @@ fn only_the_named_columns_are_selected() {
     let antigravity = code(include_str!("antigravity.rs"));
     assert!(antigravity.contains("SUMMARY_COLUMNS.join"));
     assert!(!antigravity.contains("SELECT *"));
+}
+
+#[test]
+fn codex_reads_no_prompt_message_or_transcript_path() {
+    let code = code(include_str!("codex.rs"));
+    for word in [
+        "prompt",
+        "last_assistant_message",
+        "transcript_path",
+        "tool_response",
+    ] {
+        assert!(!code.contains(word), "codex.rs must not name {word}");
+    }
+    let event: super::codex::HookEvent = serde_json::from_str(
+        r#"{"hook_event_name":"Stop","session_id":"s-1","cwd":"/w/p",
+            "prompt":"prompt-SENTINEL-5b1e","last_assistant_message":"message-SENTINEL-8c2f",
+            "transcript_path":"/home/x/transcript-SENTINEL-9d3a.jsonl"}"#,
+    )
+    .expect("an event");
+    let debug = format!("{event:?}");
+    for secret in ["SENTINEL", "prompt", "transcript"] {
+        assert!(!debug.contains(secret), "{debug}");
+    }
 }

@@ -10,6 +10,8 @@ use super::colors::{PANEL, TEXT};
 use super::fonts;
 use super::key::{self, Button, Width, corners};
 
+/// The room the Undo button takes at the bar's right.
+const UNDO_ROOM: f32 = 126.0;
 /// How long the bar stays, in seconds.
 pub const STAY_SECS: f64 = 6.0;
 
@@ -38,7 +40,7 @@ pub fn bar(ui: &mut Ui, id: Id, message: &str, shown_at: f64, width: f32) -> Ste
     ui.ctx().request_repaint_after(Duration::from_secs_f64(
         (shown_at + STAY_SECS - now).max(0.0),
     ));
-    let rect = paint_message(ui, message, width);
+    let rect = paint_message(ui, message, width, UNDO_ROOM);
 
     let undo = Button {
         width: Width::Fit,
@@ -67,17 +69,19 @@ pub fn notice(ui: &mut Ui, message: &str, shown_at: f64, width: f32) -> bool {
     ui.ctx().request_repaint_after(Duration::from_secs_f64(
         (shown_at + STAY_SECS - now).max(0.0),
     ));
-    paint_message(ui, message, width);
+    paint_message(ui, message, width, 0.0);
     true
 }
 
 /// Paints the bar's panel and its words, and takes the bar's place in the layout.
-fn paint_message(ui: &mut Ui, message: &str, width: f32) -> Rect {
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 60.0), Sense::hover());
+fn paint_message(ui: &mut Ui, message: &str, width: f32, room: f32) -> Rect {
+    // The words wrap before the room the Undo button takes at the right.
+    let text_width = (width - room - 32.0).max(60.0);
     let painter = ui.painter().clone();
+    let galley = painter.layout(message.to_owned(), fonts::text(15.0), TEXT, text_width);
+    let height = (galley.size().y + 24.0).max(60.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     painter.rect_filled(rect, corners(14.0), PANEL);
-    let font = fonts::text(15.0);
-    let galley = painter.layout_no_wrap(message.to_owned(), font, TEXT);
     let at = pos2(rect.left() + 16.0, rect.center().y - galley.size().y / 2.0);
     painter.galley(at, galley, TEXT);
     rect

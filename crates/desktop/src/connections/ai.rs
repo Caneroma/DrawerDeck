@@ -162,8 +162,14 @@ fn turn_on_width(ui: &Ui) -> f32 {
 /// Whether the devices cannot answer this program yet: it is on, a device has the right, and its
 /// answering switch is known to be off. A write under way says nothing.
 fn cannot_answer(side: &Side, view: &ConnectionsView) -> bool {
-    let Some(state) = answer::program_state(side.program.name, side.asks, side.opencode, view)
-    else {
+    let codex = side.handle.codex();
+    let Some(state) = answer::program_state(
+        side.program.name,
+        side.asks,
+        side.opencode,
+        codex.as_deref(),
+        view,
+    ) else {
         return false;
     };
     let fake = StateOnly(state);
@@ -217,6 +223,9 @@ fn turn_on_answer_switch(side: &Side, view: &mut ConnectionsView) {
             if let Some(switch) = side.opencode {
                 answer::start_write(side.ctx, switch, view, true);
             }
+        }
+        "Codex" => {
+            let _ = side.handle.set_codex_answers(true);
         }
         _ => {}
     }

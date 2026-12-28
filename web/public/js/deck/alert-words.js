@@ -2,18 +2,20 @@
 // does not, and the two lines of the calm clock. Pure: no DOM. The keys and the sheet are in deck/alert-key.js and
 // deck/alerts-sheet.js; the PC's list (store `alerts`) comes from core/alerts.js. Tested in web/test/deck/alert-words.test.js.
 // The PC's text is data: it is put in as text only, never as HTML.
-import { programOf } from './chats-model.js';
+import { knownProgram, programOf } from './chats-model.js';
 
 const MIN = 60_000, HOUR = 3_600_000, DAY = 86_400_000;
-const BUTTON = 'Button', SCRIPT = 'Script', GITHUB = 'GitHub', CALENDAR = 'Calendar';
+const BUTTON = 'Button', SCRIPT = 'Script', GITHUB = 'GitHub', CALENDAR = 'Calendar', DISCORD = 'Discord';
 const FAILED_COLOUR = '#FF7A66';   // a failed button or build: the coral of a failure
 const DONE_COLOUR = '#52CDEB';     // a finished button: the cyan of a finished thing
 const SCRIPT_COLOUR = '#52CDEB';   // a script's words: cyan, not coral
 const GITHUB_COLOUR = '#D5DDEE';   // a GitHub matter that is not a failure: the light slate
+const APPROVAL_COLOUR = '#FFBE55';   // a release that waits for the person's approval: the amber of a waiting thing
+const DISCORD_COLOUR = '#AC93FF';   // a Discord alert: the violet of Discord's own picture in the deck
 const CALENDAR_COLOUR = '#4FD69A';   // a meeting that is soon: the green of the calendar
 const NEUTRAL = Object.freeze({ icon: 'bell', colour: '#A3B0CB' });   // a source or matter this phone does not know
 
-/** Where an alert comes from, as this phone names it: 'chat' (Claude, OpenCode, Antigravity), 'button', 'script', 'github',
+/** Where an alert comes from, as this phone names it: 'chat' (a program of chats-model.js: Claude, OpenCode, Codex, Antigravity), 'button', 'script', 'github',
  *  'calendar' or 'other' (a source this phone does not know; its words are the name). */
 export function kindOf(alert) {
   const source = String(alert?.source ?? '').trim();
@@ -21,8 +23,27 @@ export function kindOf(alert) {
   if (source === SCRIPT) return 'script';
   if (source === GITHUB) return 'github';
   if (source === CALENDAR) return 'calendar';
-  if (/^(claude|opencode|antigravity)/i.test(source)) return 'chat';
+  if (source === DISCORD) return 'discord';
+  if (knownProgram(source)) return 'chat';
   return 'other';
+}
+
+/**
+ * A Discord alert's line: the PC sends the finished sentence as `name` ("Sam mentioned you", "Message from Alex", with ": text"
+ * when the person allowed it, cut to 60 letters). The page shows it as it is.
+ */
+export function discordWordsOf(alert) {
+  return String(alert?.name ?? '').trim() || 'Discord';
+}
+
+/** Whether an alert is a GitHub release that waits for the person's approval: a tap goes to its project's tile (alerts-sheet.js). */
+export function isApprovalAlert(alert) {
+  return kindOf(alert) === 'github' && alert?.what === 'approval';
+}
+
+/** Whether an alert is one of Discord's (its row has the key that opens Discord). */
+export function isDiscordAlert(alert) {
+  return kindOf(alert) === 'discord';
 }
 
 /** Whether an alert is one of an AI chat (its source is the chat's program), not a button. */
@@ -40,6 +61,7 @@ function githubWords(what, name) {
   }
   if (what === 'failed') return name ? `Build failed: ${name}` : 'Build failed';
   if (what === 'mentioned') return name ? `Mentioned in ${name}` : 'Mentioned on GitHub';
+  if (what === 'approval') return name ? `${name} waits for your approval` : 'A release waits for your approval';
   return name;
 }
 
@@ -67,6 +89,7 @@ export function alertWords(alert, pcNow = Date.now()) {
     return `${name || 'A button'} ${what}`;
   }
   if (kind === 'script' || kind === 'other') return name;
+  if (kind === 'discord') return discordWordsOf(alert);
   if (kind === 'github') return githubWords(alert.what, name);
   const who = programOf(alert.source).name;
   const verb = { waits: 'waits for your answer', done: 'is done', failed: 'has failed' }[alert.what] ?? 'needs a look';
@@ -83,8 +106,10 @@ export function alertLook(alert) {
   }
   if (kind === 'button') return alert.what === 'done' ? { icon: 'check-circle', colour: DONE_COLOUR } : { icon: 'warning', colour: FAILED_COLOUR };
   if (kind === 'script') return { icon: 'terminal-window', colour: SCRIPT_COLOUR };
+  if (kind === 'github' && alert.what === 'approval') return { icon: 'rocket-launch', colour: APPROVAL_COLOUR };
   if (kind === 'github') return { icon: 'github-logo', colour: alert.what === 'failed' ? FAILED_COLOUR : GITHUB_COLOUR };
   if (kind === 'calendar') return { icon: 'calendar-blank', colour: CALENDAR_COLOUR };
+  if (kind === 'discord') return { icon: 'discord-logo', colour: DISCORD_COLOUR };
   return NEUTRAL;
 }
 

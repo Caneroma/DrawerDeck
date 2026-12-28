@@ -9,7 +9,7 @@ use super::{Calendar, EVERY, NextMeeting, settings_of};
 use crate::alerts::book::Change;
 use crate::connections::Connection;
 use crate::connections::calendar::alerts::Settings;
-use crate::connections::calendar::state::Status;
+use crate::connections::calendar::state::{Status, UNKNOWN_ZONE};
 use crate::connections::calendar::test_server::{canned, delayed, serve};
 
 const MIN: u64 = 60_000;
@@ -322,4 +322,32 @@ async fn a_disconnect_during_a_read_leaves_nothing_behind() {
     assert_eq!(calendar.status(), Status::NoAddress);
     assert!(titles(&calendar, NOW).is_empty());
     assert!(!calendar.reading());
+}
+
+#[tokio::test]
+async fn a_meeting_in_an_unknown_zone_is_said_in_the_row_until_it_is_disconnected() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir
+        .path()
+        .join(crate::connections::calendar::address::FILE_NAME);
+    let calendar = Calendar::for_tests(Some(path));
+    let text = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:mars@calendar.example.test\r\nSUMMARY:Mars call\r\nDTSTART;TZID=Mars/Olympus:20261227T120000\r\nDTEND;TZID=Mars/Olympus:20261227T130000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    let (addr, _) = serve(vec![canned("200 OK", "", text.as_bytes())]).await;
+    calendar
+        .connect(&format!("http://{addr}/ical/{SECRET}/basic.ics"))
+        .expect("a loopback address in tests");
+    calendar.fetch_now(NOW).await;
+    assert_eq!(
+        calendar.sentence(),
+        format!("Connected, 1 meeting next. {UNKNOWN_ZONE}")
+    );
+    assert!(
+        !calendar.sentence().contains("Mars"),
+        "no title and no zone name in the row"
+    );
+    calendar.disconnect();
+    assert_eq!(
+        calendar.sentence(),
+        "No address yet. Paste the secret address of your calendar."
+    );
 }

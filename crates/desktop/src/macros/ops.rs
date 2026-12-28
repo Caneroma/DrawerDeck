@@ -39,6 +39,7 @@ pub fn describe(error: MacroError) -> String {
         MacroError::ConfirmRequired => "Confirm this button before it runs".to_string(),
         MacroError::Busy => "This button is already running".to_string(),
         MacroError::NotReady(message) | MacroError::InvalidStep(message) => capitalise(&message),
+        MacroError::NotAllowed => "Not allowed yet. Allow it on the PC.".to_string(),
         MacroError::Internal(_) => "Something went wrong. Try again.".to_string(),
     }
 }

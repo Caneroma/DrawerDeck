@@ -185,3 +185,37 @@ fn the_script_file_is_owner_only_and_gone_once_it_is_dropped() {
     drop(file);
     assert!(!path.exists(), "removed when the question ends");
 }
+
+#[test]
+fn the_lasting_script_tells_the_pid_and_a_flag_and_nothing_else() {
+    let text = follow_script(WORD, DEST).expect("a script");
+    assert!(text.contains(WORD) && text.contains(DEST) && text.contains(ANSWER_PATH));
+    assert!(text.contains("\"Follow\"") && text.contains("windowActivated.connect(tell)"));
+    assert!(!text.contains("caption") && !text.contains("@"));
+    assert!(follow_script("not-a-word", DEST).is_none());
+    assert!(follow_script(WORD, "bad name").is_none());
+}
+
+#[test]
+fn a_follow_answer_is_a_pid_with_a_window_or_none_without() {
+    assert_eq!(parse_follow("123", "1"), Some(Some(123)));
+    assert_eq!(parse_follow("0", "0"), Some(None));
+    assert_eq!(parse_follow("0", "1"), None);
+    assert_eq!(parse_follow("x", "1"), None);
+    assert_eq!(parse_follow("5", "yes"), None);
+}
+
+#[test]
+fn a_follow_answer_is_taken_only_from_kwin_and_for_its_word() {
+    let answers = Answers::default();
+    let rx = answers.expect_follow(WORD, KWIN);
+    assert!(!answers.deliver_follow(":9", WORD, Some(5)));
+    assert!(!answers.deliver_follow(KWIN, OTHER_WORD, Some(5)));
+    assert!(rx.borrow().is_none());
+    assert!(answers.deliver_follow(KWIN, WORD, Some(5)));
+    assert_eq!(*rx.borrow(), Some(Some(5)));
+    answers.forget_follow(WORD);
+    assert!(!answers.deliver_follow(KWIN, WORD, None));
+}
+
+const OTHER_WORD: &str = "ffffffffffffffffffffffffffffffff";

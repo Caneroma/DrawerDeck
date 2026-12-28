@@ -13,6 +13,41 @@ const MOCK_PRESETS = Object.freeze({
   disconnected: Object.freeze({ connection: 'failed', connectWord: 'disconnected' }),
 });
 
+// The network, speed test and On air pictures (docs/mockups/step-25): the PC's pretended readings for each state (mock mode only).
+function netAirState(name, data) {
+  const now = Date.now();
+  const HOUR = 3_600_000;
+  switch (name) {
+    case 'net-off': return { system: data.networkSystem({ down: 0, up: 0 }, now), network: data.networkReading({ state: 'NETWORK_STATE_OFFLINE', offlineSince: now - HOUR }) };
+    case 'net-slow': return { network: data.networkReading({ state: 'NETWORK_STATE_SLOW', answerMs: 240 }) };
+    case 'speed-idle': return { speedTest: data.speedIdle(now) };
+    case 'speed-done': return { speedTest: data.speedDone(now) };
+    case 'speed-failed': return { speedTest: { ...data.speedIdle(now), phase: 'SPEED_PHASE_FAILED', words: 'The test did not finish. Try again.' } };
+    case 'speed-noright': return { scopes: ['SCOPE_SYSTEM_READ', 'SCOPE_MACROS_READ'] };
+    case 'internet': return { macros: data.internetMacros(now) };
+    case 'air': return { macros: data.tilesMacros(), onAir: data.onAirSample('both', now) };
+    case 'air-mic': return { macros: data.tilesMacros(), onAir: data.onAirSample('mic', now) };
+    case 'air-camera': return { macros: data.tilesMacros(), onAir: data.onAirSample('camera', now) };
+    case 'air-muted': return { macros: data.tilesMacros(), onAir: data.onAirSample('muted', now) };
+    default: return {};
+  }
+}
+
+// the mock's network readings move a little, 40 times in 1.6 s (mock mode only)
+function wiggleNetwork(store) {
+  const base = store.getState().system;
+  let i = 0;
+  const timer = setInterval(() => {
+    i += 1;
+    const wave = 0.8 + 0.2 * Math.sin(i * 0.9);
+    store.setMockState({ system: { ...base, netRxBytesPerSec: base.netRxBytesPerSec * wave, netTxBytesPerSec: base.netTxBytesPerSec * (1.1 - wave / 2) } });
+    if (i >= 40) clearInterval(timer);
+  }, 40);
+}
+
+// the pictures of the buttons of other programs (docs/mockups/step-30): OBS, Docker and the games
+const APP_PICTURES = ['obs', 'obs-live', 'obs-closed', 'obs-muted', 'docker', 'docker-project', 'docker-off', 'games'];
+
 async function loadStore() {
   const params = new URLSearchParams(globalThis.location.search);
   const useMock = params.get('mock') === '1' && globalThis.location.protocol === 'http:';
@@ -20,15 +55,22 @@ async function loadStore() {
     const mock = await import('./core/mock-store.js');
     const name = params.get('mockState');
     const data = await import('./core/mock-data.js');
-    const state = name === 'tiles' ? { macros: data.tilesMacros() }
+    const apps = await import('./core/mock-apps.js');
+    const state = APP_PICTURES.includes(name) ? apps.appState(name)
+      : name === 'tiles' ? { macros: data.tilesMacros() }
       : name === 'tiles-signed-out' ? { macros: data.tilesMacros(), usage: data.signedOutUsage() }
       : name === 'tiles-quiet' ? { macros: data.tilesMacros(), media: data.quietMedia() }
       : name === 'limits' ? { macros: data.limitsMacros(), usage: data.limitsUsage() }
       : name === 'limits-states' ? { macros: data.limitsMacros(), usage: data.limitsStatesUsage() }
+      : name === 'row-four' ? { usage: data.rowFourUsage() }
+      : name === 'row-claude' ? { usage: data.rowClaudeUsage() }
       : name === 'touch-off' ? { layout: data.touchOffLayout() }
       : ['talk', 'talk-kept', 'talk-lost', 'talk-small', 'talk-small-kept', 'talk-small-lost'].includes(name) || name?.startsWith('talk-mute') || name?.startsWith('talk-both')
         ? { macros: data.talkMacros(name), ...(name.endsWith('-offline') ? { connection: 'offline' } : {}) }
       : name === 'new-tiles' ? { macros: data.newTilesMacros() }
+      : name === 'follow' || name === 'not-allowed' ? { macros: data.followMacros() }
+      : name === 'not-allowed-kinds' ? { macros: data.kindsMacros() }
+      : name?.startsWith('conn-') ? data.connState(name)
       : name?.startsWith('steps-') ? { macros: data.stepsMacros(name.startsWith('steps-many') ? data.MANY_STEPS : data.STREAM_STEPS) }
       : name?.startsWith('ring') || name === 'plain-long' ? data.ringState(name)
       : name?.startsWith('mic-') ? { macros: data.micMacros(name) }
@@ -55,7 +97,14 @@ async function loadStore() {
     const nextAfterMs = Number(params.get('after') ?? 1000);
     // the mic's level: a voice (mic-hears), silence (mic-quiet), or none from an older PC (mic-old)
     const micVoice = name === 'mic-quiet' ? 'silent' : name === 'mic-old' ? 'none' : 'voice';
-    const store = mock.createMockStore({ state, asksEnd, asksNext, nextAfterMs, steps, micVoice });
+    // conn-refused: the PC refuses OpenInfo with its words (the key shows them under it)
+    const infoRefusal = name === 'conn-refused' ? 'Nothing to open' : null;
+    Object.assign(state, netAirState(name, data));
+    // the Discord pictures (docs/mockups/step-31): the Friends page with the Voice tile, its keys and the pretended Discord
+    const voice = name ? (await import('./core/mock-voice.js')).voiceState(name) : null;
+    if (voice) Object.assign(state, { macros: voice.macros, voice: voice.voice, ...(voice.alerts ? { alerts: voice.alerts } : {}) });
+    const store = mock.createMockStore({ state, asksEnd, asksNext, nextAfterMs, steps, micVoice, infoRefusal, icons: apps.GAME_ICONS, voiceTalk: voice !== null });
+    if (name?.startsWith('net')) wiggleNetwork(store);   // a few readings, so that the graphs have a line
     globalThis.__mockStore = store;   // the screenshot and touch checks read what the page sent (mock mode only)
     return store;
   }

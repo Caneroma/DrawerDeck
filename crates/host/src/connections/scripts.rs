@@ -12,9 +12,11 @@ pub const NO_WORDS_LINE: &str = "Say what the alert is about, in quotes.";
 pub const TOO_MANY_LINE: &str = "Too many alerts from scripts: wait a minute.";
 pub const TAKEN_LINE: &str = "Taken: it shows on the devices that get alerts from scripts.";
 pub const NOT_RUNNING_LINE: &str = "DrawerDeck is not running on this PC.";
+/// The same when the door is closed: its connection "Your own scripts" is off.
+pub const NOT_RUNNING_OR_OFF_LINE: &str =
+    "DrawerDeck is not running, or alerts from scripts are off in Connections.";
 pub const NOT_READY_LINE: &str = "DrawerDeck is starting: try again in a moment.";
 pub const NO_ANSWER_LINE: &str = "DrawerDeck did not answer.";
-pub const NOT_ON_WINDOWS_LINE: &str = "Alerts from scripts are not on Windows yet.";
 /// The most alerts from scripts taken in one minute.
 pub const MAX_PER_MINUTE: usize = 20;
 const MINUTE_MS: u64 = 60_000;

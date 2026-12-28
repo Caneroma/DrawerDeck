@@ -146,7 +146,7 @@ fn contents(ui: &mut Ui, handle: &Handle, view: &mut ConnectionsView, code: &str
 }
 
 /// Opens the address in the browser. The address is passed as one argument.
-fn open_address(address: &str) -> bool {
+pub(super) fn open_address(address: &str) -> bool {
     let mut command = if cfg!(windows) {
         let mut command = Command::new("cmd");
         command.args(["/C", "start", ""]);

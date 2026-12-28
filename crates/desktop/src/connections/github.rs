@@ -17,6 +17,9 @@ use crate::look::colors::BLUE;
 use crate::look::key::{self, Button, Width};
 use crate::look::seg::{self, Seg};
 
+/// The "Tell me when" switches of GitHub, in the order the page shows them.
+const TELL_ME_WHEN: [&str; 4] = ["review", "build_failed", "mention", "approval"];
+
 /// The "From" choice's two names.
 const FROM: [&str; 2] = ["All my projects", "Only these"];
 
@@ -57,7 +60,7 @@ pub fn show(
         |ui, view| {
             if signed {
                 column::heading(ui, "Tell me when");
-                for choice in ["review", "build_failed", "mention"] {
+                for choice in TELL_ME_WHEN {
                     let mut on = listed
                         .choices
                         .iter()
@@ -243,5 +246,20 @@ fn add_field(
     view.adding = Some(text);
     if listed.projects.is_empty() {
         column::line(ui, "Until you add one, all of your projects count.", 13.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TELL_ME_WHEN;
+    use crate::connections::words;
+
+    #[test]
+    fn the_tell_me_when_list_has_the_approval_switch_with_its_words() {
+        assert!(TELL_ME_WHEN.contains(&"approval"));
+        assert_eq!(
+            words::github_choice_words("approval"),
+            "A release waits for my approval"
+        );
     }
 }

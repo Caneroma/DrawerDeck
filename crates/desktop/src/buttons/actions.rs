@@ -6,26 +6,43 @@ use std::path::{Path, PathBuf};
 
 use deck_host::macros::MacroStore;
 use deck_host::programs::Program;
-use eframe::egui::{Context, Rect};
+use eframe::egui::{self, Context, Id, Rect, vec2};
 
 use super::choices::{self, Choice, Filled};
 use super::edit::Touch;
 use super::edit_fields::Command;
+use super::edit_parts;
 use super::files::{self, Purpose};
 use super::model::Item;
-use super::overlay::Search;
+use super::overlay::{self, Search};
 use super::program_window;
 use super::show_once::Looks;
 use super::switch_form::{self, ProgramFor};
 use super::{ButtonsView, Snapshot};
 use crate::host::MacroHandles;
+use crate::look::colors::SHEET;
+use crate::look::field;
+use crate::look::key::{self, Button};
 use tokio::runtime::Handle;
+
+/// What "Choose a program" is for: a part of a button, or a deck that shows itself when
+/// a program is in front.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum ProgramTarget {
+    Item(Item),
+    Deck(String),
+    /// A row of "Add this deck?" whose program is not on this PC.
+    Row(usize),
+}
 
 /// The window that is open over the section.
 pub(crate) enum Window {
+    /// "From a file" where this PC has no file window: the path of the deck file is typed.
+    /// `focus`: the path field takes the focus when the window opens.
+    DeckPath { path: String, focus: bool },
     /// "Choose a program" for `target`.
     Programs {
-        target: Item,
+        target: ProgramTarget,
         /// The part of the button the program is chosen for.
         slot: ProgramFor,
         search: Search,
@@ -63,7 +80,7 @@ impl ButtonsView {
             self.programs.refresh_mic(ctx);
         }
         self.window = Some(Window::Programs {
-            target,
+            target: ProgramTarget::Item(target),
             slot,
             search: Search {
                 query: typed.to_string(),
@@ -73,6 +90,58 @@ impl ButtonsView {
             focus_path: false,
             note: None,
         });
+    }
+
+    /// The list of programs for the deck `page`: the program in front brings it to the phone.
+    pub(crate) fn open_deck_programs(&mut self, ctx: &Context, page: &str) {
+        self.edit.recording = false;
+        self.files.stop();
+        self.programs.refresh(ctx);
+        self.window = Some(Window::Programs {
+            target: ProgramTarget::Deck(page.to_string()),
+            slot: ProgramFor::Deck,
+            search: Search::open(ctx),
+            path: String::new(),
+            focus_path: false,
+            note: None,
+        });
+    }
+
+    /// The list of programs for a row of "Add this deck?" that names a program not on this PC.
+    pub(crate) fn open_row_programs(&mut self, ctx: &Context, index: usize) {
+        self.files.stop();
+        self.programs.refresh(ctx);
+        self.window = Some(Window::Programs {
+            target: ProgramTarget::Row(index),
+            slot: ProgramFor::Deck,
+            search: Search::open(ctx),
+            path: String::new(),
+            focus_path: false,
+            note: None,
+        });
+    }
+
+    /// Row `index` of "Add this deck?" runs `program` from this PC.
+    fn row_program(&mut self, ctx: &Context, index: usize, program: &Program) {
+        if let Some(adding) = self.adding.as_mut() {
+            adding.choose(index, program, self.programs.list());
+        }
+        ctx.request_repaint();
+    }
+
+    /// Makes `page` follow `program` in the layout file. The deck the program left is named
+    /// in a line of the window.
+    pub(crate) fn follow_program(&mut self, ctx: &Context, page: &str, program: &Program) {
+        let Some(layout) = self.layout.clone() else {
+            return;
+        };
+        let words = match layout.set_follow(page, &program.name) {
+            Ok(Some(left)) => format!("{} moved here from {left}.", program.name),
+            Ok(None) => return ctx.request_repaint(),
+            Err(_) => "This program cannot be set to this deck.".to_string(),
+        };
+        self.notice(words, ctx.input(|i| i.time));
+        ctx.request_repaint();
     }
 
     /// A path field has taken the file window's place: it gets the keyboard.
@@ -134,6 +203,7 @@ impl ButtonsView {
         program: &Program,
     ) {
         match slot {
+            ProgramFor::Deck => {}
             ProgramFor::Way | ProgramFor::Off => {
                 if self.edit.item.as_ref() != Some(target) {
                     return;
@@ -161,7 +231,40 @@ impl ButtonsView {
             Purpose::Program(item, slot) => {
                 self.program_file(ctx, store, snap, &item, &path, slot);
             }
+            Purpose::Follow(page) => self.follow_file(ctx, &page, &path),
+            Purpose::NewDeck => self.deck_file_chosen(ctx, &path),
+            Purpose::Another(index) => self.another_file(ctx, index, &path),
             Purpose::Way(kind) => self.way_file_chosen(ctx, store, snap, kind, path),
+        }
+    }
+
+    /// A program that is not in the list, for a row of "Add this deck?": its file.
+    fn another_file(&mut self, ctx: &Context, index: usize, path: &Path) {
+        match files::program_of_file(path) {
+            Ok(program) => {
+                self.window = None;
+                self.keyboard.window_closing = true;
+                self.row_program(ctx, index, &program);
+            }
+            Err(words) => match &mut self.window {
+                Some(Window::Programs { note, .. }) => *note = Some(words),
+                _ => self.notice(words.to_string(), ctx.input(|i| i.time)),
+            },
+        }
+    }
+
+    /// A program that is not in the list, for a deck that follows it: its file.
+    fn follow_file(&mut self, ctx: &Context, page: &str, path: &Path) {
+        match files::program_of_file(path) {
+            Ok(program) => {
+                self.window = None;
+                self.keyboard.window_closing = true;
+                self.follow_program(ctx, page, &program);
+            }
+            Err(words) => match &mut self.window {
+                Some(Window::Programs { note, .. }) => *note = Some(words),
+                _ => self.notice(words.to_string(), ctx.input(|i| i.time)),
+            },
         }
     }
 
@@ -206,6 +309,7 @@ impl ButtonsView {
         if self.way.is_some() {
             return self.show_way(ctx, handles, runtime, snap, area);
         }
+        self.show_adding(ctx, store);
         if self.window.is_none() {
             return;
         }
@@ -215,11 +319,72 @@ impl ButtonsView {
         }
     }
 
+    /// The path field of "From a file" on a PC without a file window: Open reads the file.
+    fn deck_path_window(&mut self, ctx: &Context, mut path: String, focus: bool) {
+        let screen = ctx.content_rect();
+        let rect = Rect::from_center_size(screen.center(), vec2(520.0, 190.0));
+        let mut open = false;
+        let mut cancel = false;
+        let field_id = Id::NULL.with("deck-path-field");
+        if focus {
+            ctx.memory_mut(|memory| memory.request_focus(field_id));
+        }
+        // Enter is Open, as the button is, while a path is typed.
+        let enter = ctx.input(|input| input.key_pressed(egui::Key::Enter));
+        let closed = overlay::dialog(
+            ctx,
+            Id::NULL.with("deck-path"),
+            rect,
+            overlay::DIM,
+            false,
+            |ui, inside| {
+                ui.painter().rect_filled(inside, 18.0, SHEET);
+                let mut body = edit_parts::place(ui, inside.shrink(22.0));
+                edit_parts::label(&mut body, "From a file: the path of a .deck file");
+                let width = body.available_width();
+                field::field(
+                    &mut body,
+                    field_id,
+                    &mut path,
+                    "/home/you/Downloads/Stream.deck",
+                    "Path of the deck file",
+                    width,
+                );
+                body.add_space(18.0);
+                body.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let open_button = Button {
+                        enabled: !path.trim().is_empty(),
+                        tint: crate::look::colors::GREEN,
+                        lit: true,
+                        ..Button::new(Id::NULL.with("deck-path-open"), "Open")
+                    };
+                    open = key::button(ui, &open_button).acted;
+                    cancel = key::button(
+                        ui,
+                        &Button::new(Id::NULL.with("deck-path-cancel"), "Cancel"),
+                    )
+                    .acted;
+                });
+            },
+        );
+        if open || (enter && !path.trim().is_empty()) {
+            self.window = None;
+            self.keyboard.window_closing = true;
+            self.deck_file_chosen(ctx, Path::new(path.trim()));
+        } else if cancel || closed {
+            self.window = None;
+            self.keyboard.window_closing = true;
+        } else {
+            self.window = Some(Window::DeckPath { path, focus: false });
+        }
+    }
+
     fn run_window(&mut self, ctx: &Context, store: &MacroStore, snap: &Snapshot) {
         let Some(window) = self.window.take() else {
             return;
         };
         match window {
+            Window::DeckPath { path, focus } => self.deck_path_window(ctx, path, focus),
             Window::Programs {
                 target,
                 slot,
@@ -238,7 +403,11 @@ impl ButtonsView {
                     note,
                     way,
                 };
-                let answer = if self.chosen.as_ref() == Some(&target) {
+                let shown = match &target {
+                    ProgramTarget::Item(item) => self.chosen.as_ref() == Some(item),
+                    ProgramTarget::Deck(_) | ProgramTarget::Row(_) => true,
+                };
+                let answer = if shown {
                     program_window::show(ctx, &mut search, &mut self.programs, foot)
                 } else {
                     program_window::Answer::Closed
@@ -259,12 +428,20 @@ impl ButtonsView {
                         self.files.stop();
                         self.close_window(ctx, &search);
                     }
-                    program_window::Answer::Chose(program) => {
-                        self.apply_program(store, snap, &target, slot, &program);
-                        ctx.request_repaint();
-                    }
+                    program_window::Answer::Chose(program) => match &target {
+                        ProgramTarget::Item(item) => {
+                            self.apply_program(store, snap, item, slot, &program);
+                            ctx.request_repaint();
+                        }
+                        ProgramTarget::Deck(page) => self.follow_program(ctx, page, &program),
+                        ProgramTarget::Row(index) => self.row_program(ctx, *index, &program),
+                    },
                     program_window::Answer::FindFile => {
-                        let purpose = Purpose::Program(target.clone(), slot);
+                        let purpose = match &target {
+                            ProgramTarget::Item(item) => Purpose::Program(item.clone(), slot),
+                            ProgramTarget::Deck(page) => Purpose::Follow(page.clone()),
+                            ProgramTarget::Row(index) => Purpose::Another(*index),
+                        };
                         self.files.start(ctx, purpose, false, "Choose a program");
                         self.window = Some(back(target, search, path, None));
                     }
@@ -272,10 +449,20 @@ impl ButtonsView {
                         self.files.stop();
                         self.window = Some(back(target, search, path, note));
                     }
-                    program_window::Answer::UseFile(file) => {
-                        self.window = Some(back(target.clone(), search, path, note));
-                        self.program_file(ctx, store, snap, &target, &file, slot);
-                    }
+                    program_window::Answer::UseFile(file) => match target.clone() {
+                        ProgramTarget::Item(item) => {
+                            self.window = Some(back(target, search, path, note));
+                            self.program_file(ctx, store, snap, &item, &file, slot);
+                        }
+                        ProgramTarget::Deck(page) => {
+                            self.window = Some(back(target, search, path, note));
+                            self.follow_file(ctx, &page, &file);
+                        }
+                        ProgramTarget::Row(index) => {
+                            self.window = Some(back(target, search, path, note));
+                            self.another_file(ctx, index, &file);
+                        }
+                    },
                 }
             }
         }

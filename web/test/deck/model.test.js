@@ -335,25 +335,23 @@ test('run memory: a failure gives way to a newer run of the same button that fin
 const system = (over = {}) => ({
   cpuUsagePercent: 23.4, memoryUsedBytes: 11.4e9, memoryTotalBytes: 32e9, gpuUsagePercent: 38, sensors: [], ...over,
 });
-const claudeUsage = (windows = [{ usedPercent: 71 }]) => ({ providers: [{ id: 'claude', groups: [{ windows }] }] });
 
 test('readingsOf: before the first numbers the labels show a dash at 0 percent', () => {
-  assert.deepEqual(readingsOf(null, null, ['system', 'usage']), [
+  assert.deepEqual(readingsOf(null, ['system']), [
     { label: 'Processor', text: '–', percent: 0, ai: false },
     { label: 'Graphics', text: '–', percent: 0, ai: false },
     { label: 'Memory', text: '–', percent: 0, ai: false },
-    { label: 'Claude', text: '–', percent: 0, ai: true },
   ]);
 });
 
-test('readingsOf: only the pages the PC allows count', () => {
-  assert.deepEqual(readingsOf(system(), claudeUsage(), ['usage']).map((r) => r.label), ['Claude']);
-  assert.deepEqual(readingsOf(system(), claudeUsage(), ['system']).map((r) => r.label), ['Processor', 'Graphics', 'Memory']);
-  assert.deepEqual(readingsOf(system(), claudeUsage(), []), []);
+test('readingsOf: only the pages the PC allows count; the AI limits are not readings', () => {
+  assert.deepEqual(readingsOf(system(), ['system']).map((r) => r.label), ['Processor', 'Graphics', 'Memory']);
+  assert.deepEqual(readingsOf(system(), ['usage']), []);
+  assert.deepEqual(readingsOf(system(), []), []);
 });
 
 test('readingsOf: processor and graphics show their load, memory the share in use', () => {
-  const [cpu, gpu, mem] = readingsOf(system(), claudeUsage(), ['system', 'usage']);
+  const [cpu, gpu, mem] = readingsOf(system(), ['system']);
   assert.deepEqual(cpu, { label: 'Processor', text: '23%', percent: 23, ai: false });
   assert.deepEqual(gpu, { label: 'Graphics', text: '38%', percent: 38, ai: false });
   assert.deepEqual(mem, { label: 'Memory', text: '36%', percent: 36, ai: false });
@@ -361,17 +359,10 @@ test('readingsOf: processor and graphics show their load, memory the share in us
 
 test('readingsOf: graphics falls back to the graphics temperature, and is left out with neither', () => {
   const hot = system({ gpuUsagePercent: undefined, sensors: [{ id: 'g', label: 'GPU Core', group: 'GPU', kind: 'SENSOR_KIND_TEMPERATURE_C', value: 61 }] });
-  const gpu = readingsOf(hot, null, ['system']).find((r) => r.label === 'Graphics');
+  const gpu = readingsOf(hot, ['system']).find((r) => r.label === 'Graphics');
   assert.deepEqual(gpu, { label: 'Graphics', text: '61 °C', percent: 61, ai: false });
-  const none = readingsOf(system({ gpuUsagePercent: undefined, sensors: [] }), null, ['system']);
+  const none = readingsOf(system({ gpuUsagePercent: undefined, sensors: [] }), ['system']);
   assert.equal(none.some((r) => r.label === 'Graphics'), false);
-});
-
-test('readingsOf: Claude is the first limit of the first group, and left out when there is none', () => {
-  const [claude] = readingsOf(null, claudeUsage(), ['usage']);
-  assert.deepEqual(claude, { label: 'Claude', text: '71%', percent: 71, ai: true, old: false });
-  assert.deepEqual(readingsOf(null, { providers: [{ id: 'claude', groups: [{ windows: [] }] }] }, ['usage']), []);
-  assert.deepEqual(readingsOf(null, { providers: [{ id: 'opencode', groups: [{ windows: [{ usedPercent: 5 }] }] }] }, ['usage']), []);
 });
 
 test('gauge: readings warn from 90 and never go bad', () => {
@@ -404,20 +395,6 @@ test('keyView: sent, failed and ready as a key shows them', () => {
   assert.deepEqual(keyView(base, { state: 'failed', word: 'Failed' }, 'moon'), { ...base, state: 'failed', lamp: true, icon: 'warning', word: 'Failed', say: 'Failed' });
   assert.deepEqual(keyView(base, { state: 'ready' }, 'moon'), { ...base, state: 'ready', icon: 'moon' });
   assert.equal(keyView(base, { state: 'running', seconds: 75 }, 'moon').time, '1:15');
-});
-
-const MIN = 60_000;
-
-test('readingsOf: Claude numbers from 10 minutes old are grey, and a window that started again since shows a dash', () => {
-  const pcNow = 5_000_000_000_000;   // the PC's clock, from the store's offset
-  const at = (updatedAtMs, windows) => ({ fetchedAtMs: pcNow, providers: [{ id: 'claude', updatedAtMs, groups: [{ windows }] }] });
-  const window = { usedPercent: 43, resetsAtMs: pcNow + 3_600_000 };
-  const fresh = readingsOf(null, at(pcNow - MIN, [window]), ['usage'], { pcNow });
-  assert.deepEqual(fresh[0], { label: 'Claude', text: '43%', percent: 43, ai: true, old: false });
-  const old = readingsOf(null, at(pcNow - 12 * MIN, [window]), ['usage'], { pcNow });
-  assert.deepEqual(old[0], { label: 'Claude', text: '43%', percent: 43, ai: true, old: true });
-  const again = readingsOf(null, at(pcNow - 5 * MIN, [{ usedPercent: 43, resetsAtMs: pcNow - 2 * MIN }]), ['usage'], { pcNow });
-  assert.deepEqual(again[0], { label: 'Claude', text: '–', percent: 0, ai: true, old: false });
 });
 
 test('the list of the sets of buttons calls them decks', () => {
