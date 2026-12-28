@@ -54,6 +54,14 @@ impl Pc {
         self.write(&format!("{data}/applications/{file}"), text.as_bytes());
     }
 
+    /// Discord's entry, with a start file of this PC's own.
+    fn discord(&self) {
+        self.runnable("discord");
+        let start = self.at("bin/discord");
+        let line = format!("Name=Discord\nExec={} --url -- %u", start.display());
+        self.entry("system", "discord.desktop", &line);
+    }
+
     fn list(&self) -> Vec<Program> {
         list(&self.places, &mut |_| {})
     }
@@ -344,11 +352,7 @@ fn the_processes_of_the_own_user_show_which_programs_are_open() {
 fn a_start_line_written_with_spaces_is_read_as_the_program_and_its_arguments() {
     let pc = Pc::new();
     let exe = "/home/x/.config/discord/app-1.0.177/Discord";
-    pc.entry(
-        "system",
-        "discord.desktop",
-        "Name=Discord\nExec=/usr/bin/discord --url -- %u",
-    );
+    pc.discord();
     let process = |pid: u32, line: &str, started: u64| {
         let stat = format!("{pid} (Discord) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 {started} 0");
         pc.write(&format!("proc/{pid}/comm"), b"Discord\n");
@@ -379,11 +383,7 @@ fn discord_started_plain_or_with_other_options_is_open() {
     let exe = "/home/x/.config/discord/app-1.0.177/Discord";
     let open_with = |line: &str| -> bool {
         let pc = Pc::new();
-        pc.entry(
-            "system",
-            "discord.desktop",
-            "Name=Discord\nExec=/usr/bin/discord --url -- %u",
-        );
+        pc.discord();
         pc.write("proc/20/comm", b"Discord\n");
         pc.write("proc/20/cmdline", line.as_bytes());
         pc.write(
