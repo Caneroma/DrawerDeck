@@ -1,200 +1,491 @@
-//! "What should it do?": the second page of "Sound and mic", in three groups:
-//! "Louder and quieter" (the levels this PC offers: the
-//! PC's volume, one program's volume, the mic's level), two to a line; "On and
-//! off" (the mic and the sound), two to a line; and "Music and videos", three to a
-//! line. A group that has no tile is not shown. The tiles come from the search's
-//! table (`results::THINGS`); a press makes the button of the tile at once, or
-//! goes to the tile's own page.
+//! "Sound and mic": "What is it for?" with four answers, and the page of each: the mic, the sound
+//! (the whole PC or one program) and the media keys. The answers of a page are data (`cards`), so
+//! what a press does (`press`) and what a stored button is marked "Now" on (`is_now`) are read in
+//! one place. What this PC cannot do is not offered.
 
-use eframe::egui::{Id, Rect, Sense, Ui, pos2, vec2};
+use eframe::egui::{Id, Rect, Ui, pos2, vec2};
 
 use super::change::{self, Change};
+use super::demo::{self, Art, Mini};
 use super::few_pick;
-use super::level;
-use super::parts::{self, Label, Pic, row, scrolled};
+use super::level::{self, How, Pick};
+use super::parts::{self, Card, Label, column_count, row, scrolled};
 use super::reach::{self, Reach};
-use super::results::{self, Thing};
+use super::results::{self, BLUE, CORAL, CYAN, GREEN, SLATE, VIOLET};
 use super::sheet::Step;
+use super::talk;
+use super::use_page;
 use super::what;
-use crate::buttons::choices;
-use deck_host::macros::level::LevelOf;
+use super::{Page, Way};
+use crate::buttons::choices::Choice;
+use crate::look::colors::SOFT;
+use deck_host::macros::level::{LevelHow, LevelOf};
 
-pub const TITLE: &str = "What should it do?";
-/// The levels of "Louder and quieter", in order.
-const LEVELS: [LevelOf; 3] = [LevelOf::Pc, LevelOf::Program, LevelOf::Mic];
-/// The tiles of "On and off": the mic and the sound.
-const ON_AND_OFF: [&str; 3] = ["Mute my mic", "Mute the sound", choices::TALK_NAME];
-/// The tiles of "Music and videos": the Music tile first, over the whole width, then the keys.
-const MUSIC: [&str; 4] = [
-    results::MUSIC_TITLE,
-    "Play and pause",
-    "Next song",
-    "Previous song",
+pub const TITLE: &str = "What is it for?";
+pub const MIC_TITLE: &str = "What should your mic button do?";
+pub const SPEAKER_TITLE: &str = "What should your sound button do?";
+pub const MEDIA_TITLE: &str = "What should it do with your media?";
+pub const WHOLE: [&str; 2] = ["The whole PC", "One program"];
+const NOTE: (&str, &str) = (
+    "The icon and color show your real mic.",
+    " Muted somewhere else? The button knows it too.",
+);
+const TITLE_GAP: f32 = 16.0;
+const CARD_HEIGHT: f32 = 104.0;
+const COMPACT_HEIGHT: f32 = 84.0;
+const CARD_GAP: f32 = 14.0;
+const CARD_MIN: f32 = 230.0;
+
+/// What an answer does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Answer {
+    /// The next page of the way.
+    Goto(Page),
+    /// A thing of the search's table, by its title: made at once.
+    Thing(&'static str),
+    /// The hold-to-talk tile; true mutes the mic while held.
+    Hold(bool),
+    /// A level of the PC or of one program, used as a wheel, a slider or two buttons.
+    Level(Pick, How),
+}
+
+/// One card of a page: its words, its look and what a press does.
+pub struct Spec {
+    pub title: &'static str,
+    pub line: &'static str,
+    pub look: Look,
+    pub answer: Answer,
+}
+
+pub enum Look {
+    /// A card with a picture in its ball.
+    Ball(&'static str, &'static str),
+    /// A card with a drawing of what it makes.
+    Drawn(Art),
+}
+
+// The drawings of the keys, as constants so that a card can keep them.
+const MIC_ON: Mini = Mini {
+    name: "Mic",
+    word: None,
+    picture: "microphone",
+    colour: GREEN,
+    lit: true,
+    lamp: Some(true),
+};
+const MIC_OFF: Mini = Mini {
+    picture: "microphone-slash",
+    colour: CORAL,
+    lit: false,
+    lamp: Some(false),
+    ..MIC_ON
+};
+const MUTE_OPEN: [Mini; 2] = [MIC_ON, MIC_OFF];
+const HOLD_TALK: [Mini; 2] = [
+    Mini {
+        name: "Hold",
+        picture: "microphone-slash",
+        colour: SLATE,
+        lit: false,
+        lamp: None,
+        word: None,
+    },
+    Mini {
+        name: "Hold",
+        ..MIC_ON
+    },
 ];
-const GROUP_GAP: f32 = 16.0;
-const HEADING_HEIGHT: f32 = 20.0;
-const HEADING_BELOW: f32 = 9.0;
-const TILE_GAP: f32 = 11.0;
-const TILE_HEIGHT: f32 = 60.0;
-const TWO: usize = 2;
-const THREE: usize = 3;
+const HOLD_MUTE: [Mini; 2] = [
+    Mini {
+        name: "Hold",
+        ..MIC_ON
+    },
+    Mini {
+        name: "Hold",
+        ..MIC_OFF
+    },
+];
+const SOUND_KEYS: [Mini; 2] = [
+    Mini {
+        name: "Sound",
+        picture: "speaker-high",
+        ..MIC_ON
+    },
+    Mini {
+        name: "Sound",
+        picture: "speaker-slash",
+        ..MIC_OFF
+    },
+];
 
-/// The tiles of a group, in the order of `titles`, from the search's table.
-pub(super) fn things(titles: &[&str]) -> Vec<&'static Thing> {
-    titles
-        .iter()
-        .filter_map(|title| results::THINGS.iter().find(|thing| thing.title == *title))
-        .collect()
+const TWO_KEYS: [Mini; 2] = [
+    Mini {
+        name: "Quieter",
+        word: None,
+        picture: "speaker-low",
+        colour: CYAN,
+        lit: false,
+        lamp: None,
+    },
+    Mini {
+        name: "Louder",
+        word: None,
+        picture: "speaker-high",
+        colour: CYAN,
+        lit: false,
+        lamp: None,
+    },
+];
+const ONE_LOUDER: [Mini; 1] = [TWO_KEYS[1]];
+const ONE_QUIETER: [Mini; 1] = [TWO_KEYS[0]];
+
+fn drawn(title: &'static str, line: &'static str, art: Art, answer: Answer) -> Spec {
+    Spec {
+        title,
+        line,
+        look: Look::Drawn(art),
+        answer,
+    }
 }
 
-/// Whether a tile takes a line of its own, over the whole width.
-fn is_wide(thing: &Thing) -> bool {
-    thing.title == results::MUSIC_TITLE
+fn ball(
+    title: &'static str,
+    line: &'static str,
+    picture: &'static str,
+    colour: &'static str,
+    answer: Answer,
+) -> Spec {
+    Spec {
+        title,
+        line,
+        look: Look::Ball(picture, colour),
+        answer,
+    }
 }
 
-/// The tiles of a group in lines of `columns`; a wide tile has a line of its own.
-fn lines<'a>(tiles: &'a [&'static Thing], columns: usize) -> Vec<&'a [&'static Thing]> {
-    let mut lines = Vec::new();
-    let mut start = 0;
-    while start < tiles.len() {
-        let mut end = start + 1;
-        if !is_wide(tiles[start]) {
-            while end < tiles.len() && end - start < columns && !is_wide(tiles[end]) {
-                end += 1;
+/// The level of a stored button, when it is one.
+fn level_of(change: Option<&Change>) -> Option<LevelOf> {
+    change
+        .filter(|change| change.choice == Choice::Level)
+        .and_then(|change| change.form.level.as_ref())
+        .map(|level| level.of)
+}
+
+/// The cards of a page of "Sound and mic", for what this PC can do (`reach`). A stored button
+/// that already is something this PC cannot do keeps its card. `here` is the Music tile the open
+/// deck has.
+pub fn cards(page: &Page, reach: Reach, change: Option<&Change>, here: Option<&str>) -> Vec<Spec> {
+    let changes = change.map(|change| change.choice);
+    let offers = |of: LevelOf| level::offered(of, reach.levels) || level_of(change) == Some(of);
+    let mut list = Vec::new();
+    match page {
+        Page::Mic => {
+            list.push(drawn(
+                "Mute and open",
+                "Press once, press again",
+                Art::Keys(&MUTE_OPEN),
+                Answer::Thing("Mute my mic"),
+            ));
+            list.push(drawn(
+                "Hold to talk",
+                "Open only while you hold it",
+                Art::Keys(&HOLD_TALK),
+                Answer::Hold(false),
+            ));
+            list.push(drawn(
+                "Hold to mute",
+                "Muted only while you hold it",
+                Art::Keys(&HOLD_MUTE),
+                Answer::Hold(true),
+            ));
+            if offers(LevelOf::Mic) {
+                list.push(drawn(
+                    "How loud it is",
+                    "A wheel or a slider",
+                    Art::Wheel,
+                    Answer::Goto(Page::Use(level::kind_pick(LevelOf::Mic))),
+                ));
             }
         }
-        lines.push(&tiles[start..end]);
-        start = end;
+        Page::Speaker(None) => {
+            let pc = level::kind_pick(LevelOf::Pc);
+            list.push(drawn(
+                "Mute and open",
+                "Press once, press again",
+                Art::Keys(&SOUND_KEYS),
+                Answer::Thing("Mute the sound"),
+            ));
+            if offers(LevelOf::Pc) {
+                list.push(drawn(
+                    "A wheel",
+                    "Turn it without looking",
+                    Art::Wheel,
+                    Answer::Level(pc.clone(), How::Wheel),
+                ));
+                list.push(drawn(
+                    "A slider",
+                    "Set it to a place at once",
+                    Art::Slider,
+                    Answer::Level(pc.clone(), How::Slider),
+                ));
+            }
+            // A stored Louder or Quieter shows the two keys apart, to mark the one it is. Two
+            // buttons cannot be made out of one that is stored.
+            if changes == Some(Choice::Volume) {
+                list.push(drawn(
+                    "Louder",
+                    "One press, louder",
+                    Art::Keys(&ONE_LOUDER),
+                    Answer::Thing("Louder"),
+                ));
+                list.push(drawn(
+                    "Quieter",
+                    "One press, quieter",
+                    Art::Keys(&ONE_QUIETER),
+                    Answer::Thing("Quieter"),
+                ));
+            } else if change.is_none() && level::offered(LevelOf::Pc, reach.levels) {
+                list.push(drawn(
+                    "Two buttons",
+                    "One for louder, one for quieter",
+                    Art::Keys(&TWO_KEYS),
+                    Answer::Level(pc, How::Two),
+                ));
+            }
+        }
+        Page::Speaker(Some(pick)) => {
+            list.push(drawn(
+                "A wheel",
+                "Turn it without looking",
+                Art::Wheel,
+                Answer::Level(pick.clone(), How::Wheel),
+            ));
+            list.push(drawn(
+                "A slider",
+                "Set it to a place at once",
+                Art::Slider,
+                Answer::Level(pick.clone(), How::Slider),
+            ));
+        }
+        Page::Media => {
+            let player = if here.is_some() {
+                results::ALREADY_LINE
+            } else {
+                "What is playing, with its buttons"
+            };
+            list.push(ball(
+                "The player",
+                player,
+                "music-notes",
+                VIOLET,
+                Answer::Thing(results::MUSIC_TITLE),
+            ));
+            list.push(ball(
+                "Play and pause",
+                "Music and videos",
+                "play",
+                CYAN,
+                Answer::Thing("Play and pause"),
+            ));
+            list.push(ball(
+                "Next song",
+                "One press",
+                "skip-forward",
+                CYAN,
+                Answer::Thing("Next song"),
+            ));
+            list.push(ball(
+                "Previous song",
+                "One press",
+                "skip-back",
+                CYAN,
+                Answer::Thing("Previous song"),
+            ));
+        }
+        _ => {
+            list.push(ball(
+                "Microphone",
+                "Mute it, hold to talk, or set how loud it is",
+                "microphone",
+                GREEN,
+                Answer::Goto(Page::Mic),
+            ));
+            list.push(ball(
+                "Sound",
+                "Mute it, or make it louder and quieter",
+                "speaker-high",
+                CYAN,
+                Answer::Goto(Page::Speaker(None)),
+            ));
+            list.push(ball(
+                "Media",
+                "The player, or one key for the next song",
+                "music-notes",
+                VIOLET,
+                Answer::Goto(Page::Media),
+            ));
+            if reach.levels.few || changes == Some(Choice::Few) {
+                list.push(ball(
+                    few_pick::TILE,
+                    "Choose where the sound goes",
+                    few_pick::PICTURE,
+                    BLUE,
+                    Answer::Thing(few_pick::TILE),
+                ));
+            }
+        }
     }
-    lines
+    list
 }
 
-/// The groups of the page that have a tile: the heading, its tiles and how many
-/// stand in a line. What this PC does not offer is not in a group.
-pub(super) fn groups_for(reach: Reach) -> Vec<(&'static str, Vec<&'static Thing>, usize)> {
-    let mut levels: Vec<&str> = LEVELS
-        .iter()
-        .filter(|of| level::offered(**of, reach.levels))
-        .map(|of| level::tile_title(*of))
-        .collect();
-    // "Speakers or headset" comes after the levels, where the PC lists outputs.
-    if reach.levels.few {
-        levels.push(few_pick::TILE);
+/// What a press on an answer does.
+pub fn press(answer: &Answer, way: &mut Way) -> Step {
+    match answer {
+        Answer::Goto(page) => Step::Forward(page.clone()),
+        Answer::Thing(title) => {
+            let found = results::thing_found(results::thing(title));
+            what::take_at(&found, way.here.as_deref())
+        }
+        Answer::Hold(muted) => Step::Take(Choice::Talk, Box::new(results::hold_form(*muted))),
+        Answer::Level(pick, how) => use_page::take(way, pick, *how),
     }
-    [
-        ("Louder and quieter", things(&levels), TWO),
-        ("On and off", things(&ON_AND_OFF), TWO),
-        ("Music and videos", things(&MUSIC), THREE),
-    ]
-    .into_iter()
-    .filter(|(_, tiles, _)| !tiles.is_empty())
-    .collect()
 }
 
-/// Shows the page in `ask`, above `foot`. Returns the step of a press on a tile.
-/// `here` is the Music tile the open deck has already, if it has one.
-pub fn show(
-    ui: &mut Ui,
-    ask: Rect,
-    foot: Rect,
-    change: Option<&Change>,
-    here: Option<&str>,
-) -> Step {
-    let title = parts::title(ui, ask, TITLE);
+/// Whether the stored button is what this answer makes (or, for a page, one of its answers).
+pub fn is_now(answer: &Answer, change: &Change) -> bool {
+    match answer {
+        Answer::Goto(page) => {
+            // The level of the mic has its own page after the mic's: its card is the one it is.
+            if matches!(page, Page::Use(pick) if pick.of == LevelOf::Mic) {
+                level_of(Some(change)) == Some(LevelOf::Mic)
+            } else {
+                std::mem::discriminant(page)
+                    == std::mem::discriminant(&change::page_of_change(change).0)
+            }
+        }
+        Answer::Thing(title) => {
+            change::now_of(&results::thing_found(results::thing(title)), Some(change))
+        }
+        Answer::Hold(muted) => {
+            change.choice == Choice::Talk && talk::muted_of(&change.form) == *muted
+        }
+        Answer::Level(pick, how) => {
+            let level = change.form.level.as_ref();
+            change.choice == Choice::Level
+                && level.is_some_and(|level| {
+                    level.of == pick.of
+                        && pick.only.as_ref().is_none_or(|only| {
+                            level.command == only.command && level.args == only.args
+                        })
+                        && matches!(
+                            (how, level.how),
+                            (How::Wheel, LevelHow::Wheel) | (How::Slider, LevelHow::Slider)
+                        )
+                })
+        }
+    }
+}
+
+/// The title of a page.
+pub fn title_of(page: &Page) -> &'static str {
+    match page {
+        Page::Mic => MIC_TITLE,
+        Page::Speaker(_) => SPEAKER_TITLE,
+        Page::Media => MEDIA_TITLE,
+        _ => TITLE,
+    }
+}
+
+/// Shows the page of the way that is shown, above `foot`. Returns the step of a press.
+pub fn show(ui: &mut Ui, ask: Rect, foot: Rect, way: &mut Way, compact: bool) -> Step {
+    let page = way.page().clone();
+    let title = parts::title(ui, ask, title_of(&page));
+    let mut top = ask.top() + title + TITLE_GAP;
+    let reach = reach::now();
+    let mut step = Step::Stay;
+    // The whole PC or one program: the switch is there where this PC can do one program.
+    if let Page::Speaker(pick) = &page
+        && (pick.is_some() || level::offered(LevelOf::Program, reach.levels))
+    {
+        let at = Rect::from_min_size(pos2(ask.left(), top), vec2(ask.width(), 44.0));
+        let chosen = usize::from(pick.is_some());
+        match parts::tabs(ui, at, Id::NULL.with("way-sound-whole"), &WHOLE, chosen) {
+            // The program is asked, again when one is chosen already.
+            Some(1) => step = Step::Forward(Page::VolumeOf),
+            Some(_) if chosen == 1 => {
+                if let Some(last) = way.pages.last_mut() {
+                    *last = Page::Speaker(None);
+                }
+            }
+            _ => {}
+        }
+        top = at.bottom() + TITLE_GAP;
+        if let Some(pick) = pick {
+            // A stored button's program is named by its sentence, at the left.
+            if way.change.is_none() {
+                let at = pos2(ask.left(), top);
+                top += parts::quiet(ui.painter(), at, &pick.name, ask.width()) + 4.0;
+            }
+            let note = parts::experimental_galley(ui.painter(), ask.width(), 15.0);
+            let height = note.size().y;
+            ui.painter().galley(pos2(ask.left(), top), note, SOFT);
+            top += height + 10.0;
+        }
+    }
     let body = Rect::from_min_max(
-        pos2(ask.left(), ask.top() + title + GROUP_GAP),
+        pos2(ask.left(), top),
         pos2(ask.right(), foot.top() - 8.0 - parts::ROOM),
     );
-    let mut step = Step::Stay;
+    let list = cards(&page, reach, way.change.as_ref(), way.here.as_deref());
+    let drawn = list.iter().any(|spec| matches!(spec.look, Look::Drawn(_)));
+    // A narrow card with "Now" has no room for its words: one card to a row then.
+    let columns = if compact && !drawn && way.change.is_some() {
+        1
+    } else {
+        column_count(body.width(), 2, CARD_MIN, CARD_GAP)
+    };
+    let height = match (drawn, compact) {
+        (true, _) => demo::HEIGHT,
+        (false, true) => COMPACT_HEIGHT,
+        (false, false) => CARD_HEIGHT,
+    };
+    let mut pressed = None;
     scrolled(ui, body, |ui| {
-        for (index, (heading, tiles, columns)) in groups_for(reach::now()).into_iter().enumerate() {
-            if index > 0 {
-                ui.add_space(GROUP_GAP);
+        for (line, chunk) in list.chunks(columns).enumerate() {
+            let cells = row(ui, columns, height, CARD_GAP);
+            for (column, (cell, spec)) in cells.into_iter().zip(chunk).enumerate() {
+                let id = Id::NULL.with(("way-sound", line * columns + column, spec.title));
+                let now = way
+                    .change
+                    .as_ref()
+                    .is_some_and(|change| is_now(&spec.answer, change));
+                let hit = match &spec.look {
+                    Look::Drawn(art) => demo::card(ui, cell, id, art, spec.title, spec.line, now),
+                    Look::Ball(picture, colour) => {
+                        let words = Label {
+                            title: spec.title,
+                            line: Some(spec.line),
+                            key: now.then_some("Now"),
+                        };
+                        let kind = if compact { Card::Compact } else { Card::Big };
+                        parts::card(ui, cell, id, picture, colour, &words, kind)
+                    }
+                };
+                if hit {
+                    pressed = Some(spec.answer.clone());
+                }
             }
-            let (at, _) =
-                ui.allocate_exact_size(vec2(ui.available_width(), HEADING_HEIGHT), Sense::hover());
-            parts::heading(ui.painter(), at.left_top(), heading);
-            ui.add_space(HEADING_BELOW);
-            if let Some(pressed) = tiles_of(ui, &tiles, columns, change, here) {
-                step = pressed;
-            }
+            ui.add_space(CARD_GAP);
+        }
+        if page == Page::Mic {
+            ui.add_space(2.0);
+            demo::state_note(ui, NOTE.0, NOTE.1);
         }
         Step::Stay
     });
-    step
-}
-
-/// One group's tiles, in lines of `columns`. Returns the step of the tile pressed.
-fn tiles_of(
-    ui: &mut Ui,
-    tiles: &[&'static Thing],
-    columns: usize,
-    change: Option<&Change>,
-    here: Option<&str>,
-) -> Option<Step> {
-    let painter = ui.painter().clone();
-    let mic = reach::now().mic;
-    let mut pressed = None;
-    for line in lines(tiles, columns) {
-        let across = if is_wide(line[0]) { 1 } else { columns };
-        let width = (ui.available_width() - TILE_GAP * (across as f32 - 1.0)) / across as f32;
-        let height = line
-            .iter()
-            .map(|thing| parts::tile_height(&painter, &label(thing, mic, here), width))
-            .fold(TILE_HEIGHT, f32::max);
-        let cells = row(ui, across, height, TILE_GAP);
-        for (thing, cell) in line.iter().zip(cells) {
-            let id = Id::NULL.with(("way-sound", thing.title));
-            let mut words = label(thing, mic, here);
-            words.key = change.and_then(|change| {
-                change::now_of(&results::thing_found(thing), Some(change)).then_some("Now")
-            });
-            if parts::tile(
-                ui,
-                cell,
-                id,
-                &words,
-                Pic::Symbol(thing.picture),
-                thing.colour,
-                None,
-            ) {
-                pressed = Some(what::take_at(&results::thing_found(thing), here));
-            }
-        }
-        ui.add_space(TILE_GAP);
-    }
-    pressed
-}
-
-/// The words of a tile: its title and the line under it, as the page shows them.
-fn label(thing: &Thing, mic: bool, here: Option<&str>) -> Label<'static> {
-    Label {
-        title: thing.title,
-        line: if thing.title == results::MUSIC_TITLE && here.is_some() {
-            Some(results::ALREADY_LINE)
-        } else {
-            line_of(thing.title, mic)
-        },
-        key: None,
-    }
-}
-
-/// The line under a tile of this page: the mic says that it can be one program's
-/// where this PC can do that (`mic`), else it and the sound say what the button
-/// shows, "Play and pause" says it is for music and videos, and the next and the
-/// previous song have none. The search says more; the page says only this.
-fn line_of(title: &str, mic: bool) -> Option<&'static str> {
-    match title {
-        "Mute my mic" if mic => Some("Everywhere, or only in one program"),
-        "Mute my mic" | "Mute the sound" => Some("The button shows if it is on"),
-        choices::TALK_NAME => Some("Open only while you hold it"),
-        "Play and pause" => Some("Music and videos"),
-        results::MUSIC_TITLE => Some("What is playing, with its buttons"),
-        title if title == few_pick::TILE => Some(few_pick::TILE_LINE),
-        _ => LEVELS
-            .iter()
-            .find(|of| level::tile_title(**of) == title)
-            .map(|of| level::tile_line(*of)),
+    match pressed {
+        Some(answer) => press(&answer, way),
+        None => step,
     }
 }
 
@@ -203,139 +494,72 @@ mod tests {
     use super::*;
     use deck_host::levels::Offers;
 
-    #[test]
-    fn the_tiles_of_the_page_have_the_lines_of_the_mock_up() {
-        assert_eq!(
-            line_of("Mute my mic", false),
-            Some("The button shows if it is on")
-        );
-        assert_eq!(
-            line_of("Mute the sound", true),
-            Some("The button shows if it is on")
-        );
-        assert_eq!(line_of("Play and pause", true), Some("Music and videos"));
-        assert_eq!(line_of("Next song", true), None);
-        assert_eq!(line_of("Previous song", true), None);
-    }
-
-    /// Muting the mic in one program is an option of "Mute my mic": its line says
-    /// so where this PC can do it.
-    #[test]
-    fn the_mic_tile_says_one_program_only_where_the_mic_works() {
-        assert_eq!(
-            line_of("Mute my mic", true),
-            Some("Everywhere, or only in one program")
-        );
-    }
-
-    fn headings(groups: &[(&'static str, Vec<&'static Thing>, usize)]) -> Vec<&'static str> {
-        groups.iter().map(|(heading, _, _)| *heading).collect()
-    }
-
-    fn titles_under(
-        groups: &[(&'static str, Vec<&'static Thing>, usize)],
-        heading: &str,
-    ) -> Vec<&'static str> {
-        groups
-            .iter()
-            .find(|(words, _, _)| *words == heading)
-            .map(|(_, tiles, _)| tiles.iter().map(|thing| thing.title).collect())
-            .unwrap_or_default()
-    }
-
-    /// The page's groups hold the tiles, in their order, where this PC offers them.
-    #[test]
-    fn the_groups_hold_the_mock_up_tiles_in_its_order() {
-        let groups = groups_for(Reach {
-            keys: true,
-            mic: true,
-            levels: all_offered(),
-        });
-        assert_eq!(
-            headings(&groups),
-            ["Louder and quieter", "On and off", "Music and videos"]
-        );
-        assert_eq!(
-            titles_under(&groups, "Louder and quieter"),
-            [
-                "Volume of the PC",
-                "Volume of one program",
-                "How loud my mic is"
-            ]
-        );
-        assert_eq!(
-            titles_under(&groups, "On and off"),
-            ["Mute my mic", "Mute the sound", "Hold to talk"]
-        );
-        assert_eq!(
-            titles_under(&groups, "Music and videos"),
-            [
-                "Music on your deck",
-                "Play and pause",
-                "Next song",
-                "Previous song"
-            ]
-        );
-        assert_eq!(groups[0].2, 2);
-        assert_eq!(groups[1].2, 2);
-        assert_eq!(groups[2].2, 3);
-    }
-
-    /// What this PC does not offer is not on the page, and a group with nothing in it has no heading.
-    #[test]
-    fn what_this_pc_does_not_offer_is_not_on_the_page() {
-        let none = groups_for(Reach {
-            keys: true,
-            mic: true,
-            levels: Offers::default(),
-        });
-        assert_eq!(headings(&none), ["On and off", "Music and videos"]);
-        let only_pc = groups_for(Reach {
+    fn all() -> Reach {
+        Reach {
             keys: true,
             mic: true,
             levels: Offers {
                 pc: true,
-                ..Offers::default()
+                mic: true,
+                program: true,
+                light: true,
+                keys: false,
+                few: true,
             },
-        });
-        assert_eq!(
-            titles_under(&only_pc, "Louder and quieter"),
-            ["Volume of the PC"]
-        );
-    }
-
-    fn all_offered() -> Offers {
-        Offers {
-            pc: true,
-            mic: true,
-            program: true,
-            light: true,
-            keys: false,
-            few: false,
         }
     }
 
-    /// The Music tile is one line of its own, and the keys follow it in lines of three.
-    #[test]
-    fn the_music_tile_is_a_line_of_its_own_before_the_keys() {
-        let tiles = things(&MUSIC);
-        let split: Vec<usize> = lines(&tiles, 3).iter().map(|line| line.len()).collect();
-        assert_eq!(split, [1, 3]);
+    fn titles(page: &Page, reach: Reach) -> Vec<&'static str> {
+        cards(page, reach, None, None)
+            .iter()
+            .map(|spec| spec.title)
+            .collect()
     }
 
+    /// The four answers, and what each of their pages offers.
     #[test]
-    fn the_level_tiles_have_their_lines_of_the_mock_up() {
+    fn the_pages_hold_the_answers_of_the_drawing() {
         assert_eq!(
-            line_of("Volume of the PC", true),
-            Some("As a wheel, a slider or two buttons")
+            titles(&Page::Sound, all()),
+            ["Microphone", "Sound", "Media", "Speakers or headset"]
         );
         assert_eq!(
-            line_of("Volume of one program", true),
-            Some("Experimental. Game louder, voice chat quieter")
+            titles(&Page::Mic, all()),
+            [
+                "Mute and open",
+                "Hold to talk",
+                "Hold to mute",
+                "How loud it is"
+            ]
         );
         assert_eq!(
-            line_of("How loud my mic is", true),
-            Some("As a wheel or a slider")
+            titles(&Page::Speaker(None), all()),
+            ["Mute and open", "A wheel", "A slider", "Two buttons"]
         );
+        assert_eq!(
+            titles(&Page::Media, all()),
+            ["The player", "Play and pause", "Next song", "Previous song"]
+        );
+        let paint = deck_host::programs::Program {
+            name: "Paint".into(),
+            command: "paint".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            titles(&Page::Speaker(Some(level::program_pick(&paint))), all()),
+            ["A wheel", "A slider"]
+        );
+    }
+
+    /// What this PC cannot do is not offered.
+    #[test]
+    fn what_this_pc_cannot_do_is_not_offered() {
+        let none = Reach::default();
+        assert_eq!(titles(&Page::Sound, none), ["Microphone", "Sound", "Media"]);
+        assert_eq!(
+            titles(&Page::Mic, none),
+            ["Mute and open", "Hold to talk", "Hold to mute"]
+        );
+        assert_eq!(titles(&Page::Speaker(None), none), ["Mute and open"]);
     }
 }

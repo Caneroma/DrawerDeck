@@ -11,6 +11,7 @@ use super::colors::{METER_FILL, PANEL, SOFT, TEXT, TRAY, Tint};
 use super::fonts;
 use super::key::{self, Button, Width};
 use super::lines::{Line, Lines};
+use super::logos;
 use super::motion::Spring;
 
 /// The room between the bar and the section under it.
@@ -35,6 +36,8 @@ const COMMAND_GAP: f32 = 10.0;
 #[derive(Clone, Debug)]
 pub struct Notice {
     pub picture: &'static str,
+    /// The program the notice is about: its logo is drawn in the picture's place when it has one.
+    pub logo: Option<&'static str>,
     /// The picture's colour.
     pub colour: Color32,
     pub title: String,
@@ -179,13 +182,20 @@ fn draw(ui: &mut Ui, id: Id, notice: &Notice, progress: f32) -> Option<Pressed> 
     let ui = &mut child;
     let painter = ui.painter().clone();
     painter.rect_filled(bar, CornerRadius::same(CORNER), PANEL);
-    key::picture(
-        &painter,
-        pos2(bar.left() + PAD_LEFT + PICTURE_SIZE / 2.0, bar.center().y),
-        notice.picture,
-        PICTURE_SIZE,
-        notice.colour,
-    );
+    let centre = pos2(bar.left() + PAD_LEFT + PICTURE_SIZE / 2.0, bar.center().y);
+    let stand_in = Rect::from_center_size(centre, vec2(PICTURE_SIZE, PICTURE_SIZE));
+    let logo = notice
+        .logo
+        .is_some_and(|name| logos::draw(&painter, stand_in, name, false));
+    if !logo {
+        key::picture(
+            &painter,
+            centre,
+            notice.picture,
+            PICTURE_SIZE,
+            notice.colour,
+        );
+    }
 
     let mut pressed = None;
     let at = pos2(bar.left() + text_left, bar.center().y - text_height / 2.0);
@@ -255,6 +265,7 @@ mod tests {
 
     fn request() -> Notice {
         Notice {
+            logo: None,
             picture: "device-mobile",
             colour: AMBER.bright,
             title: "Pixel 9 wants to connect".to_owned(),

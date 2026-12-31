@@ -292,27 +292,27 @@ async fn snapshot_without_watchers_reads_the_backend_once() {
 async fn artwork_cache_serves_repeat_requests_and_evicts_least_recent() {
     let backend = CountingBackend::new();
     let service = MediaService::start(backend.clone(), fast_settings());
-    let ids: Vec<String> = (0..9).map(|n| format!("{n:016x}")).collect();
+    let ids: Vec<String> = (0..25).map(|n| format!("{n:016x}")).collect();
 
-    for id in &ids[..8] {
+    for id in &ids[..24] {
         service.artwork(id).await.expect("artwork");
     }
-    assert_eq!(backend.artwork_calls(), 8);
+    assert_eq!(backend.artwork_calls(), 24);
 
     service.artwork(&ids[0]).await.expect("cached");
     assert_eq!(
         backend.artwork_calls(),
-        8,
+        24,
         "repeat request is served from cache"
     );
 
-    service.artwork(&ids[8]).await.expect("ninth");
-    assert_eq!(backend.artwork_calls(), 9);
+    service.artwork(&ids[24]).await.expect("one more");
+    assert_eq!(backend.artwork_calls(), 25);
 
     service.artwork(&ids[1]).await.expect("evicted refetch");
-    assert_eq!(backend.artwork_calls(), 10, "id 1 was least recently used");
+    assert_eq!(backend.artwork_calls(), 26, "id 1 was least recently used");
     service.artwork(&ids[0]).await.expect("still cached");
-    assert_eq!(backend.artwork_calls(), 10);
+    assert_eq!(backend.artwork_calls(), 26);
 }
 
 #[tokio::test(start_paused = true)]

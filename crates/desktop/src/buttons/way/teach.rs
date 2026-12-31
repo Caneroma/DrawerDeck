@@ -245,9 +245,9 @@ fn tiles(ui: &mut Ui, found: &[Seen], programs: &mut Programs) -> Option<usize> 
             let path = seen
                 .program
                 .and_then(|at| programs.list().get(at))
-                .and_then(|program| program.icon.clone());
+                .and_then(|program| program.picture.clone());
             let icon = match (path, ui.is_rect_visible(cell)) {
-                (Some(path), true) => programs.icon(ui.ctx(), &path).cloned(),
+                (Some(path), true) => programs.icon(ui.ctx(), &path),
                 _ => None,
             };
             let label = Label {

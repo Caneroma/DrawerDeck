@@ -1,11 +1,42 @@
-// What stands on a small tile (a 1x1 key on a phone): how many lines its name takes, and how the words of a name are
-// put on those lines. A tile of 66 px and more has two lines; under that one. A name that takes two lines has its words
-// split as many as fit on the first line and all the rest on the second, the second cut with "…" when too long (a word
-// too long for the tile is cut, never broken). Pure: tested in web/test/deck/small-tiles.test.js.
+// What stands on a 1x1 key: its name on up to two lines, the words put on those lines, and the steps the picture, the name
+// and the packed layout of a phone take when the two lines and the state do not fit. A 1x1 key always shows picture, name and state (a phone's lamp
+// says On or Off too). The name is never smaller than its size, except on a tablet's tile; a word that still does not fit
+// is cut with "…". Pure: tested in web/test/deck/small-tiles.test.js.
 
-/** How many lines the name of a 1x1 tile of `tile` px has: 2 from 66 px, else 1. */
-export function linesFor(tile) {
-  return tile >= 66 ? 2 : 1;
+/** The steps a 1x1 key's picture takes down from its own size, px (its own is 22, 20, 18 or 16 by the width of its tile). */
+export const PICTURE_STEPS = [18, 16];
+/** The steps a tablet's 1x1 name takes down from its own size, px. A phone's name keeps its size. */
+export const NAME_STEPS = [16, 14];
+/** The picture of a phone's 1x1 key packed (client.css, .key.packed): 16 px, and its names, px, tried in this order. */
+export const PACKED_PICTURE = 16;
+export const PACKED_NAMES = [13, 12, 11.5];
+/** Two names smaller still, tried after 11.5 px only when a single word is too wide for its line (packedAfter). */
+export const PACKED_LAST_NAMES = [11, 10.5];
+
+/**
+ * The steps a 1x1 key takes, in the order they are tried: { pic, name, packed }. The picture steps come first; a tablet's
+ * name steps follow. A phone then takes the packed layout with its names (a name is never bigger than its own size); only
+ * when that does not fit either is a word cut with "…" (packedAfter may add two smaller names first).
+ */
+export function smallSteps({ pic0, name0, tablet }) {
+  const pics = [pic0, ...(pic0 <= 22 ? PICTURE_STEPS.filter((s) => s < pic0) : [])];
+  const plain = pics.map((pic) => ({ pic, name: name0, packed: false }));
+  if (tablet) return [...plain, ...NAME_STEPS.filter((s) => s < name0).map((name) => ({ pic: pics.at(-1), name, packed: false }))];
+  return [...plain, ...PACKED_NAMES.filter((s) => s <= name0).map((name) => ({ pic: PACKED_PICTURE, name, packed: true }))];
+}
+
+/**
+ * The steps a packed key tries after `step` when it did not fit: at 11.5 px, and only when `fit.long` (a single word is wider
+ * than its line), 11 and 10.5 px. A line or the height that does not fit is no reason: the word is cut at 11.5 instead.
+ */
+export function packedAfter(step, fit) {
+  if (!step.packed || step.name !== PACKED_NAMES.at(-1) || !fit.long) return [];
+  return PACKED_LAST_NAMES.map((name) => ({ pic: PACKED_PICTURE, name, packed: true }));
+}
+
+/** Whether a word is wider than the room of its line: it stands on its line whole or not at all. */
+export function anyLongWord(widths, room) {
+  return widths.some((w) => w > room);
 }
 
 /**
@@ -30,49 +61,20 @@ export function splitLines(widths, { space, room, lines }) {
   return rows;
 }
 
-// the sizes a name may step down to, px
-const STEPS = [12, 11, 10.5, 10];
-
 /**
- * The size of a 1x1 name and its lines, so that no word is cut inside: `widths`, `space` and `dots` (the width of "…") are
- * measured at `size` px. Returns { size, rows: [{ ids, cut }] }: the biggest of `size` and the smaller steps at which every
- * line fits; else the smallest step, a line too long giving up whole words from its end (`cut`: it ends in "…"). A single
- * word too long even there stays, and CSS cuts it.
+ * The lines of a name at the size its widths are measured at. Returns { whole, rows: [{ ids, cut }] }: `whole` is true when
+ * every word fits its line; `cut` is true for a line that gives up its last words, which then ends in "…" (`dots` is the
+ * width of "…"). A single word too long for the line stays whole in `ids`, and CSS cuts it, but `whole` is false.
  */
-export function fitRows(widths, { space, dots, room, lines, size }) {
-  let at, k, rows;
-  for (at of [size, ...STEPS.filter((step) => step < size)]) {
-    k = at / size;
-    rows = splitLines(widths.map((w) => w * k), { space: space * k, room, lines });
-    const long = (ids) => ids.reduce((sum, i) => sum + widths[i] * k, (ids.length - 1) * space * k);
-    if (rows.every((ids) => long(ids) <= room)) return { size: at, rows: rows.map((ids) => ({ ids, cut: false })) };
-  }
-  return {
-    size: at,
-    rows: rows.map((ids) => {
-      let n = ids.length, used = ids.reduce((sum, i) => sum + widths[i] * k, (n - 1) * space * k);
-      if (used <= room) return { ids, cut: false };
-      while (n > 1 && used + dots * k > room) { n -= 1; used -= widths[ids[n]] * k + space * k; }
-      return { ids: ids.slice(0, n), cut: n < ids.length };
-    }),
-  };
-}
-
-/**
- * What a 1x1 key shows of its name and its state. `state` is 'none' (nothing under the name), 'lamp' (On or Off alone) or
- * 'word' (any other word, or a time). On a tile under 100 px (a phone's): a lamp may give way to a second line of name,
- * since the lamp says it; a word never does, so its name has one line and the word stands under it. On a tile of 100 px
- * and more two lines and the state are kept when `fits` (they fit the tile), else one line of name, with the state.
- */
-export function nameLayout({ tile, state, fits }) {
-  const small = tile < 100;
-  if (small) {
-    if (state === 'none') return { lines: linesFor(tile), state: false };
-    if (state === 'lamp') return linesFor(tile) === 2 ? { lines: 2, state: false } : { lines: 1, state: true };
-    return { lines: 1, state: true };
-  }
-  if (state === 'none') return { lines: fits ? 2 : 1, state: false };
-  return { lines: fits ? 2 : 1, state: true };
+export function fitRows(widths, { space, dots, room, lines }) {
+  let whole = true;
+  const rows = splitLines(widths, { space, room, lines }).map((ids) => {
+    let n = ids.length, used = ids.reduce((sum, i) => sum + widths[i], (n - 1) * space);
+    if (used > room) whole = false;
+    while (used > room && n > 1 && used + dots > room) { n -= 1; used -= widths[ids[n]] + space; }
+    return { ids: ids.slice(0, n), cut: n < ids.length };
+  });
+  return { whole: whole && rows.every((row) => !row.cut), rows };
 }
 
 /** The state of a key: 'none', 'lamp' (only On or Off) or 'word' (any other word, or a time). */

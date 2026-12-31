@@ -6,7 +6,7 @@ import { routeHash } from './router.js';
 import { pagesFromLayout } from './status.js';
 import { createJoin } from '../join/join.js';
 import { createAway } from '../join/away.js';
-import { AWAY_MS, CONNECT_HASH, awayShown, joinRoute } from '../join/model.js';
+import { AWAY_MS, CONNECT_HASH, awayShown, bootWaits, joinRoute } from '../join/model.js';
 import { bindFullscreenButton, fullscreenCapability } from './fullscreen.js';
 import { press as oldPress } from './press.js';
 import { iconElement } from './icons-dom.js';
@@ -66,11 +66,13 @@ export function mountShell({ root, store, homeScreen, win = globalThis.window, d
   // the timers that ring on this device: one registry for the Deck and the key in the header (deck/timer-model.js)
   const ringing = createRinging({ changed: () => { deck.repaint(); paintHead(); } });
   const deck = createDeck({ root, store, kept, player, chats, onPc: goPc, ringing });
-  const music = createMusic({ root, store, kept, player });
+  const music = createMusic({ store, player });
   const touch = createTouch({ store });
   const pc = createPc({ root, store, kept, chats });
   const hostName = h('h1', { class: 'top-name' });
   const linkDot = h('i', { class: 'dot' }), linkText = h('span', { class: 'lw', 'aria-live': 'polite' });   // the line is read once when its words change
+  const linkCaret = h('span', { class: 'caret', hidden: true });   // the arrow after "Cannot see", which opens the sheet
+  drawIcon(linkCaret, 'caret-down');
   // opened after this tap is over, so the tap's own clicks do not land on the sheet that opens under them
   const gear = button({ icon: 'gear-six', square: true, title: 'Settings', tap: () => setTimeout(openSettings, 0), cls: 'gear-top' });
   // the device's time, left of Settings (at the right end where the Settings button is not in the header); it is kept only while the page is on show
@@ -85,7 +87,7 @@ export function mountShell({ root, store, homeScreen, win = globalThis.window, d
     announce: (text) => { say.textContent = text; },
   });
   // the line under the PC's name: the connection's words, or what is on air (paintLink); a tap on it opens the On air sheet
-  const link = h('p', { class: 'link soft' }, linkDot, linkText);
+  const link = h('p', { class: 'link soft' }, linkDot, linkText, linkCaret);
   const top = h('header', { class: 'top' }, h('div', { class: 'who' }, hostName, link), headKey.el, deck.names2, timeNode, gear);
   let shutOnAir = null;
   const openOnAir = () => { if (!shutOnAir) shutOnAir = openOnAirSheet({ root, store, onClosed: () => { shutOnAir = null; } }); };
@@ -106,8 +108,11 @@ export function mountShell({ root, store, homeScreen, win = globalThis.window, d
   const nav = h('nav', { class: 'tabs' }, tabEls.map((t) => t.el), gearRail);
   const say = h('p', { class: 'say', role: 'status' });
   const screen = h('div', { class: 'screen' }, top, away.el, h('main', { class: 'view' }, deck.el, music.el, touch.el, pc.el), deck.dock, nav, say);
+  // the loading screen of index.html stays where it is, over everything, so that its animation goes on (paintBoot)
+  let boot = root.querySelector('.ld'), started = false;
+  screen.inert = Boolean(boot);
   // the full screen button is not shown in the frame: the Settings sheet clicks it, which needs no place on the page
-  root.replaceChildren(screen, joinHost);
+  root.append(screen, joinHost);
 
   // The Settings sheet reads and changes full screen through this; it follows the real state, also after Esc or Back.
   const fullscreenControl = {
@@ -243,6 +248,16 @@ export function mountShell({ root, store, homeScreen, win = globalThis.window, d
     clearTimeout(awayTimer);
     awayTimer = null;
     if (lostAt !== null && !due) awayTimer = setTimeout(() => paintAway(store.getState()), lostAt + AWAY_MS - now + 5);
+    paintBoot(state, due);
+  }
+
+  // Takes the loading screen away, once, when there is nothing to wait for any more. Not before the store has started.
+  function paintBoot(state, due) {
+    if (!boot || !started) return;
+    if (bootWaits({ hasPc: Boolean(state.deviceId), onJoin, connection: state.connection, due })) return;
+    boot.remove();
+    boot = null;
+    screen.inert = false;
   }
 
   function openSettings() {
@@ -350,6 +365,9 @@ export function mountShell({ root, store, homeScreen, win = globalThis.window, d
     linkDot.classList.toggle('off', !online);
     linkDot.classList.toggle('air', air?.lamp === 'on');
     linkDot.classList.toggle('hollow', air?.lamp === 'muted');
+    linkDot.classList.toggle('unseen', air?.lamp === 'unknown');
+    link.classList.toggle('unseen', air?.lamp === 'unknown');
+    linkCaret.hidden = air?.lamp !== 'unknown';
     link.classList.toggle('air', Boolean(air));
     if (air) { link.setAttribute('role', 'button'); link.setAttribute('tabindex', '0'); }
     else { link.removeAttribute('role'); link.removeAttribute('tabindex'); }
@@ -420,6 +438,11 @@ export function mountShell({ root, store, homeScreen, win = globalThis.window, d
   onStoreChange();
   fullscreen.refresh();
   return {
+    /** Called once the store has started: what it knows now says whether there is a PC to wait for. */
+    started() {
+      started = true;
+      onStoreChange();   // the store tells its listeners a moment later: without this the connect page still counts as shown
+    },
     destroy() {
       win.removeEventListener?.('hashchange', route);
       win.removeEventListener?.('popstate', onPop);

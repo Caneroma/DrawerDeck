@@ -1,6 +1,6 @@
 //! "What should your button do?": the first page of the way. A search field
-//! over everything, and while it is empty four answers and, under them, a
-//! script's.
+//! over everything, and while it is empty four answers and, under them,
+//! several steps.
 //! Typing shows what `find` finds; nothing found offers "Is it a website?" and
 //! "Is it a file on this PC?". The answers that are not built yet go the old
 //! way (`Step::Old`). The list scrolls. Under 900 wide the answers are compact,
@@ -14,7 +14,7 @@ use super::connection::{self, Connection};
 use super::find::{Found, Picture, Scope};
 use super::nav;
 use super::parts::{self, Card, Label, Pic, column_count, row, scrolled};
-use super::results::{self, AMBER, BLUE, CYAN, GREEN, SLATE};
+use super::results::{self, AMBER, BLUE, CYAN, GREEN};
 use super::sheet::Step;
 use super::steps;
 use super::{Page, Tab, Way};
@@ -23,6 +23,7 @@ use crate::buttons::programs::Programs;
 use crate::look::colors::{SOFT, TEXT, TRAY};
 use crate::look::fonts;
 use crate::look::key;
+use crate::look::logos;
 use crate::sections::Section;
 
 pub const TITLE: &str = "What should your button do?";
@@ -45,7 +46,7 @@ const CARD_GAP: f32 = 14.0;
 const CARD_MIN: f32 = 260.0;
 /// The narrower minimum of the compact cards: two of them still fit.
 const COMPACT_MIN: f32 = 220.0;
-/// The script's answer under them.
+/// The answer under them.
 const SMALL_HEIGHT: f32 = 72.0;
 /// The line "From your connections", its key, and the chips of the connections that are on.
 const CONNECTIONS_WORDS: &str = "From your connections";
@@ -81,7 +82,6 @@ enum Go {
     Sound,
     Keys,
     Pc,
-    Script,
     Steps,
 }
 
@@ -95,7 +95,6 @@ impl Go {
                 then: None,
             }),
             Go::Pc => Step::Forward(Page::Pc),
-            Go::Script => Step::Forward(Page::Script),
             Go::Steps => Step::Take(Choice::Steps, Box::new(steps::fresh_form())),
         }
     }
@@ -108,7 +107,7 @@ const ANSWERS: [(&str, &str, &str, &str, Go); 4] = [
         "rocket-launch",
         CYAN,
         "Open something",
-        "A program, a website or a folder",
+        "A program, website, file or script",
         Go::Open,
     ),
     (
@@ -129,18 +128,11 @@ const ANSWERS: [(&str, &str, &str, &str, Go); 4] = [
         "desktop",
         AMBER,
         "Control this PC",
-        "Lock, sleep, brightness",
+        "Lock, sleep, AI limits, timer",
         Go::Pc,
     ),
 ];
-/// The answer under the four: a script beside several steps, the two as wide as both columns.
-const SCRIPT: (&str, &str, &str, &str, Go) = (
-    "file-code",
-    SLATE,
-    "Run a script",
-    "If you write your own",
-    Go::Script,
-);
+/// The answer under the four, over both columns.
 const STEPS: (&str, &str, &str, &str, Go) = (
     "list-numbers",
     BLUE,
@@ -221,7 +213,7 @@ pub fn show(
     }
 }
 
-/// The four answers, and under them the script's.
+/// The four answers, and under them several steps.
 fn cards(ui: &mut Ui, list: Rect, compact: bool) -> Step {
     let min = if compact { COMPACT_MIN } else { CARD_MIN };
     let columns = column_count(list.width(), 2, min, CARD_GAP);
@@ -242,13 +234,9 @@ fn cards(ui: &mut Ui, list: Rect, compact: bool) -> Step {
             }
             ui.add_space(CARD_GAP);
         }
-        let cells = row(ui, 2, SMALL_HEIGHT, CARD_GAP);
+        let cells = row(ui, 1, SMALL_HEIGHT, CARD_GAP);
         let id = Id::NULL.with(("way-card", ANSWERS.len()));
-        if card(ui, cells[0], id, &SCRIPT, Card::Small) {
-            step = SCRIPT.4.step();
-        }
-        let id = Id::NULL.with(("way-card", ANSWERS.len() + 1));
-        if card(ui, cells[1], id, &STEPS, Card::Small) {
+        if card(ui, cells[0], id, &STEPS, Card::Small) {
             step = STEPS.4.step();
         }
         ui.add_space(CARD_GAP);
@@ -353,7 +341,10 @@ fn chip(ui: &mut Ui, at: Rect, id: Id, connection: Connection, compact: bool) ->
         vec2(square_side, square_side),
     );
     painter.rect_filled(square, key::corners(10.0), tint.deep);
-    key::picture(painter, square.center(), picture, icon, tint.bright);
+    let mark = Rect::from_center_size(square.center(), vec2(icon, icon) * 1.3);
+    if !logos::draw(painter, mark, connection.id(), false) {
+        key::picture(painter, square.center(), picture, icon, tint.bright);
+    }
     let room = at.right() - CHIP_PAD - square.right() - CHIP_PAD;
     let font = fonts::medium(font_size);
     let fits = |text: &str| {
@@ -460,7 +451,11 @@ fn connections(ui: &mut Ui, compact: bool) -> Step {
         for (index, (cell, connection)) in cells.into_iter().zip(chunk).enumerate() {
             let id = Id::NULL.with(("way-connection", line * columns + index));
             if chip(ui, cell, id, *connection, compact) {
-                step = Step::Forward(Page::Connection(*connection));
+                step = Step::Forward(match connection {
+                    // Docker's two kinds are on one list: there is no page of cards before it.
+                    Connection::Docker => Page::App(deck_host::apps::Does::Project),
+                    other => Page::Connection(*other),
+                });
             }
         }
         ui.add_space(CHIP_GAP);
@@ -541,10 +536,11 @@ pub(super) fn results(
         .map(|(index, found)| Label {
             title: &found.title,
             line: Some(line_of(found, here.as_deref())),
-            key: if index == at {
-                Some("Enter")
+            // What a stored button does already says so, also where Enter would take it.
+            key: if now.is_some_and(|change| change::now_of(found, Some(change))) {
+                Some("Now")
             } else {
-                now.and_then(|change| change::now_of(found, Some(change)).then_some("Now"))
+                (index == at).then_some("Enter")
             },
         })
         .collect();
@@ -563,9 +559,9 @@ pub(super) fn results(
                     Picture::Symbol(name) => Pic::Symbol(name),
                     Picture::Program(program) => {
                         let name = programs.list()[program].name.clone();
-                        let path = programs.list()[program].icon.clone();
+                        let path = programs.list()[program].picture.clone();
                         let icon = match (path, ui.is_rect_visible(cell)) {
-                            (Some(path), true) => programs.icon(ui.ctx(), &path).cloned(),
+                            (Some(path), true) => programs.icon(ui.ctx(), &path),
                             _ => None,
                         };
                         Pic::Program { name, icon }
@@ -604,6 +600,7 @@ pub(super) fn take(found: &Found) -> Step {
         Taken::Here(choice, form) => Step::Take(choice, form),
         Taken::Page(page) => Step::Forward(page),
         Taken::Connections => Step::Section(Section::Connections),
+        Taken::Files => Step::Files,
     }
 }
 
@@ -674,7 +671,7 @@ fn nothing_found(ui: &mut Ui, list: Rect, way: &mut Way) -> Step {
                         way.field.query = guess.clone();
                         way.field.at = 0;
                     } else {
-                        way.tab = Tab::Folders;
+                        way.tab = Tab::Files;
                         way.field.query.clear();
                         way.field.at = 0;
                         if way.page() != &Page::Open {

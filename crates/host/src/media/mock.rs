@@ -1,10 +1,11 @@
-//! Simulated media backend for `--dev` and tests. Two players, three tracks,
-//! playback position that moves with wall time, and generated PNG artwork.
+//! Simulated media backend for `--dev` and tests. Three sources (music that
+//! plays, a wide video and a podcast that are paused), positions that move with
+//! wall time, and generated PNG covers and logos.
 
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use deck_protocol::{PlaybackState, RepeatMode};
+use deck_protocol::{MediaSource, PlaybackState, RepeatMode};
 use tokio::time::Instant;
 
 use super::artwork::artwork_id;
@@ -12,11 +13,57 @@ use super::{Artwork, MediaBackend, MediaCommand, MediaError, MediaPlayerData, Me
 
 pub const SPOTIFY_PLAYER_ID: &str = "spotify";
 pub const BROWSER_PLAYER_ID: &str = "browser";
-const PLAYERS: [(&str, &str); 2] = [
-    (SPOTIFY_PLAYER_ID, "Spotify (simulated)"),
-    (BROWSER_PLAYER_ID, "Browser (simulated)"),
-];
+pub const PODCAST_PLAYER_ID: &str = "podcast";
 const ARTWORK_SIDE: u32 = 64;
+/// The video's cover is 16:9.
+const VIDEO_SIZE: (u32, u32) = (128, 72);
+const LOGO_SIDE: u32 = 32;
+
+/// One source: its id, name, the browser behind a website's name, its logo's
+/// colour, its tracks and where it starts.
+struct MockSource {
+    id: &'static str,
+    name: &'static str,
+    app: &'static str,
+    logo: [u8; 3],
+    tracks: &'static [MockTrack],
+    cover: (u32, u32),
+    playback: PlaybackState,
+    position_ms: u64,
+}
+
+const SOURCES: [MockSource; 3] = [
+    MockSource {
+        id: SPOTIFY_PLAYER_ID,
+        name: "Spotify (simulated)",
+        app: "",
+        logo: [0x1D, 0xB9, 0x54],
+        tracks: &TRACKS,
+        cover: (ARTWORK_SIDE, ARTWORK_SIDE),
+        playback: PlaybackState::Playing,
+        position_ms: 42_000,
+    },
+    MockSource {
+        id: BROWSER_PLAYER_ID,
+        name: "YouTube (simulated)",
+        app: "Browser (simulated)",
+        logo: [0xE6, 0x21, 0x17],
+        tracks: &VIDEOS,
+        cover: VIDEO_SIZE,
+        playback: PlaybackState::Paused,
+        position_ms: 305_000,
+    },
+    MockSource {
+        id: PODCAST_PLAYER_ID,
+        name: "Podcasts (simulated)",
+        app: "",
+        logo: [0x8B, 0x5C, 0xF6],
+        tracks: &EPISODES,
+        cover: (ARTWORK_SIDE, ARTWORK_SIDE),
+        playback: PlaybackState::Paused,
+        position_ms: 1_260_000,
+    },
+];
 
 struct MockTrack {
     title: &'static str,
@@ -50,8 +97,23 @@ const TRACKS: [MockTrack; 3] = [
     },
 ];
 
-struct MockState {
-    active_player: usize,
+const VIDEOS: [MockTrack; 1] = [MockTrack {
+    title: "Simulated Video, a long one with a wide picture",
+    artist: "Deck Channel",
+    album: "",
+    duration_ms: 754_000,
+    colour: [0x0E, 0x74, 0x90],
+}];
+
+const EPISODES: [MockTrack; 1] = [MockTrack {
+    title: "Simulated Episode 12",
+    artist: "The Deck Podcast",
+    album: "",
+    duration_ms: 2_700_000,
+    colour: [0x7C, 0x2D, 0x12],
+}];
+
+struct MockPlayer {
     track: usize,
     playback: PlaybackState,
     /// Position at `anchor`. While playing, the position grows with time since `anchor`.
@@ -59,16 +121,10 @@ struct MockState {
     anchor: Instant,
     shuffle: bool,
     repeat: RepeatMode,
-    volume: f64,
-    muted: bool,
 }
 
-impl MockState {
-    fn duration_ms(&self) -> u64 {
-        TRACKS[self.track].duration_ms
-    }
-
-    fn position_at(&self, now: Instant) -> u64 {
+impl MockPlayer {
+    fn position_at(&self, duration_ms: u64, now: Instant) -> u64 {
         let position = if self.playback == PlaybackState::Playing {
             let elapsed = now.saturating_duration_since(self.anchor).as_millis();
             self.base_position_ms
@@ -76,25 +132,28 @@ impl MockState {
         } else {
             self.base_position_ms
         };
-        position.min(self.duration_ms())
+        position.min(duration_ms)
     }
 
     /// Fix the current position, then change the playback state from `now` on.
-    fn set_playback(&mut self, playback: PlaybackState, now: Instant) {
-        self.base_position_ms = self.position_at(now);
+    fn set_playback(&mut self, playback: PlaybackState, duration_ms: u64, now: Instant) {
+        self.base_position_ms = self.position_at(duration_ms, now);
         self.anchor = now;
         self.playback = playback;
     }
 
-    fn jump_to(&mut self, position_ms: u64, now: Instant) {
-        self.base_position_ms = position_ms.min(self.duration_ms());
+    fn jump_to(&mut self, position_ms: u64, duration_ms: u64, now: Instant) {
+        self.base_position_ms = position_ms.min(duration_ms);
         self.anchor = now;
     }
+}
 
-    fn change_track(&mut self, track: usize, now: Instant) {
-        self.track = track;
-        self.jump_to(0, now);
-    }
+struct MockState {
+    active: usize,
+    /// In the order of `SOURCES`.
+    players: Vec<MockPlayer>,
+    volume: f64,
+    muted: bool,
 }
 
 pub struct MockMediaBackend {
@@ -103,15 +162,21 @@ pub struct MockMediaBackend {
 
 impl MockMediaBackend {
     pub fn new() -> Self {
-        Self {
-            state: Mutex::new(MockState {
-                active_player: 0,
+        let players = SOURCES
+            .iter()
+            .map(|source| MockPlayer {
                 track: 0,
-                playback: PlaybackState::Playing,
-                base_position_ms: 42_000,
+                playback: source.playback,
+                base_position_ms: source.position_ms,
                 anchor: Instant::now(),
                 shuffle: false,
                 repeat: RepeatMode::Off,
+            })
+            .collect();
+        Self {
+            state: Mutex::new(MockState {
+                active: 0,
+                players,
                 volume: 0.6,
                 muted: false,
             }),
@@ -131,111 +196,127 @@ impl Default for MockMediaBackend {
     }
 }
 
+fn logo_id(source: &MockSource) -> String {
+    artwork_id(&format!("logo of {}", source.id))
+}
+
 #[async_trait]
 impl MediaBackend for MockMediaBackend {
     async fn snapshot(&self) -> MediaSnapshotData {
         let now = Instant::now();
         let state = self.lock();
-        let track = &TRACKS[state.track];
-        let players = PLAYERS
-            .iter()
-            .enumerate()
-            .map(|(index, (id, name))| MediaPlayerData {
-                id: (*id).to_string(),
-                name: (*name).to_string(),
-                state: if index == state.active_player {
-                    state.playback
-                } else {
-                    PlaybackState::Stopped
-                },
-            })
-            .collect();
-        MediaSnapshotData {
-            timestamp_ms: 0,
+        let mut data = MediaSnapshotData {
             available: true,
-            unavailable_reason: String::new(),
-            players,
-            active_player_id: PLAYERS[state.active_player].0.to_string(),
-            title: track.title.to_string(),
-            artist: track.artist.to_string(),
-            album: track.album.to_string(),
-            artwork_id: artwork_id(track.title),
-            state: state.playback,
-            position_ms: state.position_at(now),
-            duration_ms: state.duration_ms(),
-            position_updated_at_ms: wall_clock_ms(),
-            can_control: true,
-            can_seek: true,
-            can_next: true,
-            can_previous: true,
-            can_shuffle: true,
-            can_repeat: true,
-            shuffle: state.shuffle,
-            repeat: state.repeat,
             volume: Some(state.volume),
             muted: Some(state.muted),
+            ..MediaSnapshotData::unavailable("")
+        };
+        let updated = wall_clock_ms();
+        for (index, (source, player)) in SOURCES.iter().zip(&state.players).enumerate() {
+            let track = &source.tracks[player.track];
+            data.players.push(MediaPlayerData {
+                id: source.id.to_string(),
+                name: source.name.to_string(),
+                state: player.playback,
+            });
+            let card = MediaSource {
+                id: source.id.to_string(),
+                name: source.name.to_string(),
+                app: source.app.to_string(),
+                state: player.playback as i32,
+                title: track.title.to_string(),
+                artist: track.artist.to_string(),
+                artwork_id: artwork_id(track.title),
+                logo_id: logo_id(source),
+                position_ms: player.position_at(track.duration_ms, now),
+                position_updated_at_ms: updated,
+                duration_ms: track.duration_ms,
+                can_control: true,
+                can_seek: true,
+                can_next: true,
+                can_previous: true,
+                can_shuffle: true,
+                can_repeat: true,
+                shuffle: player.shuffle,
+                repeat: player.repeat as i32,
+            };
+            if index == state.active {
+                data.album = track.album.to_string();
+                data.show(&card);
+            }
+            data.sources.push(card);
         }
+        data
     }
 
     async fn control(&self, command: MediaCommand) -> Result<(), MediaError> {
         let now = Instant::now();
         let mut state = self.lock();
+        let tracks = SOURCES[state.active].tracks;
+        let active = state.active;
+        let player = &mut state.players[active];
+        let duration = tracks[player.track].duration_ms;
         match command {
-            MediaCommand::Play => state.set_playback(PlaybackState::Playing, now),
-            MediaCommand::Pause => state.set_playback(PlaybackState::Paused, now),
+            MediaCommand::Play => player.set_playback(PlaybackState::Playing, duration, now),
+            MediaCommand::Pause => player.set_playback(PlaybackState::Paused, duration, now),
             MediaCommand::PlayPause => {
-                let next = if state.playback == PlaybackState::Playing {
+                let next = if player.playback == PlaybackState::Playing {
                     PlaybackState::Paused
                 } else {
                     PlaybackState::Playing
                 };
-                state.set_playback(next, now);
+                player.set_playback(next, duration, now);
             }
             MediaCommand::Stop => {
-                state.set_playback(PlaybackState::Stopped, now);
-                state.jump_to(0, now);
+                player.set_playback(PlaybackState::Stopped, duration, now);
+                player.jump_to(0, duration, now);
             }
-            MediaCommand::Next => {
-                let next = (state.track + 1) % TRACKS.len();
-                state.change_track(next, now);
-            }
-            MediaCommand::Previous => {
-                let previous = (state.track + TRACKS.len() - 1) % TRACKS.len();
-                state.change_track(previous, now);
+            MediaCommand::Next | MediaCommand::Previous => {
+                let step = if command == MediaCommand::Next {
+                    1
+                } else {
+                    tracks.len() - 1
+                };
+                player.track = (player.track + step) % tracks.len();
+                player.jump_to(0, tracks[player.track].duration_ms, now);
             }
             MediaCommand::SeekBy { offset_ms } => {
-                let current = state.position_at(now) as i128;
+                let current = player.position_at(duration, now) as i128;
                 let target = (current + i128::from(offset_ms)).clamp(0, i128::from(u64::MAX));
-                state.jump_to(target as u64, now);
+                player.jump_to(target as u64, duration, now);
             }
-            MediaCommand::SeekTo { position_ms } => state.jump_to(position_ms, now),
-            MediaCommand::SetShuffle(on) => state.shuffle = on,
-            MediaCommand::SetRepeat(mode) => state.repeat = mode,
+            MediaCommand::SeekTo { position_ms } => player.jump_to(position_ms, duration, now),
+            MediaCommand::SetShuffle(on) => player.shuffle = on,
+            MediaCommand::SetRepeat(mode) => player.repeat = mode,
             MediaCommand::SetVolume(volume) => state.volume = volume.clamp(0.0, 1.0),
             MediaCommand::SetMute(muted) => state.muted = muted,
+            // Choosing pauses and starts nothing.
             MediaCommand::SelectPlayer(player_id) => {
-                let index = PLAYERS
+                state.active = SOURCES
                     .iter()
-                    .position(|(id, _)| *id == player_id)
+                    .position(|source| source.id == player_id)
                     .ok_or(MediaError::NotFound)?;
-                if index != state.active_player {
-                    state.set_playback(PlaybackState::Paused, now);
-                    state.active_player = index;
-                }
             }
         }
         Ok(())
     }
 
     async fn artwork(&self, requested: &str) -> Result<Artwork, MediaError> {
-        let track = TRACKS
-            .iter()
-            .find(|track| artwork_id(track.title) == requested)
-            .ok_or(MediaError::NotFound)?;
+        let data = SOURCES.iter().find_map(|source| {
+            if logo_id(source) == requested {
+                return Some(solid_png(LOGO_SIDE, LOGO_SIDE, source.logo));
+            }
+            let (width, height) = source.cover;
+            source
+                .tracks
+                .iter()
+                .find(|track| artwork_id(track.title) == requested)
+                .map(|track| solid_png(width, height, track.colour))
+        });
         Ok(Artwork {
             artwork_id: requested.to_string(),
             mime_type: "image/png".to_string(),
-            data: solid_png(ARTWORK_SIDE, ARTWORK_SIDE, track.colour),
+            data: data.ok_or(MediaError::NotFound)?,
         })
     }
 }
@@ -457,24 +538,50 @@ mod tests {
         assert_eq!(snapshot.muted, Some(true));
     }
 
-    #[tokio::test]
-    async fn select_player_switches_between_the_two_players() {
+    #[tokio::test(start_paused = true)]
+    async fn choosing_another_source_pauses_and_starts_nothing() {
         let backend = MockMediaBackend::new();
-        assert_eq!(backend.snapshot().await.active_player_id, SPOTIFY_PLAYER_ID);
+        let first = backend.snapshot().await;
+        assert_eq!(first.active_player_id, SPOTIFY_PLAYER_ID);
+        let states: Vec<_> = first.sources.iter().map(|source| source.state()).collect();
+        assert_eq!(
+            states,
+            [
+                PlaybackState::Playing,
+                PlaybackState::Paused,
+                PlaybackState::Paused
+            ]
+        );
         backend
             .control(MediaCommand::SelectPlayer(BROWSER_PLAYER_ID.into()))
             .await
             .unwrap();
         let snapshot = backend.snapshot().await;
         assert_eq!(snapshot.active_player_id, BROWSER_PLAYER_ID);
-        assert_eq!(snapshot.players.len(), 2);
-        assert_eq!(snapshot.players[1].name, "Browser (simulated)");
+        assert_eq!(snapshot.title, snapshot.sources[1].title);
+        assert_eq!(snapshot.state, PlaybackState::Paused);
+        assert_eq!(snapshot.sources[0].state(), PlaybackState::Playing);
+        assert_eq!(snapshot.players[1].name, "YouTube (simulated)");
         assert_eq!(
             backend
                 .control(MediaCommand::SelectPlayer("nope".into()))
                 .await,
             Err(MediaError::NotFound)
         );
+    }
+
+    #[tokio::test]
+    async fn every_cover_and_logo_is_served_and_the_video_is_wide() {
+        let backend = MockMediaBackend::new();
+        let sources = backend.snapshot().await.sources;
+        for source in &sources {
+            for id in [&source.artwork_id, &source.logo_id] {
+                assert!(backend.artwork(id).await.is_ok(), "{}", source.id);
+            }
+        }
+        let video = backend.artwork(&sources[1].artwork_id).await.unwrap().data;
+        let side = |at| u32::from_be_bytes(video[at..at + 4].try_into().unwrap());
+        assert_eq!((side(16), side(20)), VIDEO_SIZE);
     }
 
     #[tokio::test]

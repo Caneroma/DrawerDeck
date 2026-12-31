@@ -560,6 +560,7 @@ mod tests {
                 .iter()
                 .map(|(words, action)| Step {
                     words,
+                    picture: None,
                     action: *action,
                     tint: crate::look::colors::SLATE,
                     lit: false,

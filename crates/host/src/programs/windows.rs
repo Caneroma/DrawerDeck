@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 
+use super::shortcut::{self, short_name as short};
 use super::{OPENER, Program, RunsAs, clean_name, order_key, sorted};
 
 const MOST_SHORTCUTS: usize = 4000;
@@ -55,22 +56,19 @@ fn walk(folder: &Path, depth: usize, out: &mut Vec<Program>) {
         if out.len() >= MOST_SHORTCUTS {
             return;
         }
+        let shortcut = shortcut::of_file(&path);
         out.push(Program {
             runs_as: RunsAs {
-                names: vec![short(&name)],
+                names: shortcut::names_for(shortcut.as_ref(), &short(&name)),
                 ..RunsAs::default()
             },
             name,
             command: OPENER.to_string(),
             args: vec![text.to_string()],
+            picture: Some(path.clone()),
             ..Program::default()
         });
     }
-}
-
-/// A name as a program file carries it: small letters, no spaces.
-fn short(name: &str) -> String {
-    name.to_lowercase().replace(' ', "")
 }
 
 /// The programs whose name a running process file carries, the last started first.

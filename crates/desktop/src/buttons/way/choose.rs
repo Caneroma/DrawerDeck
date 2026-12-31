@@ -21,6 +21,8 @@ pub enum Taken {
     Page(Page),
     /// The Connections section: the way closes and the window goes there.
     Connections,
+    /// The tab for files and scripts.
+    Files,
 }
 
 /// A result taken: the way makes the button itself, or goes on to the page the
@@ -30,6 +32,15 @@ pub fn took(found: Found) -> Taken {
         Lead::Form(form) => Taken::Here(choices::of_form(&form), form),
         Lead::Page(page) => Taken::Page(page),
         Lead::Connections => Taken::Connections,
+        Lead::Files => Taken::Files,
+    }
+}
+
+/// The button of the program at `index` of the list.
+pub fn listed(index: usize, program: &Program) -> Result<(Choice, Box<MacroForm>), &'static str> {
+    match took(results::program_found(index, program)) {
+        Taken::Here(choice, form) => Ok((choice, form)),
+        _ => Err("This file cannot be a program button yet."),
     }
 }
 
@@ -37,10 +48,7 @@ pub fn took(found: Found) -> Taken {
 /// program button of it, or why the file cannot be one.
 pub fn program_file(path: &Path) -> Result<(Choice, Box<MacroForm>), &'static str> {
     let program = files::program_of_file(path)?;
-    match took(results::program_found(0, &program)) {
-        Taken::Here(choice, form) => Ok((choice, form)),
-        Taken::Page(_) | Taken::Connections => Err("This file cannot be a program button yet."),
-    }
+    listed(0, &program)
 }
 
 /// The folder or the file chosen in the PC's file window, as a button that opens
@@ -58,7 +66,7 @@ pub fn folder_file(path: &Path) -> Result<(Choice, Box<MacroForm>), &'static str
     let name = results::folder_name(path);
     match took(results::folder_found(&folder, &name)) {
         Taken::Here(choice, form) => Ok((choice, form)),
-        Taken::Page(_) | Taken::Connections => Err("This file cannot be a button yet."),
+        _ => Err("This file cannot be a button yet."),
     }
 }
 

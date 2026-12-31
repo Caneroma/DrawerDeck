@@ -11,7 +11,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
-use deck_protocol::{MacroRunState, RunStepState};
+use deck_protocol::{MacroRunState, RunFault, RunStepState};
 use tokio::process::Command;
 use tokio::sync::Notify;
 use tokio::time::Instant;
@@ -194,6 +194,8 @@ pub(super) async fn execute(
             exit_code: None,
             output_tail: String::new(),
             error,
+            fault: RunFault::Unspecified,
+            needs: String::new(),
         },
         None,
     );

@@ -244,3 +244,30 @@ test('only a program is ever opening: a switch that is on stays bright, and the 
   assert.equal(show(states, mic).state, 'on');
   assert.equal(states.of('app', 0).opening, true);
 });
+
+test('a muted headphones switch keeps its picture with one line across', () => {
+  const states = createStates();
+  const phones = { id: 'phones', isSwitch: true, onWord: 'On', offWord: 'Deafened', warnWhenOff: true };
+  states.update({ macros: [phones], states: [off('phones')], runs: [] }, 0, PC);
+  assert.deepEqual(stateView({ ...base, id: 'phones' }, ready, 'headphones', phones, states.of('phones', 1000), PC + 1000),
+    { ...base, id: 'phones', state: 'off', lamp: true, warn: true, color: 'coral', icon: 'headphones', slash: true, word: 'Deafened' });
+});
+
+test('a mute switch the PC cannot tell about for over 3 s is slate with no lamp and the word "Cannot tell"; a press still goes', () => {
+  const states = createStates();
+  states.update(list([unknown('mic'), off('app')]), 0, PC);
+  assert.equal(show(states, mic, 2999).lamp, true);
+  assert.deepEqual(show(states, mic, 3000), { ...base, state: 'ready', lamp: false, warn: false, color: 'slate', icon: 'microphone', word: 'Cannot tell' });
+  states.press('mic', 3000);
+  states.update(list([on('mic'), off('app')]), 3500, PC + 3500);
+  assert.equal(show(states, mic, 3500).word, 'On');
+});
+
+test('the wait wakes states.next() at the moment the switch counts as cannot tell', () => {
+  const states = createStates();
+  states.update(list([unknown('mic'), off('app')]), 0, PC);
+  assert.equal(states.next(1000), 2000);
+  states.stale();
+  states.update(list([unknown('mic'), off('app')]), 5000, PC + 5000);
+  assert.equal(show(states, mic, 5500).lamp, true, 'a new wait starts from the new list, not the old one');
+});

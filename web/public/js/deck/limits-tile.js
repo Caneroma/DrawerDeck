@@ -3,7 +3,7 @@
 // percent and the time until its reset at the right, and a meter under the line in the colour of the service. One limit alone
 // is large. Below 400 wide the period is "5 h" and the time "1 h 48". The numbers are the PC's (pc/model.js); out-of-date numbers
 // are grey and have no time. Not a button: no press, and it has `role="group"` with the whole sentence as its name.
-import { h, setText } from '../look/core.js';
+import { h, setText, setNamed } from '../look/core.js';
 import { paintLimit } from '../pc/parts.js';
 import { aiService } from '../pc/model.js';
 import { limitTileOf, limitSentence, shortNote, rowWordsOf } from './tiles-model.js';
@@ -44,11 +44,15 @@ export function createLimitsTile() {
         body.classList.toggle('two', tile.rows.length === 2);
       }
     }
-    setText(hd, tile.head);
+    setNamed(hd, tile.head);
+    const logo = hd.querySelector('.lg-name');
+    if (logo) logo.hidden = false;
     // "resets in" stays while the name is whole beside it; where the two do not fit, the name stays and the words go
     const shows = !tile.note && tile.rows.some((row) => row.until);
     rs.hidden = !shows;
-    if (shows && hd.scrollWidth > hd.clientWidth + 1) rs.hidden = true;
+    if (shows && hd.scrollWidth > hd.clientWidth) rs.hidden = true;
+    // then the program's logo: where it is what still cuts the name, it goes
+    if (logo && hd.scrollWidth > hd.clientWidth) logo.hidden = true;
     if (!tile.note) tile.rows.forEach((row, i) => {
       const cell = body.children[i];
       cell.classList.toggle('old', row.old);

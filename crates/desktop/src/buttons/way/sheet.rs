@@ -27,24 +27,23 @@ use super::program_pick;
 use super::project_pick;
 use super::sentence::{self, Piece};
 use super::steps;
-use super::talk;
 use super::use_page;
 use super::watch;
 use super::{
-    Backed, OneOf, Only, Page, Then, Way, hero, last, open, path, pc, pictures, press, script_page,
-    sound, teach, what,
+    Backed, OneOf, Only, Page, Tab, Then, Way, hero, last, open, path, pc, pictures, press,
+    script_page, sound, teach, what,
 };
 use crate::buttons::app_tile;
 use crate::buttons::choices::Choice;
-use crate::buttons::deck::tint_of;
+use crate::buttons::deck::{shown_form, tint_of};
 use crate::buttons::deck_media;
 use crate::buttons::levels::Levels;
+use crate::buttons::logos;
 use crate::buttons::overlay;
 use crate::buttons::programs::Programs;
 use crate::look::colors::{PANEL, SOFT, TEXT};
 use crate::look::{fonts, key, motion};
 use crate::macros::model::MacroForm;
-use crate::macros::picture::picture_for;
 use deck_host::macros::registry::MacroKind;
 use deck_host::programs::look::Seen;
 
@@ -78,6 +77,8 @@ const BLANK_FACE: f32 = 106.0;
 const BLANK_PLUS: f32 = 30.0;
 const BLANK_SIDE: f32 = 13.0;
 const BLANK_BOTTOM: f32 = 14.0;
+/// A mic button's two looks with their words.
+const MIC_LOOKS_HEIGHT: f32 = 144.0;
 const DOT: f32 = 9.0;
 const DOT_ON: f32 = 26.0;
 const DOT_GAP: f32 = 7.0;
@@ -113,6 +114,8 @@ pub enum Step {
     Stay,
     /// The page is taken and goes on (the sheet does this itself).
     Forward(Page),
+    /// A result of the search leads to the tab for files and scripts (the sheet does this itself).
+    Files,
     /// A program, website or folder is chosen, with its form: made and stored
     /// at once, then opened in the column.
     Take(Choice, Box<MacroForm>),
@@ -156,6 +159,8 @@ pub enum Find {
     Folder,
     /// A file whose text is a script.
     Script,
+    /// Any file, for a button that opens it.
+    File,
 }
 
 /// Shows the sheet over `area`, the page, and returns what it asked for. Esc is
@@ -183,6 +188,11 @@ pub fn show(
     // Esc closes the list of the info tile page first (a disk, a month or a kind): the page stays.
     if escape && way.info_menu.is_some() {
         way.info_menu = None;
+        escape = false;
+    }
+    // Esc closes the list of kinds of script first.
+    if escape && way.kind_menu.is_some() {
+        way.kind_menu = None;
         escape = false;
     }
     // Esc closes "Larger" first: the page under it is kept, and the next Esc goes back.
@@ -236,6 +246,8 @@ pub fn show(
             script_page::editor_id()
         }),
         Page::Path(_) => Some(path::field_id()),
+        // Without a file window, the third tab has the field for a path.
+        Page::Open if way.tab == Tab::Files && way.no_window => Some(path::field_id()),
         // An open volume's slider takes the arrows itself; Tab still goes through the page.
         Page::Steps => way.steps.slider_focus(),
         _ => None,
@@ -276,6 +288,16 @@ pub fn show(
     match step {
         Step::Forward(page) => {
             way.forward(page);
+            ctx.request_repaint();
+            Step::Stay
+        }
+        Step::Files => {
+            way.tab = Tab::Files;
+            way.field.query.clear();
+            way.field.at = 0;
+            if way.page() != &Page::Open {
+                way.forward(Page::Open);
+            }
             ctx.request_repaint();
             Step::Stay
         }
@@ -328,7 +350,7 @@ pub fn question(way: &Way) -> String {
             ..
         } => press::WHEEL_RIGHT_TITLE,
         Page::Keys { .. } => press::TITLE,
-        Page::Sound => sound::TITLE,
+        Page::Sound | Page::Mic | Page::Speaker(_) | Page::Media => sound::title_of(way.page()),
         Page::ProgramOf(_) => program_pick::TITLE,
         Page::Pc => pc::TITLE,
         Page::Teach => {
@@ -344,11 +366,11 @@ pub fn question(way: &Way) -> String {
         Page::Use(_) => use_page::TITLE,
         Page::WheelLeft(_) => press::WHEEL_LEFT_TITLE,
         Page::VolumeOf => program_pick::VOLUME_TITLE,
-        Page::Limits => limit_pick::TITLE,
-        Page::Talk => talk::TITLE,
+        Page::Limits { .. } => limit_pick::TITLE,
         Page::Info(_) => info_page::TITLE,
         Page::Steps => steps::TITLE,
         Page::Connection(connection) => connection.name(),
+        Page::Sub(sub) => sub.title(),
         Page::Project(_) => project_pick::PROJECT_TITLE,
         Page::Workflow => project_pick::WORKFLOW_TITLE,
         Page::App(does) => app_pick::question(*does),
@@ -487,6 +509,13 @@ fn paint(
     } else if let Page::Connection(connection) = *way.page() {
         connection_page::paint_hero(ui, hero, connection);
         (None, Step::Stay)
+    } else if let Page::Sub(sub) = *way.page() {
+        connection_page::paint_hero(ui, hero, sub.connection());
+        (None, Step::Stay)
+    } else if matches!(way.page(), Page::Limits { .. }) {
+        limit_pick::paint_hero(ui, hero, way);
+        paint_dots(ui.painter(), hero, way.step());
+        (None, Step::Stay)
     } else if matches!(way.page(), Page::Project(_) | Page::Workflow) {
         let page = way.page().clone();
         project_pick::paint_hero(ui, hero, &page, way);
@@ -513,11 +542,14 @@ fn paint(
             | Page::Keys { .. }
             | Page::WheelLeft(_)
             | Page::Sound
+            | Page::Mic
+            | Page::Speaker(_)
+            | Page::Media
+            | Page::Sub(_)
             | Page::Pc
             | Page::ProgramOf(_)
             | Page::VolumeOf
-            | Page::Limits
-            | Page::Talk
+            | Page::Limits { .. }
             | Page::Info(_)
             | Page::Connection(_)
             | Page::Project(_)
@@ -550,20 +582,20 @@ fn paint(
         Page::Teach => teach::show(&mut page, ask, foot, way, programs),
         Page::Script | Page::OffScript => script_page::show(&mut page, ask, foot, way),
         Page::Path(kind) => path::show(&mut page, ask, way, kind),
-        Page::Sound => sound::show(
-            &mut page,
-            ask,
-            foot,
-            way.change.as_ref(),
-            way.here.as_deref(),
-        ),
+        Page::Sound | Page::Mic | Page::Speaker(_) | Page::Media => {
+            sound::show(&mut page, ask, foot, way, compact)
+        }
         Page::Pc => pc::show(&mut page, ask, foot, compact, way.change.as_ref()),
-        Page::Limits => limit_pick::show(&mut page, ask, foot, compact, way.change.as_ref()),
-        Page::Talk => talk::show(&mut page, ask, foot, way, programs.list()),
+        Page::Limits { .. } => limit_pick::show(&mut page, ask, foot, way),
         Page::Info(_) => info_page::show(&mut page, ask, foot, way),
         Page::Steps => steps::show(&mut page, ask, foot, way),
         Page::Connection(connection) => {
             let press = connection_page::show(&mut page, ask, way, connection);
+            back_pressed = press.back;
+            press.step
+        }
+        Page::Sub(sub) => {
+            let press = connection_page::show_sub(&mut page, ask, way, sub);
             back_pressed = press.back;
             press.step
         }
@@ -587,7 +619,7 @@ fn paint(
     if back_pressed {
         step = back_or_store(way);
     }
-    if way.depth() > 1 && !matches!(way.page(), Page::Connection(_)) {
+    if way.depth() > 1 && !matches!(way.page(), Page::Connection(_) | Page::Sub(_)) {
         let back = Rect::from_min_size(foot.left_top(), vec2(120.0, FOOT_BUTTON));
         if parts::button(
             ui,
@@ -667,7 +699,7 @@ fn paint_hero(
     ui: &mut Ui,
     hero: Rect,
     way: &mut Way,
-    programs: &Programs,
+    programs: &mut Programs,
     compact: bool,
     levels: Option<&mut Levels>,
 ) -> Option<f32> {
@@ -756,6 +788,16 @@ fn paint_hero(
         (false, true) => COMPACT_KEY,
         (false, false) => HERO_KEY,
     };
+    // A mic button on its last page shows both its looks, side by side.
+    let looks = way.page() == &Page::Last
+        && shown
+            .as_ref()
+            .is_some_and(|made| matches!(made.choice, Choice::Mic | Choice::Talk));
+    let size = if looks {
+        vec2(hero.width() - 2.0 * HERO_SIDE, MIC_LOOKS_HEIGHT)
+    } else {
+        size
+    };
     let key = Rect::from_center_size(
         pos2(hero.center().x, hero.top() + HERO_TOP + size.y / 2.0),
         size,
@@ -812,11 +854,12 @@ fn paint_hero(
                 // Where it is drawn is kept: a button that is added flies from here.
                 ui.ctx()
                     .data_mut(|data| data.insert_temp(crate::buttons::flight::hero_id(), key));
+                let (picture, colour) = shown_form(&made.form);
                 app_tile::Face::new(
                     *kind,
                     &made.form.label,
-                    picture_for(&made.form.icon, false),
-                    tint_of(&made.form.colour),
+                    picture,
+                    tint_of(&colour),
                     spec,
                     None,
                     // The Voice tile counts its channel's time here too.
@@ -825,8 +868,22 @@ fn paint_hero(
                 )
                 .with_voice(super::app_pick::voice_now(), false)
                 .paint(&painter, key, false);
+            } else if !way.flying && looks {
+                hero::mic_looks(ui, key, made);
             } else if !way.flying && !matches!(made.choice, Choice::Level | Choice::Few) {
-                hero::hero_key(ui, key, made);
+                // The logo it will take, or, while a stored one is changed, the one it has.
+                let logo = match way.change.as_ref() {
+                    None => logos::of_made(ui.ctx(), programs, made)
+                        .map(|(got, colour)| (got.texture.id(), colour.then_some(got.logo.colour))),
+                    Some(_) => made
+                        .form
+                        .site_icon
+                        .as_deref()
+                        .filter(|_| made.form.icon.is_empty())
+                        .and_then(|hash| programs.logos.of_hash(hash))
+                        .map(|texture| (texture.id(), None)),
+                };
+                hero::hero_key(ui, key, made, logo);
             }
             if made.choice == Choice::Talk {
                 let one = way.talk_one || made.form.of.is_some();
@@ -837,7 +894,15 @@ fn paint_hero(
         }
         None => {
             if !control_drawn {
-                paint_blank(&painter, key);
+                // The group of the page is said by its picture.
+                let picture = match way.page() {
+                    Page::Mic => "microphone",
+                    Page::Sound | Page::Speaker(_) => "speaker-high",
+                    Page::Media => "music-notes",
+                    Page::Open => "rocket-launch",
+                    _ => "plus",
+                };
+                paint_blank(&painter, key, picture);
             }
             // Once the keys are recorded, the sentence names them: no gap is left.
             match way.page() {
@@ -873,7 +938,11 @@ fn paint_hero(
     let app = shown
         .as_ref()
         .is_some_and(|made| made.form.kind == MacroKind::App);
-    (way.made.is_some() && !level && !media && !app && way.page() == &Page::Last)
+    // A hold-to-talk tile is held, not tried.
+    let talk = shown
+        .as_ref()
+        .is_some_and(|made| made.choice == Choice::Talk);
+    (way.made.is_some() && !level && !media && !app && !talk && way.page() == &Page::Last)
         .then_some(say_top + lines as f32 * SAY_LINE + TRY_GAP)
 }
 
@@ -1026,7 +1095,7 @@ pub fn say_block(
 /// The place of a button not made yet: a dashed outline
 /// inside the face (106px high; the 6px side of a button is not drawn for a blank),
 /// a plus where a button's picture stands, and "Your button" where its name stands.
-fn paint_blank(painter: &egui::Painter, key: Rect) {
+fn paint_blank(painter: &egui::Painter, key: Rect, picture: &str) {
     let face = Rect::from_min_size(key.min, vec2(key.width(), BLANK_FACE));
     // The stroke is 2px wide and lies inside the face.
     let mut points = rounded_points(face.shrink(1.0), KEY_CORNER);
@@ -1040,7 +1109,7 @@ fn paint_blank(painter: &egui::Painter, key: Rect) {
     key::picture(
         painter,
         key.min + vec2(BLANK_PLUS, BLANK_PLUS),
-        "plus",
+        picture,
         34.0,
         SOFT,
     );

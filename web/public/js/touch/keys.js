@@ -4,7 +4,7 @@ export const KEYS = Object.freeze([
   Object.freeze({ label: 'Esc', key: 'escape' }),
   Object.freeze({ label: 'Tab', key: 'tab' }),
   Object.freeze({ label: 'Enter', key: 'enter' }),
-  Object.freeze({ label: 'Delete', key: 'delete' }),
+  Object.freeze({ icon: 'backspace', title: 'Backspace', key: 'backspace' }),
   Object.freeze({ label: 'Home', key: 'home' }),
   Object.freeze({ icon: 'arrow-up', title: 'Up arrow', key: 'up' }),
   Object.freeze({ label: 'End', key: 'end' }),

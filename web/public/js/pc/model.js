@@ -97,41 +97,42 @@ export function statsOf(system) {
   return out;
 }
 
-// "about 20 min left", "about 1 h 20 min left": steps of five minutes from ten minutes on, the exact minute below ten,
+// "20 min left", "1 h 20 min left": steps of five minutes from ten minutes on, the exact minute below ten,
 // "less than a minute left" under one
 function leftText(seconds) {
   if (seconds < 60) return 'less than a minute left';
   const exact = Math.round(seconds / 60);
-  if (exact < 10) return `about ${exact} min left`;
+  if (exact < 10) return `${exact} min left`;
   const minutes = Math.round(exact / 5) * 5;
-  if (minutes < 60) return `about ${minutes} min left`;
+  if (minutes < 60) return `${minutes} min left`;
   const h = Math.floor(minutes / 60), m = minutes % 60;
-  return m ? `about ${h} h ${m} min left` : `about ${h} h left`;
+  return m ? `${h} h ${m} min left` : `${h} h left`;
 }
 
 /** The Battery box of a PC with a battery of its own, or null: a desktop has none, and nothing about one is said.
- *  { percent, words, left, low, health }. `words` says what the battery does; `left` the time until it is empty while
- *  it is used up ("Nearly empty, about 10 min left" from 15 percent); `low` is true then, for the red meter; `health` is
- *  "Holds 70% of what it did when new", empty when the PC gave none or it holds 95 percent or more. */
+ *  { percent, watts, wattsSay, line, low, health }. `watts` stands beside the name ("18 W", '' when the PC gave none) and
+ *  `wattsSay` is it for a screen reader; `line` is the time until empty while it is used up ("Nearly empty, 10 min left"
+ *  from 15 percent) or what the battery does; `low` is true then, for the red meter; `health` is "Holds 70% of new",
+ *  empty when the PC gave none or it holds 95 percent or more. */
 export function batteryOf(system) {
   const b = system?.power?.battery;
   if (!b) return null;
   const percent = clampPercent(Number(b.percent));
-  const watts = wattsText(Number(b.watts));
   const discharging = b.state === 'BATTERY_STATE_DISCHARGING';
-  const words = {
-    BATTERY_STATE_DISCHARGING: watts ? `The whole laptop uses ${watts}` : 'On battery',
-    BATTERY_STATE_CHARGING: watts ? `Charging, ${watts}` : 'Charging',
-    BATTERY_STATE_FULL: 'Full',
-    BATTERY_STATE_IDLE: 'Plugged in',
+  const charging = b.state === 'BATTERY_STATE_CHARGING';
+  const watts = discharging || charging ? wattsText(Number(b.watts)) : '';
+  const wattsSay = watts && `${discharging ? 'The whole laptop uses' : 'Charging at'} ${watts.replace(/W$/, 'watts')}`;
+  const does = {
+    BATTERY_STATE_DISCHARGING: 'On battery', BATTERY_STATE_CHARGING: 'Charging',
+    BATTERY_STATE_FULL: 'Full', BATTERY_STATE_IDLE: 'Plugged in',
   }[b.state] ?? '';
   const seconds = Number(b.secondsLeft);
   const timed = discharging && finite(seconds) && seconds > 0 ? leftText(seconds) : '';
   const low = discharging && percent <= 15;
-  const left = low ? (timed ? `Nearly empty, ${timed}` : 'Nearly empty') : timed;
+  const line = low ? (timed ? `Nearly empty, ${timed}` : 'Nearly empty') : timed || does;
   const health = finite(Number(b.healthPercent)) && b.healthPercent > 0 && b.healthPercent < 95
-    ? `Holds ${Math.round(b.healthPercent)}% of what it did when new` : '';
-  return { percent, words, left, low, health };
+    ? `Holds ${Math.round(b.healthPercent)}% of new` : '';
+  return { percent, watts, wattsSay, line, low, health };
 }
 
 /** How long ago a provider's numbers were taken, when that is OLD_MS or more; null while they are newer or the PC gave no time. */

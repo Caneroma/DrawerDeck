@@ -8,7 +8,6 @@
 use super::*;
 use crate::buttons::way::parts::EXPERIMENTAL;
 use crate::buttons::way::reach::{self, Reach};
-use deck_host::levels::Offers;
 use eframe::egui::Rect;
 
 const DECK: &[(&str, &str)] = &[("aa", "One"), ("bb", "One"), ("xx", "Two"), ("yy", "Three")];
@@ -121,7 +120,9 @@ fn the_volume_of_one_program_says_it_under_its_title_and_on_its_last_page() {
     let mut screen = start();
     screen.click_on("Sound and mic");
     screen.settle();
-    screen.click_on("Volume of one program");
+    screen.click_on("Sound");
+    screen.settle();
+    screen.click_on("One program");
     screen.settle();
     assert!(
         title_shown(&screen, "Which program?"),
@@ -131,7 +132,8 @@ fn the_volume_of_one_program_says_it_under_its_title_and_on_its_last_page() {
     assert_eq!(notes(&screen), 1, "{:?}", screen.shown());
     screen.click_last_on("Calculator");
     screen.settle();
-    screen.click_on("Slider");
+    assert_eq!(notes(&screen), 1, "over its cards: {:?}", screen.shown());
+    screen.click_on("A slider");
     screen.settle();
     assert!(
         title_shown(&screen, "This is your slider"),
@@ -184,7 +186,9 @@ fn a_mic_of_one_program_says_it_once_under_its_switch() {
     let mut screen = start();
     screen.click_on("Sound and mic");
     screen.settle();
-    screen.click_on("Mute my mic");
+    screen.click_on("Microphone");
+    screen.settle();
+    screen.click_on("Mute and open");
     screen.settle();
     screen.click_on("Only in one program");
     screen.settle();
@@ -246,30 +250,4 @@ fn the_note_covers_nothing_at_both_sizes() {
         );
         assert!(screen.find("Back").is_some(), "{size:?}: Back is shown");
     }
-}
-
-/// A line of the volume of one program on the sound page carries the note too.
-#[test]
-fn the_sound_page_tile_of_one_program_says_it_too() {
-    reach::answer_for_this_test(Reach {
-        keys: true,
-        mic: true,
-        levels: Offers {
-            program: true,
-            pc: true,
-            mic: true,
-            ..Offers::default()
-        },
-    });
-    let mut screen = Screen::with(DECK);
-    screen.press(Key::N);
-    screen.click_on("Sound and mic");
-    screen.settle();
-    assert!(
-        screen
-            .find("Experimental. Game louder, voice chat quieter")
-            .is_some(),
-        "{:?}",
-        screen.shown()
-    );
 }

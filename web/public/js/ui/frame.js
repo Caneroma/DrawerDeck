@@ -3,7 +3,7 @@
 
 export const TABS = Object.freeze([
   Object.freeze({ id: 'deck', label: 'Deck', icon: 'squares-four', hash: '#/', pages: Object.freeze([]) }),
-  Object.freeze({ id: 'music', label: 'Music', icon: 'music-notes', hash: '#/music', pages: Object.freeze(['media']) }),
+  Object.freeze({ id: 'music', label: 'Media', icon: 'play', hash: '#/music', pages: Object.freeze(['media']) }),
   Object.freeze({ id: 'touch', label: 'Touchpad', icon: 'cursor-click', hash: '#/touch', pages: Object.freeze(['touchpad', 'keyboard']) }),
   Object.freeze({ id: 'pc', label: 'PC', icon: 'desktop-tower', hash: '#/pc', pages: Object.freeze(['system', 'usage']) }),
 ]);

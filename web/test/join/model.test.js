@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   AWAY_MS,
   awayShown,
+  bootWaits,
   joinRoute,
   joinView,
   noteFor,
@@ -66,4 +67,15 @@ test("away shows only for a known PC that has not answered for 20 seconds", () =
   assert.equal(awayShown({ hasPc: true, ready: true, lostAt: 0, now: 60000 }), false, "a connected PC is never away");
   assert.equal(awayShown({ hasPc: false, ready: false, lostAt: 0, now: 60000 }), false, "no PC known: the join page, not away");
   assert.equal(awayShown({ hasPc: true, ready: false, lostAt: null, now: 60000 }), false);
+});
+
+test("the loading screen stays while a start waits for the known PC's first answer, and no longer", () => {
+  const start = { hasPc: true, onJoin: false, due: false };
+  for (const connection of ["idle", "connecting", "offline"]) assert.equal(bootWaits({ ...start, connection }), true, connection);
+  assert.equal(bootWaits({ ...start, connection: "ready" }), false, "it answered");
+  assert.equal(bootWaits({ ...start, connection: "failed" }), false, "it refused");
+  assert.equal(bootWaits({ ...start, connection: "reconnecting" }), false, "it was there once: no start any more");
+  assert.equal(bootWaits({ ...start, connection: "offline", due: true }), false, "the page says that the PC does not answer");
+  assert.equal(bootWaits({ ...start, connection: "connecting", onJoin: true }), false, "the connect page is shown");
+  assert.equal(bootWaits({ ...start, connection: "idle", hasPc: false }), false, "no PC to wait for");
 });

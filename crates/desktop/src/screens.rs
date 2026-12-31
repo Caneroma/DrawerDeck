@@ -88,6 +88,11 @@ impl DeckApp {
 
     /// The section header, then the section body in the layout its width gets.
     fn render_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, info: &HostInfo) {
+        // The guides of Connections cover the whole page, also a notice, as New button's sheet.
+        let page = ui.available_rect_before_wrap().expand2(vec2(
+            f32::from(crate::app::PAGE_MARGIN_SIDE),
+            f32::from(crate::app::PAGE_MARGIN),
+        ));
         if self.top_notice(ui, ctx, info) {
             // The section that was asked for is drawn from the next frame on.
             ui.ctx().request_repaint();
@@ -110,7 +115,7 @@ impl DeckApp {
         section_head(ui, section.title(), section.sentence(), |_| {});
         if section == Section::Connections {
             ui.add_space(HEADER_GAP);
-            self.connections_body(ui, ctx);
+            self.connections_body(ui, ctx, page);
             return;
         }
         // The layout puts its own item spacing after the head too: the gap is 16px in all.
@@ -424,7 +429,7 @@ impl DeckApp {
     }
 
     /// Connections: the list and the column of the chosen one, once the host runs.
-    fn connections_body(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+    fn connections_body(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, page: Rect) {
         let Some(handle) = self.host.as_ref().and_then(HostRuntime::connections) else {
             return;
         };
@@ -434,17 +439,23 @@ impl DeckApp {
         // The sign-in and Disconnect of Discord spawn on the host's runtime from this frame.
         let runtime = self.runtime_handle();
         let _entered = runtime.as_ref().map(tokio::runtime::Handle::enter);
-        if crate::connections::show(
+        let go = crate::connections::show(
             ui,
             ctx,
+            page,
             &handle,
             asks.as_ref(),
             opencode.as_ref(),
             apps.as_ref(),
             &mut self.connections,
-        ) == Some(crate::connections::Go::Devices)
-        {
-            self.show_section(Section::Devices);
+        );
+        match go {
+            Some(crate::connections::Go::Devices) => self.show_section(Section::Devices),
+            Some(crate::connections::Go::MakeButton(words)) => {
+                self.show_section(Section::Decks);
+                self.buttons.open_way(ctx, words);
+            }
+            None => {}
         }
     }
 

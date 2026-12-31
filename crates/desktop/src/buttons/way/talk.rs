@@ -1,33 +1,22 @@
-//! "What should holding the button do?": the page of the hold-to-talk tile, the
-//! only page it has. Two switches: "While I hold it" (the mic is open or muted)
-//! and "Where it works" (everywhere, or in one program, which asks for the program
-//! on the page of the mic). The same rows are drawn in the column of a stored tile
-//! (`rows`), where a change is stored at once. Nothing here opens or mutes a mic.
+//! The hold-to-talk tile's two rows in the column of a stored one: "While I hold it" (the mic is
+//! open or muted) and "Where it works" (everywhere, or in one program). A change is stored at
+//! once. Also what muting while held means for the form. Nothing here opens or mutes a mic.
 
 use eframe::egui::{self, Id, Rect, Sense, Ui, pos2, vec2};
 
-use super::last;
-use super::parts::{self, scrolled};
-use super::reach;
+use super::parts;
 use super::sentence;
-use super::sheet::Step;
-use super::{OneOf, Page, Way};
 use crate::buttons::choices;
 use crate::buttons::edit_parts::place;
-use crate::look::colors::{SOFT, TEXT, TRAY};
+use crate::look::colors::{SOFT, TEXT};
 use crate::look::fonts;
-use crate::look::key::corners;
 use crate::macros::model::MacroForm;
 use deck_host::macros::registry::WhileHeld;
 use deck_host::programs::Program;
 
-pub const TITLE: &str = "What should holding the button do?";
 /// The sides of "While I hold it" and of "Where it works".
 pub const WHILE: [&str; 2] = ["My mic is open", "My mic is muted"];
 pub const WHERE: [&str; 2] = ["Everywhere", "Only in one program"];
-const CHOOSE_FIRST: &str = "Choose a program first.";
-const SUB_SIZE: f32 = 16.0;
-const SUB_GAP: f32 = 6.0;
 const HEADING_HEIGHT: f32 = 20.0;
 const HEADING_BELOW: f32 = 9.0;
 const GROUP_GAP: f32 = 18.0;
@@ -52,15 +41,6 @@ pub enum Row {
 /// Whether the tile mutes the mic while held.
 pub fn muted_of(form: &MacroForm) -> bool {
     form.while_held == Some(WhileHeld::Muted)
-}
-
-/// The sentence under the title: what holding the button does.
-pub fn said_under(muted: bool) -> &'static str {
-    if muted {
-        "Hold it to mute. Let go, and the mic opens again."
-    } else {
-        "Hold it to talk. Let go, and the mic closes at once."
-    }
 }
 
 /// Sets the form's mute while held, with the name and look the tile has for it.
@@ -180,88 +160,4 @@ pub fn rows(
         }
     });
     did
-}
-
-/// Shows the page in `ask`, with "Add to my deck" at the bottom right of `foot`.
-/// Returns the step of a press: the program asked for, or the tile added.
-pub fn show(ui: &mut Ui, ask: Rect, foot: Rect, way: &mut Way, programs: &[Program]) -> Step {
-    let Some(made) = way.made.clone() else {
-        return Step::Stay;
-    };
-    let painter = ui.painter().clone();
-    let title = parts::title(ui, ask, TITLE);
-    let sub = painter.layout(
-        said_under(muted_of(&made.form)).to_owned(),
-        fonts::text(SUB_SIZE),
-        SOFT,
-        ask.width(),
-    );
-    let sub_height = sub.size().y;
-    painter.galley(pos2(ask.left(), ask.top() + title + SUB_GAP), sub, SOFT);
-    let top = ask.top() + title + SUB_GAP + sub_height + GROUP_GAP;
-    let body = Rect::from_min_max(
-        pos2(ask.left(), top),
-        pos2(ask.right(), foot.top() - 8.0 - parts::ROOM),
-    );
-    let offered = reach::now().mic;
-    let one = way.talk_one || made.form.of.is_some();
-    let mut step = Step::Stay;
-    let mut did = Row::Nothing;
-    scrolled(ui, body, |ui| {
-        did = rows(
-            ui,
-            body.width(),
-            &made.form,
-            offered,
-            one,
-            programs,
-            "way-talk",
-        );
-        Step::Stay
-    });
-    match did {
-        Row::Nothing => {}
-        Row::Muted(muted) => {
-            if let Some(made) = way.made.as_mut() {
-                set_muted(&mut made.form, muted);
-            }
-        }
-        Row::Everywhere => {
-            way.talk_one = false;
-            if let Some(made) = way.made.as_mut() {
-                made.form.of = None;
-            }
-        }
-        Row::OneProgram => {
-            if made.form.of.is_none() {
-                way.talk_one = true;
-            }
-            step = Step::Forward(Page::ProgramOf(OneOf::Talk));
-        }
-    }
-    // "Add to my deck" is dimmed until the program is chosen, when this tile works in one program.
-    let waiting = way.talk_one && made.form.of.is_none();
-    let add = last::add_rect(ui, foot);
-    if waiting {
-        let words = painter.layout_no_wrap(CHOOSE_FIRST.to_owned(), fonts::text(15.0), SOFT);
-        painter.galley(
-            pos2(
-                add.left() - 16.0 - words.size().x,
-                add.center().y - words.size().y / 2.0,
-            ),
-            words,
-            SOFT,
-        );
-        painter.rect_filled(add, corners(14.0), TRAY);
-        painter.text(
-            add.center(),
-            egui::Align2::CENTER_CENTER,
-            last::ADD_WORDS,
-            fonts::medium(15.0),
-            SOFT,
-        );
-    } else if last::add_button(ui, add) {
-        step = Step::Add;
-    }
-    step
 }

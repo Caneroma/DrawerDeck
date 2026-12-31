@@ -129,16 +129,32 @@ fn a_button_with_no_picture_of_its_own_shows_the_picture_the_deck_shows() {
         icon: String::new(),
         ..MacroForm::default()
     };
-    assert_eq!(shown_picture(&bare), "star");
+    assert_eq!(crate::buttons::deck::shown_form(&bare).0, "star");
     let site = MacroForm {
         icon: String::new(),
         site_icon: Some("abc".into()),
         ..MacroForm::default()
     };
-    assert_eq!(shown_picture(&site), "globe");
+    assert_eq!(crate::buttons::deck::shown_form(&site).0, "globe");
     let heart = MacroForm {
         icon: ":heart".into(),
         ..MacroForm::default()
     };
-    assert_eq!(shown_picture(&heart), "heart");
+    assert_eq!(crate::buttons::deck::shown_form(&heart).0, "heart");
+}
+
+#[test]
+fn a_mic_button_shows_the_pc_and_has_no_picture_to_choose() {
+    let mic = MacroForm {
+        kind: MacroKind::Mic,
+        ..MacroForm::default()
+    };
+    let (look, words) = fixed_of(&mic).expect("a mic shows its own look");
+    assert_eq!((look.icon, look.color), ("microphone", Some("#4FD69A")));
+    assert!(words.starts_with("They show your real mic"));
+    let hotkey = MacroForm {
+        kind: MacroKind::Hotkey,
+        ..MacroForm::default()
+    };
+    assert!(fixed_of(&hotkey).is_none());
 }

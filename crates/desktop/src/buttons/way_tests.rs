@@ -46,6 +46,14 @@ pub(super) fn last(screen: &Screen) -> deck_host::macros::MacroDefinition {
     list.iter().rfind(new).expect("a new button").clone()
 }
 
+/// The script page from the first page, found by typing "run a script".
+pub(super) fn to_script_page(screen: &mut Screen) {
+    screen.type_text("run a script");
+    screen.settle();
+    screen.press(Key::Enter);
+    screen.settle();
+}
+
 pub(super) fn file(screen: &Screen) -> String {
     std::fs::read_to_string(&screen.path).expect("read")
 }

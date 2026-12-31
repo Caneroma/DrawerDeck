@@ -249,15 +249,15 @@ impl ButtonsView {
         let painter = ui.painter();
         let failure = self.levels.failure(&def.id, now);
         if !matches!(kind, Kind::Few(_)) {
+            let (picture, colour) = super::deck::shown(def);
             paint_face(
                 painter,
                 rect,
                 body,
                 &Face {
                     name: &def.label,
-                    icon: &def.icon,
-                    site_icon: def.site_icon.is_some(),
-                    colour: &def.color,
+                    picture,
+                    colour: &colour,
                     kind,
                     shown,
                     failure,
@@ -323,8 +323,7 @@ impl ButtonsView {
 /// and whether it is the chosen control.
 pub(crate) struct Face<'a> {
     pub name: &'a str,
-    pub icon: &'a str,
-    pub site_icon: bool,
+    pub picture: &'static str,
     pub colour: &'a str,
     pub kind: Kind,
     pub shown: Shown,
@@ -345,7 +344,7 @@ pub(crate) fn paint_face(painter: &eframe::egui::Painter, rect: Rect, body: Rect
     let dimmed = !matches!(face.shown, Shown::Level(_) | Shown::Blind) || face.failure.is_some();
     let frame = Frame {
         name: face.name,
-        picture: picture_for(face.icon, face.site_icon),
+        picture: face.picture,
         tint: tint_of(face.colour),
         number: if word.is_none() { number } else { None },
         word,

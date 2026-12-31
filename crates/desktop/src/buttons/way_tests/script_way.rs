@@ -21,8 +21,7 @@ fn way(screen: &Screen) -> &crate::buttons::way::Way {
 /// The first page of a new button, then "Run a script".
 fn run_a_script(screen: &mut Screen) {
     screen.press(Key::N);
-    screen.click_on("Run a script");
-    screen.settle();
+    to_script_page(screen);
     assert!(screen.find(SCRIPT_TITLE).is_some(), "{:?}", screen.shown());
 }
 
@@ -92,17 +91,20 @@ fn larger_fills_the_page_and_esc_closes_it_before_going_back() {
     );
 }
 
-/// "Choose a file instead" with a file window: the text of the file fills the editor.
+/// Only the script for off has "Choose a file instead": a button's own script is linked, not
+/// copied. With a file window the text of the file fills that editor.
 #[test]
-fn a_file_chosen_in_the_window_fills_the_editor_with_its_text() {
+fn a_file_chosen_in_the_window_fills_the_editor_of_the_script_for_off() {
     let (_dir, path) = file_with("echo from a file\n");
     let mut screen = Screen::with(DECK);
     screen.view.files = file_window(Ok(Some(path)));
     run_a_script(&mut screen);
+    assert!(screen.find("Choose a file instead").is_none());
+    off_page(&mut screen);
     screen.click_on("Choose a file instead");
     answered(&mut screen);
-    assert_eq!(way(&screen).script, "echo from a file\n");
-    assert_eq!(way(&screen).page(), &Page::Script);
+    assert_eq!(way(&screen).off_script, "echo from a file\n");
+    assert_eq!(way(&screen).page(), &Page::OffScript);
 }
 
 /// Without a file window, "Choose a file instead" asks for the path, and the
@@ -113,6 +115,7 @@ fn without_a_file_window_the_path_of_a_script_fills_the_editor() {
     let mut screen = Screen::with(DECK);
     screen.view.files = file_window(Err(NoFileWindow));
     run_a_script(&mut screen);
+    off_page(&mut screen);
     screen.click_on("Choose a file instead");
     answered(&mut screen);
     assert!(
@@ -125,10 +128,17 @@ fn without_a_file_window_the_path_of_a_script_fills_the_editor() {
     screen.settle();
     assert_eq!(
         way(&screen).page(),
-        &Page::Script,
+        &Page::OffScript,
         "back on the script page"
     );
-    assert_eq!(way(&screen).script, "echo by path\n");
+    assert_eq!(way(&screen).off_script, "echo by path\n");
+}
+
+/// The page of the script for off, over the script page.
+fn off_page(screen: &mut Screen) {
+    let way = screen.view.way.as_mut().expect("the way is open");
+    way.forward(Page::OffScript);
+    screen.settle();
 }
 
 /// A program found by hand, with no file window: its path makes the button.
@@ -162,33 +172,18 @@ fn a_program_found_by_hand_without_a_file_window_is_made_from_its_path() {
 /// A folder found by hand, with no file window: its path makes the button, and
 /// Esc on the path page goes back to the page that asked.
 #[test]
-fn a_folder_found_by_hand_is_made_from_its_path_and_esc_goes_back_to_the_list() {
+fn a_folder_written_on_the_third_tab_is_made_from_its_path() {
     let dir = tempfile::tempdir().expect("temp dir");
     let folder = dir.path().join("Stories");
     std::fs::create_dir(&folder).expect("folder");
     let mut screen = Screen::with(DECK);
-    screen.view.files = file_window(Err(NoFileWindow));
     screen.press(Key::N);
     screen.click_on("Open something");
     screen.settle();
-    screen.click_on("Folders");
+    screen.click_on("Files and scripts");
     screen.settle();
-    screen.click_on("Another folder or a file");
-    answered(&mut screen);
-    assert!(
-        screen.find("Write where the folder is").is_some(),
-        "{:?}",
-        screen.shown()
-    );
-    screen.press(Key::Escape);
-    screen.settle();
-    assert!(
-        screen.find("What should it open?").is_some(),
-        "{:?}",
-        screen.shown()
-    );
-    screen.click_on("Another folder or a file");
-    screen.settle();
+    assert!(screen.find("Choose a folder").is_none(), "no window to ask");
+    screen.click_on("/home/you/script.sh");
     screen.type_text(folder.to_str().expect("text"));
     screen.press(Key::Enter);
     screen.settle();
@@ -358,9 +353,9 @@ fn a_relative_path_is_not_taken_and_says_it_must_be_whole() {
     screen.press(Key::N);
     screen.click_on("Open something");
     screen.settle();
-    screen.click_on("Folders");
+    screen.click_on("Files and scripts");
     screen.settle();
-    screen.click_on("Another folder or a file");
+    screen.click_on("Choose a folder");
     screen.settle();
     screen.type_text("relative/path");
     screen.press(Key::Enter);
@@ -422,7 +417,7 @@ fn typing_goes_into_the_name_of_the_made_button_and_the_field_keeps_the_keyboard
 }
 
 #[test]
-fn the_keyboard_reaches_larger_and_use_this_script_from_the_file_button() {
+fn the_keyboard_reaches_larger_change_and_use_this_script() {
     let mut screen = Screen::with(&[]);
     screen.press(Key::N);
     screen.type_text("run a script");
@@ -431,14 +426,89 @@ fn the_keyboard_reaches_larger_and_use_this_script_from_the_file_button() {
     screen.press(Key::Tab);
     assert_eq!(
         screen.ctx.memory(|m| m.focused()),
-        Some(id("way-script-file")),
-        "Choose a file instead has the keyboard after the editor"
+        Some(id("way-script-larger")),
+        "Larger has the keyboard after the editor"
     );
     screen.press(Key::ArrowRight);
     assert_eq!(
         screen.ctx.memory(|m| m.focused()),
-        Some(id("way-script-larger")),
-        "the arrow goes to Larger, the button that is drawn"
+        Some(id("way-script-kind")),
+        "the arrow goes to Change, the button that is drawn beside it"
     );
     screen.tab_to_within("way-script-use", 4);
+}
+
+/// "Link to the file" turns a script button into one that runs the file quietly, and keeps
+/// what the person set; Undo gives the script back.
+#[test]
+fn link_to_the_file_keeps_everything_and_undo_gives_the_script_back() {
+    let (_dir, path) = file_with("echo from a file\n");
+    let toml = "[[macros]]\nid = \"s\"\nlabel = \"Deploy\"\ngroup = \"Buttons\"\nkind = \"script\"\ninterpreter = \"sh\"\nscript = \"echo mine\"\nicon = \":star\"\ncolor = \"#FF7A66\"\nconfirm = true\ntimeout_secs = 60\n\n[macros.place]\nsize = [2, 1]\n";
+    let mut screen = written(toml);
+    screen.view.files = file_window(Ok(Some(path.clone())));
+    screen.click_on("Deploy");
+    screen.settle();
+    let before = screen.handles.store.list()[0].clone();
+    screen.click_on("Link to the file");
+    answered(&mut screen);
+    let linked = screen.handles.store.list()[0].clone();
+    assert_eq!(linked.kind, MacroKind::Open);
+    assert!(linked.quiet);
+    assert_eq!(std::path::Path::new(&linked.file), path);
+    assert_eq!(linked.script, "");
+    assert_eq!(
+        (linked.id, linked.label, linked.icon, linked.color),
+        (
+            before.id.clone(),
+            before.label.clone(),
+            before.icon.clone(),
+            before.color.clone()
+        )
+    );
+    assert_eq!((linked.confirm, linked.timeout_secs), (true, 60));
+    assert_eq!(linked.place, before.place);
+    screen.click_on("Undo");
+    screen.settle();
+    assert_eq!(screen.handles.store.list()[0], before);
+}
+
+/// A script with an on and off wish has more than its file: it is not offered the link.
+#[test]
+fn a_script_that_shows_on_and_off_is_not_offered_the_link() {
+    let toml = "[[macros]]\nid = \"s\"\nlabel = \"Deploy\"\ngroup = \"Buttons\"\nkind = \"script\"\ninterpreter = \"sh\"\nscript = \"echo mine\"\n\n[macros.switch]\nwhen = \"last_press\"\non = \"On\"\noff = \"Off\"\n";
+    let mut screen = written(toml);
+    screen.click_on("Deploy");
+    screen.settle();
+    assert!(
+        screen.find("Link to the file").is_none(),
+        "{:?}",
+        screen.shown()
+    );
+}
+
+/// The column of a button whose file is gone says so and takes another one.
+#[test]
+fn a_file_that_is_gone_is_chosen_again() {
+    let (dir, path) = file_with("echo again\n");
+    let gone = dir.path().join("moved.sh").display().to_string();
+    let toml = format!(
+        "[[macros]]\nid = \"o\"\nlabel = \"Mine\"\ngroup = \"Buttons\"\nkind = \"open\"\nfile = '{gone}'\nquiet = true\ntimeout_secs = 60\n"
+    );
+    let mut screen = written(&toml);
+    screen.view.files = file_window(Ok(Some(path.clone())));
+    screen.click_on("Mine");
+    screen.settle();
+    assert!(
+        screen.find("This file is not where it was.").is_some(),
+        "{:?}",
+        screen.shown()
+    );
+    screen.click_on("Choose it again");
+    answered(&mut screen);
+    let now = screen.handles.store.list()[0].clone();
+    assert_eq!(std::path::Path::new(&now.file), path);
+    assert_eq!(
+        (now.label.as_str(), now.quiet, now.timeout_secs),
+        ("Mine", true, 60)
+    );
 }

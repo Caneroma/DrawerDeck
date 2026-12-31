@@ -9,9 +9,10 @@ use eframe::egui::{
 };
 
 use super::controls::WordStyle;
+use super::deck::crossed_out;
 use super::voice_face;
 use super::way::app_pick::Art;
-use crate::look::colors::{RUNNING, SLATE, SOFT, TEXT, Tint};
+use crate::look::colors::{CORAL, RUNNING, SLATE, SOFT, TEXT, Tint};
 use crate::look::control::{self, Frame};
 use crate::look::{fonts, key, one_of, wheel};
 
@@ -233,9 +234,9 @@ impl<'a> Face<'a> {
         let mute = Rect::from_min_size(body.min, vec2(side, body.height()));
         painter.rect_filled(mute, key::corners(12.0), SLATE.deep);
         let (picture, colour) = match (dim, muted) {
-            (true, _) => ("microphone", SOFT),
-            (false, true) => ("speaker-slash", RUNNING),
-            (false, false) => ("microphone", TEXT),
+            (true, _) => (self.picture, SOFT),
+            (false, true) => (crossed_out(self.picture, true).0, CORAL.bright),
+            (false, false) => (self.picture, TEXT),
         };
         key::picture(painter, mute.center(), picture, 20.0, colour);
         let rest = Rect::from_min_max(pos2(mute.right() + MUTE_GAP, body.top()), body.max);

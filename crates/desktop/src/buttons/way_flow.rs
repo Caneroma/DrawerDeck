@@ -19,6 +19,7 @@ use super::edit_save;
 use super::edit_try::refused_outcome;
 use super::files::Purpose;
 use super::model::{self, Item};
+use super::open_file;
 use super::ops;
 use super::overlay::Search;
 use super::steps_start;
@@ -32,7 +33,7 @@ use super::way::script;
 use super::way::search::Search as Cache;
 use super::way::sheet::{self, Find, Step};
 use super::way::watch::Teach;
-use super::way::{OneOf, Only, Page, Tried, Way};
+use super::way::{OneOf, Only, Page, Tab, Tried, Way};
 use super::{ButtonsView, Snapshot};
 use crate::host::MacroHandles;
 use crate::macros::model::MacroForm;
@@ -228,6 +229,7 @@ impl ButtonsView {
         }
         self.edit.form.icon = format!(":{name}");
         self.edit.form.site_icon = None;
+        self.edit.form.look_from = None;
         self.apply_touch(
             store,
             snap,
@@ -269,6 +271,8 @@ impl ButtonsView {
             self.close_way(ctx, &way);
             return;
         }
+        way.no_window = !self.files.there_is_a_window();
+        way.no_drop = self.no_drop;
         // A try is ended with its run when its page is left: Back from the last page ends it.
         if way.page() != &Page::Last {
             end_try(handles, &mut way);
@@ -309,7 +313,7 @@ impl ButtonsView {
             &mut self.levels,
             sheet_area(area),
         ) {
-            Step::Stay | Step::Forward(_) => self.way = Some(way),
+            Step::Stay | Step::Forward(_) | Step::Files => self.way = Some(way),
             Step::Closed => {
                 end_try(handles, &mut way);
                 self.close_way(ctx, &way);
@@ -338,9 +342,6 @@ impl ButtonsView {
                     if matches!(way.page(), Page::WheelLeft(_)) && way.under() == Some(&Page::Last)
                     {
                         way.back();
-                    } else if choice == Choice::Talk {
-                        // A hold-to-talk tile is first asked what holding does, then "This is your button" is not needed.
-                        way.forward(Page::Talk);
                     } else if choice == Choice::Steps {
                         // Several steps are made on their list first; "This is your button" comes after Next.
                         way.forward(Page::Steps);
@@ -410,6 +411,7 @@ impl ButtonsView {
                         Find::Program => (false, "Choose a program"),
                         Find::Folder => (true, "Choose a folder"),
                         Find::Script => (false, "Choose a script"),
+                        Find::File => (false, "Choose a file"),
                     };
                     self.files.start(ctx, Purpose::Way(kind), folder, title);
                     self.way = Some(way);
@@ -567,7 +569,8 @@ impl ButtonsView {
             Tried::Nothing | Tried::Asking | Tried::Starting(_) => None,
             Tried::Refused(outcome) => Some(outcome.clone()),
             Tried::Run(run_id) => {
-                let program = made.form.kind == MacroKind::Command;
+                let program = made.form.kind == MacroKind::Command
+                    || (made.form.kind == MacroKind::Open && !made.form.quiet);
                 let outcome = match snap.runs.iter().find(|run| run.run_id == *run_id) {
                     Some(run) => edit_model::named_failure(
                         outcome_of(run, snap.now, program),
@@ -578,10 +581,12 @@ impl ButtonsView {
                         elapsed: "0:00".to_string(),
                     },
                 };
-                Some(edit_model::folder_outcome(
-                    outcome,
-                    made.choice == Choice::Folder,
-                ))
+                let folder = made.choice == Choice::Folder
+                    && !snap
+                        .runs
+                        .iter()
+                        .any(|run| run.run_id == *run_id && edit_model::fault_of(run).is_some());
+                Some(edit_model::folder_outcome(outcome, folder))
             }
         }
     }
@@ -625,11 +630,32 @@ impl ButtonsView {
             return;
         };
         let on_path = matches!(way.page(), Page::Path(_));
+        // The path page on its own was opened by the column, for its button's file.
+        if let Some(change) = way
+            .change
+            .clone()
+            .filter(|_| kind == Find::File && on_path && way.under().is_none())
+        {
+            match self.button_file_chosen(ctx, store, snap, &change.item, &path) {
+                Ok(()) => self.close_way(ctx, &way),
+                Err(words) => {
+                    way.note = Some(words.to_string());
+                    self.way = Some(way);
+                }
+            }
+            ctx.request_repaint();
+            return;
+        }
         if kind == Find::Script {
             match script::read_file(&path) {
                 Ok(text) => {
                     way.note = None;
-                    way.script = text;
+                    let under = if on_path { way.under() } else { None };
+                    if under.unwrap_or(way.page()) == &Page::OffScript {
+                        way.off_script = text;
+                    } else {
+                        way.script = text;
+                    }
                     if on_path {
                         way.back();
                     }
@@ -640,6 +666,9 @@ impl ButtonsView {
             let made = match kind {
                 Find::Program => choose::program_file(&path),
                 Find::Folder => choose::folder_file(&path),
+                // A step opens what the PC's opener opens: it has no button of its own kind.
+                Find::File if way.stepping.is_some() => choose::folder_file(&path),
+                Find::File => open_file::made(&path, self.programs.list()),
                 Find::Script => unreachable!("a script's file is read above"),
             };
             match made {
@@ -668,7 +697,8 @@ impl ButtonsView {
                 // A file that is refused is said on the path page, where another path can be written.
                 Err(words) => {
                     way.note = Some(words.to_string());
-                    if !on_path {
+                    // The third tab says it in its box, where the next file is chosen.
+                    if !on_path && !(way.page() == &Page::Open && way.tab == Tab::Files) {
                         way.forward(Page::Path(kind));
                     }
                 }
@@ -682,7 +712,7 @@ impl ButtonsView {
     /// becomes `choice` as `taken` makes it, keeping what the person set (see
     /// `way::change::made_form`), and is stored at once ("Saved" shows). Nothing
     /// happens when the column no longer shows that button.
-    fn apply_change(
+    pub(crate) fn apply_change(
         &mut self,
         ctx: &Context,
         store: &MacroStore,
@@ -697,6 +727,17 @@ impl ButtonsView {
         let from = self.filled_now();
         self.edit.form = change::made_form(&self.edit.form, &from, taken, choice);
         self.changed(store, snap, choice);
+        // Still the app's own look: the program or website just chosen gives its logo.
+        let now = &self.edit.form;
+        if matches!(choice, Choice::Program | Choice::Website | Choice::Open)
+            && self.edit.note.is_none()
+            && now.icon == taken.icon
+            && now.colour.eq_ignore_ascii_case(&taken.colour)
+            && now.site_icon.is_none()
+            && let Item::Stored(id) = change.item.clone()
+        {
+            self.want_logo(ctx, store, &id, false);
+        }
         self.keyboard.to_chosen = true;
         ctx.request_repaint();
     }
@@ -755,6 +796,9 @@ impl ButtonsView {
                     return Err(error);
                 }
             }
+        }
+        if let Some(takes_colour) = made::takes_logo(&made) {
+            self.want_logo(ctx, store, &id, !takes_colour);
         }
         self.settle_place(store, snap, &page)?;
         // Made on a free place of the grid: the button stands there.

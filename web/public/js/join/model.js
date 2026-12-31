@@ -62,6 +62,12 @@ export function awayShown({ hasPc, ready, lostAt, now }) {
   return Boolean(hasPc) && !ready && lostAt !== null && lostAt !== undefined && now - lostAt >= AWAY_MS;
 }
 
+/** The loading screen stays while a start waits for the known PC's first answer: not once it answered or refused, and not
+ *  past the moment the page says that it does not answer (`due`). */
+export function bootWaits({ hasPc, onJoin, connection, due }) {
+  return Boolean(hasPc) && !onJoin && !due && ["idle", "connecting", "offline"].includes(connection);
+}
+
 // ---- Scan code -------------------------------------------------------------------------------------------------
 
 export const NOT_THE_CODE = "This is not the code from DrawerDeck.";

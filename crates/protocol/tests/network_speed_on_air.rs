@@ -125,6 +125,8 @@ fn an_on_air_list_roundtrips_with_the_mute() {
                 since_ms: 1_700_000_100_000,
             }],
             mic_muted: true,
+            mic_unknown: false,
+            camera_unknown: true,
         })),
     };
     let decoded = Event::decode(original.encode_to_vec().as_slice()).unwrap();

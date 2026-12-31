@@ -74,8 +74,7 @@ fn keys_on_the_last_page() -> Screen {
 /// A new script button, on its last page.
 fn script_on_the_last_page() -> Screen {
     let mut screen = start();
-    screen.click_on("Run a script");
-    screen.settle();
+    to_script_page(&mut screen);
     screen.type_text("echo on");
     screen.settle();
     screen.click_on("Use this script");
@@ -166,8 +165,7 @@ fn the_first_page_asks_only_what_the_button_does() {
         "Sound and mic",
         "Press keys for me",
         "Control this PC",
-        "Run a script",
-        "If you write your own",
+        "Several steps",
     ] {
         assert!(
             screen.find(answer).is_some(),

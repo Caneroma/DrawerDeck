@@ -40,7 +40,7 @@ pub fn found(at: usize) -> Option<Found> {
 pub fn made(at: usize) -> Option<(Choice, MacroForm)> {
     match found(at)?.lead {
         Lead::Form(form) => Some((choices::of_form(&form), *form)),
-        Lead::Page(_) | Lead::Connections => None,
+        Lead::Page(_) | Lead::Connections | Lead::Files => None,
     }
 }
 

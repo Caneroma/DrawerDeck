@@ -6,10 +6,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use deck_protocol::{PlaybackState, RepeatMode};
+use deck_protocol::{MediaSource, PlaybackState, RepeatMode};
 
 use super::artwork::artwork_id;
-use super::{MediaCommand, MediaError, MediaPlayerData, MediaSnapshotData};
+use super::kwin::offers_window_keys;
+use super::{MediaCommand, MediaError, MediaPlayerData, MediaSnapshotData, cut, source_places};
 
 pub const MPRIS_PREFIX: &str = "org.mpris.MediaPlayer2.";
 pub const NO_TRACK: &str = "/org/mpris/MediaPlayer2/TrackList/NoTrack";
@@ -125,11 +126,15 @@ pub struct Capabilities {
 }
 
 /// One player as read from its MPRIS properties. `Position` is not here: it is
-/// read only for the active player.
+/// read after the players, for those that get a card.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlayerInfo {
     pub bus_name: String,
     pub name: String,
+    /// The browser behind `name`, when that is a website's; else empty.
+    pub app: String,
+    /// `DesktopEntry` of the root interface: the id of the program's desktop entry.
+    pub desktop_entry: String,
     pub state: PlaybackState,
     pub title: String,
     pub artist: String,
@@ -172,6 +177,11 @@ pub fn parse_player(bus_name: &str, root: &PropMap, player: &PropMap) -> PlayerI
     PlayerInfo {
         bus_name: bus_name.to_string(),
         name: display_name(bus_name, root),
+        app: String::new(),
+        desktop_entry: prop_str(root, "DesktopEntry")
+            .unwrap_or("")
+            .trim()
+            .to_string(),
         state: playback_state(prop_str(player, "PlaybackStatus").unwrap_or("")),
         title: strip_notification_counter(prop_str(metadata, "xesam:title").unwrap_or(""))
             .trim()
@@ -442,10 +452,43 @@ fn combine_group(mut members: Vec<PlayerInfo>) -> PlayerInfo {
         .chain(members.iter())
         .any(|player| is_bare_browser_name(&player.name) || is_plasma_bus_name(&player.bus_name));
     if generic && let Some(site) = site_name(&primary.url) {
+        primary.app = std::iter::once(&primary)
+            .chain(members.iter())
+            .find(|member| !is_plasma_bus_name(&member.bus_name))
+            .filter(|member| is_browser_bus_name(&member.bus_name))
+            .map(browser_of)
+            .unwrap_or_default();
         primary.name = site;
     }
     primary.alternates = members;
     primary
+}
+
+/// The browser's own short name. Chrome and Brave are on the bus as `chromium`, so what the
+/// browser calls itself goes first.
+fn browser_of(member: &PlayerInfo) -> String {
+    if !is_bare_browser_name(&member.name) {
+        let app = app_segment(&member.bus_name);
+        return fallback_name(&format!("{MPRIS_PREFIX}{app}"));
+    }
+    let name = member.name.trim();
+    let name = ["Google ", "Mozilla ", "Microsoft "]
+        .iter()
+        .find_map(|maker| name.strip_prefix(maker))
+        .unwrap_or(name);
+    name.strip_suffix(" Browser").unwrap_or(name).to_string()
+}
+
+/// What a source's program is known by: the desktop entry and the bus name's
+/// program. The browser itself rather than plasma's integration, when both report.
+pub fn program_of(player: &PlayerInfo) -> (String, String) {
+    let member = members(player)
+        .find(|member| !is_plasma_bus_name(&member.bus_name))
+        .unwrap_or(player);
+    (
+        member.desktop_entry.clone(),
+        app_segment(&member.bus_name).to_string(),
+    )
 }
 
 /// The player and then its alternates, in the order a control tries them.
@@ -703,11 +746,64 @@ pub fn plan_player_call(
 pub struct SnapshotInput<'a> {
     pub players: &'a [PlayerInfo],
     pub active: Option<usize>,
-    /// Microseconds, read for the active player only.
-    pub position_us: Option<i64>,
+    /// Microseconds, in the order of `players`; a missing one is unknown.
+    pub positions_us: &'a [Option<i64>],
+    /// KWin is on the bus, so previous and next can be pressed for a YouTube video.
+    pub window_keys: bool,
     pub volume: Option<f64>,
     pub muted: Option<bool>,
     pub now_ms: u64,
+}
+
+/// What one source's card shows. The logo is the backend's to add.
+fn source_of(
+    player: &PlayerInfo,
+    position_us: Option<i64>,
+    window_keys: bool,
+    now_ms: u64,
+) -> MediaSource {
+    let position_ms = position_us
+        .map(|us| u64::try_from(us.max(0) / 1000).unwrap_or(0))
+        .unwrap_or(0);
+    // A control falls back to the alternates, so a capability counts when any member has it.
+    let any = |has: fn(&Capabilities) -> bool| members(player).any(|member| has(&member.caps));
+    // Previous and next are offered for a YouTube video when KWin is there
+    // (the native ones stay as they are).
+    let keys = window_keys && offers_window_keys(player);
+    // The state is read from the member that setting it would use.
+    let shuffle = members(player)
+        .find(|member| member.caps.can_shuffle)
+        .unwrap_or(player)
+        .shuffle;
+    let repeat = members(player)
+        .find(|member| member.caps.can_repeat)
+        .unwrap_or(player)
+        .repeat;
+    MediaSource {
+        id: player.bus_name.clone(),
+        name: cut(&player.name),
+        app: player.app.clone(),
+        state: player.state as i32,
+        title: cut(&player.title),
+        artist: cut(&player.artist),
+        artwork_id: artwork_source(player).map(|(id, _)| id).unwrap_or_default(),
+        logo_id: String::new(),
+        position_ms: if player.duration_ms > 0 {
+            position_ms.min(player.duration_ms)
+        } else {
+            position_ms
+        },
+        position_updated_at_ms: now_ms,
+        duration_ms: player.duration_ms,
+        can_control: any(|caps| caps.can_control),
+        can_seek: any(|caps| caps.can_seek),
+        can_next: any(|caps| caps.can_next) || keys,
+        can_previous: any(|caps| caps.can_previous) || keys,
+        can_shuffle: any(|caps| caps.can_shuffle),
+        can_repeat: any(|caps| caps.can_repeat),
+        shuffle,
+        repeat: repeat as i32,
+    }
 }
 
 pub fn build_snapshot(input: SnapshotInput<'_>) -> MediaSnapshotData {
@@ -730,41 +826,19 @@ pub fn build_snapshot(input: SnapshotInput<'_>) -> MediaSnapshotData {
     data.available = true;
     data.unavailable_reason.clear();
 
-    let Some(player) = input.active.and_then(|index| input.players.get(index)) else {
-        return data;
-    };
-    data.active_player_id = player.bus_name.clone();
-    data.title = player.title.clone();
-    data.artist = player.artist.clone();
-    data.album = player.album.clone();
-    data.artwork_id = artwork_source(player).map(|(id, _)| id).unwrap_or_default();
-    data.state = player.state;
-    data.duration_ms = player.duration_ms;
-    let position_ms = input
-        .position_us
-        .map(|us| u64::try_from(us.max(0) / 1000).unwrap_or(0))
-        .unwrap_or(0);
-    data.position_ms = if player.duration_ms > 0 {
-        position_ms.min(player.duration_ms)
-    } else {
-        position_ms
-    };
-    // A control falls back to the alternates, so a capability counts when any member has it.
-    let any = |has: fn(&Capabilities) -> bool| members(player).any(|member| has(&member.caps));
-    data.can_control = any(|caps| caps.can_control);
-    data.can_seek = any(|caps| caps.can_seek);
-    data.can_next = any(|caps| caps.can_next);
-    data.can_previous = any(|caps| caps.can_previous);
-    data.can_shuffle = any(|caps| caps.can_shuffle);
-    data.can_repeat = any(|caps| caps.can_repeat);
-    // The state is read from the member that setting it would use.
-    data.shuffle = members(player)
-        .find(|member| member.caps.can_shuffle)
-        .unwrap_or(player)
-        .shuffle;
-    data.repeat = members(player)
-        .find(|member| member.caps.can_repeat)
-        .unwrap_or(player)
-        .repeat;
+    for index in source_places(input.players.len(), input.active) {
+        let player = &input.players[index];
+        let source = source_of(
+            player,
+            input.positions_us.get(index).copied().flatten(),
+            input.window_keys,
+            input.now_ms,
+        );
+        if input.active == Some(index) {
+            data.album = player.album.clone();
+            data.show(&source);
+        }
+        data.sources.push(source);
+    }
     data
 }

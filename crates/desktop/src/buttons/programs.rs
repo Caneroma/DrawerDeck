@@ -3,24 +3,20 @@
 //! there are stays in this window: it is not sent or written anywhere.
 
 use std::collections::HashMap;
-use std::io::Read;
-use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::path::Path;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread;
 
+use deck_host::macros::MacroDefinition;
+use deck_host::macros::logo_refresh::program_of;
 use deck_host::programs::{self, Program};
-use eframe::egui::{ColorImage, Context, TextureHandle, TextureOptions};
+use eframe::egui::{Context, TextureHandle};
 
 use super::choices;
+use super::logos::{Logos, Source, State};
 
 /// The most programs "Open right now" holds.
 pub const OPEN_NOW: usize = 4;
-/// The largest icon file read, the widest picture taken, and the side of the
-/// one kept: twice the 34 points it is drawn in.
-const ICON_BYTES: u64 = 2 * 1024 * 1024;
-const ICON_WIDEST: u32 = 1024;
-const ICON_SIDE: u32 = 68;
-
 enum Found {
     /// What has been read so far, while the rest is still being read.
     Partly(Vec<Program>),
@@ -65,7 +61,7 @@ pub struct Programs {
     fixed: bool,
     mic: Mic,
     playing: Mic,
-    icons: Icons,
+    pub logos: Logos,
     /// Counts every change of `list`, so that a search over it can be kept until it changes.
     version: u64,
 }
@@ -81,6 +77,11 @@ impl Programs {
             fixed: true,
             ..Self::default()
         }
+    }
+
+    /// The program that the button `definition` opens.
+    pub fn of_definition(&self, definition: &MacroDefinition) -> Option<&Program> {
+        program_of(definition, &self.list)
     }
 
     /// Reads the list again in a thread of its own. The one that is there stays
@@ -223,6 +224,7 @@ impl Programs {
                     self.open = open;
                     self.read = true;
                     self.version += 1;
+                    self.logos.forget_changed();
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => return,
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
@@ -266,13 +268,15 @@ impl Programs {
 
     /// The pictures belong to the window they were made for, and go with it.
     pub fn window_closed(&mut self) {
-        // The thread that reads them ends with its channel.
-        self.icons = Icons::default();
+        self.logos.window_closed();
     }
 
-    /// The icon of the file at `path`, once it has been loaded.
-    pub fn icon(&mut self, ctx: &Context, path: &Path) -> Option<&TextureHandle> {
-        self.icons.get(ctx, path)
+    /// The logo of the picture file at `path`, once it has been read.
+    pub fn icon(&mut self, ctx: &Context, path: &Path) -> Option<TextureHandle> {
+        match self.logos.state(ctx, &Source::File(path.to_path_buf())) {
+            State::Got(got) => Some(got.texture.clone()),
+            State::Waiting | State::No => None,
+        }
     }
 }
 
@@ -297,86 +301,6 @@ pub fn shared_names(list: &[Program]) -> Vec<bool> {
         *count.entry(key(program)).or_default() += 1;
     }
     list.iter().map(|p| count[&key(p)] > 1).collect()
-}
-
-#[derive(Default)]
-struct Icons {
-    /// None: asked for and not there yet, or not to be had.
-    loaded: HashMap<PathBuf, Option<TextureHandle>>,
-    wanted: Option<Sender<PathBuf>>,
-    coming: Option<Receiver<(PathBuf, Option<ColorImage>)>>,
-}
-
-impl Icons {
-    fn get(&mut self, ctx: &Context, path: &Path) -> Option<&TextureHandle> {
-        while let Some((path, image)) = self.coming.as_ref().and_then(|c| c.try_recv().ok()) {
-            let texture = image.map(|image| {
-                ctx.load_texture(path.to_string_lossy(), image, TextureOptions::LINEAR)
-            });
-            self.loaded.insert(path, texture);
-        }
-        if !self.loaded.contains_key(path) {
-            self.loaded.insert(path.to_path_buf(), None);
-            let _ = self.loader(ctx).send(path.to_path_buf());
-        }
-        self.loaded.get(path).and_then(Option::as_ref)
-    }
-
-    /// The thread that reads icon files, started at the first one.
-    fn loader(&mut self, ctx: &Context) -> &Sender<PathBuf> {
-        let ctx = ctx.clone();
-        let coming = &mut self.coming;
-        self.wanted.get_or_insert_with(|| {
-            let (wanted, asked) = channel::<PathBuf>();
-            let (send, received) = channel();
-            *coming = Some(received);
-            // It ends when the window that asks is gone.
-            let _ = thread::Builder::new()
-                .name("deck-icons".to_string())
-                .spawn(move || {
-                    for path in asked {
-                        let image = picture_of_file(&path);
-                        if send.send((path, image)).is_err() {
-                            break;
-                        }
-                        ctx.request_repaint();
-                    }
-                });
-            wanted
-        })
-    }
-}
-
-/// The PNG at `path`, small. None for anything that is not a picture of a
-/// sensible size.
-fn picture_of_file(path: &Path) -> Option<ColorImage> {
-    // Only an ordinary file: a pipe would never end.
-    let meta = std::fs::metadata(path).ok()?;
-    if !meta.is_file() || meta.len() > ICON_BYTES {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .ok()?
-        .take(ICON_BYTES)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes));
-    reader.set_format(image::ImageFormat::Png);
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(ICON_WIDEST);
-    limits.max_image_height = Some(ICON_WIDEST);
-    reader.limits(limits);
-    let mut picture = reader.decode().ok()?.to_rgba8();
-    let longest = picture.width().max(picture.height());
-    if longest > ICON_SIDE {
-        let side = |of: u32| (of * ICON_SIDE / longest).max(1);
-        let (width, height) = (side(picture.width()), side(picture.height()));
-        let smaller = image::imageops::FilterType::Triangle;
-        picture = image::imageops::resize(&picture, width, height, smaller);
-    }
-    let size = [picture.width() as usize, picture.height() as usize];
-    Some(ColorImage::from_rgba_unmultiplied(size, picture.as_raw()))
 }
 
 #[cfg(test)]
@@ -435,53 +359,5 @@ mod tests {
         let list = (0..9).map(|n| program(&format!("p{n}"), "", "x")).collect();
         let programs = Programs::fixed(list, vec![7, 2, 8, 0, 5, 1]);
         assert_eq!(programs.open_now(), [0, 2, 7, 8]);
-    }
-
-    #[test]
-    fn icons_loaded_for_a_window_that_is_gone_are_not_used_in_the_next() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let file = dir.path().join("a.png");
-        image::RgbaImage::from_pixel(8, 8, image::Rgba([1, 2, 3, 255]))
-            .save(&file)
-            .expect("written");
-        let mut programs = Programs::fixed(Vec::new(), Vec::new());
-        let first = Context::default();
-        for _ in 0..200 {
-            if programs.icon(&first, &file).is_some() {
-                break;
-            }
-            thread::sleep(std::time::Duration::from_millis(5));
-        }
-        assert!(programs.icon(&first, &file).is_some());
-        programs.window_closed();
-        let next = Context::default();
-        assert!(programs.icon(&next, &file).is_none(), "asked for anew");
-    }
-
-    #[test]
-    fn an_icon_is_read_small_and_a_file_that_is_no_picture_is_passed_over() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let large = dir.path().join("large.png");
-        image::RgbaImage::from_pixel(256, 128, image::Rgba([10, 20, 30, 255]))
-            .save(&large)
-            .expect("written");
-        let small = picture_of_file(&large).expect("a picture");
-        assert_eq!(small.resolution(), [68, 34]);
-        let tiny = dir.path().join("tiny.png");
-        image::RgbaImage::from_pixel(32, 32, image::Rgba([10, 20, 30, 255]))
-            .save(&tiny)
-            .expect("written");
-        assert_eq!(
-            picture_of_file(&tiny).expect("a picture").resolution(),
-            [32, 32]
-        );
-        let junk = dir.path().join("junk.png");
-        std::fs::write(&junk, b"\x89PNG\r\n\x1a\nnot really").expect("written");
-        assert!(picture_of_file(&junk).is_none());
-        let wide = dir.path().join("wide.png");
-        image::RgbaImage::new(1500, 2).save(&wide).expect("written");
-        assert!(picture_of_file(&wide).is_none());
-        assert!(picture_of_file(dir.path()).is_none());
-        assert!(picture_of_file(&dir.path().join("missing.png")).is_none());
     }
 }

@@ -1,6 +1,6 @@
-//! The hold-to-talk tile on the way: "Hold to talk" in "Sound and mic" after "Mute the sound", found by its words,
-//! its page "What should holding the button do?" with the two switches and "Add to my deck", "Only in one program"
-//! asking for a program, the tile stored as `kind = "talk"`, and a stored talk tile changed in its column.
+//! The hold-to-talk tile on the way: "Hold to talk" and "Hold to mute" on the mic's page, found by their words, its
+//! last page with both looks and "Where it mutes your mic", "Only in one program" asking for a program, the tile
+//! stored as `kind = "talk"`, and a stored talk tile changed in its column.
 
 use super::*;
 use crate::buttons::way::reach::{Reach, answer_for_this_test};
@@ -20,17 +20,25 @@ fn shows(screen: &Screen, text: &str) -> bool {
     screen.find(text).is_some()
 }
 
-/// A way of new buttons, with "Hold to talk" found by typing its words and taken.
-fn talk_page() -> Screen {
+/// A way of new buttons, with the tile `title` found by typing "cough" and taken.
+fn found_page(title: &str) -> Screen {
     mic_offered();
     let mut screen = Screen::with(DECK);
     screen.press(Key::N);
     screen.settle();
     screen.type_text("cough");
     screen.settle();
-    screen.click_on("Hold to talk");
+    screen.click_on(title);
     screen.settle();
     screen
+}
+
+fn talk_page() -> Screen {
+    found_page("Hold to talk")
+}
+
+fn muted_page() -> Screen {
+    found_page("Hold to mute")
 }
 
 /// A stored talk tile, muted while held or not, in a deck of two.
@@ -45,28 +53,15 @@ fn stored(while_held: &str) -> String {
     )
 }
 
-/// The talk tile's words are found by typing, and its page asks what holding does, with the two switches.
+/// The talk tile's words are found by typing, and its last page shows both looks and where it mutes.
 #[test]
-fn hold_to_talk_is_found_by_typing_and_its_page_asks_what_holding_does() {
+fn hold_to_talk_is_found_by_typing_and_its_page_shows_both_looks() {
     let screen = talk_page();
-    assert!(
-        shows(&screen, "What should holding the button do?"),
-        "{:?}",
-        screen.shown()
-    );
-    assert!(
-        shows(
-            &screen,
-            "Hold it to talk. Let go, and the mic closes at once."
-        ),
-        "{:?}",
-        screen.shown()
-    );
     for word in [
-        "While I hold it",
-        "My mic is open",
-        "My mic is muted",
-        "Where it works",
+        "This is your button",
+        "While you hold it",
+        "When you let go",
+        "Where it mutes your mic",
         "Everywhere",
         "Only in one program",
         "Add to my deck",
@@ -107,14 +102,7 @@ fn adding_the_open_talk_tile_stores_a_talk_tile_that_opens_the_mic() {
 /// Muting while held, everywhere: `while_held = "muted"`, and the tile is named by the way.
 #[test]
 fn a_talk_tile_that_mutes_everywhere_is_stored_as_muted_while_held() {
-    let mut screen = talk_page();
-    screen.click_on("My mic is muted");
-    screen.settle();
-    assert!(
-        shows(&screen, "Hold it to mute. Let go, and the mic opens again."),
-        "{:?}",
-        screen.shown()
-    );
+    let mut screen = muted_page();
     screen.click_on("Add to my deck");
     screen.settle();
     let text = file(&screen);
@@ -125,9 +113,7 @@ fn a_talk_tile_that_mutes_everywhere_is_stored_as_muted_while_held() {
 /// "Only in one program" asks for the program first; the program is then stored with the tile as `of`.
 #[test]
 fn a_talk_tile_muted_in_one_program_asks_for_the_program_and_stores_it() {
-    let mut screen = talk_page();
-    screen.click_on("My mic is muted");
-    screen.settle();
+    let mut screen = muted_page();
     screen.click_on("Only in one program");
     screen.settle();
     assert!(
@@ -152,9 +138,7 @@ fn a_talk_tile_muted_in_one_program_asks_for_the_program_and_stores_it() {
 /// Until a program is chosen, "Add to my deck" does nothing and the page says so.
 #[test]
 fn one_program_without_a_program_cannot_be_added_yet() {
-    let mut screen = talk_page();
-    screen.click_on("My mic is muted");
-    screen.settle();
+    let mut screen = muted_page();
     screen.click_on("Only in one program");
     screen.settle();
     screen.click_on("Back");
@@ -241,44 +225,16 @@ fn said(screen: &Screen, words: &str) -> bool {
     spaceless(&joined).contains(&spaceless(words))
 }
 
-/// The keyboard alone makes a muting tile: N, "cough", Enter takes it, Tab and Enter on "My mic is muted",
-/// then Tab to "Add to my deck" and Enter.
+/// The keyboard alone makes a muting tile: N, "hold to mute", Enter takes it, Enter adds it.
 #[test]
 fn a_muting_tile_is_made_with_the_keyboard_alone() {
     mic_offered();
     let mut screen = Screen::with(DECK);
     screen.press(Key::N);
-    screen.type_text("cough");
+    screen.type_text("hold to mute");
     screen.press(Key::Enter);
     screen.settle();
-    assert!(
-        shows(&screen, "What should holding the button do?"),
-        "{:?}",
-        screen.shown()
-    );
-    let muted = eframe::egui::Id::NULL
-        .with(("way-talk", "talk-while"))
-        .with(1usize);
-    for _ in 0..12 {
-        if screen.ctx.memory(|memory| memory.focused()) == Some(muted) {
-            break;
-        }
-        screen.press(Key::Tab);
-    }
-    assert_eq!(
-        screen.ctx.memory(|memory| memory.focused()),
-        Some(muted),
-        "{:?}",
-        screen.shown()
-    );
-    screen.press(Key::Enter);
-    screen.settle();
-    assert!(
-        shows(&screen, "Hold it to mute. Let go, and the mic opens again."),
-        "{:?}",
-        screen.shown()
-    );
-    screen.tab_to_within("way-add", 14);
+    assert!(shows(&screen, "While you hold it"), "{:?}", screen.shown());
     screen.press(Key::Enter);
     screen.settle();
     let text = file(&screen);
@@ -286,7 +242,7 @@ fn a_muting_tile_is_made_with_the_keyboard_alone() {
     assert!(text.contains("while_held = \"muted\""), "{text}");
 }
 
-/// Where this PC cannot hold one program's mic, the page has no "Where it works": the tile is everywhere.
+/// Where this PC cannot hold one program's mic, the page does not ask where it mutes.
 #[test]
 fn where_this_pc_has_no_one_program_mic_the_page_has_no_where_it_works() {
     answer_for_this_test(Reach {
@@ -301,8 +257,12 @@ fn where_this_pc_has_no_one_program_mic_the_page_has_no_where_it_works() {
     screen.settle();
     screen.click_on("Hold to talk");
     screen.settle();
-    assert!(shows(&screen, "My mic is muted"), "{:?}", screen.shown());
-    assert!(!shows(&screen, "Where it works"), "{:?}", screen.shown());
+    assert!(shows(&screen, "While you hold it"), "{:?}", screen.shown());
+    assert!(
+        !shows(&screen, "Where it mutes your mic"),
+        "{:?}",
+        screen.shown()
+    );
     assert!(
         !shows(&screen, "Only in one program"),
         "{:?}",
@@ -315,32 +275,22 @@ const _: () = assert!(LONG.len() == 80);
 const LONG: &str =
     "A program with a name that is far too long to fit in one row of the page at all.";
 
-/// "Only in one program", then Back without a choice: the row says "No program yet" and offers "Choose", by mouse.
+/// "Only in one program", then Back without a choice: the page offers to choose one.
 #[test]
-fn one_program_then_back_without_a_choice_offers_choose_by_mouse() {
+fn one_program_then_back_without_a_choice_offers_choose() {
     let mut screen = talk_page();
     screen.click_on("Only in one program");
     screen.settle();
-    assert!(
-        matches!(
-            screen.view.way.as_ref().map(|way| way.page().clone()),
-            Some(crate::buttons::way::Page::ProgramOf(_))
-        ),
-        "the program is asked for: {:?}",
-        screen.shown()
-    );
     screen.click_on("Back");
     screen.settle();
-    assert!(shows(&screen, "No program yet"), "{:?}", screen.shown());
-    assert!(shows(&screen, "Choose"), "{:?}", screen.shown());
-    screen.click_on("Choose");
+    screen.click_on("Choose a program");
     screen.settle();
     assert!(
         matches!(
             screen.view.way.as_ref().map(|way| way.page().clone()),
             Some(crate::buttons::way::Page::ProgramOf(_))
         ),
-        "Choose asks for the program: {:?}",
+        "it asks for the program: {:?}",
         screen.shown()
     );
     screen.click_on("Calculator");
@@ -352,10 +302,19 @@ fn one_program_then_back_without_a_choice_offers_choose_by_mouse() {
     assert!(text.contains("kind = \"talk\""), "{text}");
 }
 
-/// The same by the keyboard alone: Tab to "Only in one program" and Enter, Tab to Back and Enter, Tab to "Choose"
-/// and Enter, type the program and Enter, then Tab to "Add to my deck" and Enter.
+fn tab_to_id(screen: &mut Screen, target: eframe::egui::Id) {
+    for _ in 0..60 {
+        if screen.ctx.memory(|memory| memory.focused()) == Some(target) {
+            return;
+        }
+        screen.press(Key::Tab);
+    }
+    panic!("not reached: {:?}", screen.shown());
+}
+
+/// The same by the keyboard alone.
 #[test]
-fn one_program_then_back_without_a_choice_offers_choose_by_keyboard() {
+fn one_program_is_chosen_with_the_keyboard_alone() {
     mic_offered();
     let mut screen = Screen::with(DECK);
     screen.press(Key::N);
@@ -363,17 +322,9 @@ fn one_program_then_back_without_a_choice_offers_choose_by_keyboard() {
     screen.press(Key::Enter);
     screen.settle();
     let side = eframe::egui::Id::NULL
-        .with(("way-talk", "talk-where"))
+        .with(("made", "way-mic-where"))
         .with(1usize);
     tab_to_id(&mut screen, side);
-    screen.press(Key::Enter);
-    screen.settle();
-    screen.tab_to_within("way-back", 40);
-    screen.press(Key::Enter);
-    screen.settle();
-    assert!(shows(&screen, "No program yet"), "{:?}", screen.shown());
-    let choose = eframe::egui::Id::NULL.with(("way-talk", "talk-change"));
-    tab_to_id(&mut screen, choose);
     screen.press(Key::Enter);
     screen.settle();
     screen.type_text("calc");
@@ -387,22 +338,10 @@ fn one_program_then_back_without_a_choice_offers_choose_by_keyboard() {
     assert!(text.contains("[macros.of]"), "{text}");
 }
 
-fn tab_to_id(screen: &mut Screen, target: eframe::egui::Id) {
-    for _ in 0..60 {
-        if screen.ctx.memory(|memory| memory.focused()) == Some(target) {
-            return;
-        }
-        screen.press(Key::Tab);
-    }
-    panic!("not reached: {:?}", screen.shown());
-}
-
 /// A program's name too long for its row is cut with "…" on the page, and the row keeps "Change".
 #[test]
 fn a_long_program_name_is_cut_on_the_page() {
-    let mut screen = talk_page();
-    screen.click_on("My mic is muted");
-    screen.settle();
+    let mut screen = muted_page();
     if let Some(way) = screen.view.way.as_mut()
         && let Some(made) = way.made.as_mut()
     {
@@ -506,12 +445,10 @@ fn the_way_tile_of_an_open_talk_tile_is_slate_with_the_mic_crossed_out() {
     );
 }
 
-/// Muting while held makes the tile green with the mic, and the file holds that look.
+/// Muting while held makes the tile green with the mic.
 #[test]
 fn the_way_tile_of_a_muting_talk_tile_is_green_with_the_mic() {
-    let mut screen = talk_page();
-    screen.click_on("My mic is muted");
-    screen.settle();
+    let screen = muted_page();
     let made = screen
         .view
         .way
@@ -534,9 +471,7 @@ fn the_file_holds_the_look_of_each_talk_choice() {
     assert!(text.contains("icon = \":microphone-slash\""), "{text}");
     assert!(text.contains("color = \"#D5DDEE\""), "{text}");
 
-    let mut muting = talk_page();
-    muting.click_on("My mic is muted");
-    muting.settle();
+    let mut muting = muted_page();
     muting.click_on("Add to my deck");
     muting.settle();
     let text = file(&muting);

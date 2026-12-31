@@ -6,8 +6,9 @@ import { onAirLine, onAirRows, muteWords, showsMute } from './on-air-model.js';
 
 const RUN = 'SCOPE_MACROS_RUN';
 
-/** Opens the sheet inside `root`. `onClosed()` runs however it closes. Returns the close() of the sheet. */
-export function openOnAirSheet({ root, store, onClosed = () => {} }) {
+/** Opens the sheet inside `root`. `onClosed()` runs however it closes. Returns the close() of the sheet. `sheetOf` is the page's
+ *  sheet (a test puts its own in its place). */
+export function openOnAirSheet({ root, store, onClosed = () => {}, sheetOf = sheet }) {
   const title = h('h2', {}, 'On air');
   const rows = h('div', { class: 'oa-rows' });
   const reason = h('p', { class: 'reason', role: 'alert', hidden: true });
@@ -22,7 +23,10 @@ export function openOnAirSheet({ root, store, onClosed = () => {} }) {
       if (!r.ok) { setText(reason, r.message || 'Could not change the mic.'); reason.hidden = false; }
     },
   });
-  const body = h('div', { class: 'ssheet on-air-sheet' }, title, rows, mute, reason);
+  // what the PC cannot see, and nothing else is on air: the words say so instead of rows (the drawing's words)
+  const unseen = h('div', { class: 't-sheet', hidden: true }, h('p', {}, 'Your PC does not tell DrawerDeck which programs use them right now. Somebody could be on air, and it would not show here.'),
+    h('p', { class: 't-do' }, h('span', { icon: 'arrow-clockwise' }), h('span', {}, 'DrawerDeck asks again every few seconds.')));
+  const body = h('div', { class: 'ssheet on-air-sheet' }, title, rows, unseen, mute, reason);
   let unsubscribe = null;
   let shut = null;
   const finish = () => {
@@ -33,20 +37,25 @@ export function openOnAirSheet({ root, store, onClosed = () => {} }) {
 
   function paint() {
     const s = store.getState();
-    if (!onAirLine(s.onAir, { online: s.connection === 'ready' })) {
+    const line = onAirLine(s.onAir, { online: s.connection === 'ready' });
+    if (!line) {
       shut?.();   // nothing is on air any more: the sheet goes
       return;
     }
     const list = onAirRows(s.onAir, { offsetMs: s.pcClockOffsetMs ?? 0 });
+    const only = line.kind === 'unknown';
+    setText(title, only ? 'Mic and camera' : 'On air');
+    rows.hidden = only;
+    unseen.hidden = !only;
     rows.replaceChildren(...list.map((r) => h('div', { class: 'oa-row' }, h('span', { class: 'soft' }, r.label), h('b', {}, r.text))));
     const canMute = (s.scopes ?? []).includes(RUN) && showsMute(s.onAir);
-    mute.hidden = !canMute;
+    mute.hidden = only || !canMute;
     const muted = s.onAir?.micMuted === true;
     setText(muteLabel, muteWords(muted));
     mute.dataset.c = muted ? 'slate' : 'coral';
   }
 
-  shut = sheet(root, 'On air', body, { onClose: finish });
+  shut = sheetOf(root, 'On air', body, { onClose: finish });
   unsubscribe = store.subscribe(paint);
   paint();
   return shut;

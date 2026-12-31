@@ -45,6 +45,7 @@ pub fn stored_form(form: &MacroForm) -> MacroForm {
         form.hold = false;
         form.icon.clear();
         form.site_icon = None;
+        form.look_from = None;
         form.colour = NO_COLOUR.to_string();
     }
     // A timer tile: no question, no picture, no switch; its colour stays (the host takes one for it).
@@ -54,6 +55,7 @@ pub fn stored_form(form: &MacroForm) -> MacroForm {
         form.hold = false;
         form.icon.clear();
         form.site_icon = None;
+        form.look_from = None;
     }
     if form.label.trim().is_empty() {
         form.label = "Button".to_string();

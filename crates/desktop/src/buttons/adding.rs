@@ -22,7 +22,6 @@ use crate::look::field;
 use crate::look::fonts;
 use crate::look::key::{self, Button, Width};
 use crate::look::switch;
-use crate::macros::picture::picture_for;
 
 const WIDTH: f32 = 640.0;
 const MARGIN: f32 = 20.0;
@@ -97,10 +96,11 @@ impl Adding {
             .buttons
             .iter()
             .zip(&rows)
-            .map(|(def, row)| Line {
+            .map(|(def, row)| (def, row, super::deck::shown(def)))
+            .map(|(def, row, (picture, color))| Line {
                 sentence: sentence_of(def, programs),
-                picture: picture_for(&def.icon, def.site_icon.is_some()),
-                color: def.color.clone(),
+                picture,
+                color,
                 missing: !row.on_this_pc,
                 more: more_than_sentence(def, &row.whole),
                 whole: row.whole.clone(),

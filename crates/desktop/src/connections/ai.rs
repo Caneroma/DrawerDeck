@@ -328,7 +328,7 @@ fn table_head(ui: &mut Ui, answers_column: bool) {
             pos2(cell.center().x, area.bottom() - 4.0),
             Align2::CENTER_BOTTOM,
             word,
-            fonts::text(13.0),
+            fonts::text(column::HELP_SIZE),
             SOFT,
         );
     }

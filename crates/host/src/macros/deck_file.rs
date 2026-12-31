@@ -11,6 +11,7 @@ use super::few::FewSpec;
 use super::info::InfoSpec;
 use super::keys_to::KeysTo;
 use super::level::LevelSpec;
+use super::open;
 use super::places::LAST_ROW;
 use super::registry::{MacroDefinition, MacroKind, MacroRegistry, WhileHeld};
 use super::script::Interpreter;
@@ -75,6 +76,7 @@ pub fn save(deck: &DeckFile, keep_project_names: bool) -> String {
         .map(|mut button| {
             button.device = None;
             button.site_icon = None;
+            button.look_from = None;
             button.env.clear();
             if !keep_project_names && let Some(info) = button.info.as_mut() {
                 info.project = None;
@@ -158,6 +160,7 @@ pub fn add(file: DeckFile, allowed: &[usize]) -> Result<Vec<MacroDefinition>, Ba
             button.group = file.name.clone();
             button.device = None;
             button.site_icon = None;
+            button.look_from = None;
             button.allowed = allowed.contains(&index);
             button
         })
@@ -178,12 +181,23 @@ pub fn rows(file: &DeckFile, programs: &[Program]) -> Vec<Row> {
                 .iter()
                 .flat_map(|line| line.split('\n').map(str::to_string))
                 .collect(),
-            on_this_pc: button.kind != MacroKind::Command
-                || programs
+            on_this_pc: match button.kind {
+                MacroKind::Command => programs
                     .iter()
                     .any(|program| program.command == button.command),
+                MacroKind::Open => is_here(&button.file),
+                _ => true,
+            },
         })
         .collect()
+}
+
+/// Whether the file of an added "Open" button is on this PC. A path to another computer is never
+/// looked at: looking would tell that computer who asks.
+fn is_here(file: &str) -> bool {
+    open::absolute_here(file, cfg!(windows))
+        && !file.replace('/', "\\").starts_with(r"\\")
+        && Path::new(file).exists()
 }
 
 /// A file name for the deck: letters, digits, spaces, hyphens and underscores only, with no
@@ -269,6 +283,7 @@ fn what_it_does(kind: MacroKind) -> &'static str {
         MacroKind::Talk => "Talks through the mic",
         MacroKind::Steps => "Runs several steps",
         MacroKind::App => "Acts in another program",
+        MacroKind::Open => "Opens a file or folder",
     }
 }
 
@@ -382,10 +397,13 @@ fn lines_of(button: &MacroDefinition) -> Vec<String> {
         env,
         keys,
         url,
+        file,
+        quiet,
         interpreter,
         script,
         site_icon: _, // a picture hash
-        device: _,    // a device id, never kept
+        look_from: _,
+        device: _, // a device id, never kept
         switch,
         hold,
         to,
@@ -423,6 +441,12 @@ fn lines_of(button: &MacroDefinition) -> Vec<String> {
     }
     if !url.is_empty() {
         lines.push(format!("Opens: {}", shown_arg(url)));
+    }
+    if !file.is_empty() {
+        lines.push(format!("Opens: {}", shown_arg(file)));
+    }
+    if *quiet {
+        lines.push("Runs it without a window".to_string());
     }
     if !script.is_empty() {
         lines.push(script_line("Runs a script", *interpreter, script));

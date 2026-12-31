@@ -1,5 +1,5 @@
-//! The Music and AI limits tiles on the way: "Music on your deck" on "Sound and mic"
-//! (first, over the whole width), AI limits on "Control this PC" with "Which one?",
+//! The Music and AI limits tiles on the way: "The player" under "Sound and mic", "Media",
+//! AI limits on "Control this PC" with "Which one?" and "How much of it?",
 //! "Already on this deck" for a deck that has its Music tile, and what is stored.
 
 use super::*;
@@ -8,7 +8,6 @@ use deck_host::levels::Offers;
 
 const DECK: &[(&str, &str)] = &[("aa", "One"), ("bb", "One")];
 const LAST_TITLE: &str = "This is your tile";
-const WHICH_TITLE: &str = "Which one?";
 
 /// This PC offers the given levels, and keys and a mic of one program.
 fn offering(levels: Offers) {
@@ -23,6 +22,12 @@ fn open_way_on(screen: &mut Screen, page: &str) {
     screen.press(Key::N);
     screen.settle();
     screen.click_on(page);
+    screen.settle();
+}
+
+fn open_media(screen: &mut Screen) {
+    open_way_on(screen, "Sound and mic");
+    screen.click_on("Media");
     screen.settle();
 }
 
@@ -54,29 +59,14 @@ fn with_music_on_one() -> Screen {
     Screen::with_text(&text)
 }
 
-/// The Music tile is the first tile of "Music and videos", over the whole width, and
-/// the keys come after it on lines of three.
+/// The player is the first card of "Media", and the keys are beside and under it.
 #[test]
-fn music_on_your_deck_is_the_first_tile_of_music_and_videos_over_the_whole_width() {
+fn the_player_is_the_first_card_of_media() {
     let mut screen = Screen::with(DECK);
-    open_way_on(&mut screen, "Sound and mic");
-    let music = screen
-        .boxes
-        .iter()
-        .find(|(label, _, _)| label.starts_with("Music on your deck"))
-        .map(|(_, _, at)| *at)
-        .unwrap_or_else(|| panic!("the tile is not shown: {:?}", screen.names));
-    let next = screen
-        .boxes
-        .iter()
-        .find(|(label, _, _)| label.starts_with("Next song"))
-        .map(|(_, _, at)| *at)
-        .unwrap_or_else(|| panic!("Next song is not shown: {:?}", screen.names));
-    assert!(
-        music.width() > 2.0 * next.width(),
-        "{music:?} is not the whole width"
-    );
-    assert!(music.bottom() <= next.top() + 1.0, "the keys come after it");
+    open_media(&mut screen);
+    let player = centre_of(&screen, "The player");
+    let next = centre_of(&screen, "Next song");
+    assert!(player.y < next.y, "{player:?} {next:?}");
     assert!(shows(&screen, "What is playing, with its buttons"));
 }
 
@@ -88,13 +78,13 @@ fn ai_limits_is_a_card_of_control_this_pc_and_asks_which_one() {
     open_way_on(&mut screen, "Control this PC");
     screen.click_on("AI limits");
     screen.settle();
-    assert!(shows(&screen, WHICH_TITLE), "{:?}", screen.shown());
+    assert!(shows(&screen, "Which one?"), "{:?}", screen.shown());
     for name in ["Claude", "OpenCode Go", "Codex", "Antigravity"] {
         assert!(shows(&screen, name), "{name}: {:?}", screen.shown());
     }
 }
 
-/// Picking Claude makes an AI limits button of Claude, which is stored only when added.
+/// Claude and all its limits make an AI limits button, which is stored only when added.
 #[test]
 fn picking_claude_makes_the_limits_button_and_it_is_stored_when_added() {
     offering(Offers::default());
@@ -105,7 +95,6 @@ fn picking_claude_makes_the_limits_button_and_it_is_stored_when_added() {
     screen.settle();
     screen.click_on("Claude");
     screen.settle();
-    assert!(shows(&screen, LAST_TITLE), "{:?}", screen.shown());
     assert_eq!(file(&screen), before, "nothing is stored before Add");
     screen.click_on("Add to my deck");
     screen.settle();
@@ -115,12 +104,31 @@ fn picking_claude_makes_the_limits_button_and_it_is_stored_when_added() {
     assert!(text.contains("label = \"Claude limits\""), "{text}");
 }
 
+/// "One number" is the info tile of a limit, with the window where the program has several.
+#[test]
+fn one_number_is_the_info_tile_of_the_limit_and_window_chosen() {
+    offering(Offers::default());
+    let mut screen = Screen::with(DECK);
+    open_way_on(&mut screen, "Control this PC");
+    screen.click_on("AI limits");
+    screen.settle();
+    screen.click_on("Codex");
+    screen.click_on("One number");
+    screen.click_on("This week");
+    screen.click_on("Add to my deck");
+    screen.settle();
+    let text = file(&screen);
+    assert!(text.contains("kind = \"info\""), "{text}");
+    assert!(text.contains("provider = \"codex\""), "{text}");
+    assert!(text.contains("period = \"week\""), "{text}");
+}
+
 /// "Music on your deck" makes the Music tile when the deck has none yet.
 #[test]
 fn music_on_your_deck_is_made_and_stored_when_the_deck_has_none() {
     let mut screen = Screen::with(DECK);
-    open_way_on(&mut screen, "Sound and mic");
-    screen.click_on("Music on your deck");
+    open_media(&mut screen);
+    screen.click_on("The player");
     screen.settle();
     assert!(shows(&screen, LAST_TITLE), "{:?}", screen.shown());
     screen.click_on("Add to my deck");
@@ -137,13 +145,13 @@ fn music_on_your_deck_is_made_and_stored_when_the_deck_has_none() {
 fn music_already_on_this_deck_says_so_and_leads_to_it() {
     let mut screen = with_music_on_one();
     let before = file(&screen);
-    open_way_on(&mut screen, "Sound and mic");
+    open_media(&mut screen);
     assert!(
         shows(&screen, "Already on this deck"),
         "{:?}",
         screen.shown()
     );
-    screen.click_on("Music on your deck");
+    screen.click_on("The player");
     screen.settle();
     assert_eq!(screen.chosen(), Some("music"));
     assert_eq!(file(&screen), before, "no second Music tile is made");
@@ -221,8 +229,8 @@ fn an_ai_limits_column_has_its_name_and_its_program_which_is_saved() {
 #[test]
 fn the_last_page_of_a_music_tile_is_ready_and_asks_nothing() {
     let mut screen = Screen::with(DECK);
-    open_way_on(&mut screen, "Sound and mic");
-    screen.click_on("Music on your deck");
+    open_media(&mut screen);
+    screen.click_on("The player");
     screen.settle();
     assert!(shows(&screen, "This is your tile"), "{:?}", screen.shown());
     assert!(
@@ -245,18 +253,22 @@ fn the_last_page_of_a_music_tile_is_ready_and_asks_nothing() {
     );
 }
 
-/// The last page of an AI limits tile has its name and no picture, colour, question or try.
+/// The page of the AI limits asks no name, picture, colour or question, and has no try.
 #[test]
-fn the_last_page_of_an_ai_limits_tile_has_its_name_only() {
+fn the_page_of_the_ai_limits_asks_only_which_and_how_much() {
     offering(Offers::default());
     let mut screen = Screen::with(DECK);
     open_way_on(&mut screen, "Control this PC");
     screen.click_on("AI limits");
     screen.settle();
-    screen.click_on("Claude");
-    screen.settle();
-    assert!(shows(&screen, "This is your tile"), "{:?}", screen.shown());
-    assert!(shows(&screen, "Name"), "{:?}", screen.shown());
+    for word in [
+        "Which one?",
+        "How much of it?",
+        "All its limits",
+        "One number",
+    ] {
+        assert!(shows(&screen, word), "{word}: {:?}", screen.shown());
+    }
     for gone in ["Picture", "Color", "Try it", "Ask me first"] {
         assert!(
             !shows(&screen, gone),
@@ -271,8 +283,8 @@ fn the_last_page_of_an_ai_limits_tile_has_its_name_only() {
 #[test]
 fn a_tile_made_after_a_sleep_button_is_saved_without_its_question_or_picture() {
     let mut screen = Screen::with(DECK);
-    open_way_on(&mut screen, "Sound and mic");
-    screen.click_on("Music on your deck");
+    open_media(&mut screen);
+    screen.click_on("The player");
     screen.settle();
     screen.click_on("Add to my deck");
     screen.settle();

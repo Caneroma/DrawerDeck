@@ -11,6 +11,7 @@ use deck_host::macros::icon::valid_icon;
 use deck_host::macros::info::InfoSpec;
 use deck_host::macros::level::LevelSpec;
 use deck_host::macros::places::Placed;
+use deck_host::macros::registry::LookFrom;
 use deck_host::macros::registry::{MacroDefinition, MacroKind, MacroRegistry, WhileHeld, url_host};
 use deck_host::macros::script::{Interpreter, MAX_SCRIPT_BYTES};
 use deck_host::macros::steps::{OnFail, Step};
@@ -68,6 +69,9 @@ pub struct MacroForm {
     pub chord: Vec<String>,
     /// What the web address field holds as typed; `to_definition` stores it with its scheme.
     pub url: String,
+    /// The file or folder of an "Open" button, and whether it runs without a window.
+    pub file: String,
+    pub quiet: bool,
     /// The program and its arguments in one line, such as `konsole -e opencode`.
     pub program: String,
     pub interpreter: Option<Interpreter>,
@@ -84,6 +88,8 @@ pub struct MacroForm {
     /// Hash of the stored site icon, `None` for the symbol. Set by the editor's
     /// icon actions and kept on save; the form does not edit it.
     pub site_icon: Option<String>,
+    /// Whose logo the button shows, if it takes one: cleared by an own picture or colour.
+    pub look_from: Option<LookFrom>,
     /// The device a mic or sound button mutes; `None` for the one the PC uses.
     pub device: Option<String>,
     /// The button's table of words and of how its state is known, kept on save.
@@ -135,6 +141,8 @@ impl Default for MacroForm {
             kind: MacroKind::Command,
             chord: Vec::new(),
             url: String::new(),
+            file: String::new(),
+            quiet: false,
             program: String::new(),
             interpreter: None,
             script: String::new(),
@@ -143,6 +151,7 @@ impl Default for MacroForm {
             cwd: None,
             env: BTreeMap::new(),
             site_icon: None,
+            look_from: None,
             device: None,
             switch: None,
             hold: false,
@@ -174,6 +183,8 @@ impl MacroForm {
             kind: definition.kind,
             chord: definition.keys.clone(),
             url: definition.url.clone(),
+            file: definition.file.clone(),
+            quiet: definition.quiet,
             program: join_line(&definition.command, &definition.args),
             interpreter: definition.interpreter,
             script: definition.script.clone(),
@@ -185,6 +196,7 @@ impl MacroForm {
             cwd: definition.cwd.clone(),
             env: definition.env.clone(),
             site_icon: definition.site_icon.clone(),
+            look_from: definition.look_from,
             device: definition.device.clone(),
             switch: definition.switch.clone(),
             hold: definition.hold,
@@ -236,9 +248,12 @@ impl MacroForm {
             env: BTreeMap::new(),
             keys: Vec::new(),
             url: String::new(),
+            file: String::new(),
+            quiet: false,
             interpreter: None,
             script: String::new(),
             site_icon: self.site_icon.clone(),
+            look_from: self.look_from,
             device: None,
             switch: self.switch.clone(),
             hold: false,
@@ -290,6 +305,14 @@ impl MacroForm {
             }
             // A tile that only shows has no table of its own here.
             MacroKind::Music | MacroKind::Timer => {}
+            MacroKind::Open => {
+                definition.file = self.file.clone();
+                definition.quiet = self.quiet;
+                // Only a quiet run is waited for, so only it has a limit.
+                if !self.quiet {
+                    definition.timeout_secs = NO_LIMIT;
+                }
+            }
         }
         definition
     }
@@ -342,11 +365,16 @@ impl MacroForm {
             add(Field::Colour, "Choose one of the colours");
         }
 
+        // A deck file may give an "Open" button a day; the window offers an hour at most.
+        let most = match self.kind {
+            MacroKind::Open => 86_400,
+            _ => MAX_TIMEOUT_SECS,
+        };
         let timeout_ok = self
             .timeout
             .trim()
             .parse::<u64>()
-            .is_ok_and(|secs| secs <= MAX_TIMEOUT_SECS);
+            .is_ok_and(|secs| secs <= most);
         if !timeout_ok {
             add(
                 Field::Timeout,
@@ -364,7 +392,8 @@ impl MacroForm {
             | MacroKind::Timer
             | MacroKind::Talk
             | MacroKind::Steps
-            | MacroKind::App => {}
+            | MacroKind::App
+            | MacroKind::Open => {}
             MacroKind::Command => match split_line(&self.program) {
                 Err(message) => add(Field::Program, message),
                 Ok(words) if words.first().is_none_or(String::is_empty) => {

@@ -8,7 +8,7 @@ const HOST_KEYS = new Set(SPECIAL_KEYS.map(([, key]) => key));
 
 test('the key table has the twelve keys in their order', () => {
   assert.deepEqual(KEYS.map((k) => k.label ?? k.title), [
-    'Esc', 'Tab', 'Enter', 'Delete',
+    'Esc', 'Tab', 'Enter', 'Backspace',
     'Home', 'Up arrow', 'End', 'Page up',
     'Left arrow', 'Down arrow', 'Right arrow', 'Page down',
   ]);
@@ -18,14 +18,15 @@ test('each key sends a name the host accepts', () => {
   for (const k of KEYS) assert.ok(HOST_KEYS.has(k.key), `unknown key name ${k.key}`);
 });
 
-test('Delete is sent as delete and Page up as page_up', () => {
-  assert.equal(KEYS.find((k) => k.label === 'Delete').key, 'delete');
+test('Backspace is sent as backspace and Page up as page_up', () => {
+  assert.equal(KEYS.find((k) => k.title === 'Backspace').key, 'backspace');
   assert.equal(KEYS.find((k) => k.label === 'Page up').key, 'page_up');
 });
 
-test('Backspace and the media keys are not on this page', () => {
+test('Delete is not on this page; the shortcuts do not send Backspace', () => {
   const names = KEYS.map((k) => k.key);
-  assert.ok(!names.includes('backspace'));
+  assert.ok(names.includes('backspace'));
+  assert.ok(!names.includes('delete'));
   for (const k of SHORTCUTS) assert.notEqual(k.key, 'backspace');
 });
 

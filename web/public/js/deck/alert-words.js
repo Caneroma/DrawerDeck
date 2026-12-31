@@ -102,7 +102,7 @@ export function alertLook(alert) {
   const kind = kindOf(alert);
   if (kind === 'chat') {
     const program = programOf(alert.source);
-    return { icon: program.icon, colour: program.color };
+    return { icon: program.icon, colour: program.color, logo: program.logo };
   }
   if (kind === 'button') return alert.what === 'done' ? { icon: 'check-circle', colour: DONE_COLOUR } : { icon: 'warning', colour: FAILED_COLOUR };
   if (kind === 'script') return { icon: 'terminal-window', colour: SCRIPT_COLOUR };

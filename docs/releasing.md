@@ -51,6 +51,8 @@ it on every push, and the release workflow runs it before it builds.
 
 1. Push the release to the `staging` branch first and make sure it is green in the `CI` workflow. `main` then moves to the
    same commit.
+1a. Write the list for people in `crates/desktop/src/whats_new.rs`: a `Release` entry for the new version, with its
+   news in plain words. It must be there before the version is set, or the window shows no "What is new".
 2. Set the version: `scripts/set-version.sh 0.2.0`.
 3. Refresh the lock file without a full build: `cargo metadata --format-version 1 >/dev/null`.
    Then `scripts/set-version.sh --check` must print `Version check passed`.

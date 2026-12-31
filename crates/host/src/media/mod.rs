@@ -8,6 +8,7 @@ pub mod kwin;
 pub mod kwin_script;
 #[cfg(target_os = "linux")]
 pub mod linux;
+pub mod logos;
 pub mod mock;
 pub mod mpris;
 pub mod mute;
@@ -21,8 +22,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use deck_protocol::{
-    MediaAction, MediaArtwork, MediaControlRequest, MediaPlayer, MediaSnapshot, PlaybackState,
-    RepeatMode,
+    MediaAction, MediaArtwork, MediaControlRequest, MediaPlayer, MediaSnapshot, MediaSource,
+    PlaybackState, RepeatMode,
 };
 use thiserror::Error;
 
@@ -75,6 +76,25 @@ pub struct MediaPlayerData {
     pub state: PlaybackState,
 }
 
+/// Most sources one snapshot describes.
+pub const MAX_SOURCES: usize = 8;
+/// The most characters of a source's name, title and artist: a website chooses them.
+const TEXT_CHARS: usize = 300;
+
+pub(crate) fn cut(text: &str) -> String {
+    text.chars().take(TEXT_CHARS).collect()
+}
+
+/// The places of the sources that get a card, in order: the first `MAX_SOURCES`, and
+/// the active one in place of the last when it stands further down.
+pub(crate) fn source_places(len: usize, active: Option<usize>) -> Vec<usize> {
+    let mut places: Vec<usize> = (0..len.min(MAX_SOURCES)).collect();
+    if let Some(active) = active.filter(|active| (MAX_SOURCES..len).contains(active)) {
+        places[MAX_SOURCES - 1] = active;
+    }
+    places
+}
+
 /// Plain mirror of `MediaSnapshot`. Enums are the prost types, so unknown wire
 /// values read back as `Unspecified`.
 #[derive(Debug, Clone, PartialEq)]
@@ -102,6 +122,8 @@ pub struct MediaSnapshotData {
     pub repeat: RepeatMode,
     pub volume: Option<f64>,
     pub muted: Option<bool>,
+    /// The sources that have a card, the active one among them.
+    pub sources: Vec<MediaSource>,
 }
 
 impl MediaSnapshotData {
@@ -131,7 +153,28 @@ impl MediaSnapshotData {
             repeat: RepeatMode::Off,
             volume: None,
             muted: None,
+            sources: Vec::new(),
         }
+    }
+
+    /// Fills the top fields from the active source, so that the two never disagree.
+    pub(crate) fn show(&mut self, source: &MediaSource) {
+        self.active_player_id = source.id.clone();
+        self.title = source.title.clone();
+        self.artist = source.artist.clone();
+        self.artwork_id = source.artwork_id.clone();
+        self.state = source.state();
+        self.position_ms = source.position_ms;
+        self.position_updated_at_ms = source.position_updated_at_ms;
+        self.duration_ms = source.duration_ms;
+        self.can_control = source.can_control;
+        self.can_seek = source.can_seek;
+        self.can_next = source.can_next;
+        self.can_previous = source.can_previous;
+        self.can_shuffle = source.can_shuffle;
+        self.can_repeat = source.can_repeat;
+        self.shuffle = source.shuffle;
+        self.repeat = source.repeat();
     }
 
     pub fn to_proto(&self) -> MediaSnapshot {
@@ -167,6 +210,7 @@ impl MediaSnapshotData {
             repeat: self.repeat as i32,
             volume: self.volume,
             muted: self.muted,
+            sources: self.sources.clone(),
         }
     }
 
@@ -203,6 +247,7 @@ impl MediaSnapshotData {
             repeat: RepeatMode::try_from(proto.repeat).unwrap_or(RepeatMode::Unspecified),
             volume: proto.volume,
             muted: proto.muted,
+            sources: proto.sources.clone(),
         }
     }
 }
@@ -432,6 +477,14 @@ mod tests {
     }
 
     #[test]
+    fn at_most_eight_sources_and_the_active_one_is_among_them() {
+        assert_eq!(source_places(2, Some(1)), [0, 1]);
+        assert_eq!(source_places(10, None), [0, 1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(source_places(10, Some(9)), [0, 1, 2, 3, 4, 5, 6, 9]);
+        assert_eq!(cut(&"ä".repeat(400)).chars().count(), 300);
+    }
+
+    #[test]
     fn every_command_survives_proto_conversion() {
         let commands = vec![
             MediaCommand::Play,
@@ -563,6 +616,11 @@ mod tests {
             repeat: RepeatMode::Track,
             volume: Some(0.4),
             muted: None,
+            sources: vec![MediaSource {
+                id: "spotify".into(),
+                logo_id: "0123456789abcdef".into(),
+                ..MediaSource::default()
+            }],
         };
         assert_eq!(MediaSnapshotData::from_proto(&data.to_proto()), data);
     }

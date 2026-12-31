@@ -28,3 +28,21 @@ test('no rule for a key\'s name spans turns the lines of a 1x1 name back inline'
     }
   }
 });
+
+test('a packed phone key: 6px 7px 4px of padding, the lamp 7px from the corner, the name 3px under the picture on 14 px lines, the state 12 px in 14 px', () => {
+  const rule = (selector) => {
+    const at = CSS.indexOf(selector);
+    assert.ok(at >= 0, `a rule for ${selector}`);
+    return CSS.slice(at, CSS.indexOf('}', at) + 1);
+  };
+  assert.match(rule('.new .panel .grid.short .key.packed .cap {'), /padding:\s*6px 7px 4px/);
+  assert.match(rule('.new .panel .grid.short .key.packed .lamp {'), /top:\s*7px;\s*right:\s*7px/);
+  assert.match(rule('.new .panel .grid.short .key.packed .nm,'), /margin-top:\s*3px;\s*line-height:\s*14px/);
+  assert.match(rule('.new .panel .grid.short .key.packed.two .st {'), /height:\s*14px;\s*line-height:\s*14px;\s*margin-top:\s*0;\s*font-size:\s*12px/);
+});
+
+test('a packed key on a tile under 76 px has 5 px at the sides, the others 7 px', () => {
+  const at = CSS.indexOf('.new .panel .grid.short .key.packed .cap { padding: 6px 5px 4px; }');
+  assert.ok(at >= 0, 'a rule for the packed cap at 5px');
+  assert.ok(CSS.slice(CSS.lastIndexOf('@container', at), at).includes('(max-width: 75.99px)'), 'inside the container query under 76 px');
+});

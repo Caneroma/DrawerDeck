@@ -24,9 +24,11 @@ use super::edit_parts::{self, place, row};
 use super::edit_script;
 use super::edit_switch;
 use super::edit_try;
+use super::logos::{self, Source, State};
 use super::model::{self, Item};
 use super::switch_form::{self, ProgramFor};
 use super::way::look_parts::{self, Scale};
+use super::way::made;
 use super::way::options;
 use super::way::parts;
 use super::way::results::PROVIDERS;
@@ -75,6 +77,7 @@ pub const DEBOUNCE_SECS: f64 = 0.4;
 /// The foot: a 1px line, the buttons at 11px from it, 12 points on.
 const FOOT_HEIGHT: f32 = 71.0;
 const FOOT_TOP: f32 = 11.0;
+const FOOT_GAP: f32 = 10.0;
 /// The room the question or the result takes under the card.
 const RESULT_HEIGHT: f32 = 124.0;
 const ASK_HEIGHT: f32 = 112.0;
@@ -162,6 +165,8 @@ pub struct EditState {
     /// The keys of a switch's press for off are being recorded.
     pub recording_off: bool,
     pub what_said: bool,
+    /// "Choose my own": the rows of pictures and colours are shown, though there is a logo.
+    pub own_rows: bool,
     pub asking: bool,
     /// The run that Try it started, and the outcome when it could not start.
     pub run_id: Option<String>,
@@ -257,6 +262,11 @@ pub fn start_with_on(open: bool, stored: &str) -> bool {
     open || !stored.trim().is_empty()
 }
 
+/// The id of "Copy this button".
+pub(super) fn copy_id() -> Id {
+    Id::NULL.with("buttons-edit-copy")
+}
+
 /// The id of a deck in the "Move to ..." list.
 pub fn move_id(page: &str) -> Id {
     Id::NULL.with(("buttons-edit-move", page))
@@ -307,7 +317,13 @@ impl ButtonsView {
         ui.painter().rect_filled(rect, key::corners(CORNER), PANEL);
         edit_parts::look(ui);
 
-        let line_y = rect.bottom() - FOOT_HEIGHT;
+        // "Copy this button" stands over the other two, where there can be two of its kind.
+        let copy_room = if self.edit.form.kind == MacroKind::Music {
+            0.0
+        } else {
+            widgets::BUTTON_HEIGHT + FOOT_GAP
+        };
+        let line_y = rect.bottom() - FOOT_HEIGHT - copy_room;
         let top = rect.top() + BODY_TOP;
         // The band of a button not allowed yet keeps the column's sides and stands apart from the parts below.
         let band_top = top + BAND_TOP;
@@ -350,6 +366,19 @@ impl ButtonsView {
             // A file window asked for the button before answers nobody.
             self.files.stop();
             return;
+        }
+        // A logo that came from the host while a name is typed is shown all the same.
+        if typing
+            && let Some(Item::Stored(id)) = &chosen
+            && let Some(current) = snap.definition(id)
+            && let Some(loaded) = self.edit.loaded.as_mut()
+            && loaded.look_from.is_some()
+            && loaded.look_from == current.look_from
+        {
+            self.edit.form.site_icon.clone_from(&current.site_icon);
+            self.edit.form.colour.clone_from(&current.color);
+            loaded.site_icon.clone_from(&current.site_icon);
+            loaded.color.clone_from(&current.color);
         }
         if !typing
             && self.edit.dirty_at.is_none()
@@ -739,7 +768,7 @@ impl ButtonsView {
         // anybody asks for that.
         if matches!(
             self.edit.choice,
-            Choice::Keys | Choice::Script | Choice::Program
+            Choice::Keys | Choice::Script | Choice::Program | Choice::Open
         ) {
             self.programs.refresh_once(ui.ctx());
         }
@@ -750,6 +779,7 @@ impl ButtonsView {
         };
         let (touch, wish) = edit_fields::show(ui, &mut self.edit, &mut around);
         self.apply_touch(store, snap, touch);
+        self.file_rows(ui, store, snap);
         if self.edit.form.kind == MacroKind::Limits {
             self.provider_row(ui, snap, store);
         }
@@ -827,26 +857,79 @@ impl ButtonsView {
     /// The picture row, which offers four and "More", and the seven colours.
     fn picture_and_colour(&mut self, ui: &mut Ui, store: &MacroStore, snap: &Snapshot) -> Touch {
         let mut touch = Touch::default();
-        edit_parts::label(ui, "Picture");
-        let now = picture_for(&self.edit.form.icon, self.edit.form.site_icon.is_some());
-        let row = look_parts::picture_row(
-            ui,
-            &look_parts::Pictures {
-                now,
-                first: now,
-                choice: self.edit.choice,
-                colour: &self.edit.form.colour,
-                count: COLUMN_PICTURES,
-                more: "More",
-            },
-            Scale::Column,
-        );
-        if let Some(name) = row.picked {
-            self.edit.form.icon = format!(":{name}");
-            touch.now = true;
+        let fixed = made::fixed_of(&self.edit.form);
+        let definition = self.edit.form.to_definition(&[]);
+        // The picture the key shows is its logo.
+        let logo = self
+            .edit
+            .form
+            .site_icon
+            .as_deref()
+            .filter(|_| self.edit.form.icon.is_empty())
+            .and_then(|hash| self.programs.logos.of_hash(hash))
+            .cloned();
+        if fixed.is_none()
+            && self.edit.form.look_from.is_some()
+            && logo.is_some()
+            && !self.edit.own_rows
+        {
+            edit_parts::label(ui, "Icon and color");
+            let from = logos::name_of(&definition, self.programs.list())
+                .unwrap_or_else(|| "its program".to_string());
+            let (bold, rest) = if definition.kind == MacroKind::Url {
+                (format!("They come from {from}."), "")
+            } else {
+                (format!("They come from {from}"), " and change with it.")
+            };
+            let words = (bold.as_str(), rest);
+            let own = Some("Choose my own");
+            if look_parts::logo_note(ui, Scale::Column, logo.as_ref(), words, own) {
+                self.edit.own_rows = true;
+            }
+            return touch;
         }
-        if row.all {
-            self.open_way_pictures(ui.ctx(), store, snap);
+        match fixed {
+            Some((look, words)) if look.color.is_some() => {
+                edit_parts::label(ui, "Icon and color");
+                look_parts::fixed_note(ui, look, words);
+                return touch;
+            }
+            // A level of the mic or the PC keeps its colour; its picture is the PC's.
+            Some(_) => {}
+            None => {
+                edit_parts::label(ui, "Picture");
+                let now = picture_for(&self.edit.form.icon, self.edit.form.site_icon.is_some());
+                // Under a logo no picture is lit; the one the app gives comes first.
+                let (now, first) = match logo {
+                    Some(_) => {
+                        let program = self.programs.of_definition(&definition);
+                        let app = choices::filled(self.edit.choice, &self.edit.form, program);
+                        ("", app.picture)
+                    }
+                    None => (now, now),
+                };
+                let row = look_parts::picture_row(
+                    ui,
+                    &look_parts::Pictures {
+                        now,
+                        first,
+                        choice: self.edit.choice,
+                        colour: &self.edit.form.colour,
+                        count: COLUMN_PICTURES,
+                        more: "More",
+                    },
+                    Scale::Column,
+                );
+                if let Some(name) = row.picked {
+                    self.edit.form.icon = format!(":{name}");
+                    self.edit.form.site_icon = None;
+                    self.edit.form.look_from = None;
+                    touch.now = true;
+                }
+                if row.all {
+                    self.open_way_pictures(ui.ctx(), store, snap);
+                }
+            }
         }
         ui.add_space(GAP);
         edit_parts::label(ui, "Color");
@@ -854,10 +937,67 @@ impl ButtonsView {
             let hex = SWATCHES[index];
             if nearest_swatch(&self.edit.form.colour) != hex {
                 self.edit.form.colour = hex.to_string();
+                self.edit.form.look_from = None;
                 touch.now = true;
             }
         }
+        if fixed.is_none() && self.edit.form.look_from.is_none() {
+            self.use_its_logo(ui, snap, store);
+        }
         touch
+    }
+
+    /// Under a button's own look: its program or website has a logo, and "Use its logo" takes it.
+    /// A website is asked only on this press.
+    fn use_its_logo(&mut self, ui: &mut Ui, snap: &Snapshot, store: &MacroStore) {
+        if !matches!(
+            self.edit.choice,
+            Choice::Program | Choice::Website | Choice::Open
+        ) {
+            return;
+        }
+        let definition = self.edit.form.to_definition(&[]);
+        let Some((source, from)) = logos::source_of(&definition, self.programs.list()) else {
+            return;
+        };
+        let (texture, bold) = match &source {
+            // Not asked yet, so it is not known to have one.
+            Source::Site(_) => {
+                let host = logos::name_of(&definition, self.programs.list()).unwrap_or_default();
+                (None, format!("{host} may have its own logo. "))
+            }
+            Source::File(_) => {
+                let State::Got(got) = self.programs.logos.state(ui.ctx(), &source) else {
+                    return;
+                };
+                let name = logos::name_of(&definition, self.programs.list()).unwrap_or_default();
+                (
+                    Some(got.texture.clone()),
+                    format!("{name} has its own logo. "),
+                )
+            }
+        };
+        ui.add_space(GAP);
+        let words = (bold.as_str(), "Yours stays until you change it.");
+        let take = Some("Use its logo");
+        if !look_parts::logo_note(ui, Scale::Column, texture.as_ref(), words, take) {
+            return;
+        }
+        if self.edit.dirty_at.is_some() {
+            self.store_edit(store, snap);
+        }
+        let Some(Item::Stored(id)) = self.edit.item.clone() else {
+            return;
+        };
+        let Some(seen) = store.list().into_iter().find(|d| d.id == id) else {
+            return;
+        };
+        if matches!(source, Source::Site(_)) {
+            self.programs.logos.again(&source);
+        }
+        self.programs.logos.want(seen, source, from, false);
+        self.edit.own_rows = false;
+        ui.ctx().request_repaint();
     }
 
     /// The warning row of a stored info tile whose kind has one: a switch and its number.
@@ -1007,6 +1147,7 @@ impl ButtonsView {
             &mut self.programs,
             &owner,
             &mut self.edit.name_edit,
+            None,
         );
         if let Some(go) = edited.go {
             self.open_way_option(ui.ctx(), store, snap, go);
@@ -1163,13 +1304,30 @@ impl ButtonsView {
         }
     }
 
-    /// The foot: "Move to ..." (from two decks on) and Delete. While the decks
+    /// The foot: "Copy this button", and under it "Move to ..." (from two decks on) and Delete. While the decks
     /// are listed, the other decks and Cancel stand here. Esc closes the list,
     /// and the keyboard goes back to "Move to ...".
     fn edit_foot(&mut self, ui: &mut Ui, snap: &Snapshot, store: &MacroStore) {
         let area = ui.max_rect();
+        let mut top = area.top() + FOOT_TOP;
+        // A deck has one Music tile: it is not copied.
+        if self.edit.form.kind != MacroKind::Music {
+            let at = Rect::from_min_size(
+                pos2(area.left(), top),
+                vec2(area.width(), widgets::BUTTON_HEIGHT),
+            );
+            let copy = Button {
+                picture: Some("copy"),
+                width: Width::Exact(at.width(), at.height()),
+                ..Button::new(copy_id(), "Copy this button")
+            };
+            if key::button(&mut place(ui, at), &copy).acted {
+                self.copy_chosen(store, snap);
+            }
+            top = at.bottom() + FOOT_GAP;
+        }
         let buttons = Rect::from_min_size(
-            pos2(area.left(), area.top() + FOOT_TOP),
+            pos2(area.left(), top),
             vec2(area.width(), widgets::BUTTON_HEIGHT),
         );
         let here = self.page_of_form();

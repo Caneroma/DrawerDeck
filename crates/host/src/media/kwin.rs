@@ -236,6 +236,8 @@ mod tests {
 
     fn tab(bus_name: &str, title: &str, url: &str) -> PlayerInfo {
         PlayerInfo {
+            app: String::new(),
+            desktop_entry: String::new(),
             bus_name: bus_name.to_string(),
             name: fallback_name(bus_name),
             state: PlaybackState::Playing,

@@ -113,9 +113,9 @@ fn a_folder_answered_in_a_stored_list_changes_only_its_row() {
     screen.view.files = file_window(Ok(Some(dir.path().to_path_buf())));
     screen.click_on("Open OBS");
     screen.settle();
-    screen.click_on("Folders");
+    screen.click_on("Files and scripts");
     screen.settle();
-    screen.click_on("Another folder or a file");
+    screen.click_on("Choose a folder");
     answered(&mut screen);
     let folder = dir
         .path()

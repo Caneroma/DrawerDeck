@@ -177,11 +177,16 @@ pub const DONE_MS: u64 = 1_600;
 pub const CLOSED_MS: u64 = 3_000;
 
 /// The last run of a button, as the window reads it from the host.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunOutcome {
-    Running { started: u64 },
-    Succeeded { finished: u64 },
-    Failed,
+    Running {
+        started: u64,
+    },
+    Succeeded {
+        finished: u64,
+    },
+    /// With the word the key says.
+    Failed(String),
     TimedOut,
 }
 
@@ -195,7 +200,7 @@ pub enum Status {
     /// Finished a moment ago.
     Done,
     /// Failed; the reason in plain words. It stays until the next run.
-    Failed(&'static str),
+    Failed(String),
 }
 
 /// What a button shows at `now` (milliseconds since the Unix epoch), given its last run.
@@ -212,8 +217,8 @@ pub fn status(last: Option<RunOutcome>, now: u64) -> Status {
                 Status::Ready
             }
         }
-        Some(RunOutcome::Failed) => Status::Failed("Did not work"),
-        Some(RunOutcome::TimedOut) => Status::Failed("Took too long"),
+        Some(RunOutcome::Failed(word)) => Status::Failed(word),
+        Some(RunOutcome::TimedOut) => Status::Failed("Took too long".into()),
     }
 }
 
@@ -378,12 +383,12 @@ mod tests {
         );
         // A failure stays until the next run; a timeout says so in plain words.
         assert_eq!(
-            status(Some(RunOutcome::Failed), 99_000),
-            Status::Failed("Did not work")
+            status(Some(RunOutcome::Failed("Not found".into())), 99_000),
+            Status::Failed("Not found".into())
         );
         assert_eq!(
             status(Some(RunOutcome::TimedOut), 99_000),
-            Status::Failed("Took too long")
+            Status::Failed("Took too long".into())
         );
         assert_eq!(status(None, 0), Status::Ready);
     }

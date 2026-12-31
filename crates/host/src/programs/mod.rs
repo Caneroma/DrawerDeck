@@ -6,14 +6,18 @@
 //! hostile, so names are cleaned and files are read with limits.
 
 #[cfg(any(target_os = "linux", test))]
-mod entry;
+pub(crate) mod entry;
+#[cfg(windows)]
+mod file_window;
 #[cfg(target_os = "linux")]
 mod linux;
+pub mod logo;
 pub mod look;
 #[cfg(target_os = "linux")]
 mod portal;
 pub(crate) mod records;
 mod running;
+mod shortcut;
 #[cfg(target_os = "linux")]
 pub(crate) use running::parse_stat;
 pub mod shown_windows;
@@ -46,6 +50,9 @@ pub struct Program {
     pub cwd: Option<String>,
     /// A picture file of its own (PNG).
     pub icon: Option<PathBuf>,
+    /// The file its logo is made of (`logo::logo_of`): on Linux a PNG or an SVG,
+    /// on Windows the shortcut itself.
+    pub picture: Option<PathBuf>,
     /// The groups its entry names, such as `Game` or `WebBrowser`.
     pub categories: Vec<String>,
     /// How its running processes are known.
@@ -54,6 +61,7 @@ pub struct Program {
 
 pub use running::{RunsAs, runs_as};
 pub use watch::{Open, ProcessWatch, is_program, known_as};
+pub(crate) use watch::{listed, opened_by};
 
 /// Every program without its picture, for knowing which of them are open.
 pub fn without_icons() -> Vec<Program> {
@@ -69,6 +77,14 @@ pub fn without_icons() -> Vec<Program> {
     {
         Vec::new()
     }
+}
+
+/// The program a media player belongs to, with its picture: that of the desktop
+/// entry `entry`, else the first that runs as `app`. It reads the menu and the
+/// icon folders: call it from a thread that may wait.
+#[cfg(target_os = "linux")]
+pub fn of_player(entry: &str, app: &str) -> Option<Program> {
+    linux::of_player(&linux::Places::of_this_pc(), entry, app)
 }
 
 /// Every program, A to Z, each once. `partly` hears what is found so far while
@@ -140,7 +156,7 @@ pub async fn mic_users(_programs: &[Program]) -> Option<Vec<MicUser>> {
 
 /// Whether this system has a file window that can be asked for a file.
 pub fn has_file_window() -> bool {
-    cfg!(target_os = "linux")
+    cfg!(any(target_os = "linux", windows))
 }
 
 /// Why no file was chosen.
@@ -155,11 +171,31 @@ pub fn choose_file(folder: bool, title: &str) -> Result<Option<PathBuf>, NoFileW
     {
         portal::choose(folder, title)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        file_window::choose(folder, title)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = (folder, title);
         Err(NoFileWindow)
     }
+}
+
+/// The first bytes, at most `most`, of an ordinary file. A pipe or a device, which may never
+/// end, is left alone.
+pub(crate) fn first_bytes(path: &std::path::Path, most: u64) -> Option<Vec<u8>> {
+    use std::io::Read;
+    if !std::fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(most)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    Some(bytes)
 }
 
 /// A text as it is shown on one line: without control characters or signs that turn or
@@ -205,6 +241,40 @@ pub fn order_key(name: &str) -> String {
             other => other,
         })
         .collect()
+}
+
+/// The picture of our own that fits a program, from the groups it names: what
+/// the window gives a new button of it.
+pub fn picture_of(program: &Program) -> &'static str {
+    // The first that fits counts: a video player is also an audio one, say.
+    const KINDS: [(&str, &str); 22] = [
+        ("WebBrowser", "globe"),
+        ("Email", "envelope-simple"),
+        ("TerminalEmulator", "terminal-window"),
+        ("FileManager", "folder"),
+        ("Calculator", "calculator"),
+        ("InstantMessaging", "chat-circle-dots"),
+        ("Chat", "chat-circle-dots"),
+        ("IRCClient", "chat-circle-dots"),
+        ("VideoConference", "video-camera"),
+        ("Telephony", "video-camera"),
+        ("Recorder", "record"),
+        ("Game", "game-controller"),
+        ("Video", "play"),
+        ("Music", "music-notes"),
+        ("Audio", "music-notes"),
+        ("IDE", "code"),
+        ("Development", "code"),
+        ("TextEditor", "note-pencil"),
+        ("WordProcessor", "note-pencil"),
+        ("Graphics", "image"),
+        ("Photography", "image"),
+        ("Office", "article"),
+    ];
+    KINDS
+        .iter()
+        .find(|(kind, _)| program.categories.iter().any(|c| c == kind))
+        .map_or("app-window", |(_, picture)| picture)
 }
 
 /// Puts `programs` in order from A to Z and takes out the ones that are listed twice.

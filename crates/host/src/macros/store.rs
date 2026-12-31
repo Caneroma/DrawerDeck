@@ -6,12 +6,14 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use super::icon_files::MacroIcons;
 use super::icons::sniff_icon_mime;
 use super::places::{self, Place, Placed};
-use super::registry::MAX_LABEL_CHARS;
+use super::registry::{LookFrom, MAX_LABEL_CHARS};
 use super::service::referenced_icons;
 use super::tiles::{self, Size};
 use super::{MacroDefinition, MacroError, MacroRegistry, MacroService};
+use crate::programs::logo::Logo;
 
 const BACKUP_SUFFIX: &str = ".bak";
 const TEMP_SUFFIX: &str = ".tmp";
@@ -67,14 +69,26 @@ impl MacroStore {
     }
 
     /// Replaces the macro with the same id in place, or appends a new one.
-    pub fn upsert(&self, definition: MacroDefinition) -> Result<(), MacroError> {
+    /// A logo that was refreshed while a form was open stays: see `look_from`.
+    pub fn upsert(&self, mut definition: MacroDefinition) -> Result<(), MacroError> {
         let _guard = self.lock_writes();
         let mut definitions = self.service.definitions();
         match definitions
             .iter()
             .position(|existing| existing.id == definition.id)
         {
-            Some(index) => definitions[index] = definition,
+            Some(index) => {
+                let stored = &definitions[index];
+                if definition.look_from.is_some()
+                    && definition.look_from == stored.look_from
+                    && definition.icon.is_empty()
+                    && opens_same(stored, &definition)
+                {
+                    definition.site_icon.clone_from(&stored.site_icon);
+                    definition.color.clone_from(&stored.color);
+                }
+                definitions[index] = definition;
+            }
             None => definitions.push(definition),
         }
         self.commit(definitions)
@@ -283,7 +297,52 @@ impl MacroStore {
         let mut definitions = self.service.definitions();
         let index = position_of(&definitions, id)?;
         definitions[index].site_icon = Some(hash);
+        definitions[index].look_from = None;
         self.commit(definitions)
+    }
+
+    /// Gives macro `id` a logo: its picture and colour, from `from`, in one save.
+    pub fn set_logo(&self, id: &str, logo: &Logo, from: LookFrom) -> Result<(), MacroError> {
+        let _guard = self.lock_writes();
+        let icons = self
+            .service
+            .icons()
+            .ok_or_else(|| MacroError::InvalidConfig(ICONS_UNAVAILABLE.to_string()))?;
+        let mut definitions = self.service.definitions();
+        let index = position_of(&definitions, id)?;
+        give_logo(icons, &mut definitions[index], logo, from)?;
+        self.commit(definitions)
+    }
+
+    /// The program logos found for buttons as they were `seen`, in one save. A
+    /// button changed meanwhile keeps what it has; nothing is written when no
+    /// picture or colour is new.
+    pub(super) fn refresh_logos(
+        &self,
+        found: &[(MacroDefinition, Logo)],
+    ) -> Result<(), MacroError> {
+        let _guard = self.lock_writes();
+        let icons = self
+            .service
+            .icons()
+            .ok_or_else(|| MacroError::InvalidConfig(ICONS_UNAVAILABLE.to_string()))?;
+        let mut definitions = self.service.definitions();
+        let mut changed = false;
+        for (seen, logo) in found {
+            let now = definitions.iter_mut().find(|now| {
+                now.id == seen.id
+                    && opens_same(now, seen)
+                    && (&now.icon, &now.color, &now.site_icon, now.look_from)
+                        == (&seen.icon, &seen.color, &seen.site_icon, seen.look_from)
+            });
+            if let Some(now) = now {
+                changed |= give_logo(icons, now, logo, LookFrom::Program)?;
+            }
+        }
+        if changed {
+            self.commit(definitions)?;
+        }
+        Ok(())
     }
 
     /// Removes the site icon of macro `id`. The icon file is deleted when no
@@ -325,6 +384,30 @@ impl MacroStore {
         self.service.replace_registry(registry);
         Ok(())
     }
+}
+
+fn opens_same(one: &MacroDefinition, other: &MacroDefinition) -> bool {
+    one.kind == other.kind
+        && one.command == other.command
+        && one.args == other.args
+        && one.file == other.file
+        && one.url == other.url
+}
+
+/// Whether `definition` looks different with this logo.
+fn give_logo(
+    icons: &MacroIcons,
+    definition: &mut MacroDefinition,
+    logo: &Logo,
+    from: LookFrom,
+) -> Result<bool, MacroError> {
+    let hash = Some(icons.write(&logo.png)?);
+    let new = definition.site_icon != hash || definition.color != logo.colour;
+    definition.site_icon = hash;
+    definition.color = logo.colour.to_string();
+    definition.icon.clear();
+    definition.look_from = Some(from);
+    Ok(new)
 }
 
 fn position_of(definitions: &[MacroDefinition], id: &str) -> Result<usize, MacroError> {

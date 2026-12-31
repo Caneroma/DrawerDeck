@@ -7,8 +7,8 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
 use deck_host::macros::icons::{
-    IconError, MAX_ICON_BYTES, convert_icon_to_png, fetch_site_icon, fetch_site_icon_blocking,
-    fetch_site_icon_resolving,
+    IconError, MAX_ICON_BYTES, convert_icon_to_png, fetch_logo_resolving, fetch_site_icon,
+    fetch_site_icon_blocking, fetch_site_icon_resolving,
 };
 use image::ImageEncoder;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -529,4 +529,43 @@ fn the_blocking_helper_refuses_bad_addresses_without_a_network() {
         fetch_site_icon_blocking("file:///etc/passwd"),
         Err(IconError::InvalidUrl)
     );
+}
+
+#[tokio::test]
+async fn a_site_logo_has_its_colour_and_an_icon_that_shows_nothing_is_passed_over() {
+    let mut clear = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut clear)
+        .write_image(&[0; 4], 1, 1, image::ExtendedColorType::Rgba8)
+        .unwrap();
+    let links = r#"<link rel="apple-touch-icon" href="/clear.png">
+        <link rel="icon" href="/blue.png">"#;
+    let site = serve(vec![
+        ("/", Reply::html(&page(links))),
+        ("/clear.png", Reply::image(&clear)),
+        ("/blue.png", Reply::image(&png_fixture())),
+    ])
+    .await;
+    let logo = fetch_logo_resolving(&site.url("/"), &site.pins())
+        .await
+        .expect("a logo");
+    assert_eq!(logo.colour, "#74A8FF");
+    assert!(logo.png.starts_with(PNG_SIGNATURE));
+    assert!(site.hit("/clear.png"));
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn an_svg_site_icon_is_drawn() {
+    let drawing = br##"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8">
+        <rect width="8" height="8" fill="#ff2814"/></svg>"##;
+    let links = r#"<link rel="icon" href="/logo.svg">"#;
+    let site = serve(vec![
+        ("/", Reply::html(&page(links))),
+        ("/logo.svg", Reply::image(drawing)),
+    ])
+    .await;
+    let logo = fetch_logo_resolving(&site.url("/"), &site.pins())
+        .await
+        .expect("a logo");
+    assert_eq!(logo.colour, "#FF7A66");
 }

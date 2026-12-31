@@ -31,6 +31,8 @@ use words::{FAILED_WORDS, words_of};
 const PROGRESS_EVERY: Duration = Duration::from_millis(200);
 /// What a transfer may run over its time before it is given up.
 const GRACE: Duration = Duration::from_secs(3);
+/// The counted time a test needs: when the bytes run out sooner, everything moved counts.
+const MIN_COUNTED: f64 = 3.0;
 
 /// The way the data goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,21 +41,33 @@ pub enum Direction {
     Up,
 }
 
-/// The limits of one test: the time of each direction, and the bytes each may move.
+/// The limits of one test: the time of each direction (the warm-up in it), the warm-up that is not
+/// counted, and the bytes each direction may move.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     pub time: Duration,
+    pub warm_up: Duration,
     pub down_bytes: u64,
     pub up_bytes: u64,
 }
 
 impl Limits {
-    /// The limits of this PC's test: 8 seconds or 80 MB down, 8 seconds or 20 MB up.
+    /// The limits of this PC's test: 8 seconds each way, the first 2 not counted, 1 GB down, 500 MB up.
     pub fn this_pc() -> Self {
         Self {
             time: Duration::from_secs(8),
+            warm_up: Duration::from_secs(2),
+            down_bytes: 1_000_000_000,
+            up_bytes: 500_000_000,
+        }
+    }
+
+    /// The limits on a metered connection: the same time, but 80 MB down and 20 MB up.
+    pub fn metered() -> Self {
+        Self {
             down_bytes: 80_000_000,
             up_bytes: 20_000_000,
+            ..Self::this_pc()
         }
     }
 }
@@ -237,7 +251,6 @@ fn mbit(bytes: u64, secs: f64) -> f64 {
 
 /// One test from its start to its end: the answer time, the download, the upload, the words.
 async fn run_test(shared: Arc<Shared>, number: u64) {
-    let limits = shared.config.limits;
     // The test shows at once, with no number of the last test, while the answer is asked.
     publish(&shared, number, |state| {
         state.phase = SpeedPhase::Down as i32;
@@ -249,12 +262,22 @@ async fn run_test(shared: Arc<Shared>, number: u64) {
     });
     let answer_ms = shared.config.answer.answer_ms().await.unwrap_or(0.0);
     publish(&shared, number, |state| state.answer_ms = answer_ms);
-    let (down_bytes, down_secs) = measure(&shared, number, Direction::Down, limits).await;
+    // A metered connection moves less: the limits are chosen here, by the metered word of this run.
+    let metered = shared.config.metered.metered().await == Some(true);
+    let limits = if metered {
+        Limits::metered()
+    } else {
+        shared.config.limits
+    };
+    let warm_up = limits.warm_up.as_secs_f64();
+    let down = measure(&shared, number, Direction::Down, limits, metered).await;
+    let (down_bytes, down_secs) = result_of(&down, warm_up);
     publish(&shared, number, |state| {
         state.phase = SpeedPhase::Up as i32;
         state.progress = 0.0;
     });
-    let (up_bytes, up_secs) = measure(&shared, number, Direction::Up, limits).await;
+    let up = measure(&shared, number, Direction::Up, limits, metered).await;
+    let (up_bytes, up_secs) = result_of(&up, warm_up);
     if down_bytes == 0 || up_bytes == 0 {
         publish(&shared, number, |state| {
             state.phase = SpeedPhase::Failed as i32;
@@ -289,15 +312,55 @@ async fn run_test(shared: Arc<Shared>, number: u64) {
     });
 }
 
-/// Moves data in one direction and publishes the progress while it does. Returns the bytes moved
-/// and the seconds it took.
-async fn measure(shared: &Shared, number: u64, direction: Direction, limits: Limits) -> (u64, f64) {
+/// The bytes and the seconds that count of one test: the bytes after the warm-up over the time after
+/// it. When the bytes ran out less than `MIN_COUNTED` after the warm-up, everything moved counts over
+/// all the time. `samples` are (seconds since the start, bytes moved so far), the last one at the end.
+pub fn result_of(samples: &[(f64, u64)], warm_up: f64) -> (u64, f64) {
+    let Some(&(end_at, end_bytes)) = samples.last() else {
+        return (0, 0.0);
+    };
+    if end_at - warm_up < MIN_COUNTED {
+        return (end_bytes, end_at);
+    }
+    let (at, before) = samples
+        .iter()
+        .rev()
+        .find(|(at, _)| *at <= warm_up)
+        .copied()
+        .unwrap_or((0.0, 0));
+    (end_bytes.saturating_sub(before), end_at - at)
+}
+
+/// The Mbit/s of the last second of the samples: the live rate that is shown while a test runs.
+fn last_second(samples: &[(f64, u64)]) -> f64 {
+    let Some(&(now, bytes)) = samples.last() else {
+        return 0.0;
+    };
+    let (at, before) = samples
+        .iter()
+        .rev()
+        .find(|(at, _)| *at <= now - 1.0)
+        .copied()
+        .unwrap_or((0.0, 0));
+    mbit(bytes.saturating_sub(before), now - at)
+}
+
+/// Moves data in one direction and publishes the progress while it does. Returns the samples of the
+/// bytes moved (see `result_of`). The progress counts the bytes only on a metered connection.
+async fn measure(
+    shared: &Shared,
+    number: u64,
+    direction: Direction,
+    limits: Limits,
+    metered: bool,
+) -> Vec<(f64, u64)> {
     let limit = match direction {
         Direction::Down => limits.down_bytes,
         Direction::Up => limits.up_bytes,
     };
     let moved = Arc::new(AtomicU64::new(0));
     let started = Instant::now();
+    let mut samples = vec![(0.0, 0)];
     let mut transfer = shared
         .config
         .link
@@ -312,10 +375,13 @@ async fn measure(shared: &Shared, number: u64, direction: Direction, limits: Lim
             () = &mut transfer => break,
             () = &mut cutoff => break,
             _ = ticks.tick() => {
-                let by_time = started.elapsed().as_secs_f64() / limits.time.as_secs_f64();
-                let by_bytes = moved.load(Ordering::SeqCst) as f64 / limit.max(1) as f64;
+                let elapsed = started.elapsed().as_secs_f64();
+                let total = moved.load(Ordering::SeqCst);
+                samples.push((elapsed, total));
+                let by_time = elapsed / limits.time.as_secs_f64();
+                let by_bytes = if metered { total as f64 / limit.max(1) as f64 } else { 0.0 };
                 let progress = by_time.max(by_bytes).clamp(0.0, 1.0);
-                let rate = mbit(moved.load(Ordering::SeqCst), started.elapsed().as_secs_f64());
+                let rate = last_second(&samples);
                 publish(shared, number, |state| {
                     state.progress = progress;
                     match direction {
@@ -326,10 +392,11 @@ async fn measure(shared: &Shared, number: u64, direction: Direction, limits: Lim
             }
         }
     }
-    (
-        moved.load(Ordering::SeqCst),
+    samples.push((
         started.elapsed().as_secs_f64(),
-    )
+        moved.load(Ordering::SeqCst),
+    ));
+    samples
 }
 
 /// Publishes a change, when run `number` is still the current one: a stopped run changes nothing.

@@ -4,6 +4,7 @@ pub mod actions;
 pub mod deck_file;
 mod ending;
 pub mod few;
+pub mod fixed_look;
 pub mod icon;
 mod icon_files;
 mod icon_html;
@@ -11,15 +12,19 @@ pub mod icons;
 pub mod info;
 pub mod keys_to;
 pub mod level;
+pub mod logo_refresh;
 #[cfg(test)]
 mod mic_level_tests;
 #[cfg(test)]
 mod music_limits_tests;
+pub mod open;
 pub mod places;
 pub mod probes;
 pub mod program_keys;
 mod program_mic;
 pub mod registry;
+#[cfg(test)]
+mod run_fault_tests;
 pub mod script;
 pub(crate) mod script_run;
 pub mod service;

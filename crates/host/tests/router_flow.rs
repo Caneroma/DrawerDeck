@@ -1102,7 +1102,8 @@ async fn watching_media_yields_the_current_snapshot_and_follows_controls() {
     assert!(first.available);
     assert!(first.unavailable_reason.is_empty());
     assert_eq!(first.title, "Simulated Track One");
-    assert_eq!(first.players.len(), 2);
+    assert_eq!(first.players.len(), 3);
+    assert_eq!(first.sources.len(), 3);
     assert_eq!(first.active_player_id, "spotify");
     assert_eq!(first.artwork_id.len(), 16);
     assert_eq!(first.state, PlaybackState::Playing as i32);

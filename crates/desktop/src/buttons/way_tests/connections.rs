@@ -666,12 +666,11 @@ fn a_tile_of_github_is_made_with_the_keyboard_alone() {
 }
 
 /// The words of the first page's own stops: the answers, the keys and the connections.
-const FIRST_PAGE: [&str; 15] = [
+const FIRST_PAGE: [&str; 14] = [
     "Open something",
     "Sound and mic",
     "Press keys for me",
     "Control this PC",
-    "Run a script",
     "Several steps",
     "Add a connection",
     "Connections",
@@ -754,7 +753,8 @@ fn arrow_to(screen: &mut Screen, target: eframe::egui::Id) {
         let key = match (wanted, now) {
             (Some(w), Some(n)) => {
                 let d = w - n;
-                match (d.x.abs() > d.y.abs(), d.x > 0.0, d.y > 0.0) {
+                // Another row is reached by Down or Up first: a full-width card has nothing beside it.
+                match (d.y.abs() < 40.0, d.x > 0.0, d.y > 0.0) {
                     (true, true, _) => Key::ArrowRight,
                     (true, false, _) => Key::ArrowLeft,
                     (false, _, true) => Key::ArrowDown,

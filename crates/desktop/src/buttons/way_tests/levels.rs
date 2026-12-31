@@ -10,7 +10,6 @@ use deck_host::levels::Offers;
 
 const DECK: &[(&str, &str)] = &[("aa", "One"), ("bb", "One"), ("xx", "Two"), ("yy", "Three")];
 const PC_TITLE: &str = "What should your PC do?";
-const USE_TITLE: &str = "How do you want to use it?";
 const LAST_TITLE: &str = "This is your button";
 
 /// This PC offers the given levels, and keys and a mic of one program.
@@ -45,46 +44,44 @@ fn shows(screen: &Screen, text: &str) -> bool {
     screen.find(text).is_some()
 }
 
-/// The sound page offers the levels this PC offers, under "Louder and quieter"; the
-/// keys "Louder" and "Quieter" are found by typing, not on the page.
+/// The sound's and the mic's pages offer the levels this PC offers; the keys "Louder" and
+/// "Quieter" are its "Two buttons".
 #[test]
 fn the_sound_page_has_only_the_levels_this_pc_offers() {
     offering(all_levels());
     let mut screen = Screen::with(DECK);
     open_sound(&mut screen);
-    assert!(shows(&screen, "Louder and quieter"), "{:?}", screen.shown());
-    assert!(shows(&screen, "Volume of the PC"), "{:?}", screen.shown());
-    assert!(
-        shows(&screen, "Volume of one program"),
-        "{:?}",
-        screen.shown()
-    );
-    assert!(shows(&screen, "How loud my mic is"), "{:?}", screen.shown());
-    assert!(
-        !shows(&screen, "Speakers or headset"),
-        "its task comes later"
-    );
+    screen.click_on("Sound");
+    screen.settle();
+    for card in [
+        "The whole PC",
+        "One program",
+        "A wheel",
+        "A slider",
+        "Two buttons",
+    ] {
+        assert!(shows(&screen, card), "{card}: {:?}", screen.shown());
+    }
 }
 
 #[test]
-fn a_level_this_pc_does_not_offer_is_not_on_the_sound_page_and_its_heading_goes_with_it() {
+fn a_level_this_pc_does_not_offer_is_not_on_the_sound_page_and_its_switch_goes_with_it() {
     offering(Offers {
         mic: true,
         ..Offers::default()
     });
     let mut screen = Screen::with(DECK);
     open_sound(&mut screen);
-    assert!(!shows(&screen, "Volume of the PC"), "{:?}", screen.shown());
-    assert!(
-        !shows(&screen, "Volume of one program"),
-        "{:?}",
-        screen.shown()
-    );
-    assert!(
-        shows(&screen, "Louder and quieter"),
-        "the mic is a tile: its heading stays"
-    );
-    assert!(shows(&screen, "How loud my mic is"), "{:?}", screen.shown());
+    screen.click_on("Sound");
+    screen.settle();
+    for gone in ["One program", "A wheel", "A slider", "Two buttons"] {
+        assert!(!shows(&screen, gone), "{gone}: {:?}", screen.shown());
+    }
+    screen.click_on("Back");
+    screen.settle();
+    screen.click_on("Microphone");
+    screen.settle();
+    assert!(shows(&screen, "How loud it is"), "{:?}", screen.shown());
 }
 
 /// "Control this PC" has the brightness only where this PC offers it.
@@ -120,7 +117,7 @@ fn the_brightness_is_a_card_of_control_this_pc_only_where_offered() {
     );
 }
 
-/// A wheel of the PC's volume is made on "How do you want to use it?", and it is
+/// A wheel of the PC's volume is made on the sound's page, and it is
 /// stored only when "Add to my deck" is pressed.
 #[test]
 fn a_wheel_of_the_pc_volume_is_stored_as_a_level_only_when_added() {
@@ -128,11 +125,10 @@ fn a_wheel_of_the_pc_volume_is_stored_as_a_level_only_when_added() {
     let mut screen = Screen::with(DECK);
     let before = file(&screen);
     open_sound(&mut screen);
-    screen.click_on("Volume of the PC");
+    screen.click_on("Sound");
     screen.settle();
-    assert!(shows(&screen, USE_TITLE), "{:?}", screen.shown());
     assert_eq!(file(&screen), before, "nothing is stored before the choice");
-    screen.click_on("Wheel");
+    screen.click_on("A wheel");
     screen.settle();
     assert!(shows(&screen, "This is your wheel"), "{:?}", screen.shown());
     assert!(
@@ -165,7 +161,7 @@ fn two_buttons_are_two_ordinary_buttons_side_by_side_and_one_undo_takes_both_awa
     let mut screen = Screen::with(DECK);
     let before = file(&screen);
     open_sound(&mut screen);
-    screen.click_on("Volume of the PC");
+    screen.click_on("Sound");
     screen.settle();
     screen.click_on("Two buttons");
     screen.settle();
@@ -233,14 +229,15 @@ fn a_volume_of_one_program_asks_which_program_and_stores_nothing_before() {
     let mut screen = Screen::with(DECK);
     let before = file(&screen);
     open_sound(&mut screen);
-    screen.click_on("Volume of one program");
+    screen.click_on("Sound");
+    screen.settle();
+    screen.click_on("One program");
     screen.settle();
     assert!(shows(&screen, "Which program?"), "{:?}", screen.shown());
     assert_eq!(file(&screen), before, "no program is chosen for the person");
     screen.click_last_on("Calculator");
     screen.settle();
-    assert!(shows(&screen, USE_TITLE), "{:?}", screen.shown());
-    screen.click_on("Slider");
+    screen.click_on("A slider");
     screen.settle();
     assert!(
         shows(&screen, "This is your slider"),

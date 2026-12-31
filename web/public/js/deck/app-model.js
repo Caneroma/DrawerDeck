@@ -3,6 +3,8 @@
 // a list can do (deck/info-sheet.js). A game is the one with a picture of its own: its tile is deck/info-tile.js. The PC decides all
 // of it (MacroState.info); nothing here is sent. Pure: tested in web/test/deck/app-model.test.js.
 
+import { crossedOf } from './crossed.js';
+
 // the rows the PC sends for "all of them": they are the two keys under the list, not switches
 export const START_ALL = 'all:start';
 export const STOP_ALL = 'all:stop';
@@ -26,7 +28,7 @@ export function isAppKey(macro) {
  * lamp); WAITS the amber "stopped by itself" state; FAILED the failed one (on a key that acts: at rest, coral, the ring lamp). Dimmed (or the PC away): the key lies flat, and its
  * words are only the ones the PC sends. `icon` and `color` are the caller's. Returns the view deckKey().update() takes.
  */
-export function appKeyView({ macro, info, online = true, pcNow = 0 }) {
+export function appKeyView({ macro, info, online = true, pcNow = 0, icon }) {
   const tone = TONE[info?.tone] ?? '';
   let state = 'ready', lamp = false, time = '';
   if (info?.lit === true) { state = 'on'; lamp = true; time = startedText(info.startedMs, pcNow); }
@@ -36,9 +38,12 @@ export function appKeyView({ macro, info, online = true, pcNow = 0 }) {
   // a key that acts and says FAILED is at rest, not broken: a muted mic. Dark red with the hollow ring, as Leave rests
   const rests = state === 'failed' && macro?.acts === true;
   if (rests) { state = 'ready'; lamp = true; }
+  // a muted key shows its picture crossed out (deck/crossed.js); the picture is the caller's
+  const crossed = rests && icon ? crossedOf(icon) : null;
   return {
     id: macro?.id, name: String(info?.label || macro?.label || macro?.id || ''), state, lamp, time,
     word: noBreak(info?.value || info?.line || ''), say: '', away: info?.dimmed === true || !online, warn: rests, ...(rests ? { color: 'coral' } : {}),
+    ...(crossed ? { icon: crossed.icon, ...(crossed.slash ? { slash: true } : {}) } : {}),
   };
 }
 

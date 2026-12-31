@@ -2,7 +2,7 @@
 // two, the alerts (the newest three, and "+N more" for all), the AI limits, the AI chats and the running timers. Each section
 // is shown only when it is switched on, the PC lets the device see it and there is something in it. The column scrolls inside
 // its own room and Edit stays in sight below. CSS hides the column everywhere but on a tablet.
-import { h, setText, button, press } from '../look/core.js';
+import { h, setText, button, press, nameNodes } from '../look/core.js';
 import { createReadings, paintLimit } from '../pc/parts.js';
 import { limitsOf, limitLines, limitRowWords, untilNextMinute, aiService } from '../pc/model.js';
 import { sideRowsOf } from './chats-model.js';
@@ -95,7 +95,7 @@ export function createSide({ root, kept, store, onPc = () => {}, storage = brows
   // one line of a limit: the period at the left and the time at the right ("resets in 1 h 48 min", or "runs out Friday 16:00"),
   // then the meter with the used percent; the service's name stands over its first line (pc/model.js limitRowWords)
   function makeLine(line, first) {
-    const head = first ? h('h4', { class: 'lhd' }, line.name) : null;
+    const head = first ? h('h4', { class: 'lhd' }, ...nameNodes(line.name)) : null;
     if (line.used === undefined) {   // no numbers: why
       const note = h('p', { class: 'sl' });
       return { head, note, el: h('div', { class: 'lrow note' }, note) };

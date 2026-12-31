@@ -294,7 +294,7 @@ pub(super) fn parse(table: &Table) -> Result<InfoSpec, String> {
     let interpreter = match text("interpreter")? {
         None => None,
         Some(value) => Some(Interpreter::parse(&value).ok_or_else(|| {
-            "field 'info.interpreter' must be sh, bash, python, powershell, cmd, or autohotkey"
+            "field 'info.interpreter' must be sh, bash, python, powershell, cmd, autohotkey, or node"
                 .to_string()
         })?),
     };

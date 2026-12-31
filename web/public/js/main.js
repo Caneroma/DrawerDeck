@@ -11,6 +11,7 @@ const MOCK_PRESETS = Object.freeze({
   unpaired: Object.freeze({ connection: 'idle', deviceId: null, hostId: null, hostName: null, layout: null }),
   offline: Object.freeze({ connection: 'offline' }),
   disconnected: Object.freeze({ connection: 'failed', connectWord: 'disconnected' }),
+  loading: Object.freeze({ connection: 'connecting' }),
 });
 
 // The network, speed test and On air pictures (docs/mockups/step-25): the PC's pretended readings for each state (mock mode only).
@@ -22,6 +23,8 @@ function netAirState(name, data) {
     case 'net-slow': return { network: data.networkReading({ state: 'NETWORK_STATE_SLOW', answerMs: 240 }) };
     case 'speed-idle': return { speedTest: data.speedIdle(now) };
     case 'speed-done': return { speedTest: data.speedDone(now) };
+    case 'speed-first': return { speedTest: { ...data.speedIdle(now), last: [] } };
+    case 'speed-metered': return { speedTest: { ...data.speedIdle(now), metered: true } };
     case 'speed-failed': return { speedTest: { ...data.speedIdle(now), phase: 'SPEED_PHASE_FAILED', words: 'The test did not finish. Try again.' } };
     case 'speed-noright': return { scopes: ['SCOPE_SYSTEM_READ', 'SCOPE_MACROS_READ'] };
     case 'internet': return { macros: data.internetMacros(now) };
@@ -54,6 +57,8 @@ async function loadStore() {
   if (useMock) {
     const mock = await import('./core/mock-store.js');
     const name = params.get('mockState');
+    // pretended data waits for no PC: only the picture of the loading screen keeps it
+    if (name !== 'loading') document.querySelector('.ld')?.remove();
     const data = await import('./core/mock-data.js');
     const apps = await import('./core/mock-apps.js');
     const state = APP_PICTURES.includes(name) ? apps.appState(name)
@@ -65,6 +70,7 @@ async function loadStore() {
       : name === 'row-four' ? { usage: data.rowFourUsage() }
       : name === 'row-claude' ? { usage: data.rowClaudeUsage() }
       : name === 'touch-off' ? { layout: data.touchOffLayout() }
+      : name?.startsWith('step42-') ? data.step42State(name)
       : ['talk', 'talk-kept', 'talk-lost', 'talk-small', 'talk-small-kept', 'talk-small-lost'].includes(name) || name?.startsWith('talk-mute') || name?.startsWith('talk-both')
         ? { macros: data.talkMacros(name), ...(name.endsWith('-offline') ? { connection: 'offline' } : {}) }
       : name === 'new-tiles' ? { macros: data.newTilesMacros() }
@@ -103,7 +109,7 @@ async function loadStore() {
     // the Discord pictures (docs/mockups/step-31): the Friends page with the Voice tile, its keys and the pretended Discord
     const voice = name ? (await import('./core/mock-voice.js')).voiceState(name) : null;
     if (voice) Object.assign(state, { macros: voice.macros, voice: voice.voice, ...(voice.alerts ? { alerts: voice.alerts } : {}) });
-    const store = mock.createMockStore({ state, asksEnd, asksNext, nextAfterMs, steps, micVoice, infoRefusal, icons: apps.GAME_ICONS, voiceTalk: voice !== null });
+    const store = mock.createMockStore({ state, asksEnd, asksNext, nextAfterMs, steps, micVoice, infoRefusal, icons: { ...apps.GAME_ICONS, ...apps.STEP42_LOGOS }, voiceTalk: voice !== null });
     if (name?.startsWith('net')) wiggleNetwork(store);   // a few readings, so that the graphs have a line
     globalThis.__mockStore = store;   // the screenshot and touch checks read what the page sent (mock mode only)
     return store;
@@ -114,9 +120,10 @@ async function loadStore() {
 
 async function start() {
   const store = await loadStore();
-  mountShell({ root: document.getElementById('app'), store, homeScreen });
+  const shell = mountShell({ root: document.getElementById('app'), store, homeScreen });
   // Takes a #pair= link out of the address bar and restores a saved identity.
   store.init?.();
+  shell.started();
 }
 
 start();

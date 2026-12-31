@@ -12,15 +12,16 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use deck_protocol::{PlaybackState, RepeatMode};
+use deck_protocol::{MediaSource, PlaybackState, RepeatMode};
 use sha2::{Digest, Sha256};
 use tokio::sync::oneshot;
 
 use super::artwork::{MAX_ARTWORK_BYTES, sniff_mime};
+use super::logos::{LogoKey, LogoLookup, Logos};
 use super::volume::{InputPress, volume_key_plan};
 use super::{
-    Artwork, MediaBackend, MediaCommand, MediaError, MediaPlayerData, MediaSnapshotData,
-    is_active_source,
+    Artwork, MAX_SOURCES, MediaBackend, MediaCommand, MediaError, MediaPlayerData,
+    MediaSnapshotData, cut, is_active_source, source_places,
 };
 
 /// Bound for each Windows call: the session list, a thumbnail, a control, a volume read or write.
@@ -29,8 +30,6 @@ pub const CALL_TIMEOUT: Duration = Duration::from_secs(2);
 pub const UNAVAILABLE_REASON: &str = "Windows media sessions are not available on this PC.";
 /// Largest thumbnail read from a session. A larger one is ignored.
 pub const MAX_THUMBNAIL_BYTES: usize = MAX_ARTWORK_BYTES;
-/// Artwork kept for `artwork` lookups.
-const ARTWORK_MEMORY: usize = 8;
 /// Calls queued or running on one dedicated thread before new calls are refused.
 pub const MAX_PENDING_JOBS: usize = 4;
 
@@ -227,6 +226,38 @@ fn same_short_id(id: &str, known: &str) -> bool {
         && id[id.len() - SHORT_ID_EDGE..] == known[known.len() - SHORT_ID_EDGE..]
 }
 
+/// The browser behind a web app's name (`YouTube`), else empty.
+fn website_browser(app_id: &str) -> String {
+    match browser_name(app_id.trim()) {
+        Some(name) if WEB_APPS.iter().any(|(_, web)| *web == name) => {
+            let lower = app_id.trim().to_ascii_lowercase();
+            BROWSERS
+                .iter()
+                .find(|(known, _)| lower.starts_with(known))
+                .map(|(_, browser)| (*browser).to_string())
+                .unwrap_or_default()
+        }
+        _ => String::new(),
+    }
+}
+
+/// The name a session's program file carries, without `.exe`, for its logo: a
+/// browser for its web apps. A Store app's `...!App` names no file.
+fn program_stem(app_id: &str) -> String {
+    let id = app_id.trim();
+    if browser_name(id).is_some() {
+        let lower = id.to_ascii_lowercase();
+        let head = lower.split(['.', '_']).next().unwrap_or("");
+        return head.to_string();
+    }
+    let app = id.rsplit(['!', '\\', '/']).next().unwrap_or("");
+    match strip_exe(app).to_ascii_lowercase() {
+        stem if stem == "308046b0af4a39cb" => "firefox".to_string(),
+        stem if stem == "app" => String::new(),
+        stem => stem.replace(' ', ""),
+    }
+}
+
 fn strip_exe(app: &str) -> &str {
     match app.get(app.len().saturating_sub(4)..) {
         Some(tail) if tail.eq_ignore_ascii_case(".exe") => &app[..app.len() - 4],
@@ -351,11 +382,43 @@ pub fn thumbnail_artwork_id(bytes: &[u8], title: &str) -> String {
 pub struct SnapshotInput<'a> {
     pub sessions: &'a [RawSession],
     pub active: Option<usize>,
-    /// Empty when the active session has no usable thumbnail.
-    pub artwork_id: String,
+    /// In the order of `sessions`; empty or missing: no usable thumbnail.
+    pub artwork_ids: &'a [String],
     pub volume: Option<f64>,
     pub muted: Option<bool>,
     pub now_ms: u64,
+}
+
+/// What one source's card shows. The logo is the backend's to add.
+fn source_of(session: &RawSession, artwork_id: String, now_ms: u64) -> MediaSource {
+    let controls = session.controls;
+    let duration_ms = session_duration_ms(session);
+    MediaSource {
+        id: session.app_id.clone(),
+        name: cut(&display_name(&session.app_id)),
+        app: website_browser(&session.app_id),
+        state: playback_state(session.status) as i32,
+        title: cut(&session.title),
+        artist: cut(&session.artist),
+        artwork_id,
+        logo_id: String::new(),
+        position_ms: clamp_to_duration(session_position_ms(session, now_ms), duration_ms),
+        position_updated_at_ms: now_ms,
+        duration_ms,
+        can_control: controls.play
+            || controls.pause
+            || controls.play_pause_toggle
+            || controls.stop
+            || controls.next
+            || controls.previous,
+        can_seek: controls.seek,
+        can_next: controls.next,
+        can_previous: controls.previous,
+        can_shuffle: controls.shuffle,
+        can_repeat: controls.repeat,
+        shuffle: session.shuffle,
+        repeat: repeat_mode(session.repeat) as i32,
+    }
 }
 
 pub fn build_snapshot(input: SnapshotInput<'_>) -> MediaSnapshotData {
@@ -378,32 +441,16 @@ pub fn build_snapshot(input: SnapshotInput<'_>) -> MediaSnapshotData {
     data.available = true;
     data.unavailable_reason.clear();
 
-    let Some(session) = input.active.and_then(|index| sessions.get(index)) else {
-        return data;
-    };
-    let controls = session.controls;
-    let duration_ms = session_duration_ms(session);
-    data.active_player_id = session.app_id.clone();
-    data.title = session.title.clone();
-    data.artist = session.artist.clone();
-    data.album = session.album.clone();
-    data.artwork_id = input.artwork_id;
-    data.state = playback_state(session.status);
-    data.duration_ms = duration_ms;
-    data.position_ms = clamp_to_duration(session_position_ms(session, input.now_ms), duration_ms);
-    data.can_control = controls.play
-        || controls.pause
-        || controls.play_pause_toggle
-        || controls.stop
-        || controls.next
-        || controls.previous;
-    data.can_seek = controls.seek;
-    data.can_next = controls.next;
-    data.can_previous = controls.previous;
-    data.can_shuffle = controls.shuffle;
-    data.can_repeat = controls.repeat;
-    data.shuffle = session.shuffle;
-    data.repeat = repeat_mode(session.repeat);
+    for index in source_places(sessions.len(), input.active) {
+        let session = &sessions[index];
+        let artwork_id = input.artwork_ids.get(index).cloned().unwrap_or_default();
+        let source = source_of(session, artwork_id, input.now_ms);
+        if input.active == Some(index) {
+            data.album = session.album.clone();
+            data.show(&source);
+        }
+        data.sources.push(source);
+    }
     data
 }
 
@@ -547,14 +594,19 @@ impl<T: 'static> OwnedThread<T> {
     }
 }
 
+/// The thumbnail read for one app and title; `artwork` is None when there was none.
+struct Cover {
+    app_id: String,
+    title: String,
+    artwork: Option<Artwork>,
+}
+
 #[derive(Default)]
 struct Memory {
     selected: Option<String>,
-    /// App id and title of the last thumbnail read, with the artwork id it
-    /// produced (empty when there was none). The thumbnail is read again only
-    /// when one of these changes.
-    thumbnail_key: Option<(String, String, String)>,
-    artwork: Vec<Artwork>,
+    /// The covers read, the last used at the end: a thumbnail is read again only
+    /// for an app and title that are not here.
+    covers: Vec<Cover>,
     /// Estimated level after media key presses. `None` until a key was used.
     key_level: Option<f64>,
     /// Mute state last set with the mute key. Keys are toggles.
@@ -568,6 +620,7 @@ pub struct WindowsMediaBackend {
     volume: Arc<dyn VolumeApi>,
     keys: Arc<dyn InputPress>,
     memory: Mutex<Memory>,
+    logos: Logos,
 }
 
 impl WindowsMediaBackend {
@@ -581,7 +634,14 @@ impl WindowsMediaBackend {
             volume,
             keys,
             memory: Mutex::new(Memory::default()),
+            logos: Logos::default(),
         }
+    }
+
+    /// Where the sources' logos come from; without this they have none.
+    pub fn with_logos(mut self, lookup: LogoLookup) -> Self {
+        self.logos = Logos::new(lookup);
+        self
     }
 
     /// Sessions with an empty app id dropped, since they cannot be selected,
@@ -595,23 +655,25 @@ impl WindowsMediaBackend {
         Ok(drop_idle_sessions(named))
     }
 
-    /// Artwork id for the active session. Reads the thumbnail only when the
-    /// session's app id or title differs from the last read.
-    async fn artwork_for(&self, session: &RawSession) -> String {
-        {
-            let memory = lock(&self.memory);
-            if let Some((app, title, id)) = &memory.thumbnail_key
-                && *app == session.app_id
-                && *title == session.title
-            {
-                return id.clone();
-            }
-        }
-        let bytes = bounded(self.sessions.thumbnail(&session.app_id))
-            .await
-            .ok()
-            .flatten();
-        let artwork = bytes.and_then(|bytes| {
+    /// The id of a session's kept cover (empty: it has none), or None when its
+    /// thumbnail was not read yet.
+    fn kept_cover(&self, session: &RawSession) -> Option<String> {
+        let mut memory = lock(&self.memory);
+        let at = memory
+            .covers
+            .iter()
+            .position(|cover| cover.app_id == session.app_id && cover.title == session.title)?;
+        let cover = memory.covers.remove(at);
+        let id = cover.artwork.as_ref().map(|art| art.artwork_id.clone());
+        memory.covers.push(cover);
+        Some(id.unwrap_or_default())
+    }
+
+    /// Reads and keeps a session's thumbnail. False when the call failed.
+    async fn read_cover(&self, session: &RawSession) -> bool {
+        let read = bounded(self.sessions.thumbnail(&session.app_id)).await;
+        let answered = read.is_ok();
+        let artwork = read.ok().flatten().and_then(|bytes| {
             if bytes.is_empty() || bytes.len() > MAX_THUMBNAIL_BYTES {
                 return None;
             }
@@ -622,16 +684,41 @@ impl WindowsMediaBackend {
                 data: bytes,
             })
         });
-        let id = artwork
-            .as_ref()
-            .map(|artwork| artwork.artwork_id.clone())
-            .unwrap_or_default();
         let mut memory = lock(&self.memory);
-        memory.thumbnail_key = Some((session.app_id.clone(), session.title.clone(), id.clone()));
-        if let Some(artwork) = artwork {
-            remember_artwork(&mut memory.artwork, artwork);
+        memory.covers.push(Cover {
+            app_id: session.app_id.clone(),
+            title: session.title.clone(),
+            artwork,
+        });
+        if memory.covers.len() > MAX_SOURCES {
+            memory.covers.remove(0);
         }
-        id
+        answered
+    }
+
+    /// The artwork ids in the order of `sessions`. Thumbnails are read one after
+    /// another, the active one first: the sessions thread refuses a crowd of
+    /// calls. After a failed call the rest waits for a later snapshot.
+    async fn covers(&self, sessions: &[RawSession], active: Option<usize>) -> Vec<String> {
+        let mut places = source_places(sessions.len(), active);
+        places.sort_by_key(|&index| Some(index) != active);
+        let mut ids = vec![String::new(); sessions.len()];
+        // Those kept are marked as used first, so a new one never pushes them out.
+        let mut unread = Vec::new();
+        for index in places {
+            match self.kept_cover(&sessions[index]) {
+                Some(id) => ids[index] = id,
+                None => unread.push(index),
+            }
+        }
+        for index in unread {
+            let answered = self.read_cover(&sessions[index]).await;
+            ids[index] = self.kept_cover(&sessions[index]).unwrap_or_default();
+            if !answered {
+                break;
+            }
+        }
+        ids
     }
 
     async fn session_control(&self, command: &MediaCommand) -> Result<(), MediaError> {
@@ -722,19 +809,23 @@ impl MediaBackend for WindowsMediaBackend {
             }
             choose_active(&sessions, memory.selected.as_deref())
         };
-        let artwork_id = match active {
-            Some(index) => self.artwork_for(&sessions[index]).await,
-            None => String::new(),
-        };
+        let artwork_ids = self.covers(&sessions, active).await;
         let (volume, muted) = self.volume_level().await;
-        build_snapshot(SnapshotInput {
+        let mut data = build_snapshot(SnapshotInput {
             sessions: &sessions,
             active,
-            artwork_id,
+            artwork_ids: &artwork_ids,
             volume,
             muted,
             now_ms: now_ms(),
-        })
+        });
+        for source in &mut data.sources {
+            let key: LogoKey = (program_stem(&source.id), String::new());
+            if !key.0.is_empty() {
+                source.logo_id = self.logos.id(key);
+            }
+        }
+        data
     }
 
     async fn control(&self, command: MediaCommand) -> Result<(), MediaError> {
@@ -748,11 +839,14 @@ impl MediaBackend for WindowsMediaBackend {
 
     async fn artwork(&self, artwork_id: &str) -> Result<Artwork, MediaError> {
         let found = lock(&self.memory)
-            .artwork
+            .covers
             .iter()
+            .filter_map(|cover| cover.artwork.as_ref())
             .find(|artwork| artwork.artwork_id == artwork_id)
             .cloned();
-        found.ok_or(MediaError::NotFound)
+        found
+            .or_else(|| self.logos.get(artwork_id))
+            .ok_or(MediaError::NotFound)
     }
 }
 
@@ -765,14 +859,6 @@ async fn bounded<T>(future: impl Future<Output = Result<T, MediaError>>) -> Resu
 
 fn volume_unavailable() -> MediaError {
     MediaError::Unavailable("system volume is not available".into())
-}
-
-fn remember_artwork(entries: &mut Vec<Artwork>, artwork: Artwork) {
-    entries.retain(|known| known.artwork_id != artwork.artwork_id);
-    entries.push(artwork);
-    while entries.len() > ARTWORK_MEMORY {
-        entries.remove(0);
-    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -943,7 +1029,7 @@ mod tests {
         let data = build_snapshot(SnapshotInput {
             sessions: &[short],
             active: Some(0),
-            artwork_id: String::new(),
+            artwork_ids: &[],
             volume: None,
             muted: None,
             now_ms: NOW,
@@ -1003,7 +1089,7 @@ mod tests {
         let data = build_snapshot(SnapshotInput {
             sessions: &sessions,
             active: Some(0),
-            artwork_id: "0123456789abcdef".into(),
+            artwork_ids: &["0123456789abcdef".into()],
             volume: Some(0.4),
             muted: Some(true),
             now_ms: NOW,
@@ -1037,7 +1123,7 @@ mod tests {
         let data = build_snapshot(SnapshotInput {
             sessions: &[],
             active: None,
-            artwork_id: String::new(),
+            artwork_ids: &[],
             volume: None,
             muted: None,
             now_ms: NOW,
@@ -1429,6 +1515,111 @@ mod tests {
         assert_eq!(
             rig.backend.artwork("ffffffffffffffff").await,
             Err(MediaError::NotFound)
+        );
+    }
+
+    #[tokio::test]
+    async fn each_app_and_title_keeps_its_cover_and_at_most_eight_are_kept() {
+        let rig = rig();
+        let apps: Vec<String> = (0..9).map(|n| format!("app{n}.exe")).collect();
+        rig.sessions.update(|state| {
+            state.sessions = apps[..2]
+                .iter()
+                .map(|app| session(app, RawStatus::Playing))
+                .collect();
+            for (n, app) in apps.iter().enumerate() {
+                let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+                bytes.push(n as u8);
+                state.thumbnails.insert(app.clone(), bytes);
+            }
+        });
+        let first = rig.backend.snapshot().await;
+        rig.backend.snapshot().await;
+        assert_eq!(rig.sessions.thumbnail_reads(), 2, "read once each");
+        let [a, b] = &first.sources[..] else {
+            panic!("two sources");
+        };
+        assert_ne!(a.artwork_id, b.artwork_id);
+        assert_eq!(first.artwork_id, a.artwork_id);
+        assert!(rig.backend.artwork(&b.artwork_id).await.is_ok());
+
+        rig.sessions.update(|state| {
+            state.sessions = apps[1..]
+                .iter()
+                .map(|app| session(app, RawStatus::Paused))
+                .collect();
+        });
+        let full = rig.backend.snapshot().await;
+        assert_eq!(full.sources.len(), 8);
+        for source in &full.sources {
+            assert!(rig.backend.artwork(&source.artwork_id).await.is_ok());
+        }
+        assert_eq!(
+            rig.backend.artwork(&a.artwork_id).await,
+            Err(MediaError::NotFound),
+            "the ninth pushed out the oldest"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_web_app_names_its_browser_and_takes_its_logo() {
+        let youtube = "Chrome._crx_agimnkijcaahngcdmfeangaknmldooml";
+        let rig = rig();
+        let backend = rig.backend.with_logos(Arc::new(|key: &LogoKey| {
+            (key.0 == "chrome").then(|| b"logo".to_vec())
+        }));
+        rig.sessions.set(vec![session(youtube, RawStatus::Playing)]);
+        let mut source = backend.snapshot().await.sources.remove(0);
+        for _ in 0..200 {
+            if !source.logo_id.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            source = backend.snapshot().await.sources.remove(0);
+        }
+        assert_eq!(
+            (source.name.as_str(), source.app.as_str()),
+            ("YouTube", "Chrome")
+        );
+        assert_eq!(
+            backend.artwork(&source.logo_id).await.unwrap().data,
+            b"logo"
+        );
+    }
+
+    #[test]
+    fn an_app_id_gives_the_name_of_its_program_file() {
+        for (app_id, stem) in [
+            ("Spotify.exe", "spotify"),
+            ("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "spotify"),
+            ("MSEdge", "msedge"),
+            ("308046B0AF4A39CB", "firefox"),
+            (r"{6D809377}\VideoLAN\VLC\vlc.exe", "vlc"),
+            ("Some.Store_8wekyb3d8bbwe!App", ""),
+        ] {
+            assert_eq!(program_stem(app_id), stem, "{app_id}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_selected_paused_session_stays_active_when_another_starts() {
+        let rig = rig();
+        rig.sessions
+            .set(vec![session("Spotify.exe", RawStatus::Paused)]);
+        rig.backend
+            .control(MediaCommand::SelectPlayer("Spotify.exe".into()))
+            .await
+            .unwrap();
+        rig.sessions.set(vec![
+            session("Spotify.exe", RawStatus::Paused),
+            session("vlc.exe", RawStatus::Playing),
+        ]);
+        let snapshot = rig.backend.snapshot().await;
+        assert_eq!(snapshot.active_player_id, "Spotify.exe");
+        assert_eq!(snapshot.state, PlaybackState::Paused);
+        assert!(
+            rig.sessions.controls().is_empty(),
+            "nothing is paused or started"
         );
     }
 

@@ -1,7 +1,7 @@
 // The AI chats on the screen: one chat as a key (its program and picture, its title, its state word and its time), the
 // keys of a list kept in order, and the words the screen says when a chat changes. Text goes in with setText, never as
 // HTML: a title is whatever the PC sent. The rules are in chats-model.js; the look is set by the stylesheet.
-import { h, setText, drawIcon, press } from '../look/core.js';
+import { h, setText, drawLogo, press } from '../look/core.js';
 
 /** One chat as a key: the program and its picture with the time on the first line, the title, and the state word on the
  *  last line, the same order in the strip, the tablet column and the PC page. `full` is the PC page's (bigger, and it
@@ -24,7 +24,7 @@ export function chatKey({ full = false, tap } = {}) {
     el.view = v;
     el.dataset.state = v.state;
     el.style.setProperty('--who', v.color);
-    drawIcon(ic, v.icon);
+    drawLogo(ic, v.logo, v.icon, 'plate');
     setText(name, v.name);
     setText(title, v.title);
     // while the PC is away a chat keeps its name and title, and says no word and no time (what it said is not known now)

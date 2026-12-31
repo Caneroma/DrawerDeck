@@ -3,7 +3,7 @@
 //! received is counted and dropped; an upload is one part at a time, so memory stays small.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -14,8 +14,13 @@ use super::{Direction, Limits, Link};
 
 /// The test server: the only address the speed test talks to. It is never used by a test.
 pub const SPEED_SERVER: &str = "https://speed.cloudflare.com";
-/// How many streams run side by side in one direction.
-const STREAMS: usize = 4;
+/// How many streams run side by side: six down, four up.
+const DOWN_STREAMS: usize = 6;
+const UP_STREAMS: usize = 4;
+/// A request that fails or is refused (429 too) is asked again after `RETRY_AFTER`, at most
+/// `MAX_RETRIES` times in one run.
+const RETRY_AFTER: Duration = Duration::from_millis(300);
+const MAX_RETRIES: usize = 5;
 /// The size of one download request; a stream takes the next one when it ends.
 const DOWN_REQUEST_BYTES: u64 = 25_000_000;
 /// The first upload part, and the most a part grows to: a part doubles while one took under
@@ -60,13 +65,27 @@ impl Link for HttpLink {
         let mut streams = JoinSet::new();
         // The bytes of the upload parts that arrived or are on their way: the limit counts these.
         let claimed = Arc::new(AtomicU64::new(0));
-        for _ in 0..STREAMS {
+        // The retries of all streams of this run.
+        let retries = Arc::new(AtomicUsize::new(0));
+        let wanted = match direction {
+            Direction::Down => DOWN_STREAMS,
+            Direction::Up => UP_STREAMS,
+        };
+        for _ in 0..wanted {
             let client = self.client.clone();
             let server = self.server.clone();
             let moved = Arc::clone(&moved);
+            let retries = Arc::clone(&retries);
             match direction {
                 Direction::Down => {
-                    streams.spawn(download(client, server, moved, limits.down_bytes, deadline));
+                    streams.spawn(download(
+                        client,
+                        server,
+                        moved,
+                        retries,
+                        limits.down_bytes,
+                        deadline,
+                    ));
                 }
                 Direction::Up => {
                     streams.spawn(upload(
@@ -74,6 +93,7 @@ impl Link for HttpLink {
                         server,
                         moved,
                         Arc::clone(&claimed),
+                        retries,
                         limits.up_bytes,
                         deadline,
                     ));
@@ -84,22 +104,38 @@ impl Link for HttpLink {
     }
 }
 
+/// Waits before a request is asked again, when the run has retries left. False: give the stream up.
+async fn retry_later(retries: &AtomicUsize, deadline: Instant) -> bool {
+    if retries.fetch_add(1, Ordering::SeqCst) >= MAX_RETRIES {
+        return false;
+    }
+    sleep(RETRY_AFTER).await;
+    Instant::now() < deadline
+}
+
 /// Asks for downloads one after another and counts what arrives, until the limit or the deadline.
 async fn download(
     client: reqwest::Client,
     server: String,
     moved: Arc<AtomicU64>,
+    retries: Arc<AtomicUsize>,
     limit: u64,
     deadline: Instant,
 ) {
     while Instant::now() < deadline && moved.load(Ordering::SeqCst) < limit {
         let url = format!("{server}/__down?bytes={DOWN_REQUEST_BYTES}");
-        let Ok(Ok(mut response)) = timeout_at(deadline, client.get(url).send()).await else {
+        let Ok(sent) = timeout_at(deadline, client.get(url).send()).await else {
             return;
         };
-        if !response.status().is_success() {
-            return;
-        }
+        let mut response = match sent {
+            Ok(response) if response.status().is_success() => response,
+            _ => {
+                if retry_later(&retries, deadline).await {
+                    continue;
+                }
+                return;
+            }
+        };
         loop {
             match timeout_at(deadline, response.chunk()).await {
                 Ok(Ok(Some(chunk))) => {
@@ -118,12 +154,13 @@ async fn download(
 
 /// Sends upload parts one after another. A part is claimed before it is sent, so that the streams
 /// together never send more than the limit; it is counted as moved when it arrived. A part that
-/// fails is given back.
+/// fails is given back and sent again when the run has retries left.
 async fn upload(
     client: reqwest::Client,
     server: String,
     moved: Arc<AtomicU64>,
     claimed: Arc<AtomicU64>,
+    retries: Arc<AtomicUsize>,
     limit: u64,
     deadline: Instant,
 ) {
@@ -142,7 +179,14 @@ async fn upload(
                 let _ = response.bytes().await;
                 moved.fetch_add(part, Ordering::SeqCst);
             }
-            _ => {
+            Ok(_) => {
+                claimed.fetch_sub(part, Ordering::SeqCst);
+                if retry_later(&retries, deadline).await {
+                    continue;
+                }
+                return;
+            }
+            Err(_) => {
                 claimed.fetch_sub(part, Ordering::SeqCst);
                 return;
             }

@@ -40,7 +40,7 @@ pub fn show(ui: &mut Ui, ask: Rect, foot: Rect, way: &mut Way, pick: &Pick) -> S
             let words = Label {
                 title,
                 line: Some(line),
-                key: None,
+                key: now(way, pick, how).then_some("Now"),
             };
             let id = Id::NULL.with(("way-use", title));
             if parts::card(ui, cells[0], id, picture, pick.colour, &words, Card::Big) {
@@ -49,6 +49,13 @@ pub fn show(ui: &mut Ui, ask: Rect, foot: Rect, way: &mut Way, pick: &Pick) -> S
             ui.add_space(CARD_GAP);
         }
         step
+    })
+}
+
+/// Whether the stored level button being changed is used this way now.
+fn now(way: &Way, pick: &Pick, how: How) -> bool {
+    way.change.as_ref().is_some_and(|change| {
+        super::sound::is_now(&super::sound::Answer::Level(pick.clone(), how), change)
     })
 }
 

@@ -108,25 +108,12 @@ fn a_name_takes_only_as_many_letters_as_a_button_can_have() {
     );
 }
 
-const SOUND_TITLE: &str = "What should it do?";
-
-/// Scrolls the sheet's page down, to the groups below the fold.
-fn scroll_sheet_down(screen: &mut Screen) {
-    screen.move_to(egui::pos2(800.0, 420.0));
-    screen.frame(vec![egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, -4000.0),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Unknown,
-        modifiers: egui::Modifiers::NONE,
-    }]);
-    screen.settle();
-}
+const MIC_TITLE: &str = "What should your mic button do?";
 
 #[test]
 fn louder_and_quieter_and_mic_are_chosen_on_the_sound_page_for_a_new_button() {
-    // The mic is a tile of "Sound and mic"; Louder and Quieter are not on that page
-    // (they are not shown there), so they are found by typing.
+    // The mic is under "Sound and mic"; Louder and Quieter are found by typing, and are the
+    // two buttons of the sound's page.
     for (tile, stored_kind) in [("Louder", "volume_up"), ("Quieter", "volume_down")] {
         let mut screen = Screen::with(&[("aa", "One")]);
         screen.press(Key::N);
@@ -154,9 +141,10 @@ fn louder_and_quieter_and_mic_are_chosen_on_the_sound_page_for_a_new_button() {
     screen.settle();
     screen.click_on("Sound and mic");
     screen.settle();
-    assert!(screen.find(SOUND_TITLE).is_some(), "{:?}", screen.shown());
-    scroll_sheet_down(&mut screen);
-    screen.click_on("Mute my mic");
+    screen.click_on("Microphone");
+    screen.settle();
+    assert!(screen.find(MIC_TITLE).is_some(), "{:?}", screen.shown());
+    screen.click_on("Mute and open");
     screen.settle();
     assert!(
         screen.find("This is your button").is_some(),
@@ -173,14 +161,13 @@ fn louder_and_quieter_and_mic_are_chosen_on_the_sound_page_for_a_new_button() {
 }
 
 #[test]
-fn changing_a_sound_button_marks_its_own_tile_now_on_the_sound_page() {
+fn changing_a_mic_button_marks_its_own_card_now_on_the_mic_page() {
     let toml = "[[macros]]\nid = \"mic\"\nlabel = \"Mic\"\ngroup = \"Buttons\"\nkind = \"mic\"\n";
     let mut screen = written(toml);
     screen.click_on("Mic");
     screen.click_on("Change");
     screen.settle();
-    assert!(screen.find(SOUND_TITLE).is_some(), "{:?}", screen.shown());
-    scroll_sheet_down(&mut screen);
+    assert!(screen.find(MIC_TITLE).is_some(), "{:?}", screen.shown());
     assert!(
         screen.find("Now").is_some(),
         "the mic is marked Now: {:?}",
@@ -199,12 +186,12 @@ fn try_on_a_program_that_is_not_installed_says_so_and_why() {
     screen.click_on("Try it");
     for _ in 0..60 {
         screen.frame(Vec::new());
-        if screen.find("Not installed on this PC.").is_some() {
+        if screen.find("The file is not where it was.").is_some() {
             break;
         }
     }
     assert!(
-        screen.find("Not installed on this PC.").is_some(),
+        screen.find("The file is not where it was.").is_some(),
         "the outcome says why: {:?}",
         screen.shown()
     );

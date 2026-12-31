@@ -63,7 +63,7 @@ export function waysOf({ program, device = '', deviceIcon = 'device-mobile' }) {
   const who = programOf(program);
   return [
     { icon: 'desktop-tower', color: 'slate', segments: [['On the PC, open '], ['Connections', true]] },
-    { icon: who.icon, color: COLOUR_OF[who.name] ?? 'slate', segments: [['Open '], [labelOf(program), true]] },
+    { icon: who.icon, logo: who.logo, color: COLOUR_OF[who.name] ?? 'slate', segments: [['Open '], [labelOf(program), true]] },
     { icon: deviceIcon, color: 'slate', segments: [['Switch on '], ['Can answer', true], [' beside '], [device || 'this device', true]] },
   ];
 }

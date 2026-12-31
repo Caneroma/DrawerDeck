@@ -292,7 +292,7 @@ fn body_and_foot(
                 }
                 let program = &programs.list()[entry.program];
                 let name = program.name.clone();
-                let icon = program.icon.clone();
+                let icon = program.picture.clone();
                 let under = shared[entry.program].then(|| {
                     let file = program
                         .command
@@ -302,7 +302,7 @@ fn body_and_foot(
                     let target = program.args.last().filter(|_| cfg!(windows));
                     deck_host::programs::clean_name(target.map_or(file, String::as_str))
                 });
-                let texture = icon.and_then(|path| programs.icon(ui.ctx(), &path).cloned());
+                let texture = icon.and_then(|path| programs.icon(ui.ctx(), &path));
                 if overlay::tile(ui, face, entry.id, &name, is_chosen, |painter, face| {
                     let badge = Rect::from_min_size(
                         pos2(face.left() + 12.0, face.center().y - BADGE / 2.0),

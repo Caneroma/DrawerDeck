@@ -1,7 +1,7 @@
 // One alert as a row (the "key" of an alert): its picture in the colour of where it comes from, its words, and the time
 // beside them, or "+N" for the others at the front of the row. A waiting alert is amber and lit; the others are sunk and
 // grey. A tap is passed on as it is; deck/alerts-sheet.js says what a tap does. Words come from deck/alert-words.js.
-import { h, drawIcon, press, button } from '../look/core.js';
+import { h, drawIcon, drawLogo, press, button } from '../look/core.js';
 import { alertWords, alertWordsShort, alertTime, alertLook, isDiscordAlert } from './alert-words.js';
 
 /** How often a key counts its words and time again while it is on the screen: a meeting's minutes go down without a new list. */
@@ -17,7 +17,7 @@ export function alertKey(alert, { pcNow = Date.now(), time = true, short = false
   const offset = pcNow - Date.now();
   const look = alertLook(alert);
   const pic = h('span', { class: 'ic', 'aria-hidden': 'true' });
-  drawIcon(pic, look.icon);
+  drawLogo(pic, look.logo ?? null, look.icon, 'plate');
   const word = h('span', { class: 'x' });
   const when = h('span', { class: 'q' });
   const el = h('button', { type: 'button', class: 'al' + (alert.needsYou ? ' hot' : '') }, pic, word);

@@ -2,6 +2,7 @@
 // Running only when the PC said so and has not been out of reach since. Pure: tested in web/test/deck/states.test.js.
 
 import { clockText, keyView } from './model.js';
+import { crossedOf } from './crossed.js';
 
 const ON = 'SWITCH_STATE_ON';
 const OFF = 'SWITCH_STATE_OFF';
@@ -10,18 +11,13 @@ const PRESS_MS = 1500;      // a press shows its result this long at most withou
 const CLOSED_MS = 3000;     // how long Done shows after a program was closed
 const SETTLE_MS = 250;      // a program a press just started says Running after this long, as a run does
 const LATE_MS = 2000;       // one open for longer than this was not started just now
-
-// pictures with one of their own for off, as the look has them
-const CROSSED = {
-  microphone: 'microphone-slash', 'video-camera': 'video-camera-slash', 'bell-slash': 'bell:o',
-  'speaker-high': 'speaker-slash', 'speaker-low': 'speaker-slash',
-};
+const UNKNOWN_MS = 3000;    // a mute switch the PC cannot tell about for this long says so (Cannot tell)
 
 export function createStates() {
   let fresh = false;              // the PC's states arrived and it has not been out of reach since
   let primed = false;             // a list was seen: a later close is news
   let ended = [];                 // [macroId, runId] of every ended run in the last list
-  const known = new Map();        // id -> { on, sinceMs, seenAt, closedAtMs, doneUntil, program }
+  const known = new Map();        // id -> { on, sinceMs, seenAt, closedAtMs, doneUntil, program, unknownSince }
   const pressed = new Map();      // id -> { want, until, runs } while a press waits for the PC
 
   /** A new list from the PC: its `macros`, `states` and `runs`. */
@@ -36,7 +32,8 @@ export function createStates() {
       let seenAt = before?.on === true && on === true ? before.seenAt : now;
       if (on === true && before?.on !== true && pcNow - s.sinceMs > LATE_MS) seenAt = now - SETTLE_MS;
       const doneUntil = closed ? now + CLOSED_MS : on === false ? before?.doneUntil ?? 0 : 0;
-      known.set(s.macroId, { on, sinceMs: s.sinceMs, closedAtMs: s.closedAtMs, seenAt, doneUntil, opening: s.opening === true, program: !switches.has(s.macroId) });
+      const unknownSince = on === null ? (before?.on === null && before.unknownSince != null ? before.unknownSince : now) : null;
+      known.set(s.macroId, { on, sinceMs: s.sinceMs, closedAtMs: s.closedAtMs, seenAt, doneUntil, opening: s.opening === true, program: !switches.has(s.macroId), unknownSince });
     }
     for (const id of [...known.keys()]) if (!there.has(id)) known.delete(id);
     ended = (catalog?.runs ?? []).filter((r) => FINAL.has(r.state)).map((r) => [r.macroId, r.runId]);
@@ -53,7 +50,7 @@ export function createStates() {
     fresh = false;
     primed = false;
     pressed.clear();
-    for (const k of known.values()) k.doneUntil = 0;
+    for (const k of known.values()) { k.doneUntil = 0; k.unknownSince = null; }
   }
 
   /** A switch was pressed: it shows the other side at once, if its side is known. */
@@ -70,7 +67,7 @@ export function createStates() {
   function of(id, now) {
     const k = known.get(id);
     if (!k) return null;
-    if (!fresh) return { on: null, sinceMs: 0, done: false, settling: false, opening: false };
+    if (!fresh) return { on: null, sinceMs: 0, done: false, settling: false, opening: false, unknown: false };
     const press = pressed.get(id);
     if (press && now >= press.until) pressed.delete(id);
     return {
@@ -79,6 +76,7 @@ export function createStates() {
       done: now < k.doneUntil,
       settling: k.program && k.on === true && now - k.seenAt < SETTLE_MS,
       opening: k.opening,
+      unknown: k.on === null && k.unknownSince != null && now - k.unknownSince >= UNKNOWN_MS,
     };
   }
 
@@ -90,6 +88,8 @@ export function createStates() {
     for (const press of pressed.values()) at(press.until - now);
     for (const k of known.values()) {
       at(k.doneUntil - now);
+      // a switch the PC cannot tell about says so when its wait is over
+      if (k.on === null && k.unknownSince != null) at(k.unknownSince + UNKNOWN_MS - now);
       // only a program's key counts time
       if (k.program && k.on === true) at(now - k.seenAt < SETTLE_MS ? SETTLE_MS - (now - k.seenAt) : 1000 - (now % 1000));
     }
@@ -138,9 +138,13 @@ function switchView(base, look, icon, macro, known) {
   // a failure shows until the PC says something newer about the button
   if (look.state === 'failed' && !(known?.sinceMs > look.failedAtMs)) return { ...keyView(base, look, icon), warn: false };
   if (known?.on === true) return { ...key, state: 'on', word: macro.onWord || 'On' };
+  // the PC cannot tell (a press still goes): no lamp and no guess, the picture as it is
+  if (known?.unknown && macro.warnWhenOff) return { ...key, state: 'ready', lamp: false, color: 'slate', word: 'Cannot tell' };
   if (known?.on !== false) return key;
   const word = macro.offWord || 'Off';
   // every picture of the library has an outline, so the outline of any name is asked for
-  const crossed = CROSSED[icon] ?? (macro.warnWhenOff ? icon : icon + ':o');
-  return macro.warnWhenOff ? { ...key, warn: true, color: 'coral', icon: crossed, word } : { ...key, icon: crossed, word };
+  const { icon: crossed, slash } = crossedOf(icon);
+  // a switch that does not warn shows its outline, as the look has it, unless it has a crossed picture of its own
+  if (!macro.warnWhenOff) return { ...key, icon: slash ? icon + ':o' : crossed, word };
+  return { ...key, warn: true, color: 'coral', icon: crossed, ...(slash ? { slash: true } : {}), word };
 }

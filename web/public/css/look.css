@@ -35,7 +35,21 @@
 .new .cap { position: relative; display: flex; flex-direction: column; height: 100%; padding: 11px 12px 9px; border-radius: var(--r); background: var(--d); color: var(--text);
   box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .14); transform: translateY(var(--y)); transition: transform .2s var(--pop), background-color .12s; }
 .new .key .ic { margin-bottom: auto; color: var(--b); }
-.new .key .ic svg { width: 28px; height: 28px; }
+.new .key .ic :is(svg, img) { width: 28px; height: 28px; }
+/* a program's logo or a button's own picture (an img in the icon's place): its box is the icon's size + 2 px, 1 px round the picture */
+.new .ic > img { display: block; box-sizing: content-box; width: 24px; height: 24px; padding: 1px; object-fit: contain; }
+.new .key[aria-disabled=true] .ic > img { opacity: .45; }
+/* a program's logo on a light or coloured card (a chat, an alert, a tap): on a small dark plate, 2 px round the picture */
+.new img.plate { background: var(--ink); border-radius: 5px; padding: 2px; box-sizing: content-box; }
+/* a program's logo in front of its name (the limits tile, the side section, the PC page); none where the name is narrow (320 px) */
+.new .lg-name { display: inline-block; flex: none; width: 17px; height: 17px; margin-right: 6px; vertical-align: -4px; object-fit: contain; }
+.new .lg-name[hidden] { display: none; }
+@media (max-width: 340px) { .new .lg-name { display: none; } }
+/* a picture with one line across it, when it is off (deck/crossed.js): from its top left to its bottom right, as long as the
+   picture, with a 2 px gap in the key's face colour at each side (as the drawing's microphone-slash) */
+.new .slashed .ic { position: relative; width: max-content; }
+.new .slashed .ic::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; border-radius: 2px; background: currentColor; transform: rotate(45deg); box-shadow: 0 0 0 2px var(--cut, var(--d)); }
+.new .btn.hushed { --cut: #5A2A35; }
 .new .key .nm { font-weight: 500; font-size: 15.5px; line-height: 1.15; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 /* the second line: a word for the state and the time. It slides in under the name; if both do not fit, the time stays. */
 .new .key .st { display: flex; flex-flow: row-reverse wrap; justify-content: flex-end; gap: 0 4px; height: 0; overflow: hidden; font-size: 13px; line-height: 1.3; color: #D3DBEC; transition: height .2s var(--ease), margin .2s var(--ease); }
@@ -74,7 +88,7 @@
 /* the same key as an ordinary button: one line. Bright and raised: the main thing to press. Bright and half down: it is on. */
 .new .key.btn { --lip: 4px; --r: 12px; }
 .new .btn .cap { flex-direction: row; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; font-weight: 500; font-size: 15px; white-space: nowrap; }
-.new .btn .ic { margin: 0; color: inherit; } .new .btn .ic svg { width: 20px; height: 20px; }
+.new .btn .ic { margin: 0; color: inherit; } .new .btn .ic :is(svg, img) { width: 20px; height: 20px; }
 .new .btn.square .cap { padding: 0; width: 100%; } .new .btn.square { width: 46px; flex: none; }
 .new .btn[aria-pressed=true] { --y: 2px; }
 .new .btn.lit { --x: var(--xl); } .new .btn.lit .cap { background: var(--b); color: var(--ink); box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .4); }
@@ -127,7 +141,7 @@
 .new .btn.more { width: 56px; flex: none; }
 .new .btn.more .cap { padding: 0; width: 100%; gap: 2px; }
 .new .btn.more .lb { font-size: 18px; font-weight: 500; color: var(--text); }
-.new .btn.more .ic { color: var(--soft); } .new .btn.more .ic svg { width: 14px; height: 14px; }
+.new .btn.more .ic { color: var(--soft); } .new .btn.more .ic :is(svg, img) { width: 14px; height: 14px; }
 
 /* a fader: a slot and a cap you push along it */
 .new .fader { --v: .5; --w: 34px; position: relative; height: 48px; flex: 1; min-width: 0; touch-action: none; cursor: pointer; border-radius: 12px; }

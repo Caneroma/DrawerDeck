@@ -4,7 +4,7 @@
 // tap on a waiting chat opens it (deck/chat-tap.js, which also says what to do when this device may not answer). What it
 // sends is decided by deck/answer-model.js, what it shows of the text by deck/answer-text.js, and the hold by
 // deck/answer-hold.js. The model is tested in web/test/deck/; the events and the pictures in the browser.
-import { h, button, press, drawIcon, sheet, calm } from '../look/core.js';
+import { h, button, press, drawIcon, drawLogo, sheet, calm } from '../look/core.js';
 import { programOf } from './chats-model.js';
 import { markParts } from './answer-text.js';
 import { bindHold } from './answer-hold.js';
@@ -271,7 +271,7 @@ export function openAnswerSheet({ root, store, now = () => performance.now(), ti
     choices.set(ask.id, entry);
     const cnt = h('span', { class: 'aw-cnt num' });
     const pg = h('span', { class: 'aw-pg', style: `color:${program.color}` });
-    drawIcon(pg, program.icon);
+    drawLogo(pg, program.logo, program.icon);
     const qline = h('p', { class: 'aw-qq' });
     const pick = h('p', { class: 'aw-pick', hidden: true }, 'Choose one or more');
     const rows = h('div', { class: 'aw-rows' });

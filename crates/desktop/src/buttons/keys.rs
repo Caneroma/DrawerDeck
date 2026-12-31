@@ -71,11 +71,23 @@ pub enum Act {
     DeleteButton(usize),
     DeleteDeck,
     DeleteChosen,
+    /// Copy this button of the grid, or the one chosen.
+    CopyButton(usize),
+    CopyChosen,
 }
 
 /// The act of `key` with the keyboard at `spot`, over the grid `cells`.
 pub fn decide(spot: Spot, key: Key, modifiers: Modifiers, board: &Board, cells: &Cells) -> Act {
     let typed_away = modifiers.command || modifiers.ctrl;
+    // Ctrl and D copies the button the keyboard is on, or the chosen one; a text field keeps it.
+    if key == Key::D && typed_away && !modifiers.shift && !modifiers.alt {
+        let away = board.recording || board.held || board.typing;
+        return match spot {
+            Spot::Cell(i) if !away && i < board.buttons => Act::CopyButton(i),
+            Spot::Column if !away => Act::CopyChosen,
+            _ => Act::Nothing,
+        };
+    }
     if board.recording || board.held || typed_away || spot == Spot::Elsewhere {
         return Act::Nothing;
     }

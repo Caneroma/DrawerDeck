@@ -1,4 +1,4 @@
-//! "New deck": the choice of an empty deck or of a deck from a file, a file dropped on the
+//! "New deck": the choice of an empty deck or of a deck from a file, a deck file let go on the
 //! window, and the reading of a deck file (its sheet "Add this deck?" comes next).
 
 use std::path::Path;
@@ -85,20 +85,6 @@ impl ButtonsView {
             Err(bad) => self.notice(bad.words().to_string(), now),
         }
         ctx.request_repaint();
-    }
-
-    /// A file dropped on the window does the same as a chosen one.
-    pub(crate) fn take_dropped_file(&mut self, ctx: &Context) {
-        let dropped = ctx.input(|i| {
-            i.raw
-                .dropped_files
-                .iter()
-                .map(|file| file.path().to_path_buf())
-                .find(|path| !path.as_os_str().is_empty())
-        });
-        if let Some(path) = dropped {
-            self.deck_file_chosen(ctx, &path);
-        }
     }
 }
 

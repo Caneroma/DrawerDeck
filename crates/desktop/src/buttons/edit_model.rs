@@ -74,7 +74,14 @@ pub fn interpreter_name(interpreter: Interpreter) -> &'static str {
         Interpreter::Powershell => "PowerShell",
         Interpreter::Cmd => "Batch",
         Interpreter::Autohotkey => "AutoHotkey",
+        Interpreter::Node => "Node",
     }
+}
+
+/// An ES module import from a package or file: `import x from '...'`.
+fn is_js_import(line: &str) -> bool {
+    let line = line.trim();
+    line.starts_with("import ") && (line.contains(" from '") || line.contains(" from \""))
 }
 
 /// The interpreter a script most likely is: its first line decides when it
@@ -91,6 +98,13 @@ pub fn looks_like(script: &str) -> Interpreter {
             Interpreter::Python
         } else if shebang.contains("bash") {
             Interpreter::Bash
+        } else if shebang.contains("pwsh") || shebang.contains("powershell") {
+            Interpreter::Powershell
+        } else if shebang
+            .split(|c: char| c == '/' || c.is_whitespace())
+            .any(|word| word == "node")
+        {
+            Interpreter::Node
         } else {
             Interpreter::Sh
         };
@@ -100,6 +114,11 @@ pub fn looks_like(script: &str) -> Interpreter {
         Interpreter::Cmd
     } else if lower.starts_with("#requires autohotkey") || lower.starts_with("#singleinstance") {
         Interpreter::Autohotkey
+    } else if body.contains("require(")
+        || body.contains("console.log(")
+        || script.lines().any(is_js_import)
+    {
+        Interpreter::Node
     } else if body.contains("write-host") || body.contains("get-") || lower.starts_with("param(") {
         Interpreter::Powershell
     } else if lower.starts_with("import ")
@@ -262,6 +281,93 @@ pub fn folder_outcome(outcome: Outcome, folder: bool) -> Outcome {
     }
 }
 
+/// What a failed run says, in the phone's words (`web/public/js/deck/model.js`, `FAULTS`):
+/// the word on the key, the sentence and what to do. A test holds the two together.
+pub struct Fault {
+    pub word: String,
+    pub line: String,
+    pub todo: String,
+}
+
+/// The entries of the phone's `FAULTS` the window shows: a run that took too long, then one for
+/// each `RunFault` in its order. A stop with a fault says `text`, which has the number.
+const TIMED_OUT: [&str; 3] = [
+    "Took too long",
+    "It took too long.",
+    "Give it more time on the PC: Your Decks, {name}.",
+];
+const FAULTS: [[&str; 3]; 6] = [
+    [
+        "Not found",
+        "The file is not where it was.",
+        "On the PC, choose the file again: Your Decks, {name}, Change.",
+    ],
+    [
+        "Not installed",
+        "The program is not on the PC.",
+        "Install it again, or choose another one on the PC: Your Decks, {name}, Change.",
+    ],
+    [
+        "Needs {needs}",
+        "{needs} is not on the PC.",
+        "Install {needs} on the PC, then press again.",
+    ],
+    [
+        "No folder",
+        "Its folder is not where it was.",
+        "On the PC, choose the folder again: Your Decks, {name}, Change.",
+    ],
+    [
+        "Not allowed",
+        "The PC did not let it start.",
+        "Try it on the PC with a double click. If it asks for an administrator, a button cannot start it.",
+    ],
+    [
+        "Failed",
+        "It started and then stopped with fault {exit_code}.",
+        "Look at it on the PC: Your Decks, {name}, Try it.",
+    ],
+];
+const ENDED_PLAIN: &str = "It started and then stopped with a fault.";
+
+/// The words of a run that failed with a fault or took too long; none for any other.
+pub fn fault_of(run: &MacroRun) -> Option<Fault> {
+    let [word, mut line, todo] = if run.state == MacroRunState::TimedOut as i32 {
+        TIMED_OUT
+    } else if run.state == MacroRunState::Failed as i32 && !run.stopped {
+        *usize::try_from(run.fault)
+            .ok()
+            .and_then(|fault| fault.checked_sub(1))
+            .and_then(|at| FAULTS.get(at))?
+    } else {
+        return None;
+    };
+    if run.exit_code.is_none() && line.contains("{exit_code}") {
+        line = ENDED_PLAIN;
+    }
+    Some(fault_words(word, line, todo, run))
+}
+
+fn fault_words(word: &str, line: &str, todo: &str, run: &MacroRun) -> Fault {
+    let fill = |text: &str| {
+        let name = Some(run.macro_label.as_str()).filter(|name| !name.is_empty());
+        let needs = Some(run.needs.as_str()).filter(|needs| !needs.is_empty());
+        text.replace("{needs}", needs.unwrap_or("a script program"))
+            .replace(
+                "{exit_code}",
+                &run.exit_code
+                    .map_or_else(String::new, |code| code.to_string()),
+            )
+            // Last: a button's name is the person's own text.
+            .replace("{name}", name.unwrap_or("this button"))
+    };
+    Fault {
+        word: fill(word),
+        line: fill(line),
+        todo: fill(todo),
+    }
+}
+
 /// The heading above an outcome.
 pub fn heading(outcome: &Outcome) -> &'static str {
     match outcome {
@@ -310,10 +416,10 @@ pub fn outcome_of(run: &MacroRun, now: u64, program: bool) -> Outcome {
         };
         return Outcome::Worked { took };
     }
-    if state == MacroRunState::TimedOut as i32 {
+    if let Some(fault) = fault_of(run) {
         return Outcome::Failed {
-            reason: "Took too long, so DrawerDeck stopped it.".to_string(),
-            help: "Check the program or the script, then try again.".to_string(),
+            reason: fault.line,
+            help: fault.todo,
         };
     }
     if run.error.starts_with("failed to start") {
@@ -428,8 +534,7 @@ mod tests {
             finished_at_ms: finished,
             output_tail: String::new(),
             error: error.into(),
-            stopped: false,
-            steps: Vec::new(),
+            ..MacroRun::default()
         }
     }
 
@@ -470,6 +575,19 @@ mod tests {
             Interpreter::Python
         );
         assert_eq!(looks_like("#!/bin/bash\necho hi"), Interpreter::Bash);
+        assert_eq!(
+            looks_like("#!/usr/bin/env node\nconsole.log(1)"),
+            Interpreter::Node
+        );
+        assert_eq!(looks_like("#!/usr/bin/node\nrun()"), Interpreter::Node);
+        assert_eq!(
+            looks_like("const fs = require('fs');\nfs.readFileSync('a')"),
+            Interpreter::Node
+        );
+        assert_eq!(
+            looks_like("import fs from 'fs';\nconsole.log(1)"),
+            Interpreter::Node
+        );
         assert_eq!(looks_like("import os\nprint(os.name)"), Interpreter::Python);
         assert_eq!(looks_like("print('hi')"), Interpreter::Python);
         assert_eq!(looks_like("@echo off\ndir"), Interpreter::Cmd);
@@ -690,8 +808,8 @@ mod tests {
         assert_eq!(
             outcome_of(&slow, 40_000, false),
             Outcome::Failed {
-                reason: "Took too long, so DrawerDeck stopped it.".into(),
-                help: "Check the program or the script, then try again.".into(),
+                reason: "It took too long.".into(),
+                help: "Give it more time on the PC: Your Decks, M.".into(),
             }
         );
         let exited = run(MacroRunState::Failed, 1, 2, "exited with code 3");
@@ -897,5 +1015,31 @@ mod more_tests {
             help: String::new(),
         };
         assert_eq!(named_failure(other.clone(), Some(&to), &listed), other);
+    }
+
+    #[test]
+    fn the_window_says_a_failed_press_in_the_phone_s_words() {
+        let phone = include_str!("../../../../web/public/js/deck/model.js");
+        let names = [
+            "TIMED_OUT",
+            "FILE_GONE",
+            "NO_PROGRAM",
+            "NO_INTERPRETER",
+            "FOLDER_GONE",
+            "NOT_ALLOWED",
+            "ENDED_BADLY",
+        ];
+        for (name, [word, line, todo]) in names.iter().zip([TIMED_OUT].into_iter().chain(FAULTS)) {
+            let entry = phone
+                .lines()
+                .find(|row| row.trim_start().starts_with(&format!("{name}: {{ did:")))
+                .unwrap_or_else(|| panic!("{name} is in model.js"));
+            for words in [word, line, todo] {
+                assert!(entry.contains(&format!("'{words}'")), "{name}: {words}");
+            }
+            if *name == "ENDED_BADLY" {
+                assert!(entry.contains(&format!("plain: '{ENDED_PLAIN}'")));
+            }
+        }
     }
 }

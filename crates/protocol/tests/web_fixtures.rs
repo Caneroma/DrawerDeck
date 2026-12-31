@@ -514,6 +514,7 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
                     error: String::new(),
                     stopped: false,
                     steps: Vec::new(),
+                    ..MacroRun::default()
                 }],
                 states: Vec::new(),
             })),
@@ -656,6 +657,22 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
                 repeat: RepeatMode::All as i32,
                 volume: Some(0.5),
                 muted: Some(false),
+                sources: vec![MediaSource {
+                    id: "spotify".into(),
+                    name: "Spotify".into(),
+                    state: PlaybackState::Playing as i32,
+                    title: "Night Drive".into(),
+                    artist: "Deck".into(),
+                    artwork_id: "0123456789abcdef".into(),
+                    logo_id: "fedcba9876543210".into(),
+                    position_ms: 61_000,
+                    position_updated_at_ms: 1_800_000_000_000,
+                    duration_ms: 215_000,
+                    can_control: true,
+                    can_seek: true,
+                    repeat: RepeatMode::All as i32,
+                    ..MediaSource::default()
+                }],
             })),
         ),
         (
@@ -749,6 +766,7 @@ fn fixture_set() -> Vec<(&'static str, Envelope)> {
                             reason: "Not ready: OBS is not on this PC.".into(),
                         },
                     ],
+                    ..MacroRun::default()
                 }],
                 states: vec![
                     MacroState {

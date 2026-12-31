@@ -1,52 +1,40 @@
-//! Discord's row in the Connections list (`docs/features/discord.md`): its line, and the open
-//! part. Not signed in: an app of its own first, in four steps, one open at a time; then the
-//! two codes and Connect. Signed in: what Discord's list of devices may see and do, "Show what
-//! was written" (off at first), and Disconnect. The codes are typed here only: the secret leaves
-//! the window's memory when Connect is pressed, and once kept it is never shown again.
+//! Discord's row in the Connections list (`docs/features/discord.md`): its line, its open part
+//! and its guide (`guide`). Not signed in: the open part has the button to the guide, which
+//! makes an app of one's own at Discord and connects it. Signed in: what Discord's list of
+//! devices may see and do, "Show what was written" (off at first), Disconnect, and the guide
+//! again. The codes are typed here only: the secret leaves the window's memory when Connect is
+//! pressed, and once kept it is never shown again.
 
 use std::sync::Arc;
 
 use deck_host::apps::AppLinks;
 use deck_host::apps::discord::sign_in::{REDIRECT, valid_client_id, valid_secret};
 use deck_host::apps::discord::{self, DiscordLink, DiscordState};
+use deck_host::connections::DISCORD;
 use deck_host::connections::handle::{Handle, HandleError, Listed};
-use deck_host::connections::{CALENDAR, DISCORD, GITHUB};
-use eframe::egui::{self, Align, Align2, Id, Rect, Sense, Ui, pos2, vec2};
+use eframe::egui::{self, Id, Rect, Ui};
 
+use super::guide::{self, Act, Fact, Foot, Guide, Progress, START, STEP, Shows, Slot, Step, Which};
+use super::guide_art::Art;
 use super::sign_in::open_address;
 use super::{ConnectionsView, Go, column, rows, words};
-use crate::look::colors::{self, SOFT, TEXT};
-use crate::look::field;
-use crate::look::fonts;
+use crate::look::colors;
 use crate::look::key::{self, Button, Width};
 
 const INTRO: &str =
     "Discord asks everyone to make a small app of their own first. It takes about 5 minutes, once.";
-const STEPS: [&str; 4] = [
-    "Make your app",
-    "Allow this PC",
-    "Copy two codes",
-    "Connect",
-];
-const MAKE_APP: &str = "This app is only a name at Discord, so that DrawerDeck may talk to it. You do not program anything.";
-const NEW_APP: &str = "https://discord.com/developers/applications?new_application=true";
 const DEVELOPERS: &str = "https://discord.com/developers/applications";
-const PAGE_OPEN: &str = "Discord's page is open in your browser. Come back here for the next step.";
-const ADDRESS_MEANS: &str = "This address means: only this PC.";
-const CODES_MEAN: &str =
-    "They are like a user name and a password for your app: Client ID and Client Secret.";
-const DISCORD_OPEN: &str = "Discord must be open on this PC.";
-const ID_LETTERS: &str = "That is not a Client ID: it has only digits.";
+const ID_LETTERS: &str = "That is not the Client ID: it has only digits.";
 const ID_LENGTH: &str = "A Client ID has about 19 digits.";
-const SECRET_IS_ID: &str = "That looks like the Client ID. It goes in the field above.";
-const SECRET_ONCE: &str = "Discord shows the secret only once. If you lose it, press Reset Secret again. It is not the Public Key and not the Bot Token.";
+const SECRET_IS_ID: &str = "That is the Client ID. The secret has letters too.";
+const SECRET_IS_KEY: &str = "That is the Public Key. The secret is on the OAuth2 page.";
+const SECRET_LENGTH: &str = "A Client Secret has 32 letters and digits.";
+const SECRET_STAYS: &str = "It stays on this PC. Lost it? Press Reset Secret again.";
 const BROWSER_FAILED: &str = "The browser did not open. Open Discord's developer page by hand.";
 const SAVED: &str = "Saved. It is never shown again.";
 const SAID_NO_TRY: &str = "Discord said no. Press Try again, then Authorize in Discord.";
-const NOT_OWNER: &str = "Discord lets only the owner of the app in.";
 const SAME_ACCOUNT: &str = "Use the same account in your browser and in the Discord app.";
 const LEAVE_TEAM: &str = "When you make it, leave Team on Personal.";
-const BOTH_STAY: &str = "Both codes stay on this PC.";
 const WAITING: &str = "Press Authorize in Discord ...";
 const NOT_CONNECTED: &str = "Not connected";
 const CONNECTED: &str = "Connected";
@@ -56,6 +44,130 @@ const LOOKING: &str = "Looking for Discord";
 const TEST_CONNECTS_NOTHING: &str = "This test window connects to nothing.";
 const TEST_SAVES_NOTHING: &str = "This test window saves nothing.";
 const SAVE_FAILED: &str = "The setting could not be saved.";
+
+/// The steps after "Before you start" that something else refers to.
+const OPEN_PAGE: usize = 1;
+const ADDRESS: usize = 5;
+const CLIENT_ID: usize = 6;
+const CLIENT_SECRET: usize = 7;
+const CONNECT: usize = 8;
+
+/// The guide, from "Before you start" to Connect.
+pub const GUIDE: Guide = Guide {
+    name: "Connect Discord",
+    about: "About 5 minutes, once",
+    picture: "discord-logo",
+    tint: colors::VIOLET,
+    groups: &[
+        ("", 1),
+        ("Make your app", 3),
+        ("Allow this PC", 2),
+        ("Copy two codes", 2),
+        ("Connect", 1),
+    ],
+    steps: &[
+        Step {
+            title: "Before you start",
+            head: "Discord wants to know who is asking",
+            text: "Discord only talks to programs that have a name there. So you give DrawerDeck a name on Discord's own website. You do not program anything.",
+            facts: &[
+                Fact {
+                    picture: "timer",
+                    tint: colors::BLUE,
+                    title: "8 small steps, about 5 minutes",
+                    words: "You do it once. You can stop and go on later.",
+                },
+                Fact {
+                    picture: "discord-logo",
+                    tint: colors::BLUE,
+                    title: "Discord open on this PC",
+                    words: "And your Discord login, in case the website asks.",
+                },
+                Fact {
+                    picture: "lock-simple",
+                    tint: colors::GREEN,
+                    title: "It stays with you",
+                    words: "The website is made for developers, but nobody sees your app and it costs nothing.",
+                },
+            ],
+            next: START,
+            ..STEP
+        },
+        Step {
+            title: "Open Discord's page",
+            head: "Open Discord's page",
+            text: "It opens in your browser. If it asks you to log in, use **the same account as in your Discord app**. Already logged in? Then this does not appear.",
+            art: Some(Art::Login),
+            ..STEP
+        },
+        Step {
+            title: "New Application",
+            head: "Press New Application",
+            text: "The blue button at the top right. If you see something else, press **Applications** at the left first.",
+            art: Some(Art::Apps),
+            ..STEP
+        },
+        Step {
+            title: "Give it a name",
+            head: "Give it a name",
+            list: &[
+                "Type a name, for example **DrawerDeck**.",
+                "Leave the team on **Personal**.",
+                "Tick the box.",
+                "Press **Create**.",
+            ],
+            art: Some(Art::Create),
+            side: true,
+            ..STEP
+        },
+        Step {
+            title: "Open OAuth2",
+            head: "Press OAuth2 at the left",
+            text: "You are now on a page full of settings. You need only this one. **Leave everything else as it is.**",
+            art: Some(Art::Menu),
+            ..STEP
+        },
+        Step {
+            title: "Add the address",
+            head: "Tell Discord where to answer",
+            text: "This address means \"only this PC\". Copy it, then:",
+            list: &[
+                "Under **Redirects**, press **Add Redirect**. (It says **Add Another** if there is one already.)",
+                "Paste the address into the new line.",
+                "Press **Save Changes** at the bottom.",
+            ],
+            art: Some(Art::Redirect),
+            ..STEP
+        },
+        Step {
+            title: "Client ID",
+            head: "Copy the Client ID",
+            text: "On the same page, at the top. Press **the small blue icon** beside the number, then paste it here.",
+            art: Some(Art::ClientId),
+            ..STEP
+        },
+        Step {
+            title: "Client Secret",
+            head: "Make and copy the Client Secret",
+            text: "Discord hides it, so you make a new one.",
+            list: &[
+                "Press **Reset Secret**.",
+                "Say **yes**. Discord may ask for your password or a code.",
+                "Press **the small blue icon** and paste it here.",
+            ],
+            art: Some(Art::Secret),
+            ..STEP
+        },
+        Step {
+            title: "Connect",
+            head: "Connect",
+            text: "Press Connect. Then **Discord asks you** in its own window: press **Authorize**.",
+            art: Some(Art::Allow),
+            next: "Connect",
+            ..STEP
+        },
+    ],
+};
 
 /// The line under Discord's name. Signed in but switched off says so; a failed sign-in says why.
 pub fn line(state: Option<DiscordState>, linked: bool) -> String {
@@ -74,23 +186,22 @@ pub fn line(state: Option<DiscordState>, linked: bool) -> String {
     words.to_string()
 }
 
-/// The line under the name as the list draws it. Discord is still an experiment here: off it
-/// says what a setup needs, and on without one it says to follow the steps.
-pub fn row_line(on: bool, apps: Option<&AppLinks>) -> String {
+/// The line under the name as the list draws it, `at` being the guide's step. Discord is still
+/// an experiment here: without a setup it says what one needs, or which step comes next.
+pub fn row_line(apps: Option<&AppLinks>, at: usize) -> String {
     let state = apps.and_then(AppLinks::discord_state);
     let linked = apps.is_some_and(AppLinks::discord_linked);
-    if !linked && !on {
-        return "Experimental. Needs a setup of 5 minutes, once".to_string();
+    let waiting = matches!(
+        state,
+        None | Some(DiscordState::Off | DiscordState::NotConnected)
+    );
+    if linked || !waiting {
+        return rows::experimental(&line(state, linked));
     }
-    if !linked
-        && matches!(
-            state,
-            None | Some(DiscordState::Off | DiscordState::NotConnected)
-        )
-    {
-        return "Not connected. Follow the four steps below".to_string();
+    match GUIDE.number(at) {
+        Some(number) => format!("Step {number} of {} is next", GUIDE.count()),
+        None => "Experimental. Needs a setup of 5 minutes, once".to_string(),
     }
-    rows::experimental(&line(state, linked))
 }
 
 /// Connect is pressed only with a Client ID of 17 to 20 digits, and a secret: typed, or kept
@@ -111,72 +222,116 @@ pub fn id_message(value: &str) -> &'static str {
     }
 }
 
-/// The amber words under the Client Secret: a Client ID pasted here by mistake. The secret keeps
-/// its rule (1 to 256 characters), so nothing else is said. Empty when nothing is said.
+/// A secret as Discord makes them: 32 letters and digits, not digits only.
+fn looks_like_a_secret(value: &str) -> bool {
+    value.len() == 32
+        && value.chars().all(|c| c.is_ascii_alphanumeric())
+        && !value.chars().all(|c| c.is_ascii_digit())
+}
+
+/// The amber words under the Client Secret: what was likely pasted instead. They only hint:
+/// Connect takes any secret the host takes. Empty when right.
 pub fn secret_message(value: &str) -> &'static str {
     let value = value.trim();
-    if valid_client_id(value) {
-        SECRET_IS_ID
-    } else {
+    if value.is_empty() || looks_like_a_secret(value) {
         ""
+    } else if value.chars().all(|c| c.is_ascii_digit()) {
+        SECRET_IS_ID
+    } else if value.len() == 64 {
+        SECRET_IS_KEY
+    } else {
+        SECRET_LENGTH
     }
 }
 
-/// Step 1 opens the new-app page, the other steps the app list. Opening a page moves on to
-/// nothing: Next does that, and step 3 does it once both codes are right.
-pub fn page_address(number: u8) -> &'static str {
-    if number == 1 { NEW_APP } else { DEVELOPERS }
-}
-
-/// Next is the blue key while the step's last press can be made: the page opened (step 1) or
-/// the address copied (step 2).
-pub fn next_lit(view: &ConnectionsView, number: u8) -> bool {
-    match number {
-        1 => view.discord_page != 0,
-        2 => view.discord_copied,
-        _ => false,
+/// Whether the step's own condition holds: its blue key is lit. `kept` is a secret that is kept
+/// and not being changed.
+fn lit(
+    at: usize,
+    progress: &Progress,
+    client_id: &str,
+    secret: &str,
+    kept: bool,
+    state: Option<DiscordState>,
+) -> bool {
+    match at {
+        OPEN_PAGE => progress.opened,
+        ADDRESS => progress.copied,
+        CLIENT_ID => valid_client_id(client_id.trim()),
+        CLIENT_SECRET => kept || looks_like_a_secret(secret.trim()),
+        CONNECT => can_connect(client_id, secret, kept) && state != Some(DiscordState::Asking),
+        _ => true,
     }
 }
 
-/// Step 3 is done, and step 4 opens, once both codes are right; a wrong code takes the check off.
-pub fn after_codes(view: &mut ConnectionsView, both: bool) {
-    if both && !view.discord_done[2] {
-        view.discord_done[2] = true;
-        view.discord_step = 4;
-    } else if !both && view.discord_done[2] {
-        view.discord_done[2] = false;
-        if view.discord_step == 4 {
-            view.discord_step = 3;
-        }
-    }
+/// A sign-in that failed, as the last step says it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Refusal {
+    pub title: &'static str,
+    pub words: String,
+    /// The step where it is put right; None: Try again.
+    pub step: Option<usize>,
 }
 
-/// A switch turned on opens its row when the row has no setup yet (Discord, GitHub, Google
-/// Calendar), so that the steps are seen. Other rows stay as they are.
-pub fn opens_on_switch(id: &str, set_up: bool) -> bool {
-    matches!(id, DISCORD | GITHUB | CALENDAR) && !set_up
-}
-
-/// The whole sentence of a sign-in that failed. Step 4 says it; the row's line is short.
-fn failure(state: Option<DiscordState>) -> Option<&'static str> {
-    Some(match state? {
-        DiscordState::SaidNo => SAID_NO_TRY,
-        DiscordState::NotOwner => NOT_OWNER,
-        DiscordState::Refused => discord::REFUSED,
-        DiscordState::WrongSecret => discord::WRONG_SECRET,
-        DiscordState::NoInternet => discord::NO_INTERNET,
-        DiscordState::Closed => discord::CLOSED,
+/// The refusal of a state, from the reason the host gives: `said` is Discord's own words,
+/// `account` the name the Discord app is signed in as.
+pub fn refusal(state: Option<DiscordState>, said: &str, account: &str) -> Option<Refusal> {
+    const NOT_IN: &str = "Discord did not let DrawerDeck in";
+    // Discord's words stand between quotes, without marks of our own.
+    let said = said.replace("**", "");
+    let says = format!("It says: \"{said}\".");
+    let (title, words, step) = match state? {
+        DiscordState::SaidNo if said.contains("redirect_uri") => (
+            NOT_IN,
+            format!("{says} The address of step {ADDRESS} is missing or was not saved."),
+            Some(ADDRESS),
+        ),
+        DiscordState::SaidNo if said.contains("access_denied") => (
+            "You pressed Cancel in Discord",
+            "Press Try again, then **Authorize** in Discord.".to_string(),
+            None,
+        ),
+        DiscordState::SaidNo if said.is_empty() => (NOT_IN, SAID_NO_TRY.to_string(), None),
+        DiscordState::SaidNo => (NOT_IN, says, None),
+        DiscordState::NotOwner => (
+            "Discord lets only the owner of the app in",
+            if account.is_empty() {
+                format!("{SAME_ACCOUNT} {LEAVE_TEAM}")
+            } else {
+                format!(
+                    "The Discord app on this PC is signed in as {account}. Make the app with this account. {LEAVE_TEAM}"
+                )
+            },
+            Some(OPEN_PAGE),
+        ),
+        DiscordState::WrongSecret => (
+            "The Client Secret is wrong",
+            "Discord has another one. Copy it again.".to_string(),
+            Some(CLIENT_SECRET),
+        ),
+        DiscordState::Closed => (
+            "Discord is not open",
+            "Open Discord on this PC, then try again.".to_string(),
+            None,
+        ),
+        DiscordState::Refused => (NOT_IN, discord::REFUSED.to_string(), None),
+        DiscordState::NoInternet => (
+            "Discord's page did not answer",
+            "Is the PC online?".to_string(),
+            None,
+        ),
         _ => return None,
-    })
+    };
+    Some(Refusal { title, words, step })
 }
 
-/// A sign-in that fails opens step 4, once: the other steps can still be opened after.
-fn open_after_failure(view: &mut ConnectionsView, state: Option<DiscordState>) {
-    let failed = failure(state).is_some();
-    if failed && !view.discord_failed {
-        view.discord_step = 4;
+/// A sign-in that fails opens the last step, once: the other steps can still be opened after.
+fn open_after_failure(progress: &mut Progress, state: Option<DiscordState>) {
+    let failed = refusal(state, "", "").is_some();
+    if failed && !progress.failed && progress.connecting {
+        progress.go(CONNECT);
     }
-    view.discord_failed = failed;
+    progress.failed = failed;
 }
 
 /// What Connect and Try again do: the connection is switched on first (while it is off the
@@ -200,7 +355,7 @@ fn start_sign_in(
     started.err().map(str::to_string)
 }
 
-/// The open part of Discord's row.
+/// The open part of Discord's row: without a setup, the way into the guide.
 pub fn show(
     ui: &mut Ui,
     handle: &Handle,
@@ -209,12 +364,24 @@ pub fn show(
     view: &mut ConnectionsView,
 ) -> Option<Go> {
     let link = apps.and_then(AppLinks::discord);
-    let linked = apps.is_some_and(AppLinks::discord_linked);
-    let go = if linked {
+    let go = if apps.is_some_and(AppLinks::discord_linked) {
         signed_in(ui, handle, link.as_ref(), listed, view)
     } else {
-        let state = apps.and_then(AppLinks::discord_state);
-        not_signed_in(ui, handle, link.as_ref(), state, view);
+        column::line(ui, INTRO, 15.0);
+        ui.add_space(8.0);
+        let started = GUIDE.number(view.discord_guide.at).is_some();
+        let set_up = Button {
+            lit: true,
+            tint: colors::BLUE,
+            width: Width::Exact(ui.available_width(), 44.0),
+            ..Button::new(
+                Id::NULL.with("connections-discord-guide"),
+                if started { "Go on" } else { "Set up" },
+            )
+        };
+        if key::button(ui, &set_up).acted {
+            view.open_guide(Which::Discord);
+        }
         None
     };
     if let Some(note) = view.note.clone() {
@@ -224,529 +391,241 @@ pub fn show(
     go
 }
 
-/// Not signed in: the intro, the four steps, one open at a time.
-fn not_signed_in(
-    ui: &mut Ui,
-    handle: &Handle,
-    link: Option<&Arc<DiscordLink>>,
-    state: Option<DiscordState>,
+/// The guide's sheet, and its end once the sign-in it started is done.
+pub fn guide(
+    ctx: &egui::Context,
+    area: Rect,
+    switch_on: &dyn Fn() -> Result<(), HandleError>,
+    apps: Option<&AppLinks>,
     view: &mut ConnectionsView,
-) {
-    column::line(ui, INTRO, 15.0);
+) -> Option<Go> {
+    let link = apps.and_then(AppLinks::discord);
+    if view.discord_guide.connecting && apps.is_some_and(AppLinks::discord_linked) {
+        let end = guide::done(
+            ctx,
+            area,
+            &GUIDE,
+            "Discord is connected",
+            "Make a Discord button",
+            "A good first button is the Voice card: who is in your channel, with Mute and Leave.",
+        );
+        return view.end(end, Some(DISCORD));
+    }
     if !view.discord_prefilled {
         view.discord_prefilled = true;
-        if let Some(id) = link.and_then(|link| link.client_id()) {
+        if let Some(id) = link.as_ref().and_then(|link| link.client_id()) {
             view.discord_client_id = id;
         }
     }
-    open_after_failure(view, state);
-    // Step 3 is done for as long as a secret is kept.
-    let saved = link.is_some_and(|link| link.has_secret());
-    let open = if view.discord_step == 0 {
-        1
-    } else {
-        view.discord_step
+    let state = apps.and_then(AppLinks::discord_state);
+    let saved = link.as_ref().is_some_and(|link| link.has_secret());
+    let mut progress = std::mem::take(&mut view.discord_guide);
+    open_after_failure(&mut progress, state);
+    let at = progress.at;
+    let kept = saved && !view.discord_changing;
+    let foot = Foot {
+        lit: lit(
+            at,
+            &progress,
+            &view.discord_client_id,
+            &view.discord_secret,
+            kept,
+            state,
+        ),
+        label: None,
+        again: (progress.opened && at > OPEN_PAGE).then_some("Open Discord's page again"),
     };
-    for number in 1..=4u8 {
-        if number > 1 {
-            ui.add_space(HEAD_GAP);
-        }
-        let top = ui.cursor().top();
-        if step_header(
-            ui,
-            number,
-            view.discord_done[usize::from(number) - 1] || (number == 3 && saved),
-            open == number,
-        ) {
-            view.discord_step = number;
-        }
-        if open == number {
-            let body = ui
-                .horizontal(|ui| {
-                    ui.add_space(TEXT_INDENT);
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        step_body(ui, handle, link, state, number, view);
-                    })
-                    .response
-                    .rect
-                })
-                .inner;
-            // A step that opens comes into view whole; if it does not fit, its title stays 60 px under the top.
-            if view.discord_seen_step != number {
-                view.discord_seen_step = number;
-                let whole = Rect::from_min_max(pos2(body.left(), top - 60.0), body.right_bottom());
-                if whole.height() <= ui.clip_rect().height() {
-                    ui.scroll_to_rect(whole, None);
-                } else {
-                    let title = Rect::from_min_size(pos2(body.left(), top - 60.0), vec2(1.0, 1.0));
-                    ui.scroll_to_rect(title, Some(Align::TOP));
+    let mut connect_now = false;
+    let act = guide::sheet(
+        ctx,
+        area,
+        &GUIDE,
+        &mut progress,
+        &foot,
+        &mut |ui, slot, p| {
+            match (slot, at) {
+                (Slot::Top, OPEN_PAGE) => open_key(ui, p, &mut view.note),
+                (Slot::Top, ADDRESS) => {
+                    if guide::copy_box(ui, "discord-address", REDIRECT, p.copied) {
+                        p.copied = true;
+                    }
                 }
+                (Slot::Extra, CLIENT_ID) => id_field(ui, p, view),
+                (Slot::Extra, CLIENT_SECRET) => secret_field(ui, p, view, saved),
+                (Slot::Extra, CONNECT) => {
+                    connect_now |= how_it_goes(ui, p, link.as_ref(), state);
+                    // A wrong secret is typed anew: its field, not "Saved".
+                    view.discord_changing |=
+                        p.at == CLIENT_SECRET && state == Some(DiscordState::WrongSecret);
+                }
+                _ => {}
             }
-        }
-    }
-}
-
-/// One step's header: its number, or a check once done, and its words. Returns true when pressed.
-fn step_header(ui: &mut Ui, number: u8, done: bool, open: bool) -> bool {
-    let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
-    let id = Id::NULL.with(("connections-discord-step", number));
-    let response = ui.interact(area, id, Sense::click());
-    let (acted, _) = key::press(ui, id, true, &response);
-    let title = STEPS[usize::from(number) - 1];
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::Role::Button,
-            true,
-            format!(
-                "Step {number}, {title}, {}",
-                if open { "open" } else { "closed" }
-            ),
-        )
-    });
-    if response.has_focus() && key::keyboard_in_use(ui) {
-        key::outline(ui.painter(), area, 12.0);
-    }
-    let painter = ui.painter();
-    let mark = pos2(area.left() + 12.0, area.center().y);
-    if done {
-        key::picture(painter, mark, "check", 16.0, colors::GREEN.bright);
-    } else {
-        painter.text(
-            mark,
-            Align2::CENTER_CENTER,
-            number.to_string(),
-            fonts::medium(14.0),
-            SOFT,
-        );
-    }
-    let colour = if open { TEXT } else { SOFT };
-    painter.text(
-        pos2(area.left() + 36.0, area.center().y),
-        Align2::LEFT_CENTER,
-        title,
-        fonts::medium(15.0),
-        colour,
+            if slot == Slot::Extra
+                && let Some(note) = &view.note
+            {
+                guide::say(ui, note);
+            }
+        },
     );
-    acted
-}
-
-/// Space: the words start under the step's title; the air between a step's parts.
-const TEXT_INDENT: f32 = 36.0;
-const FIRST_GAP: f32 = 8.0;
-const LINE_GAP: f32 = 6.0;
-const KEY_GAP: f32 = 6.0;
-const HEAD_GAP: f32 = 16.0;
-
-/// One lettered line of a step: its letter in a column of its own, then its words.
-fn letter(ui: &mut Ui, mark: char, text: &str) {
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        ui.add_sized(
-            vec2(24.0, 20.0),
-            egui::Label::new(
-                egui::RichText::new(mark.to_string())
-                    .font(fonts::text(14.0))
-                    .color(SOFT),
-            ),
-        );
-        ui.vertical(|ui| rich_line(ui, text, 14.0));
-    });
-    ui.add_space(LINE_GAP);
-}
-
-/// The parts of a line: the words between ** marks (true), the rest (false). Empty parts are left out.
-fn parts(text: &str) -> Vec<(&str, bool)> {
-    text.split("**")
-        .enumerate()
-        .filter(|(_, part)| !part.is_empty())
-        .map(|(i, part)| (part, i % 2 == 1))
-        .collect()
-}
-
-/// A line of Discord's page: its ** words in medium white, the rest soft; one wrapping text.
-fn rich_line(ui: &mut Ui, text: &str, size: f32) {
-    let mut job = egui::text::LayoutJob::default();
-    for (part, bold) in parts(text) {
-        let (font_id, color) = if bold {
-            (fonts::medium(size), TEXT)
-        } else {
-            (fonts::text(size), SOFT)
-        };
-        job.append(
-            part,
-            0.0,
-            egui::TextFormat {
-                font_id,
-                color,
-                ..Default::default()
-            },
-        );
+    match act {
+        Act::Stay => {}
+        Act::Close => view.guide = None,
+        Act::Go(step) => progress.go(step),
+        Act::Back => progress.go(at.saturating_sub(1)),
+        Act::Again => open_page(&mut progress, &mut view.note),
+        Act::Next if at == CONNECT => connect_now = true,
+        Act::Next => progress.next(GUIDE.steps.len()),
     }
-    ui.add(egui::Label::new(job).wrap());
-}
-
-/// How long "Copied" stays after the address was copied, and how long it has still to stay.
-const COPIED_FOR: f64 = 2.0;
-fn copied_left(at: Option<f64>, now: f64) -> Option<f64> {
-    at.map(|at| COPIED_FOR - (now - at))
-        .filter(|left| *left > 0.0)
-}
-
-/// The amber words under a field: empty words show nothing.
-fn amber(ui: &mut Ui, text: &str) {
-    if !text.is_empty() {
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(text)
-                    .font(fonts::text(13.0))
-                    .color(colors::AMBER.bright),
-            )
-            .wrap(),
-        );
+    if progress.at != at {
+        view.note = None;
     }
-}
-
-/// A check inside the right end of a field, when its code is right.
-fn check_in(ui: &Ui, field: Rect, right: bool) {
-    if right {
-        key::picture(
-            ui.painter(),
-            pos2(field.right() - 16.0, field.center().y),
-            "check",
-            16.0,
-            colors::GREEN.bright,
-        );
+    if connect_now && state != Some(DiscordState::Asking) {
+        connect(switch_on, link.as_ref(), &mut progress, view, saved);
     }
+    view.discord_guide = progress;
+    None
 }
 
-/// "Page closed?" and the page again, for steps 2 to 4: the words centred with the key.
-fn page_closed(ui: &mut Ui, view: &mut ConnectionsView, number: u8) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
-        ui.add(egui::Label::new(
-            egui::RichText::new("Page closed?")
-                .font(fonts::text(13.0))
-                .color(SOFT),
-        ));
-        let again = Button {
-            picture: Some("globe"),
-            width: Width::Exact(220.0, 40.0),
-            ..Button::new(
-                Id::NULL.with("connections-discord-reopen"),
-                "Open Discord's page",
-            )
-        };
-        if key::button(ui, &again).acted {
-            view.discord_page = number;
-            if !open_address(page_address(number)) {
-                view.note = Some(BROWSER_FAILED.to_string());
-            }
-        }
-    });
+/// Opens Discord's developer page in the browser; `note` says it when that fails.
+fn open_page(progress: &mut Progress, note: &mut Option<String>) {
+    progress.opened = true;
+    *note = (!open_address(DEVELOPERS)).then(|| BROWSER_FAILED.to_string());
 }
 
-/// The note under a step whose page was opened last.
-fn page_note(ui: &mut Ui, view: &ConnectionsView, number: u8) {
-    if view.discord_page == number {
-        column::line(ui, PAGE_OPEN, 13.0);
-    }
-}
-
-/// Next: marks the step done and opens the next one. `width` is its share of the row.
-fn next_key(ui: &mut Ui, view: &mut ConnectionsView, number: u8, width: f32) {
-    let lit = next_lit(view, number);
-    let next = Button {
-        lit,
-        tint: if lit { colors::BLUE } else { colors::SLATE },
-        width: Width::Exact(width, 44.0),
-        ..Button::new(Id::NULL.with(("connections-discord-next", number)), "Next")
-    };
-    if key::button(ui, &next).acted {
-        view.discord_done[usize::from(number) - 1] = true;
-        view.discord_step = number + 1;
-    }
-}
-
-/// The words and controls of an open step. Only Next and the codes move on.
-fn step_body(
-    ui: &mut Ui,
-    handle: &Handle,
-    link: Option<&Arc<DiscordLink>>,
-    state: Option<DiscordState>,
-    number: u8,
-    view: &mut ConnectionsView,
-) {
-    match number {
-        1 => {
-            column::line(ui, MAKE_APP, 14.0);
-            ui.add_space(FIRST_GAP);
-            letter(
-                ui,
-                'a',
-                "**Sign in** with the same account as in the Discord app on this PC.",
-            );
-            letter(ui, 'b', "Type a name, for example DrawerDeck.");
-            letter(
-                ui,
-                'c',
-                "If it asks for a **Team**, leave it on **Personal**.",
-            );
-            letter(ui, 'd', "Press **Create**.");
-            ui.add_space(KEY_GAP);
-            let opened = view.discord_page != 0;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                let half = (ui.available_width() - 8.0) / 2.0;
-                let open_page = Button {
-                    picture: Some("globe"),
-                    lit: !opened,
-                    tint: if opened { colors::SLATE } else { colors::BLUE },
-                    width: Width::Exact(half, 44.0),
-                    ..Button::new(
-                        Id::NULL.with("connections-discord-open"),
-                        if opened {
-                            "Open it again"
-                        } else {
-                            "Open Discord's page"
-                        },
-                    )
-                };
-                if key::button(ui, &open_page).acted {
-                    view.discord_page = 1;
-                    if !open_address(page_address(1)) {
-                        view.note = Some(BROWSER_FAILED.to_string());
-                    }
-                }
-                next_key(ui, view, 1, half);
-            });
-            page_note(ui, view, 1);
-        }
-        2 => {
-            column::line(ui, ADDRESS_MEANS, 14.0);
-            ui.add_space(FIRST_GAP);
-            letter(ui, 'a', "On the left of Discord's page, press **OAuth2**.");
-            letter(
-                ui,
-                'b',
-                "Under **Redirects** press **Add Redirect** and paste this address.",
-            );
-            ui.add_space(KEY_GAP);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                let field_width = ui.available_width() - 100.0;
-                let (sunk, _) =
-                    ui.allocate_exact_size(vec2(field_width, field::FIELD_HEIGHT), Sense::hover());
-                ui.painter()
-                    .rect_filled(sunk, egui::CornerRadius::same(14), colors::TRAY);
-                ui.painter().text(
-                    pos2(sunk.left() + 14.0, sunk.center().y),
-                    Align2::LEFT_CENTER,
-                    REDIRECT,
-                    fonts::text(15.0),
-                    TEXT,
-                );
-                let now = ui.input(|i| i.time);
-                let showing = copied_left(view.discord_copied_at, now).is_some();
-                let copy = Button {
-                    picture: Some(if showing { "check" } else { "copy" }),
-                    width: Width::Exact(92.0, field::FIELD_HEIGHT),
-                    ..Button::new(
-                        Id::NULL.with("connections-discord-copy"),
-                        if showing { "Copied" } else { "Copy" },
-                    )
-                };
-                if key::button(ui, &copy).acted {
-                    ui.ctx().copy_text(REDIRECT.to_string());
-                    view.discord_copied = true;
-                    view.discord_copied_at = Some(now);
-                }
-                if let Some(left) = copied_left(view.discord_copied_at, now) {
-                    ui.ctx()
-                        .request_repaint_after(std::time::Duration::from_secs_f64(left));
-                }
-            });
-            ui.add_space(KEY_GAP);
-            letter(ui, 'c', "Press **Save Changes**.");
-            ui.add_space(KEY_GAP);
-            let full = ui.available_width();
-            ui.horizontal(|ui| next_key(ui, view, 2, full));
-            page_closed(ui, view, 2);
-            page_note(ui, view, 2);
-        }
-        3 => {
-            column::line(ui, CODES_MEAN, 14.0);
-            ui.add_space(FIRST_GAP);
-            letter(
-                ui,
-                'a',
-                "On the left of Discord's page, press **OAuth2**. Both codes are near the top.",
-            );
-            letter(
-                ui,
-                'b',
-                "Under **Client ID** press **Copy**, and paste it here.",
-            );
-            ui.add_space(KEY_GAP);
-            let id = field::field_on_part(
-                ui,
-                Id::NULL.with("connections-discord-client-id"),
-                &mut view.discord_client_id,
-                "Only digits, about 19 of them",
-                "Client ID",
-                ui.available_width(),
-            );
-            check_in(ui, id.rect, valid_client_id(view.discord_client_id.trim()));
-            ui.add_space(KEY_GAP);
-            amber(ui, id_message(&view.discord_client_id));
-            letter(
-                ui,
-                'c',
-                "Under **Client Secret** press **Reset Secret**, confirm, then **Copy**, and paste it here.",
-            );
-            ui.add_space(KEY_GAP);
-            let saved = link.is_some_and(|link| link.has_secret());
-            if saved && !view.discord_changing {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    column::line(ui, SAVED, 13.0);
-                    let change = Button {
-                        width: Width::Exact(92.0, field::FIELD_HEIGHT),
-                        ..Button::new(Id::NULL.with("connections-discord-change"), "Change")
-                    };
-                    if key::button(ui, &change).acted {
-                        view.discord_changing = true;
-                    }
-                });
+/// Step 1's own key.
+fn open_key(ui: &mut Ui, progress: &mut Progress, note: &mut Option<String>) {
+    let opened = progress.opened;
+    let button = Button {
+        picture: Some("arrow-square-out"),
+        lit: !opened,
+        tint: if opened { colors::SLATE } else { colors::BLUE },
+        width: Width::Exact(ui.available_width().min(260.0), 44.0),
+        words_size: guide::SIZE,
+        ..Button::new(
+            Id::NULL.with("connections-discord-open"),
+            if opened {
+                "Open the page again"
             } else {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let secret = field::secret_field_on_part(
-                        ui,
-                        Id::NULL.with("connections-discord-secret"),
-                        &mut view.discord_secret,
-                        "32 letters and digits",
-                        "Client Secret",
-                        ui.available_width() - 109.0,
-                        !view.discord_secret_shown,
-                    );
-                    check_in(ui, secret.rect, valid_secret(view.discord_secret.trim()));
-                    let show = Button {
-                        width: Width::Exact(92.0, field::FIELD_HEIGHT),
-                        ..Button::new(
-                            Id::NULL.with("connections-discord-show"),
-                            if view.discord_secret_shown {
-                                "Hide"
-                            } else {
-                                "Show"
-                            },
-                        )
-                    };
-                    if key::button(ui, &show).acted {
-                        view.discord_secret_shown = !view.discord_secret_shown;
-                    }
-                });
-                amber(ui, secret_message(&view.discord_secret));
-                column::line(ui, SECRET_ONCE, 13.0);
-                ui.add_space(LINE_GAP);
-            }
-            column::line(ui, BOTH_STAY, 13.0);
-            page_closed(ui, view, 3);
-            page_note(ui, view, 3);
-            after_codes(
-                view,
-                can_connect(&view.discord_client_id, &view.discord_secret, false),
-            );
-        }
-        _ => connect(ui, handle, link, state, view),
+                "Open Discord's page"
+            },
+        )
+    };
+    if key::button(ui, &button).acted {
+        open_page(progress, note);
     }
 }
 
-/// Step 4: what went wrong last time, the wait with Cancel, and Connect (Try again after a fail).
-fn connect(
-    ui: &mut Ui,
-    handle: &Handle,
-    link: Option<&Arc<DiscordLink>>,
-    state: Option<DiscordState>,
-    view: &mut ConnectionsView,
-) {
-    // A failed sign-in says why here, and Connect becomes Try again.
-    let failure = failure(state);
-    if let Some(words) = failure {
-        column::problem(ui, words);
+fn id_field(ui: &mut Ui, progress: &mut Progress, view: &mut ConnectionsView) {
+    let id = Id::NULL.with("connections-discord-client-id");
+    let typed = view.discord_client_id.trim().to_string();
+    let input = guide::Input {
+        id,
+        name: "Client ID",
+        example: "Paste it here. Only digits",
+        right: valid_client_id(&typed),
+        wrong: id_message(&typed),
+    };
+    let response = guide::field(ui, &input, &mut view.discord_client_id, Shows::All);
+    if std::mem::take(&mut progress.focus) {
+        response.request_focus();
     }
-    if let Some(link) = link {
-        match state {
-            Some(DiscordState::NotOwner) => {
-                let account = link.account();
-                let who = if account.is_empty() {
-                    SAME_ACCOUNT.to_string()
-                } else {
-                    format!(
-                        "The Discord app on this PC is signed in as {account}. Make the app with this account."
-                    )
-                };
-                column::problem(ui, &who);
-                column::problem(ui, LEAVE_TEAM);
+}
+
+/// Step 7: the field, or "Saved" with Change while a secret is kept.
+fn secret_field(ui: &mut Ui, progress: &mut Progress, view: &mut ConnectionsView, saved: bool) {
+    if saved && !view.discord_changing {
+        ui.horizontal(|ui| {
+            guide::note(ui, SAVED);
+            if guide::button(ui, "discord-change", "Change", None, false) {
+                view.discord_changing = true;
             }
-            Some(DiscordState::SaidNo) if !link.said().is_empty() => {
-                column::line(ui, &format!("Discord's words: {}", link.said()), 13.0);
-            }
-            _ => {}
+        });
+    } else {
+        let typed = view.discord_secret.trim().to_string();
+        let input = guide::Input {
+            id: Id::NULL.with("connections-discord-secret"),
+            name: "Client Secret",
+            example: "Paste it here. 32 letters and digits",
+            right: looks_like_a_secret(&typed),
+            wrong: secret_message(&typed),
+        };
+        let response = guide::field(
+            ui,
+            &input,
+            &mut view.discord_secret,
+            Shows::Asked(&mut view.discord_secret_shown),
+        );
+        if std::mem::take(&mut progress.focus) {
+            response.request_focus();
         }
     }
-    // While Discord is asked to authorize, the only button is Cancel.
+    guide::note(ui, SECRET_STAYS);
+}
+
+/// The last step: the wait with Cancel, or why the last try failed. True: try again.
+fn how_it_goes(
+    ui: &mut Ui,
+    progress: &mut Progress,
+    link: Option<&Arc<DiscordLink>>,
+    state: Option<DiscordState>,
+) -> bool {
     if state == Some(DiscordState::Asking) {
-        rich_line(ui, "Press **Authorize** in Discord ...", 14.0);
-        let cancel = Button {
-            width: Width::Exact(ui.available_width(), 40.0),
-            ..Button::new(Id::NULL.with("connections-discord-cancel"), "Cancel")
-        };
-        if key::button(ui, &cancel).acted
+        if guide::waiting(ui, "Waiting for you. Press **Authorize** in Discord.", true)
             && let Some(link) = link
         {
+            progress.connecting = false;
             link.cancel_sign_in();
         }
-        return;
+        return false;
     }
-    column::line(ui, DISCORD_OPEN, 14.0);
-    ui.add_space(FIRST_GAP);
-    ui.add_space(KEY_GAP);
-    let kept = link.is_some_and(|link| link.has_secret()) && !view.discord_changing;
-    let enabled = can_connect(&view.discord_client_id, &view.discord_secret, kept);
-    let connect = Button {
-        lit: true,
-        tint: colors::BLUE,
-        enabled,
-        width: Width::Exact(ui.available_width(), 44.0),
-        ..Button::new(
-            Id::NULL.with("connections-discord-connect"),
-            if failure.is_some() {
-                "Try again"
-            } else {
-                "Connect"
-            },
-        )
+    let said = link.map(|link| link.said()).unwrap_or_default();
+    let account = link.map(|link| link.account()).unwrap_or_default();
+    let Some(refusal) = refusal(state, &said, &account) else {
+        return false;
     };
-    if key::button(ui, &connect).acted {
-        // The secret leaves the window's memory whatever the answer is.
-        let secret = std::mem::take(&mut view.discord_secret);
-        view.discord_secret_shown = false;
-        view.discord_changing = false;
-        view.note = match link {
-            None => Some(TEST_CONNECTS_NOTHING.to_string()),
-            Some(link) => start_sign_in(
-                link,
-                || handle.set_on(DISCORD, true),
-                view.discord_client_id.trim(),
-                secret.trim(),
-                kept,
-            ),
-        };
+    let button = refusal
+        .step
+        .map_or_else(|| "Try again".to_string(), |n| format!("Go to step {n}"));
+    if guide::refused(ui, refusal.title, &refusal.words, &button) {
+        match refusal.step {
+            Some(step) => progress.go(step),
+            None => return true,
+        }
     }
-    ui.add_space(KEY_GAP);
-    page_closed(ui, view, 4);
-    page_note(ui, view, 4);
+    false
+}
+
+/// Connect: with a code missing it opens that code's step; else Discord is asked.
+fn connect(
+    switch_on: &dyn Fn() -> Result<(), HandleError>,
+    link: Option<&Arc<DiscordLink>>,
+    progress: &mut Progress,
+    view: &mut ConnectionsView,
+    saved: bool,
+) {
+    let kept = saved && !view.discord_changing;
+    if !valid_client_id(view.discord_client_id.trim()) {
+        return progress.go(CLIENT_ID);
+    }
+    if !can_connect(&view.discord_client_id, &view.discord_secret, kept) {
+        return progress.go(CLIENT_SECRET);
+    }
+    // The secret leaves the window's memory whatever the answer is.
+    let secret = std::mem::take(&mut view.discord_secret);
+    view.discord_secret_shown = false;
+    view.discord_changing = false;
+    view.note = match link {
+        None => Some(TEST_CONNECTS_NOTHING.to_string()),
+        Some(link) => start_sign_in(
+            link,
+            switch_on,
+            view.discord_client_id.trim(),
+            secret.trim(),
+            kept,
+        ),
+    };
+    progress.connecting = view.note.is_none();
+    progress.failed = false;
 }
 
 /// Signed in: the devices that see Discord, Disconnect; and what its list may do.
@@ -764,6 +643,7 @@ fn signed_in(
             let go =
                 column::show_on_column(ui, handle, view, DISCORD, "Show on", None, &listed.devices);
             disconnect(ui, link, view);
+            set_up_again(ui, view);
             go
         },
         |ui, view| switches(ui, handle, link, listed, view),
@@ -868,9 +748,7 @@ fn disconnect(ui: &mut Ui, link: Option<&Arc<DiscordLink>>, view: &mut Connectio
         view.discord_secret_shown = false;
         view.discord_changing = false;
         view.discord_prefilled = false;
-        view.discord_done = [false; 4];
-        view.discord_step = 1;
-        view.discord_failed = false;
+        view.discord_guide = Progress::default();
         view.note = match link {
             // The window's frame runs inside the host's runtime (`screens`), so the spawn is there.
             Some(link) => {
@@ -882,6 +760,22 @@ fn disconnect(ui: &mut Ui, link: Option<&Arc<DiscordLink>>, view: &mut Connectio
             }
             None => Some(TEST_SAVES_NOTHING.to_string()),
         };
+    }
+}
+
+/// The guide from its start, for a connected Discord.
+fn set_up_again(ui: &mut Ui, view: &mut ConnectionsView) {
+    ui.add_space(8.0);
+    let again = Button {
+        width: Width::Exact(ui.available_width(), 44.0),
+        ..Button::new(
+            Id::NULL.with("connections-discord-again"),
+            "Set it up again",
+        )
+    };
+    if key::button(ui, &again).acted {
+        view.discord_guide = Progress::default();
+        view.open_guide(Which::Discord);
     }
 }
 
@@ -905,47 +799,111 @@ mod tests {
     }
 
     #[test]
-    fn the_row_says_a_failure_short_and_step_four_whole() {
-        for (state, short, whole) in [
-            (DiscordState::SaidNo, "Discord said no", SAID_NO_TRY),
-            (DiscordState::NotOwner, "Discord said no", NOT_OWNER),
-            (
-                DiscordState::WrongSecret,
-                "The Client Secret is wrong",
-                discord::WRONG_SECRET,
-            ),
-            (
-                DiscordState::NoInternet,
-                "Discord's page did not answer",
-                discord::NO_INTERNET,
-            ),
-            (
-                DiscordState::Refused,
-                "This Discord lets nobody in",
-                discord::REFUSED,
-            ),
-            (DiscordState::Closed, CLOSED, discord::CLOSED),
+    fn each_refusal_leads_to_the_step_where_it_is_put_right() {
+        let step = |state, said| refusal(Some(state), said, "").and_then(|r| r.step);
+        let redirect = "OAuth2 Error: invalid_request: Missing \"redirect_uri\" in request.";
+        assert_eq!(step(DiscordState::SaidNo, redirect), Some(ADDRESS));
+        assert_eq!(step(DiscordState::NotOwner, ""), Some(OPEN_PAGE));
+        assert_eq!(step(DiscordState::WrongSecret, ""), Some(CLIENT_SECRET));
+        for (state, said) in [
+            (DiscordState::SaidNo, "access_denied: fake"),
+            (DiscordState::SaidNo, "something new"),
+            (DiscordState::SaidNo, ""),
+            (DiscordState::Closed, ""),
+            (DiscordState::Refused, ""),
+            (DiscordState::NoInternet, ""),
         ] {
-            assert_eq!(line(Some(state), false), short);
-            assert_eq!(failure(Some(state)), Some(whole));
+            let refusal = refusal(Some(state), said, "").expect("a failure");
+            assert_eq!(refusal.step, None, "{state:?} {said}");
+            assert!(!refusal.title.is_empty() && !refusal.words.is_empty());
         }
-        assert_eq!(failure(Some(DiscordState::Asking)), None);
-        assert_eq!(failure(Some(DiscordState::NotConnected)), None);
+        // An unknown reason is said in Discord's own words.
+        let unknown = refusal(Some(DiscordState::SaidNo), "something new", "").expect("a no");
+        assert!(unknown.words.contains("something new"));
+        let owner = refusal(Some(DiscordState::NotOwner), "", "river").expect("a no");
+        assert!(owner.words.contains("signed in as river"));
+        for state in [DiscordState::Asking, DiscordState::NotConnected] {
+            assert_eq!(refusal(Some(state), "", ""), None);
+        }
     }
 
     #[test]
-    fn a_failed_sign_in_opens_step_four_once() {
-        let mut view = ConnectionsView::default();
-        open_after_failure(&mut view, Some(DiscordState::SaidNo));
-        assert_eq!(view.discord_step, 4);
+    fn a_failed_sign_in_opens_the_last_step_once() {
+        let mut progress = Progress {
+            connecting: true,
+            ..Default::default()
+        };
+        open_after_failure(&mut progress, Some(DiscordState::SaidNo));
+        assert_eq!(progress.at, CONNECT);
         // Another step can still be opened.
-        view.discord_step = 3;
-        open_after_failure(&mut view, Some(DiscordState::SaidNo));
-        assert_eq!(view.discord_step, 3);
-        // The next try fails too: step 4 again.
-        open_after_failure(&mut view, Some(DiscordState::Asking));
-        open_after_failure(&mut view, Some(DiscordState::SaidNo));
-        assert_eq!(view.discord_step, 4);
+        progress.go(3);
+        open_after_failure(&mut progress, Some(DiscordState::SaidNo));
+        assert_eq!(progress.at, 3);
+        // The next try fails too: the last step again.
+        open_after_failure(&mut progress, Some(DiscordState::Asking));
+        open_after_failure(&mut progress, Some(DiscordState::SaidNo));
+        assert_eq!(progress.at, CONNECT);
+    }
+
+    #[test]
+    fn the_blue_key_is_lit_where_the_steps_own_condition_holds() {
+        let mut progress = Progress::default();
+        let id = "12345678901234567";
+        let secret = "abcdefgh12345678abcdefgh12345678";
+        let at =
+            |at, progress: &Progress, id, secret, kept| lit(at, progress, id, secret, kept, None);
+        for step in [0, 2, 3, 4] {
+            assert!(at(step, &progress, "", "", false), "{step}");
+        }
+        for step in [OPEN_PAGE, ADDRESS, CLIENT_ID, CLIENT_SECRET, CONNECT] {
+            assert!(!at(step, &progress, "", "", false), "{step}");
+        }
+        progress.opened = true;
+        progress.copied = true;
+        for step in 0..GUIDE.steps.len() {
+            assert!(at(step, &progress, id, secret, false), "{step}");
+        }
+        assert!(at(CLIENT_SECRET, &progress, id, "", true));
+        assert!(!lit(
+            CONNECT,
+            &progress,
+            id,
+            secret,
+            false,
+            Some(DiscordState::Asking)
+        ));
+    }
+
+    #[test]
+    fn connect_without_a_code_opens_that_codes_step() {
+        let runtime = tokio::runtime::Runtime::new().expect("runtime");
+        let _entered = runtime.enter();
+        let mut view = ConnectionsView::default();
+        let mut progress = Progress::default();
+        connect(&|| Ok(()), None, &mut progress, &mut view, false);
+        assert_eq!(progress.at, CLIENT_ID);
+        view.discord_client_id = "12345678901234567".into();
+        connect(&|| Ok(()), None, &mut progress, &mut view, false);
+        assert_eq!(progress.at, CLIENT_SECRET);
+        view.discord_secret = "fake-secret".into();
+        connect(&|| Ok(()), None, &mut progress, &mut view, false);
+        assert_eq!(view.note.as_deref(), Some(TEST_CONNECTS_NOTHING));
+        assert!(view.discord_secret.is_empty(), "the secret left the window");
+        assert!(!progress.connecting);
+    }
+
+    #[test]
+    fn the_row_says_which_step_comes_next() {
+        assert_eq!(
+            row_line(None, 0),
+            "Experimental. Needs a setup of 5 minutes, once"
+        );
+        assert_eq!(row_line(None, ADDRESS), "Step 5 of 8 is next");
+        assert_eq!(
+            GUIDE.said(ADDRESS),
+            "Step 5 of 8, Tell Discord where to answer"
+        );
+        assert_eq!(GUIDE.said(0), "Discord wants to know who is asking");
     }
 
     #[test]
@@ -975,11 +933,11 @@ mod tests {
         assert!(!can_connect("", "", true));
     }
 
-    /// Step 4 with a real link and a pretended Discord that says no (a socket in a temp
+    /// The last step with a real link and a pretended Discord that says no (a socket in a temp
     /// folder): Connect switches the connection on, so the page says how it goes.
     #[cfg(unix)]
     #[test]
-    fn connect_switches_discord_on_and_step_four_says_what_discord_said() {
+    fn connect_switches_discord_on_and_the_last_step_says_what_discord_said() {
         use deck_host::alerts::service::AlertService;
         use deck_host::chats::ChatService;
         use deck_host::connections::store::ConnectionsStore;
@@ -1024,7 +982,8 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        assert_eq!(failure(Some(link.state())), Some(SAID_NO_TRY));
+        let said = refusal(Some(link.state()), &link.said(), &link.account());
+        assert_eq!(said.map(|r| r.words), Some(SAID_NO_TRY.to_string()));
         // Try again is live although the window no longer has the secret.
         assert!(can_connect("12345678901234567", "", link.has_secret()));
     }
@@ -1061,74 +1020,15 @@ mod tests {
     }
 
     #[test]
-    fn the_bold_words_are_the_marked_ones_and_read_aloud_without_marks() {
-        assert_eq!(
-            parts("Press **Create**."),
-            [("Press ", false), ("Create", true), (".", false)]
-        );
-        let plain: String = parts("Under **Client ID** press **Copy**, and paste it here.")
-            .iter()
-            .map(|(part, _)| *part)
-            .collect();
-        assert_eq!(plain, "Under Client ID press Copy, and paste it here.");
-    }
-
-    #[test]
-    fn copied_says_so_for_two_seconds_and_then_goes_back() {
-        assert_eq!(copied_left(None, 10.0), None);
-        assert_eq!(copied_left(Some(10.0), 11.0), Some(1.0));
-        assert_eq!(copied_left(Some(10.0), 12.5), None);
-    }
-
-    #[test]
-    fn the_amber_words_name_letters_in_the_id_and_digits_in_the_secret() {
+    fn the_amber_words_name_what_was_pasted_instead() {
         assert_eq!(id_message(""), "");
         assert_eq!(id_message("123456789012345678"), "");
         assert_eq!(id_message("1234x"), ID_LETTERS);
         assert_eq!(id_message("12345"), ID_LENGTH);
         assert_eq!(secret_message(""), "");
-        assert_eq!(secret_message(&"a".repeat(32)), "");
+        assert_eq!(secret_message("abcdefgh12345678abcdefgh12345678"), "");
         assert_eq!(secret_message("12345678901234567"), SECRET_IS_ID);
-        assert_eq!(secret_message("abc"), "");
-    }
-
-    #[test]
-    fn steps_one_and_two_are_left_by_next_and_its_key_is_blue_once_the_page_or_address_is_done() {
-        let mut view = ConnectionsView::default();
-        assert!(!next_lit(&view, 1) && !next_lit(&view, 2));
-        view.discord_page = 1;
-        assert!(next_lit(&view, 1));
-        view.discord_copied = true;
-        assert!(next_lit(&view, 2));
-        assert_eq!(view.discord_step, 0);
-        assert!(!view.discord_done[0]);
-    }
-
-    #[test]
-    fn the_pages_open_the_new_app_for_step_one_and_the_app_list_for_the_rest() {
-        assert_eq!(
-            page_address(1),
-            "https://discord.com/developers/applications?new_application=true"
-        );
-        for number in 2..=4 {
-            assert_eq!(
-                page_address(number),
-                "https://discord.com/developers/applications"
-            );
-        }
-    }
-
-    #[test]
-    fn step_four_opens_when_both_codes_are_right_and_a_wrong_code_takes_it_back() {
-        let mut view = ConnectionsView {
-            discord_step: 3,
-            ..Default::default()
-        };
-        after_codes(&mut view, true);
-        assert!(view.discord_done[2]);
-        assert_eq!(view.discord_step, 4);
-        after_codes(&mut view, false);
-        assert!(!view.discord_done[2]);
-        assert_eq!(view.discord_step, 3);
+        assert_eq!(secret_message(&"a".repeat(64)), SECRET_IS_KEY);
+        assert_eq!(secret_message("abc"), SECRET_LENGTH);
     }
 }

@@ -235,6 +235,11 @@ impl ButtonsView {
             Purpose::NewDeck => self.deck_file_chosen(ctx, &path),
             Purpose::Another(index) => self.another_file(ctx, index, &path),
             Purpose::Way(kind) => self.way_file_chosen(ctx, store, snap, kind, path),
+            Purpose::ButtonFile(item) => {
+                if let Err(words) = self.button_file_chosen(ctx, store, snap, &item, &path) {
+                    self.notice(words.to_string(), ctx.input(|i| i.time));
+                }
+            }
         }
     }
 

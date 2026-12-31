@@ -8,13 +8,13 @@ use eframe::egui::{self, Color32, Id, Rect, Role, Sense, Stroke, Ui, WidgetInfo,
 
 const HOVER_FACE: Color32 = Color32::from_rgb(0x34, 0x42, 0x60);
 
-use super::Way;
-use super::connection::{self, Card, Connection};
+use super::connection::{self, Card, Connection, Entry, Leads, Sub};
 use super::info_hero;
 use super::info_page::{self, Pick, Ready};
 use super::parts::{self, Card as Kind, column_count, row, scrolled};
 use super::project_pick::{self, For};
 use super::sheet::Step;
+use super::{Page, Way};
 use crate::buttons::choices::Choice;
 use crate::look::colors::{SOFT, TEXT};
 use crate::look::{fonts, key};
@@ -29,9 +29,6 @@ const SUB_TOP: f32 = 55.0;
 const CARD_HEIGHT: f32 = 104.0;
 const CARD_GAP: f32 = 14.0;
 const CARD_MIN: f32 = 260.0;
-const GROUP_GAP: f32 = 10.0;
-const HEADING_HEIGHT: f32 = 22.0;
-const HEADING_BELOW: f32 = 6.0;
 const BACK_WORDS: &str = "Back";
 const ROOM_TOP: f32 = 98.0;
 const CORNER: f32 = 14.0;
@@ -50,6 +47,35 @@ pub struct Press {
 /// The page, in `ask` (the whole right column). The arrow beside the title is Back.
 pub fn show(ui: &mut Ui, ask: Rect, way: &mut Way, connection: Connection) -> Press {
     let title = connection.name();
+    let back = header(ui, ask, title);
+    let painter = ui.painter().clone();
+    // A program's page makes buttons that do something.
+    let question = if connection.does_things() {
+        format!("What should it do in {title}?")
+    } else {
+        QUESTION.to_owned()
+    };
+    let sub = painter.layout(question, fonts::text(SUB_SIZE), SOFT, ask.width());
+    painter.galley(pos2(ask.left(), ask.top() + SUB_TOP), sub, SOFT);
+    let list = Rect::from_min_max(pos2(ask.left(), ask.top() + ROOM_TOP), ask.max);
+    let entries = connection.entries();
+    let step = scrolled(ui, list, |ui| cards(ui, list, way, connection, &entries));
+    Press { step, back }
+}
+
+/// The page behind one card of a connection's page: the same header with its own title, and the
+/// two cards it is about.
+pub fn show_sub(ui: &mut Ui, ask: Rect, way: &mut Way, sub: Sub) -> Press {
+    let back = header(ui, ask, sub.title());
+    let list = Rect::from_min_max(pos2(ask.left(), ask.top() + SUB_TOP + CARD_GAP), ask.max);
+    let entries = sub.entries();
+    let connection = sub.connection();
+    let step = scrolled(ui, list, |ui| cards(ui, list, way, connection, &entries));
+    Press { step, back }
+}
+
+/// The arrow of Back and the title beside it.
+fn header(ui: &mut Ui, ask: Rect, title: &str) -> bool {
     let arrow = Rect::from_min_size(ask.left_top(), vec2(ARROW, ARROW));
     let back = arrow_button(ui, arrow);
     let painter = ui.painter().clone();
@@ -61,85 +87,41 @@ pub fn show(ui: &mut Ui, ask: Rect, way: &mut Way, connection: Connection) -> Pr
     );
     let title_top = arrow.center().y - galley.size().y / 2.0;
     painter.galley(pos2(ask.left() + TITLE_SIDE, title_top), galley, TEXT);
-    // A program's page makes buttons that do something.
-    let question = if connection.does_things() {
-        format!("What should it do in {title}?")
-    } else {
-        QUESTION.to_owned()
-    };
-    let sub = painter.layout(question, fonts::text(SUB_SIZE), SOFT, ask.width());
-    painter.galley(pos2(ask.left(), ask.top() + SUB_TOP), sub, SOFT);
-    let list = Rect::from_min_max(pos2(ask.left(), ask.top() + ROOM_TOP), ask.max);
-    // A stored tile being changed has its kind marked "Now", the card that today's answer is.
-    let marked = way
-        .change
-        .as_ref()
-        .and_then(|change| change.form.info.as_ref())
-        .map(|spec| connection::marked(spec.shows));
-    let step = scrolled(ui, list, |ui| cards(ui, list, way, connection, marked));
-    Press { step, back }
+    back
 }
 
-/// The cards of the connection, two to a row where the window has the room; a group with a
-/// heading starts on its own row.
+/// The cards, two to a row where the window has the room. A stored button being changed has the
+/// card that leads to what it does marked "Now".
 fn cards(
     ui: &mut Ui,
     list: Rect,
     way: &mut Way,
     connection: Connection,
-    marked: Option<Shows>,
+    entries: &[Entry],
 ) -> Step {
     let columns = column_count(list.width(), 2, CARD_MIN, CARD_GAP);
     let mut step = Step::Stay;
-    let mut number = 0;
-    for (index, (heading, group)) in connection.groups().into_iter().enumerate() {
-        if index > 0 {
-            ui.add_space(GROUP_GAP);
-        }
-        if !heading.is_empty() {
-            let (at, _) =
-                ui.allocate_exact_size(vec2(ui.available_width(), HEADING_HEIGHT), Sense::hover());
-            parts::heading(ui.painter(), at.left_top(), heading);
-            ui.add_space(HEADING_BELOW);
-        }
-        for chunk in group.chunks(columns) {
-            let cells = row(ui, columns, CARD_HEIGHT, CARD_GAP);
-            for (cell, card) in cells.into_iter().zip(chunk) {
-                let id = Id::NULL.with(("way-connection-card", number));
-                number += 1;
-                let (picture, colour, title, words, shows) = match card {
-                    Card::Tile(ready) => (
-                        ready.picture,
-                        ready.colour,
-                        ready.title,
-                        ready.line,
-                        Some(ready.shows),
-                    ),
-                    Card::Open => (
-                        "folder-open",
-                        super::results::SLATE,
-                        "Open a project",
-                        "Opens it in your browser",
-                        None,
-                    ),
-                    Card::App(_) | Card::Camera => {
-                        let Some(look) = super::app_pick::look_of_card(card) else {
-                            continue;
-                        };
-                        (look.picture, look.colour, look.title, look.line, None)
-                    }
+    for (line, chunk) in entries.chunks(columns).enumerate() {
+        let cells = row(ui, columns, CARD_HEIGHT, CARD_GAP);
+        for (column, (cell, entry)) in cells.into_iter().zip(chunk).enumerate() {
+            let id = Id::NULL.with(("way-connection-card", line * columns + column));
+            let now = way
+                .change
+                .as_ref()
+                .is_some_and(|change| connection::is_now(entry.leads, &change.form));
+            let label = parts::Label {
+                title: entry.title,
+                line: Some(entry.line),
+                key: now.then_some("Now"),
+            };
+            if parts::card(ui, cell, id, entry.picture, entry.colour, &label, Kind::Big) {
+                step = match entry.leads {
+                    Leads::Card(card) => take(way, connection, &card),
+                    Leads::More(sub) => Step::Forward(Page::Sub(sub)),
                 };
-                let label = parts::Label {
-                    title,
-                    line: Some(words),
-                    key: (shows.is_some() && shows == marked).then_some("Now"),
-                };
-                if parts::card(ui, cell, id, picture, colour, &label, Kind::Big) {
-                    step = take(way, connection, card);
-                }
             }
-            ui.add_space(CARD_GAP);
         }
+        ui.add_space(CARD_GAP);
     }
     step
 }

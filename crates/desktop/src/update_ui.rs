@@ -33,6 +33,8 @@ pub enum UiAction {
     AskInstall,
     CancelInstall,
     RunInstaller,
+    /// Opens the list of this version and the one before ("What is new").
+    WhatsNew,
 }
 
 /// Reads the `[update]` section of `config.toml` without creating the file.
@@ -327,6 +329,7 @@ impl DeckApp {
             UiAction::CancelInstall => self.updates.model.cancel_install(),
             UiAction::Restart => self.restart_into_new_app(ctx),
             UiAction::RunInstaller => self.run_installer(ctx),
+            UiAction::WhatsNew => self.open_whats_new_from_settings(),
         }
     }
 

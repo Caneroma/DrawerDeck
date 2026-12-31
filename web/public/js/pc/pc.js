@@ -1,7 +1,7 @@
 // The PC page: the PC's readings, its AI limits and its power buttons. One column on a phone; from 600 wide, rows.
 // Built once; then only text, classes and styles change. The rules are in model.js, the question sheet in deck/ask.js.
 // What the PC does not allow is not built or shown, and nothing is watched that the page does not show.
-import { h, setText, deckKey } from '../look/core.js';
+import { h, setText, deckKey, nameNodes } from '../look/core.js';
 import { askSheet } from '../deck/ask.js';
 import { openChatTap } from '../deck/chat-tap.js';
 import { createRunMemory, keyView } from '../deck/model.js';
@@ -32,28 +32,30 @@ export function createPc({ root, store, kept, chats }) {
 
   const readings = createReadings({ watts: true });
 
-  // ---- the Battery box: one box over both columns, after Disk. Only a PC with a battery of its own has it; the box is
-  // hidden otherwise (it takes no room). Name, percent and words come in that order for a screen reader.
-  const batteryBig = h('b', { class: 'big num' }), batteryLeft = h('span', { class: 'sl' });
-  const batteryWords = h('span', { class: 'w' }), batteryMeter = h('div', { class: 'meter' }, h('i'));
-  const batteryHealth = h('p', { class: 'sl bat-health', hidden: true });
-  const battery = h('div', { class: 'well stat bat', hidden: true },
-    h('span', { class: 'sl bat-name' }, 'Battery'), h('p', { class: 'bat-level' }, batteryBig, batteryLeft),
-    batteryWords, batteryMeter, batteryHealth);
-  readings.el.append(battery);
-  // ---- the Network box, after Battery: the rates, the sentence and Test speed, which opens the speed test sheet (pc/speed-sheet.js)
+  // ---- the Network box, after Disk: the rates, the sentence and Test speed, which opens the speed test sheet (pc/speed-sheet.js)
   let shutSpeed = null;            // the speed test sheet's close, while it is open
   const openSpeed = () => { if (!shutSpeed) shutSpeed = openSpeedSheet({ root, store, onClosed: () => { shutSpeed = null; } }); };
   const network = createNetworkBox({ onTest: openSpeed });
-  readings.el.append(network.el);
+
+  // ---- the Battery box, beside it. Only a PC with a battery of its own has it; the box is hidden otherwise (it takes no
+  // room, and Network is as wide as the page). Name, watts, percent and words come in that order for a screen reader.
+  const wattsShown = h('span', { 'aria-hidden': 'true' }), wattsSaid = h('span', { class: 'sr-only' });
+  const batteryBig = h('b', { class: 'big num' }), batteryMeter = h('div', { class: 'meter' }, h('i'));
+  const batteryLine = h('p', { class: 'bat-line' }), batteryHealth = h('p', { class: 'sl bat-health', hidden: true });
+  const battery = h('div', { class: 'well stat bat', hidden: true },
+    h('div', { class: 'sthead' }, h('span', { class: 'sl' }, 'Battery'), h('span', { class: 'w' }, wattsShown, wattsSaid)),
+    h('p', { class: 'bat-level' }, batteryBig), batteryMeter, h('div', { class: 'bat-words' }, batteryLine, batteryHealth));
+  readings.el.append(network.el, battery);
   function paintBattery(system) {
     const b = batteryOf(system);
     battery.hidden = !b;
+    network.el.classList.toggle('alone', !b);
     battery.classList.toggle('low', Boolean(b?.low));
     if (!b) return;
     setText(batteryBig, `${Math.round(b.percent)}%`);
-    setText(batteryLeft, b.left ? ` ${b.left}` : '');
-    setText(batteryWords, b.words);
+    setText(wattsShown, b.watts);
+    setText(wattsSaid, b.wattsSay);
+    setText(batteryLine, b.line);
     batteryMeter.style.setProperty('--v', b.percent / 100);
     batteryMeter.classList.toggle('bad', b.low);
     setText(batteryHealth, b.health);
@@ -104,7 +106,7 @@ export function createPc({ root, store, kept, chats }) {
     });
     // "From 12 minutes ago" sits beside the name when the numbers are out of date
     const ago = h('span', { class: 'sl', hidden: true });
-    const head = h('div', { class: 'lhead' }, h('h3', {}, p.name), ago);
+    const head = h('div', { class: 'lhead' }, h('h3', {}, ...nameNodes(p.name)), ago);
     const note = h('p', { class: 'sl', hidden: true });
     const box = h('div', { class: 'well lim', 'data-ai': aiService(p.id) }, head, rows.map((r) => r.el), note);
     return { box, rows, note, ago, sig: sigOf(p) };

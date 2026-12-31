@@ -1,5 +1,5 @@
 //! The programs of a Linux PC: the desktop entries of `$XDG_DATA_HOME` and
-//! `$XDG_DATA_DIRS`, their PNG icons, the terminal for those that need one, and
+//! `$XDG_DATA_DIRS`, their PNG and SVG icons, the terminal for those that need one, and
 //! the processes that show which are open.
 
 use std::collections::{HashMap, HashSet};
@@ -8,12 +8,11 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use super::entry::{Entry, exec_words, languages};
+use super::entry::{ENTRY_BYTES, Entry, exec_words, languages};
 use super::running::{Process, open_now, runs_as};
 use super::{Program, clean_name, sorted};
 
 /// The longest desktop entry that is read, and the most entries.
-const ENTRY_BYTES: u64 = 256 * 1024;
 const MOST_ENTRIES: usize = 4000;
 /// How deep the folders under `applications` and under an icon theme are walked.
 const DEEPEST: usize = 4;
@@ -149,7 +148,34 @@ pub fn list(places: &Places, partly: &mut dyn FnMut(&[Program])) -> Vec<Program>
 /// The same programs without their pictures: enough to know their processes,
 /// and quick, as no icon folder is walked.
 pub fn without_icons(places: &Places) -> Vec<Program> {
-    entries(places, &Icons(HashMap::new()), &mut |_| {})
+    entries(places, &Icons::default(), &mut |_| {})
+}
+
+/// The program of the desktop entry `entry`, else the first that runs as `app`.
+/// `entry` comes from the player: it is compared with ids, never used as a path.
+pub fn of_player(places: &Places, entry: &str, app: &str) -> Option<Program> {
+    let icons = Icons::of(places);
+    let wanted = format!("{entry}.desktop");
+    let found = places.data.iter().find_map(|data| {
+        let mut files = Vec::new();
+        walk(&data.join("applications"), "", 0, &mut files);
+        files
+            .into_iter()
+            .find(|(id, _)| !entry.is_empty() && id.eq_ignore_ascii_case(&wanted))
+    });
+    let by_entry = found.and_then(|(_, path)| {
+        let text = read_text(&path, ENTRY_BYTES)?;
+        program(&Entry::parse(&text), places, &icons, &places.terminal())
+    });
+    if by_entry.is_some() {
+        return by_entry;
+    }
+    entries(places, &icons, &mut |_| {})
+        .into_iter()
+        .find(|program| {
+            let names = &program.runs_as.names;
+            names.iter().any(|name| name.eq_ignore_ascii_case(app))
+        })
 }
 
 fn entries(places: &Places, icons: &Icons, partly: &mut dyn FnMut(&[Program])) -> Vec<Program> {
@@ -271,6 +297,7 @@ fn program(
             .string("Path")
             .filter(|path| Path::new(path).is_absolute() && Path::new(path).is_dir()),
         icon: entry.string("Icon").and_then(|icon| icons.find(&icon)),
+        picture: entry.string("Icon").and_then(|icon| icons.picture(&icon)),
         categories: entry.list("Categories"),
         runs_as: runs,
     })
@@ -280,12 +307,42 @@ fn program(
 /// before the theme, and the theme before the size within it.
 type Score = (u8, u8, u32);
 
-/// The PNG icons of this PC by name.
-struct Icons(HashMap<String, (Score, PathBuf)>);
+/// The best file of each icon name.
+type Best = HashMap<String, (Score, PathBuf)>;
+
+/// The icons of this PC by name.
+#[derive(Default)]
+struct Icons {
+    /// The PNG that suits a small badge.
+    png: Best,
+    /// The file a logo is made of, PNG or SVG.
+    pictures: Best,
+}
+
+fn offer(best: &mut Best, name: &str, score: Score, path: PathBuf) {
+    match best.get(name) {
+        Some((kept, _)) if *kept <= score => {}
+        _ => {
+            best.insert(name.to_string(), (score, path));
+        }
+    }
+}
+
+/// How wide the PNG at `path` says it is, from its first bytes.
+fn png_width(path: &Path) -> Option<u32> {
+    // Only an ordinary file: a pipe would never end.
+    if !std::fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let mut head = [0; 20];
+    std::fs::File::open(path).ok()?.read_exact(&mut head).ok()?;
+    head.starts_with(b"\x89PNG")
+        .then(|| u32::from_be_bytes([head[16], head[17], head[18], head[19]]))
+}
 
 impl Icons {
     fn of(places: &Places) -> Self {
-        let mut icons = Self(HashMap::new());
+        let mut icons = Self::default();
         let mut looked = 0;
         let chosen = chosen_theme(&places.config);
         let mut themes: Vec<&str> = chosen.iter().map(String::as_str).collect();
@@ -349,37 +406,57 @@ impl Icons {
                 }
                 continue;
             }
+            if let Some(drawing) = name.strip_suffix(".svg") {
+                // The one drawn for the largest size: small ones leave things out.
+                let larger_first = size.map_or(0, |size| 1024u32.saturating_sub(size));
+                let score = (1, rank, larger_first);
+                offer(&mut self.pictures, drawing, score, entry.path());
+                continue;
+            }
             let Some(icon) = icon else {
                 continue;
             };
+            // A picture in a folder that says no size, as in pixmaps.
+            let unsized_rank = if size.is_none() { rank.max(2) } else { rank };
+            let logo = match size.or_else(|| png_width(&entry.path())) {
+                // From 128 up the smallest, below that the largest.
+                Some(wide) if wide >= 128 => (0, unsized_rank, wide - 128),
+                Some(wide) if wide >= 64 => (0, unsized_rank, 1000 - wide),
+                wide => (2, unsized_rank, 64 - wide.unwrap_or(0).min(64)),
+            };
+            offer(&mut self.pictures, icon, logo, entry.path());
             let score = match size {
                 Some(size) if size < 32 => continue,
                 Some(size) if size <= 64 => (0, rank, 64 - size),
                 Some(size) if size <= 512 => (1, rank, size),
                 Some(_) => continue,
-                // A picture that says no size, as in pixmaps.
-                None => (0, rank.max(2), 0),
+                None => (0, unsized_rank, 0),
             };
-            match self.0.get(icon) {
-                Some((best, _)) if *best <= score => {}
-                _ => {
-                    self.0.insert(icon.to_string(), (score, entry.path()));
-                }
-            }
+            offer(&mut self.png, icon, score, entry.path());
         }
     }
 
     /// The file for the `Icon` of an entry: a path to a PNG, or a name.
     fn find(&self, icon: &str) -> Option<PathBuf> {
+        Self::of_entry(&self.png, icon, &[".png"])
+    }
+
+    /// The same for the logo, which may be a drawing.
+    fn picture(&self, icon: &str) -> Option<PathBuf> {
+        Self::of_entry(&self.pictures, icon, &[".png", ".svg"])
+    }
+
+    fn of_entry(best: &Best, icon: &str, kinds: &[&str]) -> Option<PathBuf> {
         if icon.starts_with('/') {
             let path = Path::new(icon);
-            return (icon.ends_with(".png") && path.is_file()).then(|| path.to_path_buf());
+            let fits = kinds.iter().any(|kind| icon.ends_with(kind));
+            return (fits && path.is_file()).then(|| path.to_path_buf());
         }
         let name = [".png", ".svg", ".xpm"]
             .iter()
             .find_map(|end| icon.strip_suffix(end))
             .unwrap_or(icon);
-        self.0.get(name).map(|(_, path)| path.clone())
+        best.get(name).map(|(_, path)| path.clone())
     }
 }
 

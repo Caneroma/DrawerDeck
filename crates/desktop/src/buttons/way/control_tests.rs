@@ -14,7 +14,7 @@ use super::reach::Reach;
 use super::results::{self, BLUE};
 use super::sentence::{self, Piece};
 use super::sound;
-use super::{Made, find};
+use super::{Made, Page, find};
 use crate::buttons::choices::Choice;
 use crate::buttons::model::Item;
 use deck_host::levels::Offers;
@@ -58,34 +58,18 @@ fn outputs() -> Vec<FewOutput> {
     ]
 }
 
-/// "Speakers or headset" is on the page of "What should it do?" only where the PC lists
-/// outputs to choose from, after the levels.
+/// "Speakers or headset" is an answer of "What is it for?" only where the PC lists outputs to
+/// choose from, the last one.
 #[test]
 fn speakers_or_headset_is_a_tile_only_where_the_pc_lists_outputs() {
     let titles = |reach: Reach| -> Vec<&'static str> {
-        sound::groups_for(reach)
-            .into_iter()
-            .find(|(heading, _, _)| *heading == "Louder and quieter")
-            .map(|(_, tiles, _)| tiles.iter().map(|thing| thing.title).collect())
-            .unwrap_or_default()
+        sound::cards(&Page::Sound, reach, None, None)
+            .iter()
+            .map(|spec| spec.title)
+            .collect()
     };
-    let without = titles(Reach {
-        levels: Offers {
-            pc: true,
-            ..Offers::default()
-        },
-        ..Reach::default()
-    });
-    assert!(!without.contains(&few_pick::TILE));
-    let with = titles(Reach {
-        levels: Offers {
-            pc: true,
-            few: true,
-            ..Offers::default()
-        },
-        ..Reach::default()
-    });
-    assert_eq!(with.last(), Some(&few_pick::TILE), "after the levels");
+    assert!(!titles(Reach::default()).contains(&few_pick::TILE));
+    assert_eq!(titles(few_offered()).last(), Some(&few_pick::TILE));
 }
 
 /// The search finds "Speakers or headset" by everyday words, and only where it is offered.

@@ -14,6 +14,7 @@ use super::nav;
 use super::{Made, Page};
 use crate::buttons::choices::Choice;
 use crate::buttons::controls::{self, Kind, Shown};
+use crate::buttons::deck::shown_form;
 use crate::buttons::deck_controls::{Face, Turning, keys_pressed, paint_face};
 use crate::buttons::deck_turn::{LevelInput, turn_level};
 use crate::buttons::levels::Levels;
@@ -153,15 +154,15 @@ pub fn show(
         controls::showing(holding, levels.sending(&macro_id), local, from_pc)
     };
     let failure = levels.failure(&macro_id, now);
+    let (picture, colour) = shown_form(&made.form);
     paint_face(
         ui.painter(),
         at,
         body,
         &Face {
             name: &made.form.label,
-            icon: &made.form.icon,
-            site_icon: made.form.site_icon.is_some(),
-            colour: &made.form.colour,
+            picture,
+            colour: &colour,
             kind,
             shown,
             failure,

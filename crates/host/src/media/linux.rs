@@ -14,15 +14,16 @@ use zbus::{ObjectPath, OwnedVariant, Variant};
 use super::artwork::load_artwork_url;
 use super::kwin::{self, ChordPress, KWinBus, KWinWindow, WindowMatch};
 use super::kwin_script::{self, ANSWER_PATH, Answers, FOLLOW_PLUGIN, Question, Reply};
+use super::logos::{LogoKey, LogoLookup, Logos};
 use super::mpris::{
     ActiveTracker, PlayerCall, PlayerInfo, PropMap, PropValue, SnapshotInput, artwork_source,
     build_snapshot, is_player_bus_name, merge_duplicate_sources, parse_player, plan_on_group,
-    tab_title,
+    program_of, tab_title,
 };
 use super::volume::{AudioControl, ControllerKeys, ProcessRunner};
 use super::{
     Artwork, MediaBackend, MediaCommand, MediaError, MediaSnapshotData, SESSION_REASON,
-    is_active_source,
+    is_active_source, source_places,
 };
 use crate::input::InputController;
 use crate::macros::script::ScriptFile;
@@ -720,7 +721,7 @@ async fn bounded<T>(future: impl Future<Output = Result<T, MediaError>>) -> Resu
 struct Memory {
     tracker: ActiveTracker,
     selected: Option<String>,
-    /// Artwork id to URL, oldest first. Filled by snapshots for the active player.
+    /// Artwork id to URL, oldest first. Filled by snapshots for every source.
     artwork: Vec<(String, String)>,
 }
 
@@ -751,6 +752,13 @@ pub struct LinuxMediaBackend {
     /// Held for a whole window press, so two presses never mix their keys.
     window_turn: tokio::sync::Mutex<()>,
     keys: Arc<dyn ChordPress>,
+    logos: Logos,
+}
+
+/// The logo of a player's program, as a button would get it.
+fn logo_of_player((entry, app): &LogoKey) -> Option<Vec<u8>> {
+    let program = crate::programs::of_player(entry, app)?;
+    crate::programs::logo::logo_of(&program).map(|logo| logo.png)
 }
 
 fn session_unavailable() -> MediaError {
@@ -766,6 +774,13 @@ impl LinuxMediaBackend {
             Arc::new(ControllerKeys(input.clone())),
         );
         Self::new(Arc::new(SessionBusConnector), audio, Arc::new(input))
+            .with_logos(Arc::new(logo_of_player))
+    }
+
+    /// Where the sources' logos come from; without this they have none.
+    pub fn with_logos(mut self, lookup: LogoLookup) -> Self {
+        self.logos = Logos::new(lookup);
+        self
     }
 
     pub fn new(
@@ -780,6 +795,7 @@ impl LinuxMediaBackend {
             link: Mutex::new(Link::default()),
             window_turn: tokio::sync::Mutex::new(()),
             keys,
+            logos: Logos::default(),
         }
     }
 
@@ -1068,6 +1084,9 @@ impl MediaBackend for LinuxMediaBackend {
     }
 
     async fn artwork(&self, artwork_id: &str) -> Result<Artwork, MediaError> {
+        if let Some(logo) = self.logos.get(artwork_id) {
+            return Ok(logo);
+        }
         let url = lock(&self.memory)
             .artwork
             .iter()
@@ -1100,23 +1119,24 @@ impl LinuxMediaBackend {
             let active = memory
                 .tracker
                 .choose_active(&set.players, memory.selected.as_deref());
-            if let Some((id, url)) = active.and_then(|index| artwork_source(&set.players[index])) {
-                remember_artwork(&mut memory.artwork, &id, &url);
+            for index in source_places(set.players.len(), active) {
+                if let Some((id, url)) = artwork_source(&set.players[index]) {
+                    remember_artwork(&mut memory.artwork, &id, &url);
+                }
             }
             active
         };
 
-        let position_us = match active {
-            Some(index) => bounded(set.bus.get(
-                &set.players[index].bus_name,
-                PLAYER_IFACE,
-                "Position",
-            ))
-            .await
-            .ok()
-            .and_then(|value| value.as_i64()),
-            None => None,
-        };
+        // Side by side, each with its own bound: a slow player adds nothing to the others.
+        let places = source_places(set.players.len(), active);
+        let reads = places.iter().map(|&index| {
+            let bus_name = &set.players[index].bus_name;
+            bounded(set.bus.get(bus_name, PLAYER_IFACE, "Position"))
+        });
+        let mut positions = vec![None; set.players.len()];
+        for (&index, value) in places.iter().zip(join_all(reads).await) {
+            positions[index] = value.ok().and_then(|value| value.as_i64());
+        }
         let audio = if fresh {
             self.audio.read_fresh().await
         } else {
@@ -1125,17 +1145,15 @@ impl LinuxMediaBackend {
         let mut data = build_snapshot(SnapshotInput {
             players: &set.players,
             active,
-            position_us,
+            positions_us: &positions,
+            window_keys: set.kwin,
             volume: audio.volume,
             muted: audio.muted,
             now_ms: now_ms(),
         });
-        // Previous and next are offered for a YouTube video when KWin is there
-        // (the native ones stay as they are).
-        let window_keys =
-            set.kwin && active.is_some_and(|index| kwin::offers_window_keys(&set.players[index]));
-        data.can_previous |= window_keys;
-        data.can_next |= window_keys;
+        for (source, &index) in data.sources.iter_mut().zip(&places) {
+            source.logo_id = self.logos.id(program_of(&set.players[index]));
+        }
         data
     }
 }
@@ -1184,6 +1202,8 @@ mod tests {
         roots: HashMap<String, PropMap>,
         positions: HashMap<String, i64>,
         hanging: HashSet<String>,
+        /// These answer everything but their position.
+        hang_position: HashSet<String>,
         /// When set, method calls never answer.
         hang_calls: bool,
         calls: Vec<String>,
@@ -1318,6 +1338,9 @@ mod tests {
             _property: &str,
         ) -> Result<PropValue, MediaError> {
             self.wait_if_hanging(bus_name).await;
+            if lock(&self.state).hang_position.contains(bus_name) {
+                tokio::time::sleep(Duration::from_secs(3600)).await;
+            }
             lock(&self.state)
                 .positions
                 .get(bus_name)
@@ -1506,6 +1529,11 @@ mod tests {
         assert_eq!(snapshot.active_player_id, PLASMA);
         assert_eq!(snapshot.title, "My First Ever GTA VI Speedrun");
         assert_eq!(snapshot.artist, "DarkViperAU");
+        let source = &snapshot.sources[0];
+        assert_eq!(
+            (source.name.as_str(), source.app.as_str()),
+            ("YouTube", "Chrome")
+        );
     }
 
     #[tokio::test]
@@ -1591,14 +1619,103 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn position_is_read_only_for_the_active_player() {
+    async fn every_source_has_its_position_and_the_active_one_fills_the_top_fields() {
         let bus = Arc::new(FakeBus::default());
         bus.add(SPOTIFY, "Playing", "Song");
         bus.add(FIREFOX, "Paused", "Video");
-        let backend = backend(bus.clone(), silent_audio());
+        lock(&bus.state)
+            .positions
+            .insert(FIREFOX.into(), 70_000_000);
+        bus.set_capability(FIREFOX, "CanGoNext", false);
+        let snapshot = backend(bus, silent_audio()).snapshot().await;
+        let ids: Vec<&str> = snapshot.sources.iter().map(|s| s.id.as_str()).collect();
+        let players: Vec<&str> = snapshot.players.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, players);
+        let [video, song] = &snapshot.sources[..] else {
+            panic!("two sources");
+        };
+        assert_eq!((video.title.as_str(), video.position_ms), ("Video", 70_000));
+        assert_eq!(video.state(), PlaybackState::Paused);
+        assert!(!video.can_next && video.can_previous);
+        assert_eq!(snapshot.active_player_id, song.id);
+        assert_eq!(
+            (&snapshot.title, snapshot.position_ms, snapshot.can_next),
+            (&song.title, song.position_ms, song.can_next)
+        );
+        assert_eq!(video.logo_id, "", "without a lookup there is no logo");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn slow_positions_are_read_side_by_side() {
+        let bus = Arc::new(FakeBus::default());
+        bus.add(SPOTIFY, "Playing", "Song");
+        bus.add(FIREFOX, "Paused", "Video");
+        bus.add(CHROMIUM, "Paused", "Show");
+        lock(&bus.state)
+            .hang_position
+            .extend([FIREFOX.to_string(), CHROMIUM.to_string()]);
+        let started = tokio::time::Instant::now();
+        let snapshot = backend(bus, silent_audio()).snapshot().await;
+        assert!(started.elapsed() <= CALL_TIMEOUT + Duration::from_millis(10));
+        assert_eq!(snapshot.sources.len(), 3);
+        assert_eq!(snapshot.position_ms, 10_000);
+    }
+
+    #[tokio::test]
+    async fn the_cover_of_a_source_that_is_not_active_is_served_too() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("cover.png");
+        std::fs::write(&path, solid_png(8, 8, [1, 2, 3])).expect("write png");
+        let url = url::Url::from_file_path(&path).expect("file url");
+        let bus = Arc::new(FakeBus::default());
+        bus.add(SPOTIFY, "Playing", "Song");
+        bus.add(FIREFOX, "Paused", "Video");
+        bus.set_metadata(FIREFOX, "mpris:artUrl", PropValue::String(url.to_string()));
+        let backend = backend(bus, silent_audio());
+        let snapshot = backend.snapshot().await;
+        let cover = &snapshot.sources[0].artwork_id;
+        assert!(backend.artwork(cover).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_logo_comes_with_a_later_snapshot_and_is_served() {
+        let bus = Arc::new(FakeBus::default());
+        bus.add(SPOTIFY, "Playing", "Song");
+        lock(&bus.state)
+            .roots
+            .get_mut(SPOTIFY)
+            .expect("root")
+            .insert("DesktopEntry".into(), PropValue::String("spotify".into()));
+        let backend = backend(bus, silent_audio()).with_logos(Arc::new(|key: &LogoKey| {
+            (*key == ("spotify".to_string(), "spotify".to_string())).then(|| b"logo".to_vec())
+        }));
+        let mut id = String::new();
+        for _ in 0..200 {
+            id = backend.snapshot().await.sources[0].logo_id.clone();
+            if !id.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let logo = backend.artwork(&id).await.expect("logo");
+        assert_eq!(logo.data, b"logo");
+    }
+
+    #[tokio::test]
+    async fn a_selected_paused_player_stays_active_when_another_starts() {
+        let bus = Arc::new(FakeBus::default());
+        bus.add(SPOTIFY, "Paused", "Song");
+        let backend = backend(Arc::clone(&bus), silent_audio());
+        backend
+            .control(MediaCommand::SelectPlayer(SPOTIFY.into()))
+            .await
+            .expect("select");
         backend.snapshot().await;
-        let positions_read = lock(&bus.state).calls.len();
-        assert_eq!(positions_read, 0, "snapshot does not call methods");
+        bus.add(FIREFOX, "Playing", "Video");
+        let snapshot = backend.snapshot().await;
+        assert_eq!(snapshot.active_player_id, SPOTIFY);
+        assert_eq!(snapshot.state, PlaybackState::Paused);
+        assert!(bus.calls().is_empty(), "nothing is paused or started");
     }
 
     #[tokio::test(start_paused = true)]

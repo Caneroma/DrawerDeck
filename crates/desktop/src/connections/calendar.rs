@@ -254,7 +254,7 @@ fn switch_block(ui: &mut Ui, id: Id, label: &str, note: &str, on: &mut bool) -> 
         pos2(area.left(), area.center().y + 11.0),
         Align2::LEFT_CENTER,
         note,
-        fonts::text(13.0),
+        fonts::text(column::HELP_SIZE),
         SOFT,
     );
     let mut at = ui.new_child(egui::UiBuilder::new().max_rect(column::switch_spot(area)));

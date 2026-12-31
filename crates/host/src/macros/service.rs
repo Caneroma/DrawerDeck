@@ -5,7 +5,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use deck_protocol::{MacroList, MacroRun, MacroRunAck, MacroRunState, Modifier, SwitchState};
+use deck_protocol::{
+    MacroList, MacroRun, MacroRunAck, MacroRunState, Modifier, RunFault, SwitchState,
+};
 use futures_util::future::join_all;
 use tokio::process::{Child, Command};
 use tokio::sync::{Notify, watch};
@@ -16,6 +18,7 @@ use super::icon_files::MacroIcons;
 use super::icons::SiteIcon;
 use super::info::INFO_NOT_RUN;
 use super::keys_to::KeysTo;
+use super::open::{self, Plan};
 use super::program_keys::{Failure, ProgramLook, ThisPcLook, Turns, press_in_program};
 use super::program_mic::OfMic;
 use super::registry::{MacroKind, PROGRAM_UNSET_SECS, url_host};
@@ -51,6 +54,8 @@ const STEPS_ONLY_TRY: &str = "Only a button of several steps is tried as steps";
 const PRESS_FAILED: &str = "Couldn't press the keys on this PC";
 const OPEN_LINK_FAILED: &str = "Couldn't open the link on this PC";
 const INTERPRETER_NOT_FOUND: &str = "Interpreter not found on this PC";
+const FILE_GONE: &str = "The file or shortcut is gone.";
+const NOT_OPENED: &str = "Couldn't open it on this PC";
 const SCRIPT_FILE_FAILED: &str = "Couldn't write the script file on this PC";
 const MUTE_FAILED: &str = "Couldn't mute or unmute on this PC";
 /// A program that closes with an error sooner than this did not open. Later on,
@@ -979,11 +984,14 @@ impl MacroService {
 
         // A program stays open as long as its user likes, and a mute is needed
         // at once: neither takes one of the places for runs that are together.
-        let counts = !matches!(
-            definition.kind,
-            MacroKind::Command | MacroKind::Mic | MacroKind::Sound
-        );
-        let stop = matches!(definition.kind, MacroKind::Script | MacroKind::Steps)
+        // A file that is opened is left open like a program; one that runs quietly is a script's run.
+        let quiet = definition.kind == MacroKind::Open && definition.quiet;
+        let counts = match definition.kind {
+            MacroKind::Command | MacroKind::Mic | MacroKind::Sound => false,
+            MacroKind::Open => quiet,
+            _ => true,
+        };
+        let stop = (matches!(definition.kind, MacroKind::Script | MacroKind::Steps) || quiet)
             .then(|| Arc::new(Notify::new()));
         {
             let mut runs = self.inner.lock_runs();
@@ -1033,6 +1041,8 @@ impl MacroService {
                     output_tail: String::new(),
                     error: String::new(),
                     stopped: false,
+                    fault: RunFault::Unspecified as i32,
+                    needs: String::new(),
                     steps: if steps_run {
                         steps_of_run(&definition.steps, from)
                     } else {
@@ -1255,6 +1265,8 @@ struct RunOutcome {
     exit_code: Option<i32>,
     output_tail: String,
     error: String,
+    fault: RunFault,
+    needs: String,
 }
 
 impl RunOutcome {
@@ -1265,6 +1277,8 @@ impl RunOutcome {
             exit_code: None,
             output_tail,
             error: STOPPED.to_string(),
+            fault: RunFault::Unspecified,
+            needs: String::new(),
         }
     }
 }
@@ -1276,7 +1290,20 @@ async fn execute_run(
     stop: Option<Arc<Notify>>,
 ) {
     let outcome = match definition.kind {
-        MacroKind::Command => run_program(&definition, &inner, &run_id).await,
+        MacroKind::Command => {
+            // On Windows an older button of a script or a shortcut is opened as a double click
+            // does; one with environment variables of its own is started as before.
+            match open::old_file(&definition.command, &definition.args)
+                .filter(|_| cfg!(windows) && definition.env.is_empty())
+            {
+                Some(file) => run_system(file).await,
+                None => run_program(&definition, &inner, &run_id).await,
+            }
+        }
+        MacroKind::Open => {
+            let stop = stop.unwrap_or_default();
+            run_open(&inner, &definition, &run_id, &stop).await
+        }
         MacroKind::Hotkey => run_hotkey(&inner, &definition).await,
         MacroKind::Url => run_url(&inner, &definition).await,
         MacroKind::Script => {
@@ -1291,6 +1318,8 @@ async fn execute_run(
             exit_code: None,
             output_tail: String::new(),
             error: LEVEL_NOT_RUN.to_string(),
+            fault: RunFault::Unspecified,
+            needs: String::new(),
         },
         // An output is chosen, not run: `start` refuses it before a run begins.
         MacroKind::Few => RunOutcome {
@@ -1298,6 +1327,8 @@ async fn execute_run(
             exit_code: None,
             output_tail: String::new(),
             error: FEW_NOT_RUN.to_string(),
+            fault: RunFault::Unspecified,
+            needs: String::new(),
         },
         // A tile only shows: `start` refuses it before a run begins.
         MacroKind::Music | MacroKind::Limits => RunOutcome {
@@ -1305,12 +1336,16 @@ async fn execute_run(
             exit_code: None,
             output_tail: String::new(),
             error: TILE_NOT_RUN.to_string(),
+            fault: RunFault::Unspecified,
+            needs: String::new(),
         },
         MacroKind::Timer => RunOutcome {
             state: MacroRunState::Failed,
             exit_code: None,
             output_tail: String::new(),
             error: TIMER_NOT_RUN.to_string(),
+            fault: RunFault::Unspecified,
+            needs: String::new(),
         },
         // A talk button is held: `start` refuses it before a run begins.
         MacroKind::Talk => RunOutcome {
@@ -1318,6 +1353,8 @@ async fn execute_run(
             exit_code: None,
             output_tail: String::new(),
             error: TALK_NOT_RUN.to_string(),
+            fault: RunFault::Unspecified,
+            needs: String::new(),
         },
         // An info tile only shows: `start` refuses it before a run begins.
         MacroKind::Info => RunOutcome {
@@ -1325,6 +1362,8 @@ async fn execute_run(
             exit_code: None,
             output_tail: String::new(),
             error: INFO_NOT_RUN.to_string(),
+            fault: RunFault::Unspecified,
+            needs: String::new(),
         },
         // An app button runs through its program's link (the router), never here.
         MacroKind::App => RunOutcome {
@@ -1332,6 +1371,8 @@ async fn execute_run(
             exit_code: None,
             output_tail: String::new(),
             error: APP_NOT_RUN.to_string(),
+            fault: RunFault::Unspecified,
+            needs: String::new(),
         },
         // A button of several steps is started by `steps_run`, never here.
         MacroKind::Steps => RunOutcome {
@@ -1339,6 +1380,8 @@ async fn execute_run(
             exit_code: None,
             output_tail: String::new(),
             error: STEPS_CHECKED.to_string(),
+            fault: RunFault::Unspecified,
+            needs: String::new(),
         },
     };
     // What the press changed is read before the run is said to have ended, so
@@ -1374,12 +1417,16 @@ async fn run_power(inner: &Inner, definition: &MacroDefinition) -> RunOutcome {
             exit_code: None,
             output_tail: String::new(),
             error: String::new(),
+            fault: RunFault::Unspecified,
+            needs: String::new(),
         },
         Err(error) => RunOutcome {
             state: MacroRunState::Failed,
             exit_code: None,
             output_tail: String::new(),
             error: error.to_string(),
+            fault: RunFault::Unspecified,
+            needs: String::new(),
         },
     }
 }
@@ -1413,6 +1460,8 @@ async fn run_mute(inner: &Inner, definition: &MacroDefinition) -> RunOutcome {
         } else {
             MUTE_FAILED.to_string()
         },
+        fault: RunFault::Unspecified,
+        needs: String::new(),
     }
 }
 
@@ -1462,6 +1511,189 @@ fn exit_says_nothing(command: &str, windows: bool) -> bool {
     windows && (name.eq_ignore_ascii_case("explorer.exe") || name.eq_ignore_ascii_case("explorer"))
 }
 
+/// Windows' "needs an administrator" (error 740): Rust does not call it a permission error.
+const ELEVATION_REQUIRED: i32 = 740;
+
+/// Whether a start failed because the program asks for an administrator, which this PC refuses.
+pub(crate) fn needs_administrator(code: Option<i32>, windows: bool) -> bool {
+    windows && code == Some(ELEVATION_REQUIRED)
+}
+
+/// Why a program did not start: its folder, its file or program is gone, or this PC does not let it start.
+pub(crate) fn fault_of_start(
+    error: &std::io::Error,
+    program: &str,
+    cwd: Option<&Path>,
+    windows: bool,
+) -> RunFault {
+    use std::io::ErrorKind;
+    if cwd.is_some_and(|cwd| !cwd.is_dir()) {
+        return RunFault::FolderGone;
+    }
+    if needs_administrator(error.raw_os_error(), windows) {
+        return RunFault::NotAllowed;
+    }
+    match error.kind() {
+        ErrorKind::NotFound if program.contains(['/', '\\']) => RunFault::FileGone,
+        ErrorKind::NotFound => RunFault::NoProgram,
+        ErrorKind::PermissionDenied => RunFault::NotAllowed,
+        _ => RunFault::Unspecified,
+    }
+}
+
+/// Whether an argument of the opener is a plain absolute path, the kind that is a file or a folder: not an
+/// address, a settings page, a shell name or a switch with a path (`/select,...`).
+pub(crate) fn plain_absolute_path(path: &str, windows: bool) -> bool {
+    if path.contains(',') {
+        return false;
+    }
+    let bytes = path.as_bytes();
+    if windows {
+        let drive = bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && matches!(bytes[2], b'\\' | b'/');
+        return drive || path.starts_with(r"\\");
+    }
+    path.starts_with('/') && !path.contains("://")
+}
+
+/// Whether the opener is given a file or folder that is gone. Only `Ok(false)` says so: an error, such as a
+/// share that does not answer, leaves the start to the opener as before.
+pub(crate) async fn opener_target_gone(definition: &MacroDefinition) -> bool {
+    if definition.command != crate::programs::OPENER {
+        return false;
+    }
+    let Some(path) = definition.args.first() else {
+        return false;
+    };
+    if !plain_absolute_path(path, cfg!(windows)) {
+        return false;
+    }
+    is_gone(path).await
+}
+
+/// Only a sure "no": a share that does not answer is left to whatever opens it.
+async fn is_gone(path: &str) -> bool {
+    matches!(tokio::fs::try_exists(path).await, Ok(false))
+}
+
+/// The folder a file stands in, which is the working folder of what opens it.
+fn folder_of(file: &str) -> &Path {
+    let file = Path::new(file);
+    file.parent().unwrap_or(file)
+}
+
+/// Opens the file of an "Open" button as a double click does, or runs it quietly.
+async fn run_open(
+    inner: &Inner,
+    definition: &MacroDefinition,
+    run_id: &str,
+    stop: &Notify,
+) -> RunOutcome {
+    if !open::absolute_here(&definition.file, cfg!(windows)) || is_gone(&definition.file).await {
+        return not_opened(RunFault::FileGone, "", FILE_GONE);
+    }
+    let file = PathBuf::from(&definition.file);
+    let quiet = definition.quiet;
+    let plan =
+        tokio::task::spawn_blocking(move || open::plan(&file, quiet, cfg!(windows), &find_on_path))
+            .await;
+    match plan {
+        Ok(Plan::Start { command, args }) => {
+            let mut press = definition.clone();
+            press.kind = MacroKind::Command;
+            press.command = command;
+            press.args = args;
+            press.cwd = Some(folder_of(&definition.file).to_string_lossy().into_owned());
+            run_program(&press, inner, run_id).await
+        }
+        Ok(Plan::System) => run_system(&definition.file).await,
+        Ok(Plan::Quiet(argv)) => run_quiet(inner, definition, &argv, stop).await,
+        Ok(Plan::No(refused)) => not_opened(refused.fault, refused.needs, refused.words),
+        Err(_) => not_opened(RunFault::Unspecified, "", NOT_OPENED),
+    }
+}
+
+fn not_opened(fault: RunFault, needs: &str, words: &str) -> RunOutcome {
+    RunOutcome {
+        state: MacroRunState::Failed,
+        exit_code: None,
+        output_tail: String::new(),
+        error: words.to_string(),
+        fault,
+        needs: needs.to_string(),
+    }
+}
+
+/// Gives a file to Windows, which opens it as a double click does; the run is over at once.
+async fn run_system(file: &str) -> RunOutcome {
+    if is_gone(file).await {
+        return not_opened(RunFault::FileGone, "", FILE_GONE);
+    }
+    let (file, folder) = (file.to_string(), folder_of(file).to_path_buf());
+    match tokio::task::spawn_blocking(move || open::system_open(&file, &folder)).await {
+        Ok(Ok(())) => RunOutcome {
+            state: MacroRunState::Succeeded,
+            error: String::new(),
+            ..not_opened(RunFault::Unspecified, "", "")
+        },
+        Ok(Err(fault)) => {
+            let words = match fault {
+                RunFault::FileGone => FILE_GONE,
+                RunFault::FolderGone => "The folder is gone.",
+                RunFault::NotAllowed => "This PC did not allow it.",
+                RunFault::NoProgram => "No program on this PC opens this file.",
+                _ => NOT_OPENED,
+            };
+            not_opened(fault, "", words)
+        }
+        Err(_) => not_opened(RunFault::Unspecified, "", NOT_OPENED),
+    }
+}
+
+/// Runs the file of an "Open" button the way a script runs: no window, its limit, its last lines,
+/// Stop.
+async fn run_quiet(
+    inner: &Inner,
+    definition: &MacroDefinition,
+    argv: &[String],
+    stop: &Notify,
+) -> RunOutcome {
+    let Some((program, args)) = argv.split_first() else {
+        return not_opened(RunFault::Unspecified, "", NOT_OPENED);
+    };
+    let folder = folder_of(&definition.file);
+    let mut command = Command::new(program);
+    command.args(args).current_dir(folder);
+    set_environment(&mut command, &BTreeMap::new());
+    let limit = script_limit(definition.timeout_secs);
+    let finished = script_run::run(
+        command,
+        Path::new(&definition.file),
+        limit,
+        stop,
+        inner.settings.output_tail_bytes,
+    )
+    .await;
+    match finished {
+        Ok(mut finished) => {
+            // What runs a script names it in its errors, and a device is never told the path.
+            let file = Path::new(&definition.file);
+            if let Some(name) = file.file_name() {
+                finished.output = finished
+                    .output
+                    .replace(&definition.file, &name.to_string_lossy());
+            }
+            script_outcome(finished, definition.timeout_secs)
+        }
+        Err(error) => {
+            let fault = fault_of_start(&error, program, Some(folder), cfg!(windows));
+            not_opened(fault, "", &format!("failed to start process: {error}"))
+        }
+    }
+}
+
 /// Opens a program and waits until it is closed. It is its own from the start:
 /// nothing of this app's is tied to it, so quitting or updating the app leaves
 /// it open. Its process's id is kept for the run, and the processes are read
@@ -1472,7 +1704,16 @@ async fn run_program(definition: &MacroDefinition, inner: &Inner, run_id: &str) 
         exit_code,
         output_tail: String::new(),
         error,
+        fault: RunFault::Unspecified,
+        needs: String::new(),
     };
+    // The opener of a file or folder: a file or shortcut that is gone is not opened at all.
+    if opener_target_gone(definition).await {
+        return RunOutcome {
+            fault: RunFault::FileGone,
+            ..ended_as(MacroRunState::Failed, None, FILE_GONE.to_string())
+        };
+    }
     let mut command = Command::new(&definition.command);
     command
         .args(&definition.args)
@@ -1489,8 +1730,17 @@ async fn run_program(definition: &MacroDefinition, inner: &Inner, run_id: &str) 
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
+            let fault = fault_of_start(
+                &error,
+                &definition.command,
+                definition.cwd.as_deref().map(Path::new),
+                cfg!(windows),
+            );
             let error = format!("failed to start process: {error}");
-            return ended_as(MacroRunState::Failed, None, error);
+            return RunOutcome {
+                fault,
+                ..ended_as(MacroRunState::Failed, None, error)
+            };
         }
     };
     let pid = child.id();
@@ -1524,7 +1774,10 @@ async fn run_program(definition: &MacroDefinition, inner: &Inner, run_id: &str) 
                 Some(code) => format!("exited with code {code}"),
                 None => "process terminated by signal".to_string(),
             };
-            ended_as(MacroRunState::Failed, status.code(), error)
+            RunOutcome {
+                fault: RunFault::EndedBadly,
+                ..ended_as(MacroRunState::Failed, status.code(), error)
+            }
         }
         Err(error) => {
             let error = format!("failed to wait for process: {error}");
@@ -1557,6 +1810,8 @@ async fn press_done_within_a_second(
                 exit_code: status.code(),
                 output_tail: String::new(),
                 error: String::new(),
+                fault: RunFault::Unspecified,
+                needs: String::new(),
             }
         }
         Ok(Ok(status)) => {
@@ -1569,6 +1824,8 @@ async fn press_done_within_a_second(
                 exit_code: status.code(),
                 output_tail: String::new(),
                 error,
+                fault: RunFault::EndedBadly,
+                needs: String::new(),
             }
         }
         Ok(Err(error)) => RunOutcome {
@@ -1576,6 +1833,8 @@ async fn press_done_within_a_second(
             exit_code: None,
             output_tail: String::new(),
             error: format!("failed to wait for process: {error}"),
+            fault: RunFault::Unspecified,
+            needs: String::new(),
         },
         Err(_) => {
             let limit = program_limit(definition.timeout_secs)
@@ -1586,6 +1845,8 @@ async fn press_done_within_a_second(
                 exit_code: None,
                 output_tail: String::new(),
                 error: String::new(),
+                fault: RunFault::Unspecified,
+                needs: String::new(),
             }
         }
     }
@@ -1613,7 +1874,7 @@ pub(crate) fn script_process(
     text: &str,
     run_id: &str,
 ) -> Result<(ScriptFile, Command), &'static str> {
-    let path = script_path(&std::env::temp_dir(), run_id, interpreter);
+    let path = script_path(&std::env::temp_dir(), run_id, interpreter, text);
     let argv = script_command(
         interpreter,
         cfg!(windows),
@@ -1662,13 +1923,30 @@ async fn run_script(
         exit_code: None,
         output_tail: String::new(),
         error,
+        fault: RunFault::Unspecified,
+        needs: String::new(),
     };
     let Some(interpreter) = definition.interpreter else {
         return failed(INTERPRETER_NOT_FOUND.to_string());
     };
     let (script_file, command) = match script_process(interpreter, &definition.script, run_id) {
         Ok(process) => process,
-        Err(error) => return failed(error.to_string()),
+        Err(error) => {
+            let missing = error == INTERPRETER_NOT_FOUND;
+            return RunOutcome {
+                fault: if missing {
+                    RunFault::NoInterpreter
+                } else {
+                    RunFault::Unspecified
+                },
+                needs: if missing {
+                    interpreter.plain_name().to_string()
+                } else {
+                    String::new()
+                },
+                ..failed(error.to_string())
+            };
+        }
     };
     let limit = script_limit(definition.timeout_secs);
     let finished = script_run::run(
@@ -1682,21 +1960,43 @@ async fn run_script(
     drop(script_file);
     let finished = match finished {
         Ok(finished) => finished,
-        Err(error) => return failed(format!("failed to start process: {error}")),
+        Err(error) => {
+            let missing = error.kind() == std::io::ErrorKind::NotFound;
+            return RunOutcome {
+                fault: if missing {
+                    RunFault::NoInterpreter
+                } else {
+                    RunFault::Unspecified
+                },
+                needs: if missing {
+                    interpreter.plain_name().to_string()
+                } else {
+                    String::new()
+                },
+                ..failed(format!("failed to start process: {error}"))
+            };
+        }
     };
+    script_outcome(finished, definition.timeout_secs)
+}
+
+/// How a run without a window ended.
+fn script_outcome(finished: script_run::Finished, timeout_secs: u64) -> RunOutcome {
     let output_tail = finished.output;
     let ended = |state, exit_code, error: String| RunOutcome {
         state,
         exit_code,
         output_tail: output_tail.clone(),
         error,
+        fault: RunFault::Unspecified,
+        needs: String::new(),
     };
     match finished.ended {
         Ended::Stopped => RunOutcome::stopped(output_tail),
         Ended::TookTooLong => ended(
             MacroRunState::TimedOut,
             None,
-            format!("timed out after {} seconds", definition.timeout_secs),
+            format!("timed out after {timeout_secs} seconds"),
         ),
         Ended::ByItself(Err(error)) => ended(
             MacroRunState::Failed,
@@ -1705,16 +2005,22 @@ async fn run_script(
         ),
         Ended::ByItself(Ok(status)) => match status.code() {
             Some(0) => ended(MacroRunState::Succeeded, Some(0), String::new()),
-            Some(code) => ended(
-                MacroRunState::Failed,
-                Some(code),
-                format!("exited with code {code}"),
-            ),
-            None => ended(
-                MacroRunState::Failed,
-                None,
-                "process terminated by signal".to_string(),
-            ),
+            Some(code) => RunOutcome {
+                fault: RunFault::EndedBadly,
+                ..ended(
+                    MacroRunState::Failed,
+                    Some(code),
+                    format!("exited with code {code}"),
+                )
+            },
+            None => RunOutcome {
+                fault: RunFault::EndedBadly,
+                ..ended(
+                    MacroRunState::Failed,
+                    None,
+                    "process terminated by signal".to_string(),
+                )
+            },
         },
     }
 }
@@ -1728,6 +2034,8 @@ async fn run_hotkey(inner: &Inner, definition: &MacroDefinition) -> RunOutcome {
         exit_code: None,
         output_tail: String::new(),
         error: error.to_string(),
+        fault: RunFault::Unspecified,
+        needs: String::new(),
     };
     let Some((modifiers, key)) = chord_from_keys(&definition.keys) else {
         return failed(PRESS_FAILED);
@@ -1754,6 +2062,8 @@ async fn run_hotkey(inner: &Inner, definition: &MacroDefinition) -> RunOutcome {
             exit_code: None,
             output_tail: format!("Pressed {}", definition.keys.join("+")),
             error: String::new(),
+            fault: RunFault::Unspecified,
+            needs: String::new(),
         },
         Err(failure) => failed(failure.words()),
     }
@@ -1793,12 +2103,14 @@ async fn run_url(inner: &Inner, definition: &MacroDefinition) -> RunOutcome {
         exit_code,
         output_tail: String::new(),
         error: OPEN_LINK_FAILED.to_string(),
+        fault: RunFault::Unspecified,
+        needs: String::new(),
     };
     let Some(host) = url_host(&definition.url) else {
         return failed(None);
     };
     let (program, args) = inner.actions.open_url_command(&definition.url);
-    let mut command = Command::new(program);
+    let mut command = Command::new(&program);
     command
         .args(args)
         .stdin(Stdio::null())
@@ -1806,12 +2118,23 @@ async fn run_url(inner: &Inner, definition: &MacroDefinition) -> RunOutcome {
         .stderr(Stdio::null());
     set_environment(&mut command, &BTreeMap::new());
     detach(&mut command);
-    let Ok(mut child) = command.spawn() else {
-        return failed(None);
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            return RunOutcome {
+                fault: fault_of_start(&error, &program, None, cfg!(windows)),
+                ..failed(None)
+            };
+        }
     };
     let exit_code = match tokio::time::timeout(OPENER_HANDS_OVER, child.wait()).await {
         Ok(Ok(status)) if status.success() => Some(0),
-        Ok(status) => return failed(status.ok().and_then(|status| status.code())),
+        Ok(status) => {
+            return RunOutcome {
+                fault: RunFault::EndedBadly,
+                ..failed(status.ok().and_then(|status| status.code()))
+            };
+        }
         Err(_) => {
             // Still there: it is left alone, and waited for so that no zombie stays.
             tokio::spawn(async move { child.wait().await });
@@ -1823,6 +2146,8 @@ async fn run_url(inner: &Inner, definition: &MacroDefinition) -> RunOutcome {
         exit_code,
         output_tail: format!("Opened {host}"),
         error: String::new(),
+        fault: RunFault::Unspecified,
+        needs: String::new(),
     }
 }
 
@@ -1832,6 +2157,8 @@ fn finish_run(inner: &Inner, run_id: &str, outcome: RunOutcome, reading: Option<
         exit_code,
         output_tail,
         error,
+        fault,
+        needs,
     } = outcome;
     let finished_at_ms = now_ms();
     let stopped = state == MacroRunState::Failed && error == STOPPED;
@@ -1846,6 +2173,8 @@ fn finish_run(inner: &Inner, run_id: &str, outcome: RunOutcome, reading: Option<
         run.exit_code = exit_code;
         run.output_tail = output_tail;
         run.error = error;
+        run.fault = fault as i32;
+        run.needs = needs;
         run.stopped = stopped;
         run.finished_at_ms = finished_at_ms.max(run.started_at_ms);
         run.macro_id.clone()

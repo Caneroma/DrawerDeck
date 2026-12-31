@@ -30,8 +30,8 @@ impl OnAirReader for Discord {
     async fn read(&self) -> Reading {
         self.reads.fetch_add(1, Ordering::SeqCst);
         Reading {
-            mic: vec!["Discord".to_string()],
-            camera: vec!["Chrome".to_string()],
+            mic: Some(vec!["Discord".to_string()]),
+            camera: Some(vec!["Chrome".to_string()]),
             mic_muted: Some(false),
         }
     }

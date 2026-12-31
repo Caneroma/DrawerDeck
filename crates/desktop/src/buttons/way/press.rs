@@ -86,7 +86,9 @@ pub fn keys_form(chord: &[String]) -> (Choice, Box<MacroForm>) {
         .map_or(MY_SHORTCUT, |(name, _)| *name);
     match results::key_found(name, &words).lead {
         Lead::Form(form) => (Choice::Keys, form),
-        Lead::Page(_) | Lead::Connections => unreachable!("a key result is a form, never a page"),
+        Lead::Page(_) | Lead::Connections | Lead::Files => {
+            unreachable!("a key result is a form, never a page")
+        }
     }
 }
 

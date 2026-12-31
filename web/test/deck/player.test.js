@@ -421,3 +421,59 @@ test('can: every button is off in nothing, cannot and loading, even when the PC 
   }
   assert.equal(setup({ media: full(), watchErrors: { media: 'Not allowed' } }).player.view().can.play, false);
 });
+
+// ---- a card for each source
+const source = (id, over = {}) => ({
+  id, name: id, app: '', state: 'PLAYBACK_STATE_PAUSED', title: `${id} title`, artist: `${id} artist`, artworkId: `art-${id}`, logoId: `logo-${id}`,
+  positionMs: 5000, durationMs: 60000, canControl: true, canSeek: true, canNext: true, canPrevious: true,
+  canShuffle: false, canRepeat: false, shuffle: false, repeat: 'REPEAT_MODE_OFF', ...over,
+});
+const twoSources = (over = {}) => {
+  const sources = [source('spotify', { state: 'PLAYBACK_STATE_PLAYING', canShuffle: true }), source('video', { app: 'Firefox', canNext: false })];
+  return media({ ...sources[0], players: sources.map(({ id, name, state }) => ({ id, name, state })), activePlayerId: 'spotify', sources, ...over });
+};
+
+test('sources: a card for each, with its own words, state, sides and what can be pressed', () => {
+  const { player } = setup({ media: twoSources() });
+  const [a, b] = player.sources();
+  assert.deepEqual([a.id, a.chosen, a.playing, a.title, a.sides, a.can.next, a.logoId], ['spotify', true, true, 'spotify title', 'music', true, 'logo-spotify']);
+  assert.deepEqual([b.id, b.chosen, b.playing, b.title, b.app, b.sides, b.can.next, b.position], ['video', false, false, 'video title', 'Firefox', 'skip', false, 5000]);
+  assert.equal(player.sources({ wide: () => true })[0].sides, 'skip');
+});
+
+test('sources: an older PC without them gives one card from the top fields; nothing playing gives none', () => {
+  const [only, ...more] = setup().player.sources();
+  assert.deepEqual([only.id, only.name, only.title, only.chosen, only.logoId, more.length], ['spotify', 'Spotify', 'Night Drive', true, '', 0]);
+  assert.deepEqual(setup({ media: media({ title: '', players: [] }) }).player.sources(), []);
+});
+
+test('sources: one without a title or a name has no card', () => {
+  const m = twoSources();
+  m.sources = [...m.sources, source('idle', { title: '' }), source('nameless', { name: ' ' })];
+  assert.deepEqual(setup({ media: m }).player.sources().map((c) => c.id), ['spotify', 'video']);
+});
+
+test('choose: the chosen card is in front at once, and the next press is made on it', () => {
+  const { player, store } = setup({ media: twoSources() });
+  player.playPause();                       // on spotify: shows paused until the PC says so
+  player.choose('video');
+  const v = player.view();
+  assert.deepEqual([v.title, v.playing, v.artworkId], ['video title', false, 'art-video']);
+  assert.deepEqual(player.sources().map((c) => c.chosen), [false, true]);
+  player.playPause();
+  assert.deepEqual(store.mediaLog.map((r) => r.action), ['MEDIA_ACTION_PAUSE', 'MEDIA_ACTION_SELECT_PLAYER', 'MEDIA_ACTION_PLAY']);
+  assert.equal(player.view().playing, true);
+  // a snapshot from before the PC applied the choice does not take it back
+  store.set({ media: twoSources() });
+  assert.deepEqual([player.view().title, player.view().playing], ['video title', true]);
+});
+
+test('choose: refused or not answered, the card the PC names is in front again', async () => {
+  const { player, store } = setup({ media: twoSources() });
+  store.mediaControl = () => Promise.resolve({ ok: false });
+  const sent = player.choose('video');
+  assert.equal(player.view().title, 'video title');
+  await sent;
+  assert.equal(player.view().title, 'spotify title');
+  assert.deepEqual(player.sources().map((c) => c.chosen), [true, false]);
+});

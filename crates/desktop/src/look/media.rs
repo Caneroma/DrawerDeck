@@ -4,9 +4,10 @@
 //! what they show is the resting look: "What is playing shows here" with empty
 //! meters. The layout scales with the height of the tile and never leaves it.
 
-use eframe::egui::{Align2, Color32, Painter, Rect, Stroke, StrokeKind, pos2, vec2};
+use eframe::egui::{Align2, Color32, FontId, Painter, Rect, Stroke, StrokeKind, pos2, vec2};
 
 use super::colors::{LINE, PANEL, SOFT, TEXT, TRAY, mix};
+use super::logos;
 
 use super::{fonts, key};
 
@@ -247,13 +248,19 @@ pub fn paint_limits(painter: &Painter, rect: Rect, head: &str, periods: &[&str])
     );
     let layout = limits_layout(rect, periods.len());
     let s = scale(rect.height(), LIMITS_MEASURE);
-    painter.text(
-        layout.head.left_center(),
-        Align2::LEFT_CENTER,
-        head,
-        fonts::medium(words(15.5, rect.height(), LIMITS_MEASURE)),
-        TEXT,
-    );
+    let font = fonts::medium(words(15.5, rect.height(), LIMITS_MEASURE));
+    // An AI program's logo stands before its name, where the name and "resets in" leave it room.
+    let width =
+        |text: &str, font: FontId| painter.layout_no_wrap(text.to_owned(), font, TEXT).size().x;
+    let side = 17.0 * s;
+    let small = fonts::text(words(13.0, rect.height(), LIMITS_MEASURE));
+    let taken = side + 7.0 * s + width(head, font.clone()) + 8.0 * s + width("resets in", small);
+    let mut name_at = layout.head.left_center();
+    let logo = Rect::from_center_size(name_at + vec2(side / 2.0, 0.0), vec2(side, side));
+    if taken <= layout.head.width() && logos::draw(painter, logo, head, false) {
+        name_at.x += side + 7.0 * s;
+    }
+    painter.text(name_at, Align2::LEFT_CENTER, head, font, TEXT);
     painter.text(
         layout.head.right_center(),
         Align2::RIGHT_CENTER,

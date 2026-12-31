@@ -2,7 +2,8 @@
 // a slider in a card, and one of a few as a block of keys. The rules are in level-model.js; the wheel and the slider are
 // the look's (look/core.js), the keys are the Deck's own (deckKey). One object is made per macro and kind; deck.js keeps it
 // while the PC keeps the macro, and gives it each list the PC sends.
-import { h, setText, drawIcon, button, wheel, fader, deckKey } from '../look/core.js';
+import { h, setText, drawIcon, drawLogo, button, wheel, fader, deckKey } from '../look/core.js';
+import { crossedOf } from './crossed.js';
 import {
   readOf, failWord, percentText, createSetSender, createTurnSender, stepCounter, createLevelView,
   hasMuteKey, isMuted, muteKeyFits, saidOf, choicePicture, pcPercentOf, keyIconOf,
@@ -151,7 +152,7 @@ export function createLevel({ id, kind, blind = false, store, repaint }) {
     sync(m, state, opts);
     const label = m.label || m.id;
     setText(name, label);
-    drawIcon(icon, pictureFor(m));
+    drawLogo(icon, opts?.art ?? null, pictureFor(m));
     const colour = nearestColour(m.color);
     card.dataset.c = colour;
     card.classList.toggle('away', away);
@@ -243,7 +244,9 @@ export function createLevel({ id, kind, blind = false, store, repaint }) {
   function paintMute() {
     if (!muteKey || !macro) return;
     grow?.observe(card);
-    drawIcon(muteKey.querySelector('.ic'), muted ? 'speaker-slash' : keyIconOf(macro));
+    const shown = keyIconOf(macro), crossed = muted ? crossedOf(shown) : { icon: shown, slash: false };   // a mic wheel crosses its mic
+    drawIcon(muteKey.querySelector('.ic'), crossed.icon);
+    muteKey.classList.toggle('slashed', crossed.slash);
     muteKey.classList.toggle('hushed', muted);
     muteKey.setAttribute('aria-pressed', String(muted));
     muteKey.setAttribute('aria-disabled', String(away));

@@ -31,17 +31,21 @@ pub fn heading(ui: &mut Ui, text: &str) {
     );
 }
 
-/// A sentence under the head, or a note under a control: 15px soft, or 13px for a note.
+/// Help text of the section is never smaller.
+pub const HELP_SIZE: f32 = 15.0;
+
+/// A sentence under the head, or a note under a control: soft, `HELP_SIZE` or larger.
 pub fn line(ui: &mut Ui, text: &str, size: f32) {
-    ui.add(egui::Label::new(RichText::new(text).font(fonts::text(size)).color(SOFT)).wrap());
+    let font = fonts::text(size.max(HELP_SIZE));
+    ui.add(egui::Label::new(RichText::new(text).font(font).color(SOFT)).wrap());
 }
 
-/// A line the window says when something failed: red, 13px.
+/// A line the window says when something failed: red.
 pub fn problem(ui: &mut Ui, text: &str) {
     ui.add(
         egui::Label::new(
             RichText::new(text)
-                .font(fonts::text(13.0))
+                .font(fonts::text(HELP_SIZE))
                 .color(crate::theme::danger()),
         )
         .wrap(),

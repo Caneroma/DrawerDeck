@@ -23,6 +23,8 @@ pub const CONFIRM_LINE: &str = "DrawerDeck will close and the installer will ope
 #[derive(Debug, Clone, PartialEq)]
 pub struct Step {
     pub words: &'static str,
+    /// A picture before the words, from the icon font.
+    pub picture: Option<&'static str>,
     pub action: UiAction,
     pub tint: Tint,
     pub lit: bool,
@@ -90,6 +92,8 @@ pub fn menu(model: &UpdateModel, install: &Install, has_file: bool, current: &st
         Status::OpenFailed(_) => "Could not open the page".to_string(),
     };
     let mut steps = row(model, install, has_file, current).steps;
+    // The quit panel has no "What is new" button.
+    steps.retain(|step| step.action != UiAction::WhatsNew);
     for step in &mut steps {
         if step.action == UiAction::Check {
             step.words = if model.status == Status::CheckFailed {
@@ -106,6 +110,7 @@ pub fn menu(model: &UpdateModel, install: &Install, has_file: bool, current: &st
 fn step(words: &'static str, action: UiAction, tint: Tint, lit: bool) -> Step {
     Step {
         words,
+        picture: None,
         action,
         tint,
         lit,
@@ -141,6 +146,14 @@ fn installable(install: &Install, has_file: bool) -> bool {
     has_file && !matches!(install, Install::SaveOnly)
 }
 
+/// The button that opens "What is new" beside the version that is the newest.
+fn news_step() -> Step {
+    Step {
+        picture: Some("sparkle"),
+        ..step("What is new", UiAction::WhatsNew, SLATE, false)
+    }
+}
+
 /// The Settings row for `model`. `current` is the version this build runs.
 pub fn row(model: &UpdateModel, install: &Install, has_file: bool, current: &str) -> RowView {
     let check = |enabled: bool| Step {
@@ -162,10 +175,10 @@ pub fn row(model: &UpdateModel, install: &Install, has_file: bool, current: &str
         Status::NotConfigured => plain(NOT_CONFIGURED_LINE.to_string(), Vec::new()),
         Status::Idle => plain(
             format!("Version {} is the newest", read(current)),
-            vec![check(true)],
+            vec![news_step(), check(true)],
         ),
         Status::Checking => plain("Checking".to_string(), vec![check(false)]),
-        Status::UpToDate => plain("Up to date".to_string(), vec![check(true)]),
+        Status::UpToDate => plain("Up to date".to_string(), vec![news_step(), check(true)]),
         Status::CheckFailed => failed(CHECK_FAILED_LINE.to_string(), vec![check(true)]),
         Status::Available => {
             let offered = offered_version(model);
@@ -383,6 +396,7 @@ mod tests {
 
     fn step(words: &'static str, action: UiAction, tint: Tint, lit: bool) -> Step {
         Step {
+            picture: None,
             words,
             action,
             tint,
@@ -417,7 +431,10 @@ mod tests {
             idle.line,
             format!("Version {} is the newest", read(CURRENT))
         );
-        assert_eq!(idle.steps, [check_now(true)]);
+        assert_eq!(idle.steps.len(), 2, "What is new and Check now");
+        assert_eq!(idle.steps[0].action, UiAction::WhatsNew);
+        assert_eq!(idle.steps[0].picture, Some("sparkle"));
+        assert_eq!(idle.steps[1], check_now(true));
         assert!(!idle.danger);
 
         let checking = row(&model(Status::Checking), &appimage(), true, CURRENT);
@@ -430,7 +447,8 @@ mod tests {
 
         let up_to_date = row(&model(Status::UpToDate), &appimage(), true, CURRENT);
         assert_eq!(up_to_date.line, "Up to date");
-        assert_eq!(up_to_date.steps, [check_now(true)]);
+        assert_eq!(up_to_date.steps.len(), 2);
+        assert_eq!(up_to_date.steps[1], check_now(true));
     }
 
     #[test]
@@ -816,15 +834,22 @@ mod tests {
         for model in every_state() {
             let row = row(&model, &appimage(), true, CURRENT);
             let menu = menu(&model, &appimage(), true, CURRENT);
-            let does = |steps: &[Step]| -> Vec<(UiAction, bool, Tint, bool)> {
+            // The row's "What is new" button is not in the quit panel.
+            let row_steps: Vec<&Step> = row
+                .steps
+                .iter()
+                .filter(|s| s.action != UiAction::WhatsNew)
+                .collect();
+            let does = |steps: &[&Step]| -> Vec<(UiAction, bool, Tint, bool)> {
                 steps
                     .iter()
                     .map(|s| (s.action, s.enabled, s.tint, s.lit))
                     .collect()
             };
-            assert_eq!(does(&menu.steps), does(&row.steps), "{:?}", model.status);
+            let here_steps: Vec<&Step> = menu.steps.iter().collect();
+            assert_eq!(does(&here_steps), does(&row_steps), "{:?}", model.status);
             // Only the check has its own words here.
-            for (here, there) in menu.steps.iter().zip(&row.steps) {
+            for (here, there) in menu.steps.iter().zip(&row_steps) {
                 if here.action != UiAction::Check {
                     assert_eq!(here.words, there.words);
                 }

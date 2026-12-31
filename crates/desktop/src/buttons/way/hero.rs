@@ -4,17 +4,17 @@
 //! of the column (`edit_model::outcome_of`), and the run is the service's own.
 
 use deck_host::macros::registry::MacroKind;
-use eframe::egui::{self, Id, Painter, Rect, Sense, Ui, pos2, vec2};
+use eframe::egui::{self, Color32, Id, Painter, Rect, Sense, TextureId, Ui, pos2, vec2};
 
 use super::Tried;
-use super::made;
+use super::demo;
 use super::nav;
 use super::options;
 use super::sheet::Step;
 use super::steps::{self, RunRow};
 use super::{Made, Way};
 use crate::buttons::choices::Choice;
-use crate::buttons::deck::tint_of;
+use crate::buttons::deck::{shown_form, tint_of};
 use crate::buttons::edit_model::{Outcome, heading};
 use crate::buttons::edit_parts::place;
 use crate::buttons::edit_try::{self, Asked};
@@ -82,10 +82,71 @@ pub fn stands(made: &Made) -> Stands {
     }
 }
 
+/// A mic button's two looks, side by side with their words under them: what it shows while it is
+/// on and while muted, or, for a hold-to-talk tile, while held and after. The words take two lines.
+pub fn mic_looks(ui: &mut Ui, at: Rect, made: &Made) {
+    let talk = made.choice == Choice::Talk;
+    let muted_first = talk && super::talk::muted_of(&made.form);
+    let (first, second) = if talk {
+        ("While you hold it", "When you let go")
+    } else {
+        ("While it is on", "While it is muted")
+    };
+    let gap = 14.0;
+    let side = ((at.width() - gap) / 2.0).min(100.0);
+    let height = side * 0.96;
+    let left = at.center().x - side - gap / 2.0;
+    for (index, words) in [first, second].into_iter().enumerate() {
+        let muted = (index == 1) != muted_first;
+        let look = demo::Mini {
+            name: "",
+            word: Some(if muted { "Muted" } else { "On" }),
+            picture: if muted {
+                "microphone-slash"
+            } else {
+                "microphone"
+            },
+            colour: if muted {
+                super::results::CORAL
+            } else {
+                super::results::GREEN
+            },
+            lit: !muted,
+            lamp: Some(!muted),
+        };
+        let x = left + index as f32 * (side + gap);
+        let face = Rect::from_min_size(pos2(x, at.top()), vec2(side, height));
+        // Where the first is drawn is kept: a button that is added flies from here.
+        if index == 0 {
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(crate::buttons::flight::hero_id(), face));
+        }
+        demo::key(ui.painter(), face, &look, &made.form.label);
+        // A screen reader is told the look and when it shows.
+        let told = format!(
+            "{}, {}: {words}",
+            made.form.label,
+            look.word.unwrap_or_default()
+        );
+        ui.interact(
+            face,
+            Id::NULL.with(("way-hero-look", index)),
+            Sense::hover(),
+        )
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, told.clone()));
+        let galley = ui
+            .painter()
+            .layout(words.to_owned(), fonts::text(14.0), SOFT, side);
+        ui.painter()
+            .galley(pos2(x, face.bottom() + 12.0), galley, SOFT);
+    }
+}
+
 /// The left column's button: the made button as it will look, with its picture
 /// and name on its face, and its lamp and word when it is a switch. The picture
 /// and the name pop in when they change.
-pub fn hero_key(ui: &mut Ui, at: Rect, made: &Made) {
+/// A `logo` stands in the picture's place, with its colour when the button takes that.
+pub fn hero_key(ui: &mut Ui, at: Rect, made: &Made, logo: Option<(TextureId, Option<&str>)>) {
     // Where it is drawn is kept: a button that is added flies from here.
     ui.ctx()
         .data_mut(|data| data.insert_temp(crate::buttons::flight::hero_id(), at));
@@ -94,14 +155,17 @@ pub fn hero_key(ui: &mut Ui, at: Rect, made: &Made) {
         let look = crate::buttons::choices::talk_look(&made.form);
         (tint_of(look.colour), look.picture.to_string())
     } else {
-        (
-            tint_of(&made.form.colour),
-            made::shown_picture(&made.form).to_string(),
-        )
+        let (picture, colour) = shown_form(&made.form);
+        (tint_of(&colour), picture.to_string())
     };
+    let tint = logo.and_then(|(_, colour)| colour).map_or(tint, tint_of);
+    let logo = logo.map(|(texture, _)| texture);
     let name = made.form.label.clone();
     let stands = stands(made);
-    let progress = pop_progress(ui, &format!("{picture}|{name}|{}", made.form.colour));
+    let progress = pop_progress(
+        ui,
+        &format!("{picture}|{logo:?}|{name}|{}", made.form.colour),
+    );
     let eased = crate::look::motion::POP.at(progress);
     let scale = 0.7 + 0.3 * eased;
     let spec = KeySpec {
@@ -128,13 +192,12 @@ pub fn hero_key(ui: &mut Ui, at: Rect, made: &Made) {
             let rect = face.rect;
             let (text, picture_colour) = if ink { (INK, INK) } else { (TEXT, tint.bright) };
             let picture_size = 34.0 * scale;
-            key::picture(
-                painter,
-                pos2(rect.left() + 12.0 + 17.0, rect.top() + 11.0 + 17.0),
-                &picture,
-                picture_size,
-                picture_colour,
-            );
+            let centre = pos2(rect.left() + 12.0 + 17.0, rect.top() + 11.0 + 17.0);
+            if let Some(logo) = logo {
+                key::logo(painter, centre, picture_size, logo, Color32::WHITE);
+            } else {
+                key::picture(painter, centre, &picture, picture_size, picture_colour);
+            }
             if ink {
                 // The lamp of an on key: 15px, at 11px from the top and the right.
                 let lamp = Rect::from_min_size(
@@ -210,7 +273,8 @@ pub fn try_area(ui: &mut Ui, hero: Rect, top: f32, way: &mut Way) -> Step {
         return Step::Stay;
     };
     // A script and a button of several steps stop while they run: Stop stands in place of Try it.
-    let script = matches!(made.form.kind, MacroKind::Script | MacroKind::Steps);
+    let script = matches!(made.form.kind, MacroKind::Script | MacroKind::Steps)
+        || (made.form.kind == MacroKind::Open && made.form.quiet);
     let width = hero.width() - 48.0;
     if way.tried == Tried::Asking {
         let at = Rect::from_min_size(pos2(hero.left() + 24.0, top), vec2(width, ASK_HEIGHT));
@@ -409,6 +473,9 @@ mod stands_tests {
             base: String::new(),
             nameless: false,
             offered: (String::new(), ""),
+            own_rows: false,
+            own_picture: false,
+            own_colour: false,
         }
     }
 

@@ -24,7 +24,12 @@
 </head>
 <body>
   <div id="app">
-    <p class="boot-note old">Loading DrawerDeck...</p>
+    <!-- the loading screen: shown before any script; ui/shell.js takes it away -->
+    <div class="ld" role="status">
+      <div class="ld-mark"><i></i><i></i><img src="icons/mark.png" alt="" width="180" height="180"></div>
+      <p class="ld-sr">DrawerDeck is loading</p>
+      <div class="ld-late"><p class="ld-head">Looking for your PC</p><p class="ld-ask">Is it on, and in the same Wi-Fi?</p></div>
+    </div>
   </div>
   <noscript>DrawerDeck needs JavaScript to run in a browser. Turn JavaScript on, then reload this page.</noscript>
 </body>

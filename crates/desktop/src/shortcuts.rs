@@ -180,6 +180,10 @@ pub const LEFT: [Group; 2] = [
                 ],
             },
             Line {
+                words: "Copy it",
+                parts: &[Part::Mods(CTRL), Part::Key(Key::D, By::Deck(CELL))],
+            },
+            Line {
                 words: "Delete it, with Undo",
                 parts: &[Part::Key(Key::Delete, By::Deck(CELL))],
             },
@@ -415,6 +419,7 @@ fn key_cap(key: Key) -> Cap {
         Key::Num5 => Cap::Word("5"),
         Key::Q => Cap::Word("Q"),
         Key::N => Cap::Word("N"),
+        Key::D => Cap::Word("D"),
         Key::F1 => Cap::Word("F1"),
         Key::Escape => Cap::Word("Esc"),
         Key::Enter => Cap::Word("Enter"),

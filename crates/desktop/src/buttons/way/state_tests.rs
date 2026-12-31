@@ -85,7 +85,7 @@ fn closing_in_the_middle_leaves_no_made_button_behind() {
     // before anything was chosen, has made nothing: dropping it stores nothing.
     let mut way = way();
     way.forward(Page::Open);
-    way.tab = Tab::Folders;
+    way.tab = Tab::Files;
     assert!(way.made.is_none());
     drop(way);
 }

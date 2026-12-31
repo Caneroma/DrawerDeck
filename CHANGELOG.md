@@ -7,8 +7,38 @@ a tag into the GitHub release notes, so each release heading must read `## [X.Y.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-31
+
+Buttons that just work.
+
+**Before you update:** 0.3.1 cannot start with the buttons of this version. The first start keeps a copy of them,
+`macros.before-0.3.2.toml` in the data folder. To go back, put it in the place of `macros.toml`.
+
 ### Added
-- Web: a face of the Discord voice tile opens its sheet: each person's volume (0 to 200, held at 100) and Mute for this PC, and Discord's own Input Volume, Output Volume and Push to Talk.
+
+- **Media page** (was Music): a card for everything that plays on your PC, in the colors of its cover. Swipe to the next one.
+- **Open something:** a button for any file, folder, shortcut or script, as a double click does. Scripts can run quietly.
+- **Real logos** on the buttons of programs and websites. A look you chose yourself stays.
+- **Copy this button**, also with Ctrl+D.
+- **Guides, step by step,** for Discord, OBS and GitHub.
+- Scripts in Node.js, and a short "What is new" after each update.
+
+### Changed
+
+- Buttons for mic, sound and hold to talk always show what is really on. An icon chosen for them before is not shown any more.
+- A press that fails says why.
+- New button asks fewer questions.
+- The speed test measures longer and says what your line is good for. It can use up to 1.5 GB and tells you before it starts.
+- Network and Battery share one row, and the Keyboard page has Backspace in place of Delete.
+
+### Fixed
+
+- Windows: the camera is shown as on only while a program really uses it.
+- Windows: a program opened through a shortcut shows that it is running, and `.bat`, `.cmd` and shortcut files open as a double
+  click does. Not tried on a real Windows PC yet.
+- Linux: a library update closes a hole through which another program on the same PC could cut DrawerDeck off.
+
+Logos and names belong to their owners. DrawerDeck is not connected with them.
 
 ## [0.3.1] - 2026-12-28
 

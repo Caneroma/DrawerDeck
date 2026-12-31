@@ -62,6 +62,7 @@ fn service(link: Arc<dyn Link>) -> SpeedService {
         results: None,
         limits: Limits {
             time: Duration::from_secs(5),
+            warm_up: Duration::ZERO,
             down_bytes: 1_000_000,
             up_bytes: 1_000_000,
         },

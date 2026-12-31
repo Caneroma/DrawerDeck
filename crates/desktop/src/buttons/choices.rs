@@ -11,6 +11,7 @@ use std::path::Path;
 use deck_host::macros::registry::{MacroKind, WhileHeld};
 use deck_host::programs::{OPENER, Program, order_key};
 
+use super::open_file;
 use crate::macros::address;
 use crate::macros::colour::SWATCHES;
 use crate::macros::command_line::{join_line, split_line};
@@ -22,6 +23,8 @@ pub enum Choice {
     Program,
     Website,
     Folder,
+    /// A button that opens a file, or runs it quietly.
+    Open,
     Screenshot,
     Lock,
     Sleep,
@@ -180,6 +183,13 @@ const INFO_INFO: Info = Info {
     colour: BLUE,
 };
 
+const OPEN_INFO: Info = Info {
+    choice: Choice::Open,
+    button: "File",
+    picture: "article",
+    colour: SLATE,
+};
+
 const APP_INFO: Info = Info {
     choice: Choice::App,
     button: "App",
@@ -261,6 +271,7 @@ pub fn info(choice: Choice) -> &'static Info {
         Choice::Talk => return &TALK_INFO,
         Choice::Steps => return &STEPS_INFO,
         Choice::App => return &APP_INFO,
+        Choice::Open => return &OPEN_INFO,
         _ => {}
     }
     CHOICES
@@ -304,6 +315,7 @@ pub fn of_form(form: &MacroForm) -> Choice {
             Choice::Folder
         }
         MacroKind::Command => Choice::Program,
+        MacroKind::Open => Choice::Open,
     }
 }
 
@@ -397,35 +409,7 @@ pub fn folder_path(form: &MacroForm) -> Option<String> {
 
 /// The picture of our own that fits a program, from the groups it names.
 pub fn picture_of(program: &Program) -> &'static str {
-    // The first that fits counts: a video player is also an audio one, say.
-    const KINDS: [(&str, &str); 22] = [
-        ("WebBrowser", "globe"),
-        ("Email", "envelope-simple"),
-        ("TerminalEmulator", "terminal-window"),
-        ("FileManager", "folder"),
-        ("Calculator", "calculator"),
-        ("InstantMessaging", "chat-circle-dots"),
-        ("Chat", "chat-circle-dots"),
-        ("IRCClient", "chat-circle-dots"),
-        ("VideoConference", "video-camera"),
-        ("Telephony", "video-camera"),
-        ("Recorder", "record"),
-        ("Game", "game-controller"),
-        ("Video", "play"),
-        ("Music", "music-notes"),
-        ("Audio", "music-notes"),
-        ("IDE", "code"),
-        ("Development", "code"),
-        ("TextEditor", "note-pencil"),
-        ("WordProcessor", "note-pencil"),
-        ("Graphics", "image"),
-        ("Photography", "image"),
-        ("Office", "article"),
-    ];
-    KINDS
-        .iter()
-        .find(|(kind, _)| program.categories.iter().any(|c| c == kind))
-        .map_or(info(Choice::Program).picture, |(_, picture)| picture)
+    deck_host::programs::picture_of(program)
 }
 
 /// What the app fills in for `choice` with the fields of `form`; `program` is the
@@ -451,6 +435,14 @@ pub fn filled(choice: Choice, form: &MacroForm, program: Option<&Program>) -> Fi
                     picture = "article";
                 }
             }
+        }
+        Choice::Open if !form.file.is_empty() => {
+            let (picture, colour) = open_file::look_of(&form.file);
+            return Filled {
+                name: open_file::name_of(&form.file),
+                picture,
+                colour,
+            };
         }
         Choice::Volume if form.chord == ["volume_down"] => {
             name = "Quieter".to_string();
@@ -492,6 +484,7 @@ pub fn refill(form: &mut MacroForm, from: &Filled, to: &Filled) {
     if not_set_up || form.icon.is_empty() || form.icon == format!(":{}", from.picture) {
         form.icon = format!(":{}", to.picture);
         form.site_icon = None;
+        form.look_from = None;
     }
 }
 
@@ -510,6 +503,7 @@ pub fn change(form: &mut MacroForm, from: &Filled, to: Choice) {
         Choice::Program | Choice::Folder => MacroKind::Command,
         Choice::Website => MacroKind::Url,
         Choice::Script => MacroKind::Script,
+        Choice::Open => MacroKind::Open,
         Choice::Mic => MacroKind::Mic,
         Choice::Sound => MacroKind::Sound,
         Choice::Lock => MacroKind::Lock,

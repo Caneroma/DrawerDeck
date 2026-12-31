@@ -79,6 +79,19 @@ pub fn field_on_part(
     leading_on(ui, id, text, example, label, width, 0.0, PART)
 }
 
+/// `field` that hides what is typed in dots while `hidden` is set.
+pub fn secret_field(
+    ui: &mut Ui,
+    id: Id,
+    text: &mut String,
+    example: &str,
+    label: &str,
+    width: f32,
+    hidden: bool,
+) -> egui::Response {
+    leading_with(ui, id, text, example, label, width, 0.0, TRAY, hidden)
+}
+
 /// A field that hides what is typed in dots while `hidden` is set, as a password does: the
 /// text is not copied from it. The secret address of a calendar is typed here, on the open part.
 pub fn secret_field_on_part(

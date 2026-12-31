@@ -204,6 +204,10 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         data_dir.join("macro-icons"),
     );
     macros.sweep_icons();
+    if !dev {
+        let store = deck_host::macros::MacroStore::new(macros_path.clone(), macros.clone());
+        deck_host::macros::logo_refresh::start(Arc::new(store));
+    }
     let (media_backend, probes_of_pc): (
         Arc<dyn MediaBackend>,
         Arc<dyn deck_host::macros::StateProbes>,

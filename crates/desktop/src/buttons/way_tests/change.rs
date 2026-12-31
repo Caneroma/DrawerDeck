@@ -32,6 +32,9 @@ const KINDS: [(&str, &str); 5] = [
     ),
 ];
 
+/// A window tall enough for the whole column.
+const TALL: f32 = 880.0;
+
 /// A switch that is turned with its own keys, with the words it shows.
 const SWITCH: &str = "[[macros]]\nid = \"lamp\"\nlabel = \"Lamp\"\ngroup = \"Buttons\"\nkind = \"hotkey\"\nkeys = [\"ctrl\", \"alt\", \"d\"]\n[macros.switch]\nwhen = \"last_press\"\non = \"On\"\noff = \"Off\"\n";
 
@@ -42,7 +45,7 @@ fn open_change(screen: &mut Screen, label: &str) {
     screen.settle();
 }
 
-/// A mic of one program is what "Mute my mic" does already: that card is marked
+/// A mic of one program is what "Mute and open" does already: that card is marked
 /// "Now", and pressing it keeps the program.
 #[test]
 fn a_stored_one_program_mic_is_now_on_mute_my_mic_and_keeps_its_program() {
@@ -53,10 +56,10 @@ fn a_stored_one_program_mic_is_now_on_mute_my_mic_and_keeps_its_program() {
     let card = screen
         .boxes
         .iter()
-        .find(|(name, _, at)| name.starts_with("Mute my mic") && at.contains(now))
+        .find(|(name, _, at)| name.starts_with("Mute and open") && at.contains(now))
         .map(|(_, _, at)| at.center());
     assert!(card.is_some(), "{:?}", screen.boxes);
-    screen.click_on("Mute my mic");
+    screen.click_on("Mute and open");
     screen.settle();
     assert_eq!(
         stored(&screen, "mic").of.map(|of| of.command),
@@ -257,6 +260,7 @@ fn the_keys_a_button_has_stand_until_a_key_is_pressed_and_then_are_replaced() {
 #[test]
 fn show_it_once_from_the_column_writes_what_is_found_into_the_switch() {
     let mut screen = written(SWITCH);
+    screen.size.y = TALL;
     let (looks, rx) = channel();
     screen.view.test_looks = Some(Looks::from_channel(rx));
     open_change(&mut screen, "Lamp");
@@ -288,6 +292,7 @@ fn show_it_once_from_the_column_writes_what_is_found_into_the_switch() {
 #[test]
 fn skip_this_in_show_it_once_from_the_column_leaves_the_button_as_it_was() {
     let mut screen = written(SWITCH);
+    screen.size.y = TALL;
     let before = file(&screen);
     let (_looks, rx) = channel();
     screen.view.test_looks = Some(Looks::from_channel(rx));
@@ -305,6 +310,7 @@ fn skip_this_in_show_it_once_from_the_column_leaves_the_button_as_it_was() {
 #[test]
 fn esc_in_show_it_once_from_the_column_leaves_the_button_as_it_was() {
     let mut screen = written(SWITCH);
+    screen.size.y = TALL;
     let before = file(&screen);
     let (_looks, rx) = channel();
     screen.view.test_looks = Some(Looks::from_channel(rx));
@@ -406,4 +412,152 @@ fn emptying_the_address_of_a_website_shows_the_tabs_and_the_present_site_marked_
         "the site the button opens is marked: {:?}",
         screen.shown()
     );
+}
+
+/// Where "Change" opens on each kind of button: the page, and the card marked "Now" there (none
+/// where the page itself shows what the button does: its keys, its words, its steps). An app
+/// button that acts on a thing of a list opens on the list, and its card is marked behind it.
+#[test]
+fn change_opens_every_kind_on_its_page_with_its_answer_marked_now() {
+    use crate::buttons::way::Page;
+    use crate::buttons::way::connection::{Connection, Sub};
+    use crate::buttons::way::reach::{Reach, answer_for_this_test};
+    use deck_host::apps::Does;
+    answer_for_this_test(Reach {
+        keys: true,
+        mic: true,
+        levels: deck_host::levels::Offers {
+            pc: true,
+            mic: true,
+            program: true,
+            light: true,
+            keys: false,
+            few: true,
+        },
+    });
+    let hotkey = |key: &str| format!("kind = \"hotkey\"\nkeys = [\"{key}\"]");
+    let level = |of: &str, how: &str| {
+        format!(
+            "kind = \"level\"\n[macros.level]\nof = \"{of}\"\nhow = \"{how}\"\ncommand = \"{}\"",
+            if of == "program" { "calc" } else { "" }
+        )
+    };
+    let app = |app: &str, does: &str, target: &str| {
+        let targets = match does {
+            "mic_device" | "sound_device" => "targets = [\"a\", \"b\"]\n",
+            "scenes" => "targets = [\"a\"]\n",
+            _ => "",
+        };
+        format!(
+            "kind = \"app\"\napp = \"{app}\"\ndoes = \"{does}\"\ntarget = \"{target}\"\n{targets}"
+        )
+    };
+    // The page of a volume of one program names the stored button's program.
+    let program = crate::buttons::way::level::Pick {
+        of: deck_host::macros::level::LevelOf::Program,
+        only: Some(deck_host::macros::KeysTo {
+            command: "calc".into(),
+            args: Vec::new(),
+        }),
+        name: "Mine".into(),
+        picture: "speaker-high",
+        colour: crate::macros::colour::SWATCHES[3],
+    };
+    let speaker = || Page::Speaker(None);
+    let obs = || Page::Connection(Connection::Obs);
+    let discord = || Page::Connection(Connection::Discord);
+    let cases: Vec<(String, Page, Option<&str>)> = vec![
+        ("command = \"calc\"".into(), Page::Open, Some("Calculator")),
+        ("kind = \"url\"\nurl = \"https://youtube.com\"".into(), Page::Open, Some("Open youtube.com")),
+        ("kind = \"mic\"".into(), Page::Mic, Some("Mute and open")),
+        (level("mic", "wheel"), Page::Mic, Some("How loud it is")),
+        ("kind = \"sound\"".into(), speaker(), Some("Mute and open")),
+        (level("pc", "wheel"), speaker(), Some("A wheel")),
+        (level("pc", "slider"), speaker(), Some("A slider")),
+        (level("program", "slider"), Page::Speaker(Some(program)), Some("A slider")),
+        (hotkey("volume_up"), speaker(), Some("Louder")),
+        (hotkey("volume_down"), speaker(), Some("Quieter")),
+        (level("light", "slider"), Page::Pc, Some("Brightness of the screen")),
+        (hotkey("play_pause"), Page::Media, Some("Play and pause")),
+        (hotkey("next_track"), Page::Media, Some("Next song")),
+        (hotkey("prev_track"), Page::Media, Some("Previous song")),
+        (
+            "kind = \"few\"\n[macros.few]\noutputs = [{ icon = \":speaker-high\", label = \"a\", name = \"a\" }, { icon = \":speaker-high\", label = \"b\", name = \"b\" }]".into(),
+            Page::Sound,
+            Some("Speakers or headset"),
+        ),
+        (hotkey("print_screen"), Page::Pc, Some("Take a screenshot")),
+        ("kind = \"lock\"".into(), Page::Pc, Some("Lock it")),
+        ("kind = \"sleep\"".into(), Page::Pc, Some("Put it to sleep")),
+        (
+            "kind = \"info\"\n[macros.info]\nshows = \"limit\"\nprovider = \"codex\"\nperiod = \"week\"".into(),
+            Page::Limits { one: true },
+            Some("One number"),
+        ),
+        ("kind = \"info\"\n[macros.info]\nshows = \"disk\"".into(), Page::Info(None), Some("Disk")),
+        ("kind = \"info\"\n[macros.info]\nshows = \"pulls\"".into(), Page::Connection(Connection::GitHub), Some("Pull requests")),
+        ("kind = \"script\"\ninterpreter = \"sh\"\nscript = \"echo\"".into(), Page::Script, None),
+        (app("obs", "record", ""), obs(), Some("Record")),
+        (app("obs", "live", ""), obs(), Some("Go live")),
+        (app("obs", "replay", ""), obs(), Some("Save the last minute")),
+        (app("obs", "scenes", "a"), obs(), Some("Scenes")),
+        (app("obs", "source", "a/b"), obs(), Some("A source")),
+        (app("obs", "source_mute", "a"), Page::Sub(Sub::ObsSound), Some("Mute it")),
+        (app("obs", "sound", "a"), Page::Sub(Sub::ObsSound), Some("A wheel")),
+        (app("steam", "play", "620"), Page::Connection(Connection::Steam), Some("A game")),
+        (app("discord", "voice", ""), discord(), Some("Voice card")),
+        (app("discord", "mute", ""), discord(), Some("Mute")),
+        (app("discord", "deafen", ""), discord(), Some("Deafen")),
+        (app("discord", "push_to_talk", ""), discord(), Some("Push to Talk")),
+        (app("discord", "join", "2001"), Page::Sub(Sub::Channel), Some("Join one")),
+        (app("discord", "leave", ""), Page::Sub(Sub::Channel), Some("Leave it")),
+        (app("discord", "mic_level", ""), Page::Sub(Sub::Volume), Some("Your mic")),
+        (app("discord", "sound_level", ""), Page::Sub(Sub::Volume), Some("What you hear")),
+        (app("discord", "mic_device", "a"), Page::Sub(Sub::Device), Some("Which mic")),
+        (app("discord", "sound_device", "a"), Page::Sub(Sub::Device), Some("Which headset")),
+        (app("docker", "container", "web"), Page::App(Does::Container), None),
+        (app("docker", "project", "shop"), Page::App(Does::Project), None),
+    ];
+    for (table, page, card) in cases {
+        let toml =
+            format!("[[macros]]\nid = \"it\"\nlabel = \"Mine\"\ngroup = \"Buttons\"\n{table}\n");
+        let mut screen = written(&toml);
+        screen.size = vec2(1200.0, 1000.0);
+        // Chosen by its id: not every tile is drawn with its name.
+        screen.view.chosen = Some(crate::buttons::model::Item::Stored("it".into()));
+        screen.settle();
+        screen.click_on("Change");
+        screen.settle();
+        let shown = |screen: &Screen| screen.view.way.as_ref().map(|way| way.page().clone());
+        // A list of what an app button acts on has what is stored chosen; its card is behind it.
+        if matches!(shown(&screen), Some(Page::App(_) | Page::Camera)) && card.is_some() {
+            let chosen = screen.view.way.as_ref().map(|way| way.apps.chosen.len());
+            assert!(chosen > Some(0), "{table}: the list has the answer chosen");
+            screen.press(Key::Escape);
+            screen.settle();
+        }
+        assert_eq!(shown(&screen), Some(page), "{table}: {:?}", screen.shown());
+        let Some(card) = card else { continue };
+        let marks = screen
+            .words
+            .iter()
+            .filter(|(word, _)| word == "Now")
+            .count();
+        assert_eq!(
+            marks,
+            1,
+            "{table}: one answer is marked: {:?}",
+            screen.shown()
+        );
+        let now = screen.at("Now");
+        let marked = screen
+            .boxes
+            .iter()
+            .find(|(name, _, at)| name.split(", ").next() == Some(card) && at.contains(now));
+        assert!(
+            marked.is_some(),
+            "{table}: Now is not on {card}: {:?}",
+            screen.boxes
+        );
+    }
 }

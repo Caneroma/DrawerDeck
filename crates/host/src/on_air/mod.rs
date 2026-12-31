@@ -23,6 +23,8 @@ use crate::programs::{self, Program};
 
 /// How often the PC looks while a device watches: at most this often.
 pub const EVERY: Duration = Duration::from_secs(2);
+/// How many looks in a row may fail to read a list before the PC says it does not know who uses it.
+const UNKNOWN_AFTER: u32 = 3;
 /// How long the list of programs is kept before it is read again.
 const PROGRAMS_EVERY: Duration = Duration::from_secs(60);
 /// The names of the app itself, whatever its case: its own microphone is never shown.
@@ -32,8 +34,10 @@ const OWN: [&str; 4] = ["drawerdeck", "deckhost", "deck-host", "deck-desktop"];
 /// writes them, and the mic's mute when it can be read.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reading {
-    pub mic: Vec<String>,
-    pub camera: Vec<String>,
+    /// The programs that use the mic, or None where the PC cannot tell.
+    pub mic: Option<Vec<String>>,
+    /// The programs that have a camera open, or None where the PC cannot tell.
+    pub camera: Option<Vec<String>>,
     pub mic_muted: Option<bool>,
 }
 
@@ -49,7 +53,11 @@ pub struct NoPrograms;
 #[async_trait]
 impl OnAirReader for NoPrograms {
     async fn read(&self) -> Reading {
-        Reading::default()
+        Reading {
+            mic: Some(Vec::new()),
+            camera: Some(Vec::new()),
+            mic_muted: None,
+        }
     }
 }
 
@@ -70,11 +78,43 @@ pub fn without_own(names: Vec<String>) -> Vec<String> {
     out
 }
 
-/// The time each program was first seen with the mic or a camera, since the watch began.
+/// The last list of one kind that could be read, and how many looks in a row could not read it.
+#[derive(Default)]
+struct Kept {
+    names: Vec<String>,
+    failed: u32,
+}
+
+impl Kept {
+    /// The list this look shows: the one read now; the last known one for the first looks that fail;
+    /// None once `UNKNOWN_AFTER` looks in a row have failed.
+    fn settle(&mut self, read: Option<Vec<String>>) -> Option<Vec<String>> {
+        match read {
+            Some(names) => {
+                self.failed = 0;
+                self.names.clone_from(&names);
+                Some(names)
+            }
+            None => {
+                self.failed = self.failed.saturating_add(1);
+                if self.failed < UNKNOWN_AFTER {
+                    return Some(self.names.clone());
+                }
+                self.names.clear();
+                None
+            }
+        }
+    }
+}
+
+/// The time each program was first seen with the mic or a camera, since the watch began, and the
+/// last lists that could be read.
 #[derive(Default)]
 struct Since {
     mic: HashMap<String, u64>,
     camera: HashMap<String, u64>,
+    mic_kept: Kept,
+    camera_kept: Kept,
 }
 
 /// The uses of one kind now, each with the time it was first seen; the times of the programs that
@@ -91,11 +131,19 @@ fn uses(names: &[String], since: &mut HashMap<String, u64>, now_ms: u64) -> Vec<
     uses
 }
 
-fn on_air_of(reading: &Reading, now_ms: u64, since: &mut Since) -> OnAir {
+fn on_air_of(reading: Reading, now_ms: u64, since: &mut Since) -> OnAir {
+    let mic = since.mic_kept.settle(reading.mic);
+    let camera = since.camera_kept.settle(reading.camera);
     OnAir {
-        mic: uses(&reading.mic, &mut since.mic, now_ms),
-        camera: uses(&reading.camera, &mut since.camera, now_ms),
+        mic: uses(mic.as_deref().unwrap_or_default(), &mut since.mic, now_ms),
+        camera: uses(
+            camera.as_deref().unwrap_or_default(),
+            &mut since.camera,
+            now_ms,
+        ),
         mic_muted: reading.mic_muted == Some(true),
+        mic_unknown: mic.is_none(),
+        camera_unknown: camera.is_none(),
     }
 }
 
@@ -198,7 +246,7 @@ async fn drive(shared: Arc<Shared>) {
                 () = until_nobody(&mut watchers) => break,
                 reading = shared.reader.read() => reading,
             };
-            let next = on_air_of(&reading, now_ms(), &mut since);
+            let next = on_air_of(reading, now_ms(), &mut since);
             shared.state.send_if_modified(|current| {
                 if *current == next {
                     false
@@ -254,8 +302,9 @@ impl NativeReader {
 }
 
 /// The cameras in use now, each as its name is shown: on Linux by the processes that hold a camera
-/// device, on Windows by the desktop programs of the privacy settings.
-async fn cameras_now(programs: &[Program]) -> Vec<String> {
+/// device, on Windows by the desktop and store programs of the privacy settings. None where that cannot
+/// be read.
+async fn cameras_now(programs: &[Program]) -> Option<Vec<String>> {
     #[cfg(target_os = "linux")]
     {
         let programs = programs.to_vec();
@@ -266,29 +315,31 @@ async fn cameras_now(programs: &[Program]) -> Vec<String> {
         })
         .await
         .ok()
-        .flatten()
-        .unwrap_or_default();
-        holders
-            .iter()
-            .map(|(process, listed)| camera::holder_label(process, listed.as_deref()))
-            .collect()
+        .flatten()?;
+        Some(
+            holders
+                .iter()
+                .map(|(process, listed)| camera::holder_label(process, listed.as_deref()))
+                .collect(),
+        )
     }
     #[cfg(windows)]
     {
-        let files = tokio::task::spawn_blocking(camera::windows_cameras)
+        let cameras = tokio::task::spawn_blocking(camera::windows_cameras)
             .await
             .ok()
-            .flatten()
-            .unwrap_or_default();
-        files
-            .iter()
-            .map(|file| camera::shown_file_name(file, programs))
-            .collect()
+            .flatten()?;
+        Some(
+            cameras
+                .iter()
+                .map(|camera| camera::shown_name(camera, programs))
+                .collect(),
+        )
     }
     #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = programs;
-        Vec::new()
+        None
     }
 }
 
@@ -297,20 +348,26 @@ impl OnAirReader for NativeReader {
     async fn read(&self) -> Reading {
         let programs = self.programs().await;
         let look = programs::look::look(&programs).await;
-        let mic: Vec<String> = look
-            .seen
-            .iter()
-            .filter(|seen| seen.way == Way::Records && !is_own(&seen.name))
-            .map(|seen| seen.shown.clone())
-            .collect();
-        let camera = cameras_now(&programs).await;
+        // The recordings that could not be read in this look are not known: no list.
+        let mic = if look.unread.contains(&Way::Records) {
+            None
+        } else {
+            let names: Vec<String> = look
+                .seen
+                .iter()
+                .filter(|seen| seen.way == Way::Records && !is_own(&seen.name))
+                .map(|seen| seen.shown.clone())
+                .collect();
+            Some(without_own(names))
+        };
+        let camera = cameras_now(&programs).await.map(without_own);
         let mic_muted = match self.macros.state_probes() {
             Some(probes) => probes.muted(Side::Mic, None).await,
             None => None,
         };
         Reading {
-            mic: without_own(mic),
-            camera: without_own(camera),
+            mic,
+            camera,
             mic_muted,
         }
     }
@@ -336,8 +393,8 @@ impl OnAirReader for PretendReader {
             None => None,
         };
         Reading {
-            mic: vec!["Discord".to_string()],
-            camera: vec!["Chrome".to_string()],
+            mic: Some(vec!["Discord".to_string()]),
+            camera: Some(vec!["Chrome".to_string()]),
             mic_muted,
         }
     }

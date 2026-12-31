@@ -17,7 +17,7 @@ use super::link::{HttpLink, PretendLink};
 use super::metered::metered_of;
 use super::results;
 use super::words::{FAILED_WORDS, words_of};
-use super::{Direction, Limits, Link, Metered, SpeedConfig, SpeedService};
+use super::{Direction, Limits, Link, Metered, SpeedConfig, SpeedService, result_of};
 use crate::network::FixedAnswer;
 
 fn result(at_ms: u64) -> SpeedResult {
@@ -211,6 +211,7 @@ impl Metered for FixedMetered {
 fn quick_limits() -> Limits {
     Limits {
         time: Duration::from_secs(2),
+        warm_up: Duration::ZERO,
         down_bytes: 2_000_000,
         up_bytes: 1_000_000,
     }
@@ -300,6 +301,7 @@ async fn stop_ends_a_test_at_once_and_keeps_no_result() {
     let (server, _requests) = serve(Mode::Normal).await;
     let limits = Limits {
         time: Duration::from_secs(30),
+        warm_up: Duration::ZERO,
         down_bytes: 1_000_000_000,
         up_bytes: 1_000_000,
     };
@@ -330,6 +332,7 @@ async fn the_last_watcher_leaving_ends_the_test() {
     let (server, _requests) = serve(Mode::Normal).await;
     let limits = Limits {
         time: Duration::from_secs(30),
+        warm_up: Duration::ZERO,
         down_bytes: 1_000_000_000,
         up_bytes: 1_000_000,
     };
@@ -381,6 +384,7 @@ async fn the_test_is_asked_only_within_its_limits_and_stops_at_the_byte_limit() 
     let (server, _requests) = serve(Mode::Normal).await;
     let limits = Limits {
         time: Duration::from_secs(10),
+        warm_up: Duration::ZERO,
         down_bytes: 1_000_000,
         up_bytes: 1_000_000,
     };
@@ -414,6 +418,7 @@ async fn the_progress_is_sent_at_most_five_times_a_second() {
     let (server, _requests) = serve(Mode::Normal).await;
     let limits = Limits {
         time: Duration::from_secs(3),
+        warm_up: Duration::ZERO,
         down_bytes: 1_000_000_000,
         up_bytes: 1_000_000,
     };
@@ -471,6 +476,7 @@ async fn the_live_rate_is_published_while_each_direction_runs() {
     let (server, _requests) = serve(Mode::Throttle(16)).await;
     let limits = Limits {
         time: Duration::from_secs(10),
+        warm_up: Duration::ZERO,
         down_bytes: 512_000,
         up_bytes: 512_000,
     };
@@ -511,6 +517,7 @@ async fn a_slow_upload_of_about_one_megabit_is_measured_and_not_failed() {
     let (server, _requests) = serve(Mode::Throttle(32)).await;
     let limits = Limits {
         time: Duration::from_secs(6),
+        warm_up: Duration::ZERO,
         down_bytes: 100_000,
         up_bytes: 400_000,
     };
@@ -586,6 +593,7 @@ async fn a_stopped_test_never_publishes_again() {
     for _ in 0..30 {
         let limits = Limits {
             time: Duration::from_secs(30),
+            warm_up: Duration::ZERO,
             down_bytes: 1_000_000_000,
             up_bytes: 1_000_000,
         };
@@ -616,4 +624,36 @@ async fn this_pc_keeps_its_last_results_in_the_file_it_is_given() {
     results::save(&file, &[result(5)]).unwrap();
     assert_eq!(SpeedService::this_pc(Some(file)).latest().last.len(), 1);
     assert!(SpeedService::this_pc(None).latest().last.is_empty());
+}
+
+#[test]
+fn the_warm_up_is_not_counted_and_the_rest_is_over_its_time() {
+    // 1 MB in the first 2 seconds, then 10 MB a second for 6 seconds.
+    let mut samples = vec![(0.0, 0), (1.0, 500_000), (2.0, 1_000_000)];
+    for i in 1..=12u64 {
+        samples.push((2.0 + i as f64 * 0.5, 1_000_000 + i * 5_000_000));
+    }
+    assert_eq!(result_of(&samples, 2.0), (60_000_000, 6.0));
+}
+
+#[test]
+fn a_steady_line_gives_its_rate_after_the_warm_up() {
+    let samples: Vec<(f64, u64)> = (0..=16u64)
+        .map(|i| (i as f64 * 0.5, i * 5_000_000))
+        .collect();
+    assert_eq!(result_of(&samples, 2.0), (60_000_000, 6.0));
+}
+
+#[test]
+fn a_test_whose_bytes_run_out_early_counts_everything() {
+    // The bytes ran out 2.5 seconds in: less than 3 seconds after the warm-up, so all counts.
+    let samples = [(0.0, 0), (1.0, 500_000), (2.0, 1_000_000), (2.5, 1_200_000)];
+    assert_eq!(result_of(&samples, 2.0), (1_200_000, 2.5));
+}
+
+#[test]
+fn nothing_moved_counts_nothing() {
+    assert_eq!(result_of(&[(0.0, 0), (1.0, 0)], 2.0), (0, 1.0));
+    assert_eq!(result_of(&[(0.0, 0), (8.0, 0)], 2.0).0, 0);
+    assert_eq!(result_of(&[], 2.0), (0, 0.0));
 }

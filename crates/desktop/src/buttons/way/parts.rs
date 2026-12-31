@@ -18,6 +18,7 @@ use crate::buttons::widgets;
 use crate::look::colors::{SOFT, TEXT, TRAY, Tint};
 use crate::look::fonts;
 use crate::look::key::{self, Button, Width};
+use crate::look::logos;
 
 /// The faces and sides of a card and of a small card, the tab that is chosen,
 /// the frame of the tile Enter takes (`#74A8FF`, 3px), and the hover of a card.
@@ -33,6 +34,8 @@ pub const TAB_SIDE: Color32 = Color32::from_rgb(0x1A, 0x24, 0x39);
 /// The words of a side of a switch, and the room they have at each end of it at least.
 const TAB_WORDS: f32 = 15.0;
 const TAB_PADDING: f32 = 10.0;
+/// The room a logo and its gap take in a side of a switch.
+const TAB_LOGO: f32 = 24.0;
 /// The title's size and the room the X takes at its right.
 const TITLE_SIZE: f32 = 27.0;
 const TITLE_SIDE: f32 = 60.0;
@@ -134,44 +137,42 @@ pub fn card(
     words: &Label,
     kind: Card,
 ) -> bool {
-    let response = ui
-        .interact(at, id, Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    nav::register(ui.ctx(), id, at);
-    if response.has_focus() {
-        ui.scroll_to_rect(at, None);
-    }
-    if !ui.is_rect_visible(at) {
+    logo_card(ui, at, id, (picture, None), colour, words, kind)
+}
+
+/// A card whose ball holds the logo of the AI program `logo`, where that has one.
+pub fn logo_card(
+    ui: &mut Ui,
+    at: Rect,
+    id: Id,
+    (picture, logo): (&'static str, Option<&str>),
+    colour: &str,
+    words: &Label,
+    kind: Card,
+) -> bool {
+    let (ball_size, _, title_size, line_size) = kind.sizes();
+    let pad = if kind == Card::Small { 11.0 } else { 18.0 };
+    let (response, face_at) = card_face(ui, at, id, kind);
+    let Some(face_at) = face_at else {
         return false;
-    }
-    let (ball_size, corner, title_size, line_size) = kind.sizes();
-    let (face, side, lip, pad) = match kind {
-        Card::Small => (SMALL_FACE, SMALL_SIDE, 3.0, 11.0),
-        _ => (CARD_FACE, CARD_SIDE, 4.0, 18.0),
     };
-    let down = response.is_pointer_button_down_on() && response.hovered();
     let painter = ui.painter();
-    let travel = if down { 3.0 } else { 0.0 };
-    let face_at = at.translate(vec2(0.0, travel));
-    painter.rect_filled(
-        at.translate(vec2(0.0, lip)),
-        key::corners(corner + 2.0),
-        side,
-    );
-    let face = if response.hovered() && !down {
-        CARD_HOVER
-    } else {
-        face
-    };
-    painter.rect_filled(face_at, key::corners(corner + 2.0), face);
-    if response.has_focus() {
-        key::outline(painter, face_at, corner + 2.0);
-    }
     let ball = Rect::from_min_size(
         pos2(face_at.left() + pad, face_at.center().y - ball_size / 2.0),
         vec2(ball_size, ball_size),
     );
-    paint_ball(painter, ball, picture, tint_of(colour), ball_size);
+    let tint = tint_of(colour);
+    painter.rect_filled(ball, key::corners(ball_size * 0.28), tint.deep);
+    let square = Rect::from_center_size(ball.center(), vec2(ball_size, ball_size) * 0.65);
+    if !logo.is_some_and(|name| logos::draw(painter, square, name, false)) {
+        key::picture(
+            painter,
+            ball.center(),
+            picture,
+            ball_size * 0.55,
+            tint.bright,
+        );
+    }
     let left = ball.right() + if kind == Card::Small { 12.0 } else { 16.0 };
     // A word at the right, such as "Now", leaves its room to the words. On a ready-made card it sits on
     // the row of the name and the line keeps the whole width; the other cards keep their place in the middle.
@@ -212,6 +213,45 @@ pub fn card(
     let name = format!("{}, {}", words.title, words.line.unwrap_or(""));
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name.clone()));
     response.clicked()
+}
+
+/// The face of a card with its side, hover and focus; a press moves it down. `None` for the
+/// face of a card that is scrolled out of sight.
+pub fn card_face(ui: &mut Ui, at: Rect, id: Id, kind: Card) -> (egui::Response, Option<Rect>) {
+    let response = ui
+        .interact(at, id, Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    nav::register(ui.ctx(), id, at);
+    if response.has_focus() {
+        ui.scroll_to_rect(at, None);
+    }
+    if !ui.is_rect_visible(at) {
+        return (response, None);
+    }
+    let (_, corner, ..) = kind.sizes();
+    let (face, side, lip) = match kind {
+        Card::Small => (SMALL_FACE, SMALL_SIDE, 3.0),
+        _ => (CARD_FACE, CARD_SIDE, 4.0),
+    };
+    let down = response.is_pointer_button_down_on() && response.hovered();
+    let painter = ui.painter();
+    let travel = if down { 3.0 } else { 0.0 };
+    let face_at = at.translate(vec2(0.0, travel));
+    painter.rect_filled(
+        at.translate(vec2(0.0, lip)),
+        key::corners(corner + 2.0),
+        side,
+    );
+    let face = if response.hovered() && !down {
+        CARD_HOVER
+    } else {
+        face
+    };
+    painter.rect_filled(face_at, key::corners(corner + 2.0), face);
+    if response.has_focus() {
+        key::outline(painter, face_at, corner + 2.0);
+    }
+    (response, Some(face_at))
 }
 
 /// The tile's words and their sizes, as the tile sets them.
@@ -314,8 +354,12 @@ pub fn tile(
             Pic::Symbol(name) => paint_ball(painter, ball, name, tint, TILE_BALL),
             Pic::Program { name, icon } => {
                 // A program's own picture stands on the slate tint, as a ball does.
-                painter.rect_filled(ball, key::corners(11.0), tint_of(SLATE).deep);
-                widgets::badge(painter, ball.shrink(4.0), Some(name), icon.as_ref());
+                // A logo stands by itself; a letter has the slate tint behind it, as a ball does.
+                if icon.is_none() {
+                    painter.rect_filled(ball, key::corners(11.0), tint_of(SLATE).deep);
+                }
+                let inset = if icon.is_some() { 3.0 } else { 4.0 };
+                widgets::badge(painter, ball.shrink(inset), Some(name), icon.as_ref());
             }
         }
         let width = face.right() - 12.0 - (ball.right() + 12.0) - key_width(painter, label);
@@ -374,6 +418,22 @@ fn shared_widths(room: f32, needs: &[f32]) -> Vec<f32> {
 /// The row of tabs: each name takes the same part of the row; the chosen one is
 /// raised. Returns the name clicked this frame.
 pub fn tabs(ui: &mut Ui, at: Rect, id: Id, names: &[&str], chosen: usize) -> Option<usize> {
+    switch(ui, at, id, names, chosen, false)
+}
+
+/// `tabs` of AI programs: the logo of each stands before its name, where it has one.
+pub fn logo_tabs(ui: &mut Ui, at: Rect, id: Id, names: &[&str], chosen: usize) -> Option<usize> {
+    switch(ui, at, id, names, chosen, true)
+}
+
+fn switch(
+    ui: &mut Ui,
+    at: Rect,
+    id: Id,
+    names: &[&str],
+    chosen: usize,
+    with_logos: bool,
+) -> Option<usize> {
     let painter = ui.painter().clone();
     painter.rect_filled(at, key::corners(14.0), TRAY);
     // Three points at the ends, so the two words of a switch fit a side each with room.
@@ -384,7 +444,7 @@ pub fn tabs(ui: &mut Ui, at: Rect, id: Id, names: &[&str], chosen: usize) -> Opt
         .iter()
         .map(|name| {
             let words = painter.layout_no_wrap((*name).to_owned(), fonts::medium(TAB_WORDS), TEXT);
-            words.size().x + 2.0 * TAB_PADDING
+            words.size().x + 2.0 * TAB_PADDING + if with_logos { TAB_LOGO } else { 0.0 }
         })
         .collect();
     let mut left = inner.left();
@@ -420,7 +480,16 @@ pub fn tabs(ui: &mut Ui, at: Rect, id: Id, names: &[&str], chosen: usize) -> Opt
         } else {
             fonts::text(TAB_WORDS)
         };
-        painter.text(cell.center(), Align2::CENTER_CENTER, *name, font, ink);
+        let mut centre = cell.center();
+        if with_logos {
+            let words = painter.layout_no_wrap((*name).to_owned(), font.clone(), ink);
+            let at = pos2(centre.x - (words.size().x + TAB_LOGO) / 2.0 + 9.0, centre.y);
+            let square = Rect::from_center_size(at, vec2(18.0, 18.0));
+            if logos::draw(&painter, square, name, false) {
+                centre.x += TAB_LOGO / 2.0;
+            }
+        }
+        painter.text(centre, Align2::CENTER_CENTER, *name, font, ink);
         response.widget_info(|| {
             egui::WidgetInfo::selected(egui::Role::Button, true, on, name.to_string())
         });

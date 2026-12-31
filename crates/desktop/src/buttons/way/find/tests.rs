@@ -259,12 +259,13 @@ fn the_person_folders_that_are_read_are_folders_that_are_there() {
 #[test]
 fn mute_finds_the_mic_and_the_sound_in_that_order() {
     let found = everything("mute", &[]);
-    // "Hold to talk" is found by "mute while" too, so it comes after; Discord is off and says so last.
+    // "Hold to mute" and "Hold to talk" (found by "mute while") come after; Discord is off and says so last.
     assert_eq!(
         titles(&found),
         [
             "Mute my mic",
             "Mute the sound",
+            "Hold to mute",
             "Hold to talk",
             "Connect Discord first"
         ]
@@ -272,6 +273,7 @@ fn mute_finds_the_mic_and_the_sound_in_that_order() {
     assert_eq!(form_of(&found[0]).kind, MacroKind::Mic);
     assert_eq!(form_of(&found[1]).kind, MacroKind::Sound);
     assert_eq!(form_of(&found[2]).kind, MacroKind::Talk);
+    assert_eq!(form_of(&found[3]).kind, MacroKind::Talk);
 }
 
 #[test]
@@ -344,12 +346,13 @@ fn press_keys_and_run_a_script_lead_to_their_pages() {
     assert_eq!(
         titles(&script),
         [
+            "Files and scripts",
             "Your own script",
             "Run a script",
             "Turn on your own scripts first"
         ]
     );
-    assert_eq!(page_of(&script[1]), &Page::Script);
+    assert_eq!(page_of(&script[2]), &Page::Script);
 }
 
 /// What shows on and off and what is a wheel are options of a keys button, so
@@ -634,7 +637,7 @@ fn the_music_tile_is_found_by_typing_music_song_cover_or_player() {
     }
 }
 
-/// AI limits is found by its words, and leads to "Which one?" for the provider.
+/// AI limits is found by its words, and leads to its page.
 #[test]
 fn ai_limits_is_found_by_typing_limit_usage_claude_or_tokens() {
     for query in ["limit", "usage", "claude", "tokens"] {
@@ -643,7 +646,7 @@ fn ai_limits_is_found_by_typing_limit_usage_claude_or_tokens() {
             .iter()
             .find(|one| one.title == "AI limits")
             .unwrap_or_else(|| panic!("{query}: {:?}", titles(&found)));
-        assert_eq!(page_of(limits), &Page::Limits, "{query}");
+        assert_eq!(page_of(limits), &Page::Limits { one: false }, "{query}");
     }
 }
 

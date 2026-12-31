@@ -47,7 +47,7 @@ fn a_program_a_website_and_a_folder_are_taken_here_with_their_form() {
                 assert_eq!(taken, choice);
                 assert_eq!(*taken_form, *form);
             }
-            Taken::Page(_) | Taken::Connections => panic!("{choice:?} is taken in the way"),
+            _ => panic!("{choice:?} is taken in the way"),
         }
     }
 }

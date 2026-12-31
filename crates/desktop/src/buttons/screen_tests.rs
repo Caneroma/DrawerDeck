@@ -50,9 +50,26 @@ pub(super) fn view() -> ButtonsView {
     view
 }
 
+/// A dropped file, as the window system gives it.
+#[derive(Debug)]
+struct Dropped(PathBuf);
+
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        Err("not read".to_string())
+    }
+}
+
 /// A window 1200 x 760 with the section inside the page's margins, as the app draws it.
 pub(super) struct Screen {
     pub(super) ctx: egui::Context,
+    /// Files held over the window in every frame, and files let go in the next one.
+    pub(super) held: Vec<PathBuf>,
+    pub(super) let_go: Vec<PathBuf>,
     pub(super) view: ButtonsView,
     pub(super) handles: MacroHandles,
     pub(super) time: f64,
@@ -93,7 +110,14 @@ impl Screen {
         let path = dir.path().join("macros.toml");
         std::fs::write(&path, text).expect("written");
         let registry = MacroRegistry::from_toml(text).expect("valid buttons");
-        let service = MacroService::new(registry, MacroSettings::default());
+        // With a place for pictures, as the app has one.
+        let empty = MacroRegistry::from_toml("").expect("no buttons");
+        let service = MacroService::with_icon_dir(
+            registry,
+            MacroSettings::default(),
+            MacroService::new(empty, MacroSettings::default()).actions(),
+            dir.path().join("macro-icons"),
+        );
         let handles = MacroHandles {
             store: std::sync::Arc::new(MacroStore::new(path.clone(), service.clone())),
             service,
@@ -103,6 +127,8 @@ impl Screen {
         crate::theme::install(&ctx);
         let mut screen = Self {
             ctx,
+            held: Vec::new(),
+            let_go: Vec::new(),
             view: view(),
             handles,
             time: 1.0,
@@ -127,6 +153,18 @@ impl Screen {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
             time: Some(self.time),
             events,
+            hovered_files: self
+                .held
+                .iter()
+                .map(|path| egui::HoveredFile {
+                    path: Some(path.clone()),
+                    ..Default::default()
+                })
+                .collect(),
+            dropped_files: std::mem::take(&mut self.let_go)
+                .into_iter()
+                .map(|path| std::sync::Arc::new(Dropped(path)) as egui::DroppedFileHandle)
+                .collect(),
             ..Default::default()
         };
         let (view, handles) = (&mut self.view, &self.handles);
@@ -137,6 +175,8 @@ impl Screen {
             ui.scope_builder(egui::UiBuilder::new().max_rect(page), |ui| {
                 view.show(ui, handles, runtime, "Your Decks", LINE);
             });
+            // As the app does it, over the content of the window.
+            view.drop_layer(ui.ctx(), page);
         });
         self.repaint_now = output
             .viewport_output

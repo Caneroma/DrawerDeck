@@ -39,6 +39,7 @@ mod update_model;
 mod update_ui;
 mod update_words;
 mod update_worker;
+mod whats_new;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;

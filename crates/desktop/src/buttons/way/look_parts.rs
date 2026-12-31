@@ -3,17 +3,20 @@
 //! "More" in the column), and the row of colours. Each draws at one of two
 //! scales: the page's, or the column's smaller one.
 
-use eframe::egui::{self, Id, Rect, Sense, Ui, vec2};
+use eframe::egui::text::{LayoutJob, TextFormat};
+use eframe::egui::{self, Id, Rect, Sense, Stroke, TextureHandle, Ui, pos2, vec2};
 
 use super::made;
 use super::nav;
+use super::options;
 use super::parts::{CARD_FACE, CARD_HOVER, CARD_SIDE};
 use crate::buttons::choices::Choice;
-use crate::buttons::deck::tint_of;
-use crate::look::colors::{INK, TEXT, TRAY, Tint};
+use crate::buttons::deck::{crossed_out, tint_of};
+use crate::look::colors::{CORAL, GREEN, INK, SOFT, TEXT, TRAY, Tint};
 use crate::look::fonts;
 use crate::look::key;
 use crate::macros::colour::SWATCHES;
+use deck_host::macros::fixed_look::FixedLook;
 
 /// Where the parts are drawn: the last page of the way, or the column beside the deck.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -298,3 +301,125 @@ fn swatch(ui: &mut Ui, index: usize, on: bool, scale: Scale) -> bool {
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, words));
     response.clicked()
 }
+
+/// The note of a button whose picture and colour the PC shows: a small face of each side,
+/// green as it is and coral crossed (none where there is no crossed one), and the words
+/// that say there is nothing to choose, the first part of them brighter.
+pub fn fixed_note(ui: &mut Ui, look: FixedLook, words: &str) {
+    let (crossed, slashed) = crossed_out(look.icon, true);
+    let mut faces = vec![(look.icon, false, GREEN.bright, INK)];
+    if slashed || crossed != look.icon {
+        faces.push((crossed, slashed, CORAL.deep, CORAL.bright));
+    }
+    options::wish_frame(ui, |ui| {
+        let pictures = faces.len() as f32 * (NOTE_PICTURE + NOTE_BETWEEN) - NOTE_BETWEEN;
+        let width = ui.available_width();
+        // As wide as the boxes of "If you want".
+        ui.set_min_width(width);
+        let mut job = LayoutJob::default();
+        job.wrap.max_width = width - pictures - NOTE_GAP;
+        let cut = words.find(',').map_or(0, |at| at + 1);
+        for (part, font, color) in [
+            (&words[..cut], fonts::medium(NOTE_TEXT), TEXT),
+            (&words[cut..], fonts::text(NOTE_TEXT), SOFT),
+        ] {
+            let format = TextFormat {
+                font_id: font,
+                color,
+                line_height: Some(NOTE_LINE),
+                ..TextFormat::default()
+            };
+            job.append(part, 0.0, format);
+        }
+        let galley = ui.painter().layout_job(job);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let size = vec2(pictures, galley.size().y.max(NOTE_PICTURE));
+            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+            let painter = ui.painter();
+            let mut left = rect.left();
+            for (name, cut, fill, colour) in faces {
+                let face = Rect::from_min_size(
+                    pos2(left, rect.center().y - NOTE_PICTURE / 2.0),
+                    vec2(NOTE_PICTURE, NOTE_PICTURE),
+                );
+                painter.rect_filled(face, key::corners(11.0), fill);
+                key::picture(painter, face.center(), name, 20.0, colour);
+                if cut {
+                    let half = 10.0;
+                    painter.line_segment(
+                        [
+                            face.center() + vec2(-half, half),
+                            face.center() + vec2(half, -half),
+                        ],
+                        Stroke::new(2.0, colour),
+                    );
+                }
+                left += NOTE_PICTURE + NOTE_BETWEEN;
+            }
+            ui.add_space(NOTE_GAP);
+            ui.add(egui::Label::new(galley));
+        });
+    });
+}
+
+/// The note about a button's logo: its picture, the words (`bold`, then `rest`) and, under them,
+/// a button. True when that is pressed.
+pub fn logo_note(
+    ui: &mut Ui,
+    scale: Scale,
+    picture: Option<&TextureHandle>,
+    (bold, rest): (&str, &str),
+    button: Option<&str>,
+) -> bool {
+    let mut pressed = false;
+    options::wish_frame(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        let left = picture.map_or(0.0, |_| LOGO_PICTURE + NOTE_GAP);
+        let mut job = LayoutJob::default();
+        job.wrap.max_width = ui.available_width() - left;
+        for (part, font, color) in [
+            (bold, fonts::medium(NOTE_TEXT), TEXT),
+            (rest, fonts::text(NOTE_TEXT), SOFT),
+        ] {
+            let format = TextFormat {
+                font_id: font,
+                color,
+                line_height: Some(NOTE_LINE),
+                ..TextFormat::default()
+            };
+            job.append(part, 0.0, format);
+        }
+        let galley = ui.painter().layout_job(job);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            if let Some(picture) = picture {
+                let size = vec2(LOGO_PICTURE, galley.size().y.max(LOGO_PICTURE));
+                let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                let at = Rect::from_center_size(rect.center(), vec2(LOGO_PICTURE, LOGO_PICTURE));
+                let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                ui.painter()
+                    .image(picture.id(), at, whole, egui::Color32::WHITE);
+                ui.add_space(NOTE_GAP);
+            }
+            ui.vertical(|ui| {
+                ui.add(egui::Label::new(galley));
+                if let Some(words) = button {
+                    ui.add_space(8.0);
+                    let id = Id::NULL.with((scale.ids().pick, "logo", words));
+                    let hit = key::button(ui, &key::Button::new(id, words));
+                    register(ui, scale, id, hit.response.rect);
+                    pressed = hit.acted;
+                }
+            });
+        });
+    });
+    pressed
+}
+
+const LOGO_PICTURE: f32 = 32.0;
+const NOTE_PICTURE: f32 = 38.0;
+const NOTE_BETWEEN: f32 = 6.0;
+const NOTE_GAP: f32 = 14.0;
+const NOTE_TEXT: f32 = 15.0;
+const NOTE_LINE: f32 = 21.0;

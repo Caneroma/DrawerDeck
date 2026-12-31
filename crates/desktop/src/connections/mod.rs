@@ -4,7 +4,9 @@
 //! place, and the sunk part under it holds what the connection needs. One row is open at a
 //! time. Everything is off until a switch is on. The words, rules and states that need no
 //! drawing are in `words` and `rows`; the parts are `ai`, `scripts`, `github` and `calendar`,
-//! the sign-in sheet is `sign_in`, and what they share is `column`.
+//! the sign-in sheet is `sign_in`, and what they share is `column`. A row that cannot work yet
+//! has a button with its next step in place of the switch: it opens a guide (`guide`, with
+//! `discord`, `others` for OBS, `github`) or the one page of a missing program (`get`).
 
 pub mod ai;
 pub mod answer;
@@ -13,7 +15,10 @@ pub mod answering;
 pub mod calendar;
 pub mod column;
 pub mod discord;
+pub mod get;
 pub mod github;
+pub mod guide;
+pub mod guide_art;
 pub mod lists;
 pub mod others;
 pub mod rows;
@@ -23,6 +28,8 @@ pub mod wanted;
 pub mod words;
 
 use deck_host::apps::AppLinks;
+use deck_host::apps::discord::DiscordState;
+use deck_host::apps::obs::ObsState;
 use deck_host::asks::handle::AskHandle;
 use deck_host::asks::opencode_switch::OpenCodeSwitch;
 use deck_host::connections::handle::{ChatProgram, Handle, HandleError, Listed};
@@ -35,13 +42,15 @@ use eframe::egui::{self, Align, CornerRadius, Id, Rect, Sense, Ui, UiBuilder, po
 use crate::look::colors::Tint;
 use crate::look::colors::{self, PANEL, SOFT, TEXT, TRAY};
 use crate::look::fonts;
-use crate::look::{key, switch};
+use crate::look::key::{Button, Width};
+use crate::look::{key, logos, switch};
+
+use guide::{Progress, Which};
 
 /// The raised face of a row: its colour at rest, when the mouse is over it, and its side.
 const FACE: egui::Color32 = PANEL;
 const FACE_HOVER: egui::Color32 = egui::Color32::from_rgb(0x22, 0x30, 0x4D);
 const FACE_SIDE: egui::Color32 = egui::Color32::from_rgb(0x1A, 0x24, 0x38);
-const FACE_DIM: egui::Color32 = egui::Color32::from_rgb(0x14, 0x1D, 0x31);
 const ROW_CORNER: u8 = 14;
 const GROUP_GAP: f32 = 14.0;
 /// The sunk part hangs 2 px under the row's side.
@@ -53,11 +62,15 @@ const TRAY_SIDE: f32 = 44.0;
 const CARET_SIDE: f32 = 20.0;
 /// The switch's place: 58 wide, 14 from the caret, which is 14 from the edge of the row.
 const SWITCH_SPACE: f32 = 106.0;
+/// The button of a row that cannot work yet, at least this wide.
+const NEXT_WIDTH: f32 = 128.0;
 
 /// Where "Devices" in a column takes the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Go {
     Devices,
+    /// "New button", with this typed in its search.
+    MakeButton(&'static str),
 }
 
 /// A frame around "Can answer" that a device asked for: its device (None for the first one without
@@ -114,10 +127,18 @@ pub struct ConnectionsView {
     pub obs_changing: bool,
     /// Whether OBS' saved port has been put in its field, once, when the row was first drawn.
     pub obs_port_loaded: bool,
-    /// Discord's open step: 1 to 4 (0 before anyone opened one, which is step 1).
-    pub discord_step: u8,
-    /// Which of Discord's four steps are done.
-    pub discord_done: [bool; 4],
+    /// Whether OBS' port field is shown.
+    pub obs_port_open: bool,
+    /// The guide or one-page sheet that is open.
+    pub guide: Option<Which>,
+    /// Where each guide stands, kept while it is closed.
+    pub discord_guide: Progress,
+    pub obs_guide: Progress,
+    pub github_guide: Progress,
+    /// A one-page sheet has just opened: its button takes the keyboard.
+    pub get_focus: bool,
+    /// "I have it now" was pressed.
+    pub get_looking: bool,
     /// Discord's Client ID as it is typed (or read from the kept one once).
     pub discord_client_id: String,
     /// Discord's Client Secret as it is typed; Connect empties it at once.
@@ -128,21 +149,53 @@ pub struct ConnectionsView {
     pub discord_changing: bool,
     /// Whether the kept Client ID has been read into its field.
     pub discord_prefilled: bool,
-    /// Whether the sign-in had failed at the last look: step 4 opens when it does.
-    pub discord_failed: bool,
-    /// The step whose Discord page was opened last (0: none yet).
-    pub discord_page: u8,
-    /// Whether the redirect address was copied (step 2's Next is then blue).
-    pub discord_copied: bool,
-    /// When the address was copied (the window's time): "Copied" shows for two seconds.
-    pub discord_copied_at: Option<f64>,
-    /// The step last brought into view (the list scrolls to a step once, when it opens).
-    pub discord_seen_step: u8,
     /// Holds the links of OBS, Docker, Steam and Discord from frame to frame; let go when the section is not shown.
     pub watch: Vec<WatcherGuard>,
 }
 
 impl ConnectionsView {
+    /// Opens a guide or a one-page sheet at the step where it was left.
+    pub fn open_guide(&mut self, which: Which) {
+        self.guide = Some(which);
+        self.note = None;
+        self.get_looking = false;
+        match which {
+            Which::Discord => self.discord_guide.focus = true,
+            Which::Obs => self.obs_guide.focus = true,
+            Which::GitHub => self.github_guide.focus = true,
+            Which::Get(_) => self.get_focus = true,
+        }
+    }
+
+    /// What a press on a guide's last sheet does: it starts the guide anew, and goes where the
+    /// press says. "Choose who sees it" opens `row`, or Devices where a connection has no list.
+    fn end(&mut self, end: guide::End, row: Option<&'static str>) -> Option<Go> {
+        let which = self.guide?;
+        let go = match end {
+            guide::End::Stay => return None,
+            guide::End::Close => None,
+            guide::End::Make => Some(Go::MakeButton(match which {
+                Which::Obs => "OBS",
+                _ => "Discord",
+            })),
+            guide::End::Who => match row {
+                Some(row) => {
+                    self.open = Some(row);
+                    self.just_opened = Some(row);
+                    None
+                }
+                None => Some(Go::Devices),
+            },
+        };
+        match which {
+            Which::Discord => self.discord_guide = Progress::default(),
+            Which::Obs => self.obs_guide = Progress::default(),
+            _ => {}
+        }
+        self.guide = None;
+        go
+    }
+
     /// Keeps the outcome of a change: a failed one is said under the open part, a good one clears it.
     pub fn tell(&mut self, result: Result<(), HandleError>) {
         self.note = result
@@ -194,9 +247,11 @@ fn connection_of(row: &str) -> &str {
 }
 
 /// Draws the list with its open row. Returns where the window must go next, if anywhere.
+#[allow(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut Ui,
     ctx: &egui::Context,
+    area: Rect,
     handle: &Handle,
     asks: Option<&AskHandle>,
     opencode: Option<&OpenCodeSwitch>,
@@ -234,14 +289,42 @@ pub fn show(
     let listed = handle.list();
     let programs = handle.programs();
     // The new guards are taken before the old ones go: the count never drops between frames.
-    view.watch = others::watching(apps, &listed, view.open);
+    let guided = view.guide.map(|which| match which {
+        Which::Discord => DISCORD,
+        Which::Obs => OBS,
+        Which::GitHub => GITHUB,
+        Which::Get(lacks) => get::row(lacks),
+    });
+    view.watch = others::watching(apps, &listed, &[view.open, guided]);
     // While this section is open, GitHub's sign-in is checked alone (at most every 30 seconds).
     handle.check_sign_in();
     let rect = ui.available_rect_before_wrap();
     sign_in::show(ctx, handle, view, rect);
+    // The sheet is drawn before the list: a press that opens it is not also a press beside it.
+    let sheet_was_open = view.guide.is_some();
+    let mut go = match view.guide {
+        None => None,
+        Some(Which::Discord) => {
+            discord::guide(ctx, area, &|| handle.set_on(DISCORD, true), apps, view)
+        }
+        Some(Which::Obs) => others::guide(ctx, area, &|| handle.set_on(OBS, true), apps, view),
+        Some(Which::GitHub) => {
+            github::guide(ctx, area, handle, view);
+            None
+        }
+        Some(Which::Get(lacks)) => {
+            get::show(ctx, area, handle, apps, lacks, view);
+            None
+        }
+    };
+    if sheet_was_open {
+        // What a sheet waits for comes from other programs: look again every second.
+        ctx.request_repaint_after(std::time::Duration::from_secs(1));
+    }
     // Escape closes the open row, unless a sheet or a question is over the list.
     if view.open.is_some()
         && !view.sign_in_open
+        && !sheet_was_open
         && view.asking.is_none()
         && ctx.input(|i| i.key_pressed(egui::Key::Escape))
     {
@@ -255,12 +338,12 @@ pub fn show(
             .id_salt("connections-list")
             .max_rect(list_rect),
     );
-    let mut go = None;
     scroll("connections-list-scroll", &mut left, |ui| {
         ui.set_width(width);
-        go = list(
+        let asked = list(
             ctx, ui, handle, asks, opencode, apps, &listed, &programs, view,
         );
+        go = go.take().or(asked);
     });
     go
 }
@@ -300,9 +383,11 @@ fn list(
                 SOFT,
             );
         }
+        let mut found = None;
         let (pickable, on, switchable, line) = if let Some(program) =
             programs.iter().find(|p| p.name == id)
         {
+            found = program.found;
             let state = answer::program_state(program.name, asks, opencode, codex.as_deref(), view);
             let answering = if state == Some(Some(true)) {
                 answering(asks)
@@ -351,7 +436,7 @@ fn list(
                     )
                 }
                 DOCKER | OBS | STEAM => (others::line(id, item.on, apps), true, true),
-                DISCORD => (discord::row_line(item.on, apps), true, true),
+                DISCORD => (discord::row_line(apps, view.discord_guide.at), true, true),
                 _ => {
                     let last = handle
                         .recent()
@@ -362,15 +447,37 @@ fn list(
             };
             (pickable, item.on, switchable, line)
         };
+        let problem = others::problem_of(id, apps);
+        let github = handle.github_status();
+        let next = rows::next_step(
+            id,
+            &line,
+            &rows::Known {
+                on,
+                found,
+                problem: problem.as_deref(),
+                github: &github,
+                has_address: id != CALENDAR || handle.calendar_has_address(),
+                obs_saved: id != OBS || others::password_stored(apps),
+                obs_wrong: id == OBS
+                    && apps.and_then(AppLinks::obs_state) == Some(ObsState::WrongPassword),
+                discord_linked: apps.is_some_and(AppLinks::discord_linked),
+                discord_started: discord::GUIDE.number(view.discord_guide.at).is_some()
+                    || apps.and_then(AppLinks::discord_state).is_some_and(|state| {
+                        !matches!(state, DiscordState::Off | DiscordState::NotConnected)
+                    }),
+            },
+        );
         let row = Row {
             id,
             name,
             picture,
             tint,
-            line,
+            line: next.as_ref().map_or(line, |next| next.line.clone()),
             on,
             pickable,
             switchable,
+            next,
         };
         let (pick, opened) = row_of(
             ctx, ui, handle, asks, opencode, apps, listed, programs, &row, view,
@@ -397,6 +504,8 @@ struct Row {
     pickable: bool,
     /// Whether its switch can be used now: a calendar with no address cannot.
     switchable: bool,
+    /// The button in place of the switch, when the row cannot work yet.
+    next: Option<rows::Next>,
 }
 
 /// Draws one row: the raised face and what is on it, then its open part when it is open.
@@ -426,8 +535,10 @@ fn row_of(
         pos2(outer.right(), outer.top() + rows::ROW_HEIGHT),
     );
     let response = ui.interact(face_pick, pick_id, Sense::click());
-    let (acted, _) = key::press(ui, pick_id, row.pickable, &response);
-    let pressed = response.is_pointer_button_down_on() && row.pickable;
+    // A program that is not on this PC has no open part: its row opens its page instead.
+    let live = row.pickable || row.next.is_some();
+    let (acted, _) = key::press(ui, pick_id, live, &response);
+    let pressed = response.is_pointer_button_down_on() && live;
     let shift = if pressed { 2.0 } else { 0.0 };
     let top = outer.top() + shift;
     let face = Rect::from_min_size(pos2(outer.left(), top), vec2(width, rows::ROW_HEIGHT));
@@ -439,28 +550,26 @@ fn row_of(
             outer.top() + rows::ROW_HEIGHT + rows::ROW_SIDE,
         ),
     );
-    let fill = if !row.pickable {
-        FACE_DIM
-    } else if response.hovered() {
-        FACE_HOVER
-    } else {
-        FACE
-    };
-    if row.pickable {
-        ui.painter()
-            .rect_filled(side, CornerRadius::same(ROW_CORNER), FACE_SIDE);
-    }
+    let fill = if response.hovered() { FACE_HOVER } else { FACE };
+    ui.painter()
+        .rect_filled(side, CornerRadius::same(ROW_CORNER), FACE_SIDE);
     ui.painter()
         .rect_filled(face, CornerRadius::same(ROW_CORNER), fill);
-    if row.pickable {
-        // a light edge along the top of the raised face
-        ui.painter().line_segment(
-            [
-                pos2(face.left() + 12.0, face.top() + 0.75),
-                pos2(face.right() - 12.0, face.top() + 0.75),
-            ],
-            egui::Stroke::new(1.5, crate::look::colors::white_at(14.0)),
-        );
+    // a light edge along the top of the raised face
+    ui.painter().line_segment(
+        [
+            pos2(face.left() + 12.0, face.top() + 0.75),
+            pos2(face.right() - 12.0, face.top() + 0.75),
+        ],
+        egui::Stroke::new(1.5, crate::look::colors::white_at(14.0)),
+    );
+    let mut followed = false;
+    if (acted || response.clicked())
+        && !row.pickable
+        && let Some(next) = &row.next
+    {
+        followed = true;
+        follow(ctx, handle, row.id, next.press, view);
     }
     if (acted || response.clicked()) && row.pickable {
         let before = view.open;
@@ -486,41 +595,72 @@ fn row_of(
         vec2(TRAY_SIDE, TRAY_SIDE),
     );
     ui.painter().rect_filled(tray, CornerRadius::same(14), TRAY);
-    let picture_colour = if row.pickable {
-        row.tint.bright
-    } else {
-        colors::MARKER_SIDE
-    };
-    key::picture(
-        ui.painter(),
-        tray.center(),
-        row.picture,
-        22.0,
-        picture_colour,
-    );
+    let stand_in = Rect::from_center_size(tray.center(), vec2(22.0, 22.0));
+    if !logos::draw(ui.painter(), stand_in, row.name, false) {
+        key::picture(
+            ui.painter(),
+            tray.center(),
+            row.picture,
+            22.0,
+            row.tint.bright,
+        );
+    }
+    // Before the caret: the switch, or the button of the next step.
+    let track_right = face.right() - 14.0 - CARET_SIDE - 14.0;
+    let button = row.next.as_ref().map(|next| {
+        let wide = ui
+            .painter()
+            .layout_no_wrap(next.key.to_string(), fonts::medium(15.0), TEXT)
+            .size()
+            .x;
+        let wide = (wide + 32.0).max(NEXT_WIDTH);
+        let at = Rect::from_min_size(
+            pos2(track_right - wide, face.center().y - 24.0),
+            vec2(wide, 48.0),
+        );
+        (next, at)
+    });
     let text_left = tray.right() + 14.0;
-    let text_right = if row.pickable {
-        face.right() - SWITCH_SPACE - 4.0
-    } else {
-        face.right() - 14.0
-    };
+    let text_right = button
+        .as_ref()
+        .map_or(face.right() - SWITCH_SPACE - 4.0, |(_, at)| {
+            at.left() - 12.0
+        });
     let text_width = (text_right - text_left).max(0.0);
-    let name_colour = if row.pickable { TEXT } else { SOFT };
     let name = key::cut_galley(
         ui.painter(),
         row.name,
         fonts::medium(16.0),
-        name_colour,
+        TEXT,
         text_width,
     );
-    let line_galley = key::cut_galley(ui.painter(), &row.line, fonts::text(14.0), SOFT, text_width);
+    let line_colour = if row.next.is_some() {
+        colors::WARN_FILL
+    } else {
+        SOFT
+    };
+    let line_font = fonts::text(column::HELP_SIZE);
+    let line_galley = key::cut_galley(ui.painter(), &row.line, line_font, line_colour, text_width);
     ui.painter()
-        .galley(pos2(text_left, face.center().y - 19.0), name, name_colour);
+        .galley(pos2(text_left, face.center().y - 20.0), name, TEXT);
     ui.painter()
-        .galley(pos2(text_left, face.center().y + 2.0), line_galley, SOFT);
-    if row.pickable {
-        // the switch, and the caret at the right end after it
-        let track_right = face.right() - 14.0 - CARET_SIDE - 14.0;
+        .galley(pos2(text_left, face.center().y + 1.0), line_galley, SOFT);
+    if let Some((next, at)) = button {
+        let button = Button {
+            lit: next.lit,
+            tint: if next.lit {
+                colors::BLUE
+            } else {
+                colors::SLATE
+            },
+            width: Width::Exact(at.width(), 44.0),
+            ..Button::new(Id::NULL.with(("connections-next", row.id)), next.key)
+        };
+        let mut place = ui.new_child(UiBuilder::new().max_rect(at));
+        if key::button(&mut place, &button).acted && !followed {
+            follow(ctx, handle, row.id, next.press, view);
+        }
+    } else if row.pickable {
         let mut on = row.on;
         let spot = Rect::from_center_size(
             pos2(track_right - switch::TRACK.x / 2.0, face.center().y),
@@ -534,21 +674,8 @@ fn row_of(
             } else {
                 handle.set_on(row.id, on)
             };
-            let set_up = match row.id {
-                DISCORD => apps.is_some_and(|apps| {
-                    apps.discord_linked() || apps.discord().is_some_and(|link| link.has_secret())
-                }),
-                GITHUB => !matches!(
-                    handle.github_status(),
-                    deck_host::connections::github::state::Status::NotSignedIn
-                ),
-                CALENDAR => handle.calendar_has_address(),
-                _ => true,
-            };
-            // A switch that failed opens its row, so that the reason is seen where it is; so does
-            // one switched on for a row with no setup yet, so that its steps are seen.
-            if result.is_err() || (result.is_ok() && on && discord::opens_on_switch(row.id, set_up))
-            {
+            // A switch that failed opens its row, so that the reason is seen where it is.
+            if result.is_err() {
                 view.open = Some(row.id);
                 view.open_before = view.open;
                 view.just_opened = Some(row.id);
@@ -558,6 +685,8 @@ fn row_of(
             }
             view.tell(result);
         }
+    }
+    if live {
         caret(
             ui.painter(),
             pos2(face.right() - 14.0 - CARET_SIDE / 2.0, face.center().y),
@@ -604,6 +733,32 @@ fn row_of(
         }
     }
     (pick_id, go)
+}
+
+/// What the button of a row that cannot work yet does.
+fn follow(
+    ctx: &egui::Context,
+    handle: &Handle,
+    row: &'static str,
+    press: rows::Press,
+    view: &mut ConnectionsView,
+) {
+    match press {
+        rows::Press::Sheet(which) => view.open_guide(which),
+        rows::Press::SignIn => match handle.github_sign_in() {
+            Ok(()) => view.sign_in_open = true,
+            Err(line) => {
+                view.open = Some(row);
+                view.open_before = view.open;
+                view.note = Some(line.to_string());
+            }
+        },
+        rows::Press::Open => {
+            view.open = Some(row);
+            view.just_opened = Some(row);
+        }
+    }
+    ctx.request_repaint();
 }
 
 /// The clip of an open part: its row's width, from its top down, and never outside the place the
@@ -778,20 +933,11 @@ mod tests {
                 assert!(!line.contains("Experimental"), "{name}: {line}");
             }
         }
-        assert!(discord::row_line(false, None).starts_with("Experimental."));
+        assert!(discord::row_line(None, 0).starts_with("Experimental."));
     }
 
     #[test]
     fn no_row_is_open_at_the_start() {
         assert_eq!(ConnectionsView::default().open, None);
-    }
-
-    #[test]
-    fn a_switch_on_opens_the_row_only_when_it_has_no_setup() {
-        for id in [DISCORD, GITHUB, CALENDAR] {
-            assert!(discord::opens_on_switch(id, false), "{id}");
-            assert!(!discord::opens_on_switch(id, true), "{id}");
-        }
-        assert!(!discord::opens_on_switch(DOCKER, false));
     }
 }

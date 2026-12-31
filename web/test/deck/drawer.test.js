@@ -55,7 +55,7 @@ test('whether the bar is open is remembered as it is left', () => {
   assert.equal(startsOpen(store), true);
 });
 
-test('the tab says Music, and Music, playing while something plays', () => {
-  assert.equal(lipWords({ playing: true }), 'Music, playing');
-  assert.equal(lipWords({ playing: false }), 'Music');
+test('the tab says Media, and Media, playing while something plays', () => {
+  assert.equal(lipWords({ playing: true }), 'Media, playing');
+  assert.equal(lipWords({ playing: false }), 'Media');
 });

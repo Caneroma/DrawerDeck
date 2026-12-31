@@ -1,6 +1,6 @@
 //! The Pages section: which pages the phone and tablet show. The first row, Deck
 //! (the buttons, `macros`), is always there. The others have a switch, which
-//! changes the stored layout (`LayoutStore`) at once: Music is one page; Touchpad
+//! changes the stored layout (`LayoutStore`) at once: Media is one page; Touchpad
 //! is the touchpad and the keyboard together; PC is the readings and the power
 //! (`system` and `usage`).
 
@@ -19,19 +19,19 @@ const BUTTONS_PAGE: &str = "macros";
 /// One switch on the Pages section.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Row {
-    Music,
+    Media,
     Touchpad,
     Pc,
 }
 
 impl Row {
     /// The rows in the order they are shown.
-    pub const ALL: [Row; 3] = [Row::Music, Row::Touchpad, Row::Pc];
+    pub const ALL: [Row; 3] = [Row::Media, Row::Touchpad, Row::Pc];
 
     /// The phone pages this row switches together.
     pub fn pages(self) -> &'static [&'static str] {
         match self {
-            Row::Music => &["media"],
+            Row::Media => &["media"],
             Row::Touchpad => &["touchpad", "keyboard"],
             Row::Pc => &["system", "usage"],
         }
@@ -39,7 +39,7 @@ impl Row {
 
     pub fn name(self) -> &'static str {
         match self {
-            Row::Music => "Music",
+            Row::Media => "Media",
             Row::Touchpad => "Touchpad",
             Row::Pc => "PC",
         }
@@ -47,7 +47,7 @@ impl Row {
 
     pub fn line(self) -> &'static str {
         match self {
-            Row::Music => "What is playing, and the volume",
+            Row::Media => "What is playing, and the volume",
             Row::Touchpad => "Pointer and keyboard",
             Row::Pc => "Readings, AI limits and power",
         }
@@ -55,7 +55,7 @@ impl Row {
 
     pub fn picture(self) -> &'static str {
         match self {
-            Row::Music => "music-notes",
+            Row::Media => "music-notes",
             Row::Touchpad => "cursor-click",
             Row::Pc => "desktop-tower",
         }
@@ -255,12 +255,12 @@ mod tests {
 
     #[test]
     fn each_row_is_on_when_one_of_its_pages_is_on() {
-        assert!(row_on(&all_on(), Row::Music));
+        assert!(row_on(&all_on(), Row::Media));
         assert!(row_on(&all_on(), Row::Touchpad));
         assert!(row_on(&all_on(), Row::Pc));
         let half = vec![page("keyboard", true), page("touchpad", false)];
         assert!(row_on(&half, Row::Touchpad), "a half-on pair counts as on");
-        assert!(!row_on(&[page("media", false)], Row::Music));
+        assert!(!row_on(&[page("media", false)], Row::Media));
         assert!(!row_on(&[], Row::Pc));
     }
 
@@ -377,8 +377,8 @@ mod tests {
                 .unwrap_or_else(|| panic!("no {wanted:?} in {words:?}"))
                 .1
         };
-        assert!(top("Deck") < top("Music"));
-        assert!(top("Music") < top("Touchpad"));
+        assert!(top("Deck") < top("Media"));
+        assert!(top("Media") < top("Touchpad"));
         assert!(top("Touchpad") < top("PC"));
         // Its words stand where the other rows have their switch.
         assert!((top("Always there") - top("Deck")).abs() < 20.0);
@@ -386,9 +386,9 @@ mod tests {
 
     #[test]
     fn each_row_has_its_words_and_its_picture() {
-        assert_eq!(Row::Music.name(), "Music");
-        assert_eq!(Row::Music.line(), "What is playing, and the volume");
-        assert_eq!(Row::Music.picture(), "music-notes");
+        assert_eq!(Row::Media.name(), "Media");
+        assert_eq!(Row::Media.line(), "What is playing, and the volume");
+        assert_eq!(Row::Media.picture(), "music-notes");
         assert_eq!(Row::Touchpad.line(), "Pointer and keyboard");
         assert_eq!(Row::Touchpad.picture(), "cursor-click");
         assert_eq!(Row::Pc.line(), "Readings, AI limits and power");

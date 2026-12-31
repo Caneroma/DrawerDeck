@@ -1,9 +1,9 @@
-// The parts the Deck's music bar and the Music page share: the volume row, the position slider with its times, and the
+// The parts the Deck's music bar and the Media page share: the volume row, the position slider with its times, and the
 // picture of what plays. Their rules are in player.js; the look comes from look/core.js.
 import { h, setText, drawIcon, button, wheel, fader } from '../look/core.js';
 import { formatMediaTime, remainingLabel } from '../pages/media-format.js';
 
-/** Mute, the volume wheel and the number: the same row on the Deck and on the Music page. `away()` says the PC is not there,
+/** Mute, the volume wheel and the number: the same row on the Deck and on the Media page. `away()` says the PC is not there,
  *  which greys the wheel. `halt()` ends a roll that is still running, when the page that shows it goes. */
 export function volumeRow({ player, away = () => false }) {
   const spk = button({ icon: 'speaker-high', square: true, color: 'slate', title: 'Mute', tap: () => { player.toggleMute(); update(); } });
@@ -80,8 +80,8 @@ export function positionSlider({ player, changed }) {
 
 /**
  * The picture of what plays, or the player's own picture on a panel when there is none. The picture is loaded
- * into a blob address, which is freed when it changes. `onShape(ratio)` is told the picture's shape before it
- * shows (null when there is none); it returns the shape of the box the picture fills. Without it the picture
+ * into a blob address, which is freed when it changes. `onShape(ratio, image)` is told the picture's shape, and given
+ * the loaded picture, before it shows (null when there is none); it returns the shape of the box the picture fills. Without it the picture
  * always fills its box.
  */
 export function createCover({ store, onShape }) {
@@ -91,8 +91,8 @@ export function createCover({ store, onShape }) {
   let artId = null, url = null, token = 0;
   const free = () => { if (url) URL.revokeObjectURL?.(url); url = null; };
 
-  function present(next, ratio) {
-    const box = onShape?.(ratio);
+  function present(next, ratio, image = null) {
+    const box = onShape?.(ratio, image);
     // shown whole on a sunk ground unless its shape is within 3% of the box
     el.classList.toggle('whole', typeof box === 'number' && ratio != null && Math.abs(ratio / box - 1) >= .03);
     free();
@@ -119,7 +119,7 @@ export function createCover({ store, onShape }) {
       }
       const next = URL.createObjectURL(new Blob([value.data], { type: value.mime }));
       const probe = new Image();
-      probe.onload = () => { if (mine === token) present(next, probe.naturalWidth / probe.naturalHeight); else URL.revokeObjectURL?.(next); };
+      probe.onload = () => { if (mine === token) present(next, probe.naturalWidth / probe.naturalHeight, probe); else URL.revokeObjectURL?.(next); };
       probe.onerror = () => { URL.revokeObjectURL?.(next); if (mine === token) present(null, null); };
       probe.src = next;
     });

@@ -81,6 +81,8 @@ fn event_with_macro_list_roundtrip() {
         error: String::new(),
         stopped: false,
         steps: Vec::new(),
+        fault: RunFault::NoInterpreter as i32,
+        needs: "Python".into(),
     };
     let original = Event {
         body: Some(event::Body::MacroList(MacroList {
@@ -288,6 +290,27 @@ fn media_snapshot_roundtrip_keeps_every_field() {
         repeat: RepeatMode::All as i32,
         volume: Some(0.5),
         muted: Some(false),
+        sources: vec![MediaSource {
+            id: "spotify".into(),
+            name: "YouTube".into(),
+            app: "Firefox".into(),
+            state: PlaybackState::Playing as i32,
+            title: "Song".into(),
+            artist: "Artist".into(),
+            artwork_id: "0123456789abcdef".into(),
+            logo_id: "fedcba9876543210".into(),
+            position_ms: 61_000,
+            position_updated_at_ms: 1_700_000_000_000,
+            duration_ms: 214_000,
+            can_control: true,
+            can_seek: true,
+            can_next: true,
+            can_previous: true,
+            can_shuffle: true,
+            can_repeat: true,
+            shuffle: true,
+            repeat: RepeatMode::All as i32,
+        }],
     };
     let bytes = original.encode_to_vec();
     let decoded = MediaSnapshot::decode(bytes.as_slice()).unwrap();

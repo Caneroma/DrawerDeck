@@ -103,6 +103,19 @@ url = "https://example.com/docs"
 # script = "echo tick; sleep 5; echo tock"
 # timeout_secs = 20
 
+# One file or folder, opened as a double click does it: a program, a document, a folder, a
+# script (on Linux in a terminal window) or a shortcut. `file` is an absolute path, and the
+# file's own folder is the working folder. With `quiet = true` a program or script runs
+# without a window: its last lines are kept, Stop ends it, and `timeout_secs` (up to 86400,
+# 0 for none) may limit it. A shortcut, a .url or a .desktop file cannot run quietly.
+# A phone is never told the path. DrawerDeck 0.3.1 and older cannot read this kind; the
+# first start keeps a copy of this file as macros.before-0.3.2.toml.
+# [[macros]]
+# id = "notes"
+# label = "Notes"
+# kind = "open"
+# file = "/home/you/notes.txt"
+
 # A switch that is on after a press and off after the next one. Unknown until
 # the first press. While it is on, its press for off is the one under off_keys.
 # [[macros]]

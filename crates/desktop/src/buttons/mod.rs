@@ -11,13 +11,16 @@ mod adding;
 mod allow;
 pub(crate) mod app_tile;
 mod choices;
+mod column_file;
 pub(crate) mod controls;
-mod deck;
+pub(crate) mod deck;
 mod deck_controls;
 mod deck_media;
 mod deck_panel;
 mod deck_turn;
 mod devices;
+mod drop;
+pub(crate) use drop::dropped as dropped_file;
 mod edit;
 mod edit_fields;
 mod edit_model;
@@ -34,10 +37,12 @@ mod grid;
 mod keyboard;
 pub(crate) mod keys;
 mod levels;
+mod logos;
 pub mod model;
 mod new_deck;
+mod open_file;
 pub mod ops;
-mod overlay;
+pub(crate) mod overlay;
 mod pages;
 pub(crate) mod places;
 mod program_window;
@@ -56,6 +61,7 @@ pub(crate) use edit_parts::look as edit_look_for_test;
 
 use deck_host::macros::MacroKind;
 use deck_host::macros::places::Place;
+use deck_host::macros::places::Placed;
 use deck_host::macros::{MacroDefinition, MacroStore};
 use deck_protocol::MacroRunState;
 use deck_protocol::{MacroRun, MacroState};
@@ -177,7 +183,9 @@ impl Snapshot {
             })
         } else if run.state == MacroRunState::Failed as i32 && !run.stopped {
             // What a person stopped did not go wrong.
-            Some(RunOutcome::Failed)
+            Some(RunOutcome::Failed(
+                edit_model::fault_of(run).map_or_else(|| "Did not work".into(), |fault| fault.word),
+            ))
         } else if run.state == MacroRunState::TimedOut as i32 {
             Some(RunOutcome::TimedOut)
         } else {
@@ -188,6 +196,11 @@ impl Snapshot {
 
 /// A deleted thing and what Undo needs to put it back.
 pub(crate) enum Undo {
+    /// A script button was linked to its file: the button as it was.
+    Linked {
+        form: Box<crate::macros::model::MacroForm>,
+        words: String,
+    },
     Button {
         removed: Box<Removed>,
         page: String,
@@ -280,6 +293,12 @@ pub struct ButtonsView {
     pub(crate) programs: programs::Programs,
     pub(crate) devices: devices::Devices,
     pub(crate) files: files::Files,
+    /// The window system tells nothing of files dragged onto the window (Wayland).
+    pub(crate) no_drop: bool,
+    /// Something of the app is open over the window: no dropped file is taken.
+    pub(crate) drop_held: bool,
+    /// When a dropped file was refused, for its notice.
+    refused_file: Option<f64>,
     pub(crate) undo: Option<(Undo, f64)>,
     pub(crate) message: Option<Message>,
     /// The free place the way's new button was asked for on.
@@ -413,7 +432,6 @@ impl ButtonsView {
         line: &str,
     ) {
         let clock = ui.input(|i| i.time);
-        self.take_dropped_file(ui.ctx());
         // Another button or deck chosen forgets the deck a size press started from.
         let same = self.size_base.as_ref().is_some_and(|base| {
             self.chosen == Some(Item::Stored(base.id.clone()))
@@ -443,7 +461,9 @@ impl ButtonsView {
             .flatten()
             .map(|outputs| deck_host::levels::few::offered(&outputs));
         way::reach::set_outputs(listed);
+        self.give_logos(ui.ctx(), handles.store.as_ref());
         let mut snap = Snapshot::read(handles, self.infos.as_ref(), clock);
+        self.keep_pictures(ui.ctx(), &snap.defs, &handles.service);
         let store = handles.store.as_ref();
         self.sync(&snap);
         self.keep_chosen(&snap);
@@ -479,9 +499,16 @@ impl ButtonsView {
                     focus: true,
                 });
             }
+            Some(files::Purpose::ButtonFile(_)) => {
+                self.choose_button_file(ui.ctx(), store, &snap);
+            }
             Some(_) => self.path_field_wanted(),
             None => {}
         }
+
+        self.take_dropped_file(ui.ctx(), store, &snap);
+        snap = Snapshot::after(&snap, store);
+        self.sync(&snap);
 
         let area = ui.available_rect_before_wrap();
         ui.allocate_rect(area, Sense::hover());
@@ -662,6 +689,7 @@ impl ButtonsView {
                 Undo::Button { removed, .. } => format!("{} deleted", removed.1.label),
                 Undo::Page { page, .. } => format!("{page} deleted"),
                 Undo::Added { names, .. } => names.clone(),
+                Undo::Linked { words, .. } => words.clone(),
             };
             let shown_at = *shown_at;
             match bar::bar(ui, keyboard::undo_bar_id(), &text, shown_at, width) {
@@ -751,6 +779,53 @@ impl ButtonsView {
         });
     }
 
+    /// "Copy this button": the stored button again, with an id of its own, on the first free
+    /// place of its deck (a full deck takes the next row, as "Add" does). The copy is chosen and
+    /// its name has the keyboard. It is a copy of what is stored: while the column holds a change
+    /// that is not stored, the column stays on the button it is about.
+    pub(crate) fn copy_chosen(&mut self, store: &MacroStore, snap: &Snapshot) {
+        let Some(Item::Stored(id)) = self.chosen.clone() else {
+            return;
+        };
+        let definitions = store.list();
+        let Some(mut copy) = definitions.iter().find(|d| d.id == id).cloned() else {
+            return;
+        };
+        // A deck has one Music tile.
+        if copy.kind == MacroKind::Music {
+            return;
+        }
+        let ids: Vec<String> = definitions.iter().map(|d| d.id.clone()).collect();
+        copy.id = crate::macros::model::unique_id(&copy.label, &ids);
+        // Its size stays; where it stands does not.
+        copy.place = Placed {
+            size: copy.place.size,
+            ..Placed::default()
+        };
+        let new = Item::Stored(copy.id.clone());
+        let named = !matches!(copy.kind, MacroKind::Talk);
+        let page = self.open.clone().unwrap_or_default();
+        let unsaved = self.edit.dirty_at.is_some() || self.edit.note.is_some();
+        let stored = store
+            .upsert(copy)
+            .map_err(crate::macros::ops::describe)
+            .and_then(|()| self.settle_place(store, snap, &page));
+        if let Err(error) = stored {
+            self.notice(format!("Could not save that. {error}"), snap.clock);
+            return;
+        }
+        if unsaved {
+            return;
+        }
+        let now = Snapshot::after(snap, store);
+        self.chosen = Some(new.clone());
+        self.load_edit(Some(new.clone()), &now);
+        self.reveal_to = Some(new);
+        self.reveal_from = self.chosen.clone();
+        self.keyboard.focus_name = named;
+        self.keyboard.to_chosen = !named;
+    }
+
     /// Deletes the chosen button (or new button) and offers Undo. Its neighbour
     /// is chosen, or the deck when it was the only one; the deck stays.
     pub(crate) fn delete_chosen(&mut self, store: &MacroStore, snap: &Snapshot) {
@@ -794,6 +869,9 @@ impl ButtonsView {
             return;
         };
         let result = match undo {
+            Undo::Linked { form, .. } => {
+                crate::macros::ops::save(store, &form, &snap.defs).map(drop)
+            }
             Undo::Button {
                 removed,
                 page,
@@ -853,6 +931,8 @@ impl ButtonsView {
     }
 }
 
+#[cfg(test)]
+mod copy_tests;
 #[cfg(test)]
 mod deck_tests;
 #[cfg(test)]

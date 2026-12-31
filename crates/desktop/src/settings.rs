@@ -44,6 +44,9 @@ pub struct DesktopSettings {
     /// How many buttons the way has added so far. The first few get a tip under
     /// the title; a file from an older version has none, which counts as 0.
     pub buttons_made: u32,
+    /// The version whose "What is new" list was closed last. None when the file has
+    /// no such key or the value is not text.
+    pub news_seen: Option<String>,
 }
 
 impl Default for DesktopSettings {
@@ -58,6 +61,7 @@ impl Default for DesktopSettings {
             answer_offer_told: false,
             empty_decks: Vec::new(),
             buttons_made: 0,
+            news_seen: None,
         }
     }
 }
@@ -96,6 +100,10 @@ pub fn load(data_dir: &Path) -> DesktopSettings {
             .get("buttons_made")
             .and_then(Value::as_u64)
             .map_or(0, |made| u32::try_from(made).unwrap_or(u32::MAX)),
+        news_seen: value
+            .get("news_seen")
+            .and_then(Value::as_str)
+            .map(str::to_string),
     }
 }
 
@@ -140,7 +148,7 @@ pub fn apply_web_switch(_settings: &DesktopSettings, config: &mut HostConfig) {
 /// Write the settings atomically. The file is owner-only on Unix.
 pub fn save(data_dir: &Path, settings: &DesktopSettings) -> Result<(), String> {
     let describe = |error: std::io::Error| format!("couldn't save {SETTINGS_FILE_NAME}: {error}");
-    let document = json!({
+    let mut document = json!({
         "keep_running_on_close": settings.keep_running_on_close,
         "start_at_login": settings.start_at_login,
         "last_section": settings.last_section,
@@ -155,6 +163,9 @@ pub fn save(data_dir: &Path, settings: &DesktopSettings) -> Result<(), String> {
             .map(|deck| json!({ "name": deck.name, "place": deck.place }))
             .collect::<Vec<_>>(),
     });
+    if let Some(seen) = &settings.news_seen {
+        document["news_seen"] = json!(seen);
+    }
     let text = serde_json::to_string_pretty(&document)
         .map_err(|error| format!("couldn't encode {SETTINGS_FILE_NAME}: {error}"))?;
     fs::create_dir_all(data_dir).map_err(describe)?;
@@ -231,6 +242,7 @@ mod tests {
             answer_offer_told: false,
             empty_decks: Vec::new(),
             buttons_made: 0,
+            news_seen: None,
         };
         save(dir.path(), &settings).expect("save");
         assert_eq!(load(dir.path()), settings);
@@ -351,6 +363,7 @@ mod tests {
                 answer_offer_told: false,
                 empty_decks: Vec::new(),
                 buttons_made: 0,
+                news_seen: None,
             }
         );
 
@@ -373,6 +386,7 @@ mod tests {
                 answer_offer_told: false,
                 empty_decks: Vec::new(),
                 buttons_made: 0,
+                news_seen: None,
             },
         )
         .expect("first save");
@@ -388,6 +402,7 @@ mod tests {
                 answer_offer_told: false,
                 empty_decks: Vec::new(),
                 buttons_made: 0,
+                news_seen: None,
             },
         )
         .expect("second save");
@@ -403,6 +418,7 @@ mod tests {
                 answer_offer_told: false,
                 empty_decks: Vec::new(),
                 buttons_made: 0,
+                news_seen: None,
             }
         );
     }
@@ -492,6 +508,7 @@ mod tests {
                     place: 1,
                 }],
                 buttons_made: 4,
+                news_seen: None,
             }
         );
     }
@@ -523,6 +540,51 @@ mod tests {
             "one new key: the answer offer's flag"
         );
         assert_eq!(after.get("answer_offer_told"), Some(&Value::Bool(false)));
+    }
+
+    /// The version of the closed "What is new" list is read as text; a value that is not text is none.
+    #[test]
+    fn the_what_is_new_version_is_read_as_text_and_a_bad_value_is_none() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        assert_eq!(load(dir.path()).news_seen, None);
+        fs::write(settings_path(dir.path()), r#"{"news_seen": "0.3.1"}"#).expect("write");
+        assert_eq!(load(dir.path()).news_seen.as_deref(), Some("0.3.1"));
+        fs::write(settings_path(dir.path()), r#"{"news_seen": 3}"#).expect("write");
+        assert_eq!(load(dir.path()).news_seen, None);
+    }
+
+    /// A file with the "What is new" key loads every other key as it was written, so an
+    /// earlier version that does not know the key keeps its settings.
+    #[test]
+    fn a_file_with_the_what_is_new_key_keeps_every_other_setting() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        fs::write(
+            settings_path(dir.path()),
+            r#"{"keep_running_on_close": false, "start_at_login": true,
+                "last_section": "devices", "buttons_made": 4, "news_seen": "0.3.1"}"#,
+        )
+        .expect("write");
+        let loaded = load(dir.path());
+        assert!(!loaded.keep_running_on_close);
+        assert!(loaded.start_at_login);
+        assert_eq!(loaded.last_section, "devices");
+        assert_eq!(loaded.buttons_made, 4);
+        assert_eq!(loaded.news_seen.as_deref(), Some("0.3.1"));
+    }
+
+    /// The version is written once it is set, and a file that never had one stays without the key.
+    #[test]
+    fn the_what_is_new_version_round_trips_and_is_not_written_while_unset() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        save(dir.path(), &DesktopSettings::default()).expect("save");
+        let text = fs::read_to_string(settings_path(dir.path())).expect("read");
+        assert!(!text.contains("news_seen"));
+        let set = DesktopSettings {
+            news_seen: Some("0.3.2".to_string()),
+            ..DesktopSettings::default()
+        };
+        save(dir.path(), &set).expect("save");
+        assert_eq!(load(dir.path()), set);
     }
 
     #[cfg(unix)]

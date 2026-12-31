@@ -4,6 +4,26 @@
 [hidden] { display: none !important; }
 html, body, #app { height: 100%; height: 100dvh; overflow: hidden; overscroll-behavior: none; }
 #app { width: 100%; }
+
+/* the loading screen (index.html). No .new here: it stands before any script, and stays until ui/shell.js takes it away */
+.ld { position: fixed; inset: 0; z-index: 100; display: grid; place-content: center; justify-items: center; background: var(--night); color: var(--text); font: 400 16px/1.35 Rubik, sans-serif; text-align: center; }
+.ld .ld-mark { position: relative; width: 132px; height: 132px; }
+.ld .ld-mark img { position: relative; display: block; width: 100%; height: 100%; animation: ld-breathe 1.8s cubic-bezier(.45, 0, .4, 1) infinite; }
+/* two rings in the logo's own shape leave it, one after the other */
+.ld .ld-mark i { position: absolute; inset: 0; box-sizing: border-box; border: 3px solid #DBFA99; border-radius: 22px 0 50% 22px; opacity: 0; animation: ld-leave 1.8s cubic-bezier(.2, .6, .3, 1) infinite; }
+.ld .ld-mark i:nth-child(2) { animation-delay: .32s; }
+@keyframes ld-breathe { 0%, 100% { transform: scale(1); } 45% { transform: scale(1.07); } }
+@keyframes ld-leave { 0%, 30% { transform: scale(1); opacity: 0; } 40% { opacity: .5; } 100% { transform: scale(1.55); opacity: 0; } }
+.ld .ld-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* the words come after 4 s, without moving the logo and without a script */
+.ld .ld-late { height: 0; width: 100vw; white-space: nowrap; visibility: hidden; animation: ld-late 0s 4s forwards; }
+@keyframes ld-late { to { visibility: visible; } }
+.ld .ld-head { margin-top: 44px; font-size: 21px; font-weight: 500; }
+.ld .ld-ask { margin-top: 6px; color: var(--soft); }
+@media (min-width: 700px) and (min-height: 481px) { .ld .ld-mark { width: 180px; height: 180px; } }
+@media (max-width: 339px) { .ld .ld-late { font-size: 15px; } }
+@media (prefers-reduced-motion: reduce) { .ld .ld-mark img, .ld .ld-mark i { animation: none; } .ld .ld-mark i { display: none; } }
+@media (scripting: none) { .ld { display: none; } }
 /* What the device keeps for itself: its bar with clock and battery, the camera hole, the round corners, the line at the bottom.
    The ground runs on under it, only what is to be read or pressed stays clear. An inset takes the place of the normal padding, not on top of it. */
 .new { --st: env(safe-area-inset-top, 0px); --sr: env(safe-area-inset-right, 0px); --sb: env(safe-area-inset-bottom, 0px); --sl: env(safe-area-inset-left, 0px); --lift: 0px; }
@@ -79,7 +99,7 @@ html.strip .new { --sb: 0px; }
 .new .qrow > .ralerts.wide .al .x { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-overflow: ellipsis; line-height: 1.15; }   /* two lines, then dots: a long program's name is never cut mid-word */
 .new .qrow > .ralerts.wide .almore { flex: none; min-width: 44px; height: 48px; padding: 0 6px; border: 0; border-radius: 12px; background: #2E3B56; color: var(--text); font: inherit; font-size: 13px; font-weight: 500; }
 .new .qrow > .ralerts.wide .al.tight { padding: 0 8px; gap: 4px; }
-.new .qrow > .ralerts.wide .al.tight .ic, .new .qrow > .ralerts.wide .al.tight .ic svg { width: 18px; height: 18px; }
+.new .qrow > .ralerts.wide .al.tight .ic, .new .qrow > .ralerts.wide .al.tight .ic :is(svg, img) { width: 18px; height: 18px; }
 .new .qrow > .ralerts.wide .al.tight .x { font-size: 13.5px; }
 .new .qrow > .ralerts.small { flex: 0 0 96px; }
 .new .qrow > .ralerts.small > .ralert-small { width: 100%; height: 100%; padding: 0 8px; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
@@ -110,6 +130,8 @@ html.strip .new { --sb: 0px; }
    from script (deck.js). The power keys of the PC page are not in .panel and keep their own rules. */
 .new .panel { container: panel / inline-size; --tgap: 8px; --tpad: 10px; --tmax: 96px; }
 .new .panel .grid { --gap: var(--tgap); --tile: min(var(--tmax), calc((100cqw - 2 * var(--tpad) - 3 * var(--tgap)) / 4)); grid-template-columns: repeat(4, var(--tile)); grid-auto-rows: var(--tile); justify-content: center; align-content: start; }
+/* a phone's row is at least 80 px high: under 340 wide the tiles are narrower than that and the deck scrolls, as with more rows */
+@media (max-width: 405px) { .new .panel .grid.short { grid-auto-rows: max(var(--tile), 80px); } }
 /* a page fills itself in order, as the PC draws it: a wheel that does not fit starts the next row */
 .new .panel .grid { grid-auto-flow: row; }
 .new .tray.tight { padding: var(--tpad); }   /* a short key: set from script, the :has rule */
@@ -120,7 +142,7 @@ html.strip .new { --sb: 0px; }
 /* a short key (under 100px): the picture keeps 6px off the name */
 .new .grid.short .cap { padding: 9px 9px 6px; }
 .new .grid.short .lamp { top: 9px; right: 8px; }
-.new .grid.short .ic svg { width: 22px; height: 22px; }
+.new .grid.short .ic :is(svg, img) { width: 22px; height: 22px; }
 .new .grid.short.short .key.two .st { height: 16px; line-height: 16px; margin-top: 1px; }
 .new .tray .nm { margin-top: 6px; }
 /* a Deck button never changes its height with its state: while the state line shows, the name has one line. The limit
@@ -155,7 +177,7 @@ html.strip .new { --sb: 0px; }
 .new .ctl { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 8px 12px; border-radius: 15px; background: var(--panel); touch-action: pan-y; }
 .new .ctl .h { display: flex; align-items: center; gap: 8px; height: 22px; font-size: 15px; font-weight: 500; }
 .new .ctl .h .ic { flex: none; display: grid; color: var(--b); }
-.new .ctl .h .ic svg { width: 20px; height: 20px; display: block; }
+.new .ctl .h .ic :is(svg, img) { width: 20px; height: 20px; display: block; }
 .new .ctl .h .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .new .ctl .h .num { flex: none; margin-left: auto; font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .new .ctl .h .num.soft { color: var(--soft); font-weight: 400; }
@@ -184,7 +206,7 @@ html.strip .new { --sb: 0px; }
 @container (max-width: 480px) {
   .new .ctl .h { align-items: baseline; position: relative; top: -5px; }
   .new .ctl .h .ic { align-self: center; }
-  .new .ctl .h .ic svg { width: 18px; height: 18px; }
+  .new .ctl .h .ic :is(svg, img) { width: 18px; height: 18px; }
 }
 .new .one { display: grid; grid-template-columns: repeat(var(--parts, 3), minmax(72px, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 3px; min-width: 0; min-height: 0; overflow-x: auto; overflow-y: hidden; touch-action: pan-y; scrollbar-width: none; }
 .new .one .key { --r: 4px; min-width: 0; container-type: inline-size; }
@@ -213,7 +235,7 @@ html.strip .new { --sb: 0px; }
 .new .lip::after { content: ""; position: absolute; left: -10px; right: -10px; top: -6px; bottom: -4px; }
 .new .dock.shut .lip { border-radius: 15px; box-shadow: inset 0 1.5px 0 #34435F, 0 3px 0 #0E1626; }
 .new .lip .ribs { display: grid; gap: 3px; justify-items: center; } .new .lip .ribs i { width: 46px; height: 3px; border-radius: 3px; background: #0B1120; box-shadow: 0 1px 0 #3D4D6C; }
-.new .lip .ic svg { width: 19px; height: 19px; display: block; }
+.new .lip .ic :is(svg, img) { width: 19px; height: 19px; display: block; }
 /* a picture still on its way: its name, small, in the place of the picture */
 .pic-name { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; line-height: 1.1; text-align: center; color: inherit; }
 .new .lip .bars { display: flex; gap: 2.5px; align-items: flex-end; justify-content: flex-end; height: 13px; } .new .lip .bars i { width: 3px; height: 3px; border-radius: 1px; background: currentColor; }
@@ -241,59 +263,150 @@ html.strip .new { --sb: 0px; }
 .new .duo .btn { flex: 1; }
 .new .duo .btn .cap { min-height: 56px; }
 
-/* The Music page. --pw and --ph are the room inside the page's padding, in px, set from
-   script (no container units); the page is low under 560 px high. Upright: the picture as large as the width, at most
-   42% of the height. Wide (wider than 1.3 to 1): full width at 16:9 with the title on its own line. */
-.new .view > .p-music { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; justify-content: safe center; padding: 0 20px 12px; }
-.new .p-music > * { flex: none; }
-.new .p-music > * + * { margin-top: 16px; }
-.new .p-music .trow { display: flex; align-items: center; gap: 12px; }
-.new .p-music .trow .tx { flex: 1; min-width: 0; }
-.new .p-music .mt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; font-size: 26px; font-weight: 500; line-height: 1.15; letter-spacing: -.02em; text-wrap: balance; }
-.new .p-music .ma { display: block; margin-top: 2px; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.new .src { flex: none; align-self: flex-start; }
-.new .src .ic { transition: transform .25s var(--ease); }
-.new .src[aria-expanded=true] .ic { transform: rotate(180deg); }
+/* ---- The Media page (docs/design.md, "The Media card"): a card for each source, side by side, the row of their logos and
+   the volume row. A card's colors come from its cover (music/cover-colors.js); until then it has the panel's. */
+@property --m-deep { syntax: '<color>'; inherits: true; initial-value: #0F1728; }
+@property --m-ground { syntax: '<color>'; inherits: true; initial-value: #172136; }
+@property --m-veil { syntax: '<color>'; inherits: true; initial-value: rgb(23 33 54 / .84); }
+@property --m-top { syntax: '<color>'; inherits: true; initial-value: rgb(15 23 40 / .72); }
+@property --m-lip { syntax: '<color>'; inherits: true; initial-value: #0B1120; }
+@property --m-key { syntax: '<color>'; inherits: true; initial-value: #33425F; }
+@property --m-light { syntax: '<color>'; inherits: true; initial-value: #C8D6F5; }
+.new .view > .p-music { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 0 0 12px; }
+.new .p-music .m-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: pan-y; cursor: grab; --gap: 12px; user-select: none; -webkit-user-select: none; }
+.new .p-music .m-stage.dragging { cursor: grabbing; }
+.new .p-music .m-card { position: absolute; top: 4px; bottom: 14px; left: 34px; right: 34px; max-width: 620px; margin: 0 auto; display: flex; flex-direction: column; border-radius: 24px; overflow: hidden; background: var(--m-ground); color: #fff; box-shadow: 0 5px 0 var(--m-lip), 0 18px 34px rgb(0 0 0 / .34); will-change: transform;
+  transition: --m-deep .3s, --m-ground .3s, --m-veil .3s, --m-top .3s, --m-lip .3s, --m-key .3s, --m-light .3s; }
+.new .p-music.solo .m-card { left: 20px; right: 20px; }
+.new .p-music .m-card::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 76px; z-index: 1; background: linear-gradient(var(--m-top) 40%, transparent); }
+.new .p-music .m-dim { position: absolute; inset: 0; z-index: 3; background: var(--night); opacity: 0; pointer-events: none; }
+/* the picture fades into the card's color, and the words and keys stand there */
+.new .p-music .m-card .m-art { position: absolute; top: 0; left: 0; width: 100%; height: auto; aspect-ratio: 1; max-height: 78%; border-radius: 0; background: none; pointer-events: none; -webkit-mask-image: linear-gradient(#000 62%, transparent); mask-image: linear-gradient(#000 62%, transparent); }
+.new .p-music .m-card.wide .m-art { aspect-ratio: 16 / 9; }
+.new .p-music .m-card .m-art .art-img { object-position: top; }
+/* without a cover: the source's logo, or the player's picture, large in the middle of the upper part */
+.new .p-music .m-card.nocover::before, .new .p-music .m-card.nocover .m-low::before { content: none; }
+.new .p-music .m-card.nocover .m-art { position: static; order: 1; flex: 1 1 0; min-height: 0; aspect-ratio: auto; max-height: none; display: grid; grid-template-rows: minmax(0, 1fr); place-items: center; -webkit-mask-image: none; mask-image: none; }
+.new .p-music .m-card.nocover .m-art .art-img { width: auto; max-width: 100%; height: min(96px, 100%); object-fit: contain; object-position: center; }
+.new .p-music .m-card .m-art .nopic { background: none; color: rgb(255 255 255 / .7); }
+.new .p-music .m-card .m-art .nopic svg.i { width: min(96px, 40%); height: min(96px, 80%); }
+.new .p-music .m-art .art-img[hidden], .new .p-music .m-logo .art-img[hidden], .new .p-music .nopic[hidden] { display: none; }
+.new .p-music .m-tab { position: relative; z-index: 3; flex: none; display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 14px; font-size: 14px; font-weight: 500; text-shadow: 0 1px 6px rgb(0 0 0 / .5); }
+.new .p-music .cover.m-logo { flex: none; width: 24px; height: 24px; border-radius: 6px; background: none; }
+.new .p-music .m-logo .art-img { object-fit: contain; }
+.new .p-music .m-logo .nopic { background: none; color: inherit; }
+.new .p-music .m-logo .nopic svg.i { width: 100%; height: 100%; }
+.new .p-music .m-app { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.new .p-music .m-eq { flex: none; display: inline-flex; align-items: flex-end; gap: 3px; width: 17px; height: 15px; }
+.new .p-music .m-eq[hidden] { display: none; }
+.new .p-music .m-eq b { flex: 1; height: 100%; border-radius: 1.5px; background: var(--m-light); transform-origin: bottom; animation: m-eq 1s ease-in-out infinite alternate; }
+.new .p-music .m-eq b:nth-child(2) { animation-duration: .74s; animation-delay: -.3s; }
+.new .p-music .m-eq b:nth-child(3) { animation-duration: .88s; animation-delay: -.6s; }
+@keyframes m-eq { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
+.new .p-music .m-low { position: relative; order: 2; z-index: 2; margin-top: auto; padding: 0 20px 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+/* the ground under the words grows with them, so that they read on any cover */
+.new .p-music .m-low::before { content: ""; position: absolute; z-index: -1; left: 0; right: 0; top: -72px; bottom: 0; background: linear-gradient(transparent, var(--m-veil) 72px, var(--m-ground) 144px); }
+.new .p-music .m-words h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 27px; line-height: 1.12; letter-spacing: -.02em; text-wrap: balance; text-shadow: 0 1px 14px var(--m-ground); }
+.new .p-music .m-words p { margin-top: 4px; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: rgb(255 255 255 / .82); text-shadow: 0 1px 10px var(--m-ground); }
+.new .p-music .m-card .fader { --w: 16px; --fill: var(--m-light); flex: none; height: 28px; }
+.new .p-music .m-card .fader .slot { top: 10px; height: 8px; border-radius: 4px; background: rgb(255 255 255 / .2); }
+.new .p-music .m-card .fader .knob { top: 2px; height: 24px; border-radius: 6px; background: #fff; box-shadow: 0 3px 0 var(--m-lip); }
+.new .p-music .m-card .fader .knob::after { content: none; }
+.new .p-music .m-card .fader.nolen { --fill: rgb(255 255 255 / .42); }
+.new .p-music .m-card .fader.nolen .knob { display: none; }
+.new .p-music .m-times { display: flex; justify-content: space-between; margin-top: 1px; font-size: 13.5px; color: rgb(255 255 255 / .82); }
+/* the keys: the card's own color, raised like every key; only Play is light */
+.new .p-music .m-keys { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.new .p-music .m-key { flex: 0 1 54px; min-width: 0; width: 54px; height: 54px; padding: 0; border: 0; display: grid; place-items: center; border-radius: 15px; background: var(--m-key); color: #fff; box-shadow: 0 4px 0 var(--m-lip), inset 0 1px 0 rgb(255 255 255 / .16); transition: transform .07s, box-shadow .07s; }
+.new .p-music .m-key.down { transform: translateY(3px); box-shadow: 0 1px 0 var(--m-lip), inset 0 1px 0 rgb(255 255 255 / .16); }
+.new .p-music .m-key .ic svg.i { width: 24px; height: 24px; }
+.new .p-music .m-key.play { flex: 0 1 88px; width: 88px; height: 66px; border-radius: 18px; background: var(--m-light); color: var(--m-deep); }
+.new .p-music .m-key.play .ic svg.i { width: 32px; height: 32px; }
+.new .p-music .m-key.flat { flex-basis: 44px; width: 44px; height: 44px; background: none; box-shadow: none; color: rgb(255 255 255 / .86); }
+.new .p-music .m-key.flat[aria-pressed=true] { background: var(--m-key); color: var(--m-light); }
+.new .p-music .m-key[aria-disabled=true] { opacity: .4; cursor: default; }
+/* the row of logos; it scrolls when they do not fit */
+.new .p-music .m-strip { position: relative; flex: none; display: flex; justify-content: center; justify-content: safe center; gap: 8px; padding: 6px 14px 4px; overflow-x: auto; }
+.new .p-music .m-strip[hidden] { display: none; }
+.new .p-music .m-pip { flex: none; height: 44px; min-width: 44px; padding: 0 10px; border: 0; border-radius: 13px; background: var(--panel); display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 14px; }
+.new .p-music .m-pip .nm { display: none; max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.new .p-music .m-pip[aria-selected=true] { background: #2F3D5A; font-weight: 500; }
+.new .p-music .m-pip[aria-selected=true] .nm { display: inline; }
+.new .p-music .m-pip .m-eq b { background: #52CDEB; }
+/* the volume row stands in the Deck's place: the Deck's 28px sides */
+.new .p-music .vol { flex: none; margin: 6px 28px 0; }
+/* no card: nothing plays, the PC cannot tell, or nothing is known yet */
+.new .p-music .m-none { flex: 1; min-height: 0; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 0 40px; text-align: center; }
+.new .p-music .m-none > .ic { width: 96px; height: 96px; margin-bottom: 12px; border-radius: 26px; background: var(--panel); color: var(--soft); display: grid; place-items: center; }
+.new .p-music .m-none > .ic svg.i { width: 44px; height: 44px; }
+.new .p-music .m-none p { max-width: 280px; color: var(--soft); }
+.new .p-music[data-kind=track] .m-none, .new .p-music:not([data-kind=track]) .m-stage { display: none; }
+.new .p-music[data-kind=cannot] .vol { display: none; }
+.new .p-music[data-kind=loading] .vol .wheel { pointer-events: none; }
+/* a short stage: the card is set tighter */
+.new .p-music.low .m-tab { height: 42px; }
+.new .p-music.low .m-low { padding-bottom: 12px; gap: 6px; }
+.new .p-music.low .m-low::before { top: -40px; background: linear-gradient(transparent, var(--m-veil) 48px, var(--m-ground) 112px); }
+.new .p-music.low .m-words h2 { -webkit-line-clamp: 1; font-size: 21px; }
+.new .p-music.low .m-words p { margin-top: 0; font-size: 14px; }
+.new .p-music.low .m-key { height: 46px; }
+.new .p-music.low .m-key.play { height: 52px; }
+
+@media (max-width: 339px) {
+  .new .p-music .m-low { padding: 0 14px 14px; gap: 8px; }
+  .new .p-music .m-words h2 { font-size: 21px; }
+  .new .p-music .m-words p { font-size: 14px; }
+  .new .p-music .m-keys { gap: 4px; }
+  .new .p-music .m-key { width: 46px; height: 46px; }
+  .new .p-music .m-key.play { width: 74px; height: 54px; }
+  .new .p-music .m-key.flat { width: 38px; }
+}
+
+/* a tablet lying and a phone on its side: the card lies down, the picture at the left and everything else at the right */
+@media (min-width: 900px) and (min-height: 481px), (min-width: 481px) and (max-height: 480px) {
+  .new .p-music .m-card .m-art { bottom: 0; width: auto; height: 100%; max-height: none; max-width: 62%; aspect-ratio: 1; -webkit-mask-image: linear-gradient(90deg, #000 45%, transparent); mask-image: linear-gradient(90deg, #000 45%, transparent); }
+  .new .p-music .m-card.wide .m-art { aspect-ratio: 5 / 4; }
+  .new .p-music .m-card .m-art .art-img { object-position: center; }
+  .new .p-music .m-card.nocover .m-art { position: absolute; width: 48%; aspect-ratio: auto; max-width: none; }
+  .new .p-music .m-low { width: 52%; margin: auto 0 auto auto; padding: 0 30px 0 0; }
+  .new .p-music .m-low::before, .new .p-music.low .m-low::before { left: -120px; top: -900px; bottom: -900px; background: linear-gradient(90deg, transparent, var(--m-veil) 120px, var(--m-ground) 55%); }
+}
+@media (min-width: 900px) and (min-height: 481px) {
+  .new .p-music .m-stage { --gap: 26px; }
+  .new .p-music .m-card { top: min(40px, 5%); bottom: min(50px, 6%); max-width: 800px; left: 10%; right: 10%; }
+  .new .p-music .m-low { gap: 20px; }
+  .new .p-music .m-words h2 { font-size: 32px; }
+  .new .p-music .vol { width: min(620px, 70%); margin: 6px auto 0; }
+  .new .p-music .vol .wheel { flex: 1; width: auto; }
+}
+/* a phone on its side: the row of logos and the volume share the foot */
+@media (min-width: 481px) and (max-height: 480px) {
+  .new .view > .p-music { display: grid; grid-template-columns: fit-content(55%) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; align-items: center; padding-bottom: max(8px, var(--sb)); }
+  .new .p-music .m-stage { grid-column: 1 / -1; align-self: stretch; }
+  .new .p-music .m-none { grid-column: 1 / -1; align-self: stretch; }
+  .new .p-music .m-card { top: 2px; bottom: 8px; max-width: 680px; }
+  /* the name lies over the picture, so that the words and keys have the card's whole height */
+  .new .p-music .m-tab, .new .p-music.low .m-tab { position: absolute; left: 0; top: 0; max-width: 46%; height: 40px; }
+  .new .p-music .m-low, .new .p-music.low .m-low { padding: 0 16px 0 0; gap: 6px; }
+  .new .p-music .m-words h2 { -webkit-line-clamp: 1; font-size: 19px; }
+  .new .p-music .m-words p { margin-top: 0; font-size: 14px; }
+  .new .p-music .m-times { margin-top: -5px; }
+  .new .p-music .m-key { width: 46px; height: 46px; }
+  .new .p-music .m-key.play { width: 74px; height: 50px; }
+  .new .p-music .m-key.flat { width: 38px; }
+  .new .p-music .m-strip { grid-column: 1; justify-content: start; padding: 0 8px 4px 16px; }
+  .new .p-music .vol { grid-column: 2; margin: 0 16px; }
+  .new .p-music.solo .vol, .new .p-music:not([data-kind=track]) .vol { grid-column: 1 / -1; }
+  .new .p-music .m-none > .ic { width: 56px; height: 56px; margin-bottom: 4px; }
+}
+@media (prefers-reduced-motion: reduce) { .new .p-music .m-eq b { animation: none; transform: scaleY(.6); } .new .p-music .m-card { transition: none; } }
+
 .new .pos { --fill: #D5DDEE; }
 .new .fader.nolen { --fill: #3A4867; pointer-events: none; }
 .new .fader.nolen .knob { background: #8492B0; box-shadow: 0 5px 0 #3A4867; }
-.new .p-music .times { display: flex; justify-content: space-between; font-size: 14px; }
-.new .p-music .mrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.new .p-music .mrow .btn { flex: 0 1 56px; width: 56px; min-width: 0; }
-.new .p-music .mrow .btn .cap { min-height: 56px; }
-.new .p-music .mrow .btn .ic svg { width: 24px; height: 24px; }
-.new .p-music .mrow .bigplay { flex-basis: 92px; width: 92px; min-width: 76px; }
-.new .p-music .mrow .bigplay .cap { min-height: 72px; }
-.new .p-music .mrow .bigplay .ic svg { width: 32px; height: 32px; }
-.new .p-music .nopic { background: var(--panel); }
-.new .p-music .nopic svg.i { width: 34%; height: 34%; }
-.new .p-music .key[aria-disabled=true] { --y: var(--lip); cursor: default; }
-.new .p-music .key[aria-disabled=true] .cap { background: #1B253A; color: var(--soft); box-shadow: none; }
-.new .p-music .key[aria-disabled=true] .ic { color: var(--soft); }
-.new .p-music .cover.big { flex: 0 1 auto; min-height: 0; position: relative; overflow: visible; width: auto; height: min(calc(var(--pw, 300) * 1px), calc(var(--ph, 500) * .42px)); aspect-ratio: 1; align-self: center; border-radius: 22px; background: none; }
-.new .p-music.low .cover.big { height: min(calc(var(--pw, 300) * 1px), calc(var(--ph, 500) * .34px)); margin-top: 8px; }
-.new .p-music.low > * + * { margin-top: 10px; }
-.new .p-music.low .mt { font-size: 22px; }
-.new .p-music.wide { justify-content: space-between; gap: 8px; }
-.new .p-music.wide > * + * { margin-top: 0; }
-.new .p-music.wide .cover.big { height: calc(var(--pw, 300) * .5625px); aspect-ratio: 16 / 9; }
-.new .p-music.low.wide .cover.big { margin-top: 0; }
-.new .p-music.wide .trow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
-.new .p-music.wide .tx { display: contents; }
-.new .p-music.wide .mt { grid-column: 1 / -1; font-size: 22px; }
-.new .p-music.wide .ma { align-self: center; margin: 0; }
-.new .p-music.low.wide .mt { font-size: 19px; }
+.new .p-music .mrow .btn .ic :is(svg, img) { width: 24px; height: 24px; }
+.new .p-music .mrow .bigplay .ic :is(svg, img) { width: 32px; height: 32px; }
 
-/* Without a song (data-kind is set from the view): nothing and loading keep the layout, with no player button, the
-   times hidden in their place, the slider grey and the five buttons flat; cannot shows the picture and the words only. */
-.new .p-music[data-kind=nothing] .src, .new .p-music[data-kind=loading] .src, .new .p-music[data-kind=cannot] .src { display: none; }
-.new .p-music[data-kind=nothing] .times, .new .p-music[data-kind=loading] .times { visibility: hidden; }
-.new .p-music[data-kind=cannot] .prow, .new .p-music[data-kind=cannot] .mrow, .new .p-music[data-kind=cannot] .vol { display: none; }
-.new .p-music[data-kind=loading] .vol .wheel { pointer-events: none; }
-.new .p-music:not([data-kind=track]) .ma { white-space: normal; }
-
-/* the picture itself: it fills the place, and shows whole on a sunk ground when its shape is not the box's */
-.new .artbox { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 22px; background: var(--well); overflow: hidden; }
 .new .cover.whole .art-img { object-fit: contain; }
 
 /* every page at once: large keys in a sheet */
@@ -339,7 +452,7 @@ html.strip .new { --sb: 0px; }
 .new .calm .t { font-size: min(104px, 18vw); line-height: 1; font-weight: 300; letter-spacing: -2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .new .calm .d { margin-top: 14px; font-size: 17px; color: #5E6B88; }
 .new .calm .m { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 44px; font-size: 15px; color: #5E6B88; }
-.new .calm .m .ic svg { display: block; width: 18px; height: 18px; }
+.new .calm .m .ic :is(svg, img) { display: block; width: 18px; height: 18px; }
 /* the words are one line, cut with dots at the end, and the pair (the note or the lamp, and the words) keeps 24 px from both
    edges of the cover: the note stands right beside the first letter; a short song is centred as a pair */
 .new .calm { padding: 0 24px; }
@@ -383,7 +496,7 @@ html.strip .new { --sb: 0px; }
 .new .np-key { --lip: 6px; --r: 14px; min-width: 0; min-height: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .new .np-key .cap { position: relative; height: 100%; min-height: 0; flex-direction: row; align-items: center; justify-content: center; gap: 6px; padding: 0; font-size: 28px; font-weight: 500; }
 .new .np-key .lb { line-height: 1; }
-.new .np-key .ic svg { width: 22px; height: 22px; }
+.new .np-key .ic :is(svg, img) { width: 22px; height: 22px; }
 .new .np-key.small .cap { font-size: 17px; }
 .new .np-key.op .cap { color: #74A8FF; }
 .new .np-key.bump .cap::after { content: ""; position: absolute; left: 50%; bottom: 11px; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: rgba(255, 255, 255, .35); box-shadow: 0 1px 0 rgba(0, 0, 0, .35); }
@@ -476,19 +589,24 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
 .new .sthead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .new .stat .w { font-size: 14px; font-weight: 500; white-space: nowrap; }
 .new .stat .w.soft { font-weight: 400; color: var(--soft); }
-/* the Battery box: one box over both columns, after Disk. On a phone the words sit at the right of the name */
-.new .bat { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name words" "level level" "meter meter" "health health"; gap: 4px 8px; align-items: center; }
+/* Network and Battery: half each, after Disk. A PC without a battery: Network over both columns (the network block below). */
 .new .bat[hidden] { display: none; }
-.new .bat .bat-name { grid-area: name; }
-.new .bat .w { grid-area: words; justify-self: end; }
-.new .bat .bat-level { grid-area: level; margin: 0; }
-.new .bat .meter { grid-area: meter; margin: 4px 0 2px; }
-.new .bat .bat-health { grid-area: health; margin: 0; line-height: 1.35; }
-.new .bat.low .sl, .new .bat.low .bat-level .sl { color: #FF9C8C; }
-@media (min-width: 900px) and (min-height: 481px) {
-  /* the tablet: the battery in one row, the watts of the whole laptop large at its end */
-  .new .bat { grid-template-columns: 232px minmax(0, 1fr) auto; grid-template-areas: "name health words" "level meter words"; gap: 4px 28px; padding: 12px 14px 16px; }
-  .new .bat .w { font-size: 19px; }
+.new .bat .bat-level { margin: 0; }
+.new .bat .meter { flex: none; margin: 2px 0 6px; }
+.new .bat .bat-line { overflow-wrap: break-word; }
+.new .bat .bat-health { line-height: 1.35; }
+.new .bat.low .bat-line, .new .bat.low .sl { color: #FF9C8C; }
+.new .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (min-width: 600px) and (min-height: 481px) {
+  /* the tablet: two columns each */
+  .new .p-pc > .grid2 > :is(.net, .bat) { grid-column: span 2; }
+  .new .p-pc > .grid2 > .net.alone { grid-column: 1 / -1; }
+  .new .bat { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "head head" "level meter" "words words"; align-content: start; align-items: center; column-gap: 26px; }
+  .new .bat[hidden] { display: none; }
+  .new .bat .sthead { grid-area: head; }
+  .new .bat .bat-level { grid-area: level; }
+  .new .bat .meter { grid-area: meter; margin: 0; }
+  .new .bat .bat-words { grid-area: words; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 16px; }
 }
 .new .ai { display: flex; flex-direction: column; gap: 10px; }
 .new .lim { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
@@ -512,7 +630,7 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
 
 /* a failed key has a second line and stays 88px: the measures of the Deck's short key */
 .new .pwr .key.two .cap { padding-top: 9px; padding-bottom: 6px; }
-.new .pwr .key.two .ic svg { width: 22px; height: 22px; }
+.new .pwr .key.two .ic :is(svg, img) { width: 22px; height: 22px; }
 .new .pwr .key.two .st { height: 16px; line-height: 16px; margin-top: 1px; }
 .new .pwr .cap { padding-left: 8px; padding-right: 8px; }
 .new .p-pc.offline .big, .new .side.offline .big, .new .p-pc.offline .lline .num { color: var(--soft); }
@@ -572,33 +690,6 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
 /* ---- The sizes, each one once, the frame first in each. Media queries with these numbers: the frame is the window.
    Where two apply at once, the later one wins, so a narrower case stands after the wider one. */
 
-@media (max-width: 339px) {
-  /* under 340 wide the sides of the page are 16px, so that the names and the keys keep their room */
-  .new .view > .p-music { padding-left: 16px; padding-right: 16px; }
-}
-
-@media (min-width: 340px) and (max-width: 899px) and (min-height: 481px) {
-  /* An upright phone or tablet (under 900 wide, over 480 high): the volume row is the Deck's, in the Deck's place, so nothing of
-   it moves between the two pages. The page has the Deck's 28px sides. The room left over goes half above the picture and half
-   above the volume row; the rows keep 16px between them (10px on a low page). A wide picture keeps its rows spread as before. */
-  .new .view > .p-music { padding-left: 28px; padding-right: 28px; }
-}
-
-@media (max-width: 899px) and (min-height: 481px) {
-  .new .view > .p-music { justify-content: flex-start; gap: 16px; }
-  .new .view > .p-music.low { gap: 10px; }
-  .new .view > .p-music > * + *, .new .view > .p-music.low > * + * { margin-top: 0; }
-  .new .view > .p-music .cover.big, .new .view > .p-music .vol { margin-top: auto; }
-  .new .view > .p-music[data-kind=cannot] .trow { margin-bottom: auto; }
-  .new .view > .p-music.wide { justify-content: space-between; gap: 8px; }
-  .new .view > .p-music.wide .cover.big, .new .view > .p-music.wide .vol { margin-top: 0; }
-}
-
-@media (max-width: 339px) and (min-height: 481px) {
-  /* under 340 wide the page keeps 16px, and only the volume row comes 12px further in, to the Deck's 28px */
-  .new .view > .p-music .vol { margin-left: 12px; margin-right: 12px; }
-}
-
 @media (max-width: 405px) {
   /* phones: under 406px smaller type ("Game sound" needs it to stay on one line), under 340 two columns */
   .new .panel .cap, .new .panel .grid.short .cap { padding-left: 6px; padding-right: 6px; }
@@ -625,54 +716,63 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
 @container panel (max-width: 379.99px) {
   .new .panel .grid.short .key .nm { font-size: 14.5px; }
   .new .panel .grid.short .cap { padding: 7px; }
-  .new .panel .grid.short .key .ic svg { width: 20px; height: 20px; }
+  .new .panel .grid.short .key .ic :is(svg, img) { width: 20px; height: 20px; }
 }
 @container panel (max-width: 347.99px) {
   .new .panel .grid.short .key .nm { font-size: 14px; }
   .new .panel .grid.short .cap { padding: 6px; }
-  .new .panel .grid.short .key .ic svg { width: 18px; height: 18px; }
+  .new .panel .grid.short .key .ic :is(svg, img) { width: 18px; height: 18px; }
 }
 @container panel (max-width: 307.99px) {
-  .new .panel .grid.short .key .nm { font-size: 13px; max-height: 1.15em; white-space: nowrap; }
+  .new .panel .grid.short .key .nm { font-size: 13px; }
+  .new .panel .grid.short .key:not([data-size="1x1"]) .nm { max-height: 1.15em; white-space: nowrap; }
   .new .panel .grid.short .cap { padding: 6px; }
-  .new .panel .grid.short .key .ic svg { width: 16px; height: 16px; }
-  .new .panel .grid.short .key.two .ic { display: none; }   /* a word or time of state shows instead of the picture */
+  .new .panel .grid.short .key .ic :is(svg, img) { width: 16px; height: 16px; }
   .new .panel .grid.short .key.two .nm { margin-top: auto; }   /* and the name and state stay at the foot of the tile */
 }
 
 /* 1x1 keys: their own width */
 @container tile (min-width: 84px) and (max-width: 100px) {
   .new .panel .grid.short .cap { padding: 9px; }
-  .new .panel .grid.short .key .nm { font-size: 12.5px; }
-  .new .panel .grid.short .key .ic svg { width: 22px; height: 22px; }
+  .new .panel .grid.short .key .nm { font-size: 13px; }
+  .new .panel .grid.short .key .ic :is(svg, img) { width: 22px; height: 22px; }
 }
 @container tile (min-width: 90px) and (max-width: 100px) {
   .new .panel .grid.short .key .nm { font-size: 13px; }
 }
 @container tile (min-width: 76px) and (max-width: 83.99px) {
   .new .panel .grid.short .cap { padding: 7px; }
-  .new .panel .grid.short .key .nm { font-size: 12.5px; }
-  .new .panel .grid.short .key .ic svg { width: 20px; height: 20px; }
+  .new .panel .grid.short .key .nm { font-size: 13px; }
+  .new .panel .grid.short .key .ic :is(svg, img) { width: 20px; height: 20px; }
 }
 @container tile (min-width: 66px) and (max-width: 75.99px) {
   .new .panel .grid.short .cap { padding: 6px; }
-  .new .panel .grid.short .key .nm { font-size: 12px; }
-  .new .panel .grid.short .key .ic svg { width: 18px; height: 18px; }
+  .new .panel .grid.short .key .nm { font-size: 13px; }
+  .new .panel .grid.short .key .ic :is(svg, img) { width: 18px; height: 18px; }
 }
 @container tile (max-width: 65.99px) {
   .new .panel .grid.short .cap { padding: 6px; }
   .new .panel .grid.short .key .nm { font-size: 12px; }
-  .new .panel .grid.short .key .ic svg { width: 16px; height: 16px; }
-  .new .panel .grid.short .key.two .ic { display: none; }   /* a word or time of state shows instead of the picture */
+  .new .panel .grid.short .key .ic :is(svg, img) { width: 16px; height: 16px; }
   .new .panel .grid.short .lamp { top: 4px; right: 4px; transform: scale(.8); transform-origin: top right; }   /* clear of the name at the foot */
   .new .panel .grid.short .mic-lamps { top: 20px; right: 4px; transform: scale(.8); transform-origin: top right; }
   .new .panel .grid.short .key:not([data-size="1x1"]) .mic-lamps { top: 4px; right: 20px; }
   .new .panel .grid.short .key.two .nm { margin-top: auto; }   /* and the name and state stay at the foot of the tile */
 }
+/* a phone's 1x1 key packed when its name does not fit (deck/small.js, smallSteps): 6px 7px 4px of padding, the picture 16 px,
+   its name 3px under the picture on 14 px lines, its state 12 px in 14 px with no margin, and the lamp 7px from the corner:
+   16 + 3 + 28 + 14 = 61 px, and the face of an 80 px row has about 64. The picture and names are set from script. */
+.new .panel .grid.short .key.packed .cap { padding: 6px 7px 4px; }
+@container tile (max-width: 75.99px) {   /* a tile under 76 px: 5 px at the sides, so that "Screenshot" stays whole at 360 wide */
+  .new .panel .grid.short .key.packed .cap { padding: 6px 5px 4px; }
+}
+.new .panel .grid.short .key.packed .lamp { top: 7px; right: 7px; transform: none; }
+.new .panel .grid.short .key.packed .nm, .new .panel .grid.short .key.packed.two .nm { margin-top: 3px; line-height: 14px; }
+.new .panel .grid.short .key.packed.two .st { height: 14px; line-height: 14px; margin-top: 0; font-size: 12px; }
 /* a phone's wheel or slider (a tray under 600): its head has a little less room, so that "Game volume 80%" stays whole */
 @container panel (max-width: 599.99px) {
   .new .panel .ctl .h { gap: 6px; }
-  .new .panel .ctl .h .ic svg { width: 18px; height: 18px; }
+  .new .panel .ctl .h .ic :is(svg, img) { width: 18px; height: 18px; }
 }
 /* wheels and sliders on a small tray take the same steps: a card as high as its tile, its head and its wheel or slider smaller */
 @container panel (max-width: 379.99px) {
@@ -699,14 +799,13 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
 /* a 1x1 program that is open shows only its time, "44:27" (at every size: "Running 44:27" does not fit a 1x1 tile); the word
    "Running" stays in the accessible name */
 .new .panel .grid.short .key[data-size="1x1"][data-state=open] .st > :not(.num) { display: none; }
-.new .grid.short .key.tight .st { display: none; }   /* a name on two lines has no room for its state line */
 
 @media (min-width: 600px) and (min-height: 481px) {
   /* from 600 wide and 481 high: four keys in a row */
   .new .panel { --tgap: 14px; --tpad: 16px; --tmax: 150px; }
   .new .panel .cap { padding: 14px 14px 12px; }
   .new .panel .lamp { top: 14px; right: 14px; }
-  .new .tray .grid.short .ic svg { width: 28px; height: 28px; }
+  .new .tray .grid.short .ic :is(svg, img) { width: 28px; height: 28px; }
   /* from 600 wide and over 480 high: the keyboard alone is at most 480 px wide, in the middle; its keys grow into the height */
   .new .p-touch:not(.both) > .rcol { width: 100%; max-width: 480px; margin: 0 auto; }
   .new .kb > .kgrid { flex: 3 0 auto; grid-auto-rows: 1fr; }
@@ -722,11 +821,6 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
   .new .chatgrid > .chat.full .task { min-height: 40px; }
 }
 
-@media (min-width: 600px) and (max-width: 899px) and (min-height: 481px) {
-  /* an upright tablet: the square picture may grow to 480 px; with less room it gives way (it alone may shrink) */
-  .new .view > .p-music:not(.low):not(.wide) .cover.big { height: min(calc(var(--pw, 300) * 1px), 480px); }
-}
-
 @media (min-width: 900px) and (min-height: 481px) {
   /* The tablet frame: a rail at the left with the four tabs and Settings at its foot,
      the header 72 px with the page names at the right. */
@@ -735,7 +829,7 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
   .new .gone { margin: 0 20px 8px; }
   .new nav.tabs { grid-area: nav; flex-direction: column; height: auto; padding: max(16px, var(--st) + 8px) 8px var(--low) calc(8px + var(--sl)); gap: 4px; background: var(--well); }
   .new .tab { flex: none; height: 72px; border-radius: 14px; }
-  .new .tab .ic svg { width: 28px; height: 28px; }
+  .new .tab .ic :is(svg, img) { width: 28px; height: 28px; }
   .new .tab.on { background: var(--panel); }
   .new .gear-rail { display: block; align-self: center; margin-top: auto; }
   .new .top { grid-area: top; height: var(--top); padding: max(0px, var(--st) - 8px) 20px 0; gap: 32px; }
@@ -757,7 +851,7 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
   .new .pwr .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }   /* the power keys stay four in a row */
   .new .tray .key { --lip: 8px; --r: 20px; }
   .new .panel .cap { padding: 16px 18px 14px; }
-  .new .tray .key .ic svg { width: 40px; height: 40px; }
+  .new .tray .key .ic :is(svg, img) { width: 40px; height: 40px; }
   .new .tray .key .nm { font-size: 19px; }
   .new .tray .key .st { font-size: 15px; }
   .new .tray .key.two .st { margin-top: 3px; }
@@ -784,30 +878,6 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
   .new .view > .p-music, .new .view > .p-touch, .new .view > .p-pc { padding-bottom: var(--low); }
   /* sheets on a wide screen stay in the middle: 480 px on a PC-sized window, 560 px on a phone on its side */
   .new .sheet { max-width: 480px; margin: 0 auto; }
-
-  /* The Music page on a tablet: the picture at the left, 480 px at most; the title, the player,
-     the position, the buttons and the volume at the right, 440 px at most. The volume row is the music bar's (above). */
-  .new .view > .p-music { display: grid; grid-template-columns: minmax(0, 480px) minmax(0, 440px); grid-template-rows: 1fr repeat(4, auto) 1fr; gap: 24px 48px; justify-content: center; padding: 0 20px var(--low); }
-  .new .view > .p-music > * + * { grid-column: 2; margin-top: 0; }
-  .new .view > .p-music > .trow { grid-row: 2; }
-  .new .view > .p-music > .prow { grid-row: 3; }
-  .new .view > .p-music > .mrow { grid-row: 4; }
-  .new .view > .p-music > .vol { grid-row: 5; }
-  .new .view > .p-music .vol { justify-content: space-between; }   /* a wider column: mute stays under the first button, the number ends with the last */
-  .new .view > .p-music .cover.big { grid-row: 1 / -1; width: min(100%, 480px); height: auto; margin: 0; align-self: center; }
-  .new .view > .p-music .mt { font-size: 30px; }
-  .new .view > .p-music .src { max-width: 55%; }   /* a very long player name ends in dots and leaves the title its room */
-  .new .view > .p-music .src .lb { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  /* a wide picture: as wide as the room, at most 55% of the height; everything below it is as wide as it, the buttons at the left
-     and the volume at the right. --pw is the room inside the page's padding, --ph the height, both in px (set from script).
-     Never under 710 px of height's share: the 340 px of buttons, the gap and the widest volume row (350 px) need that. */
-  .new .view > .p-music.wide { --wpx: min(calc(var(--pw) * 1px), max(calc(var(--ph) * .977px), 710px)); grid-template-columns: 340px calc(var(--wpx) - 360px); grid-template-rows: repeat(4, auto); gap: 16px 20px; align-content: center; justify-content: center; }
-  .new .view > .p-music.wide > * { grid-column: 1 / -1; grid-row: auto; }
-  .new .view > .p-music.wide > .mrow { grid-column: 1; }
-  .new .view > .p-music.wide > .vol { grid-column: 2; }
-  .new .view > .p-music.wide .cover.big { grid-column: 1 / -1; grid-row: auto; width: 100%; height: auto; }
-  .new .view > .p-music.wide .trow { display: flex; } .new .view > .p-music.wide .tx { display: block; }
-  .new .view > .p-music.wide .mt { font-size: 22px; } .new .view > .p-music.wide .ma { margin-top: 2px; }
 
   /* The Touchpad and Keyboard page on a tablet: the pad at the left, the keyboard at the right (380 px), both at once and no
      switch between them. Only one view allowed: it takes the width; the keyboard alone is at most 480 px. */
@@ -838,13 +908,8 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
   .new .p-pc .stat { padding-top: 8px; padding-bottom: 8px; }
   .new .pwr .grid { grid-auto-rows: 86px; }
   .new .pwr .cap { padding: 9px 14px 8px; }
-  .new .pwr .tray .key .ic svg { width: 30px; height: 30px; }
+  .new .pwr .tray .key .ic :is(svg, img) { width: 30px; height: 30px; }
   .new .pwr .tray .nm { margin-top: 2px; }
-  /* and below a wide picture the volume row would not fit its column, so the picture goes to the left and the rest to the right */
-  .new .view > .p-music.wide { grid-template-columns: minmax(0, 480px) minmax(0, 400px); grid-template-rows: repeat(4, auto); gap: 12px 24px; }
-  .new .view > .p-music.wide > * + *, .new .view > .p-music.wide > .mrow, .new .view > .p-music.wide > .vol { grid-column: 2; }
-  .new .view > .p-music.wide .cover.big { grid-column: 1; grid-row: 1 / -1; }
-  .new .view > .p-music.wide .mt { font-size: 19px; }
 }
 
 /* the side column: the readings two by two, and every AI limit in one box that scrolls. A tablet has it at the right; a phone
@@ -908,15 +973,6 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
   .new .seg2 { display: flex; flex: 1; }
   .new .view { grid-area: view; }
   .new .view > .p-deck, .new .view > .p-touch, .new .view > .p-pc { padding-bottom: var(--low); }
-  /* a phone on its side (480 high or less): the picture on the left, the rest on the right; the frame and the tabs stay */
-  .new .view > .p-music { display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 440px); grid-template-rows: repeat(4, auto); gap: 6px 24px; align-content: center; justify-content: center; padding-bottom: max(10px, var(--sb)); }
-  .new .view > .p-music > * + *, .new .view > .p-music.low > * + * { grid-column: 2; margin-top: 0; }
-  .new .view > .p-music.low .cover.big, .new .view > .p-music.low.wide .cover.big { grid-row: 1 / -1; width: 100%; height: auto; margin: 0; }
-  .new .view > .p-music.wide { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 6px 24px; justify-content: center; }
-  .new .view > .p-music.wide .trow { display: flex; } .new .view > .p-music.wide .tx { display: block; }
-  .new .view > .p-music.low .mt { font-size: 19px; } .new .view > .p-music.low.wide .mt { font-size: 16px; }
-  .new .view > .p-music .times { margin-top: -6px; }
-  .new .view > .p-music .mrow .bigplay .cap { min-height: 56px; }
   /* a phone on its side: the pad and the Left, Drag and Right column sit side by side; the keyboard scrolls */
   .new .pv { flex-direction: row; }
   /* on its side the pad stays at the left, the keyboard or the numpad at the right (340 px) */
@@ -1003,7 +1059,7 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
 .new .chat .cap { justify-content: center; gap: 2px; padding: 0 10px; }
 .new .chat .ah { position: relative; display: flex; flex-wrap: wrap; align-items: center; column-gap: 5px; flex: none; height: 16px; padding-right: 38px; min-width: 0; overflow: hidden; font-size: 13px; line-height: 16px; }
 .new .chat .ic { flex: none; margin: 0; color: var(--who); }
-.new .chat .ic svg { width: 14px; height: 14px; }
+.new .chat .ic :is(svg, img) { width: 14px; height: 14px; }
 .new .chat .an { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: calc(100% - 19px); color: var(--soft); }
 .new .chat .at { flex: none; margin-left: 2px; color: var(--soft); white-space: nowrap; }
 .new .chat .lamp { top: 0; right: 0; }
@@ -1013,7 +1069,7 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
 .new .chat.full .ah { padding-right: 0; height: 20px; font-size: 14px; line-height: 20px; }
 .new .chat.full .at { margin-left: auto; font-size: 14px; }
 .new .chat.full .lamp { position: relative; top: auto; right: auto; flex: none; margin-left: 2px; }
-.new .chat.full .ic svg { width: 18px; height: 18px; }
+.new .chat.full .ic :is(svg, img) { width: 18px; height: 18px; }
 /* two lines always stand for the title, so that every key in a row has the same height and the same room under its word */
 .new .chat.full .task { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; font-size: 16px; line-height: 20px; }
 .new .chat.full .doing { font-size: 14px; line-height: 18px; }
@@ -1075,7 +1131,7 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
    has its outer corners round (20) and its inner ones 4, also while a part is lit. */
 @media (min-width: 900px) and (min-height: 481px) {
   .new .panel .grid.short .cap { padding: 16px 18px 14px; }
-  .new .panel .grid.short .ic svg { width: 40px; height: 40px; }
+  .new .panel .grid.short .ic :is(svg, img) { width: 40px; height: 40px; }
   .new .panel .grid.short .key .nm { font-size: 19px; }
   .new .panel .grid.short .lamp { top: 16px; right: 16px; transform: scale(1.33); transform-origin: top right; }
   /* the mic's slot on the tablet: 4px clear of the lamp, a third larger like the lamp */
@@ -1083,7 +1139,7 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
   .new .panel .grid.short .key[data-size="1x1"] .mic-lamps i { width: 7px; height: 7px; }
   .new .panel .grid.short .key:not([data-size="1x1"]) .mic-lamps { top: 16px; right: 44px; flex-direction: row; width: auto; height: 21px; padding: 0 7px; }
   .new .panel .ctl .h { height: 26px; font-size: 19px; }
-  .new .panel .ctl .h .ic svg { width: 22px; height: 22px; }
+  .new .panel .ctl .h .ic :is(svg, img) { width: 22px; height: 22px; }
   .new .panel .ctl .wheel canvas { height: 44px; }
 }
 @media (min-width: 600px) and (min-height: 481px) {
@@ -1094,7 +1150,7 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
 }
 @media (min-width: 600px) and (max-width: 899px) and (min-height: 481px) {
   .new .panel .grid.short .cap { padding: 14px; }
-  .new .panel .grid.short .ic svg { width: 28px; height: 28px; }
+  .new .panel .grid.short .ic :is(svg, img) { width: 28px; height: 28px; }
 }
 
 /* The Music tile (4 by 2) and the AI limits tile (2 by 1) on the Deck (deck/music-tile.js, deck/limits-tile.js). A tile of
@@ -1116,7 +1172,7 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
 .new .mus .cover { position: relative; border-radius: 10px; }
 .new .mus .key.btn { min-height: 0; --lip: 4px; --r: 12px; }
 .new .mus .key.btn .cap { min-height: 44px; padding: 0; }
-.new .mus .key.btn .ic svg { width: 20px; height: 20px; }
+.new .mus .key.btn .ic :is(svg, img) { width: 20px; height: 20px; }
 .new .mus .key.btn.square { width: 46px; }
 .new .mus .key[aria-disabled=true] { --y: var(--lip); cursor: default; }
 .new .mus .key[aria-disabled=true] .cap { background: #1B253A; color: var(--soft); box-shadow: none; }
@@ -1234,7 +1290,7 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
 .new .tmr { transition: --gone 1s linear; }
 .new .tmr > .face { position: relative; width: 100%; padding: 9px; border: 0; font: inherit; color: var(--soft); text-align: left; background: #0E1628; box-shadow: inset 0 0 0 1.5px #2A3753; justify-content: flex-end; }
 .new .tmr .ic { position: absolute; left: 9px; top: 9px; display: block; width: 22px; height: 22px; color: #AC93FF; }
-.new .tmr .ic svg { display: block; width: 100%; height: 100%; }
+.new .tmr .ic :is(svg, img) { display: block; width: 100%; height: 100%; }
 .new .tmr .arrow { position: absolute; right: 8px; top: 10px; display: block; width: 14px; height: 14px; color: var(--soft); }
 .new .tmr .arrow svg { display: block; width: 100%; height: 100%; }
 .new .tmr.shows .arrow, .new .tmr[data-state=up] .arrow { display: none; }
@@ -1286,7 +1342,7 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
 .new .alrow > .al { flex: 1 1 auto; width: auto; }
 .new .alshow { flex: none; width: 48px; min-height: 48px; padding: 0; }   /* a Discord alert's key at the right: opens Discord on the PC */
 .new .al .ic { flex: none; width: 20px; height: 20px; color: var(--b); }
-.new .al .ic svg { display: block; width: 20px; height: 20px; }
+.new .al .ic :is(svg, img) { display: block; width: 20px; height: 20px; }
 .new .al .x { flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .new .al .q { flex: none; font-size: 13px; color: var(--soft); }
 .new .al .n { flex: none; min-width: 34px; padding: 3px 8px; border-radius: 9px; background: #2E3B56; color: var(--text); font-size: 13px; font-weight: 500; text-align: center; }
@@ -1428,8 +1484,8 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
   .new .tmr.ring:not(.named) .tv { font-size: clamp(12px, 15cqw, 18px); }
   .new .tmr.ring .tn { font-size: clamp(12px, 12.6cqw, 16px); line-height: 1.05; margin-top: 2px; max-width: none; margin-right: -4px; }   /* one line: the tap words may reach 4px into the padding */
 }
-/* the bell is drawn in its box, not at the 20px of a small grid's keys (look: .new .panel .grid.short .key .ic svg) */
-.new .panel .grid .tmr.ring .ic svg { width: 100%; height: 100%; }
+/* the bell is drawn in its box, not at the 20px of a small grid's keys (look: .new .panel .grid.short .key .ic :is(svg, img)) */
+.new .panel .grid .tmr.ring .ic :is(svg, img) { width: 100%; height: 100%; }
 @media (prefers-reduced-motion: reduce) {
   .new .tmr.ring > .face { animation: none; box-shadow: inset 0 0 0 4px #EDE7FF; }
   .new .tmr.ring .ic { animation: none; }
@@ -1486,8 +1542,8 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
 .new .aw-quiet { font-size: 13px; color: var(--soft); text-align: center; }
 .new .aw-status { font-size: 15px; color: var(--soft); }
 .new .aw-res { display: flex; align-items: center; gap: 10px; min-height: 56px; font-size: 17px; font-weight: 500; }
-.new .aw-res .ic svg { flex: none; width: 24px; height: 24px; color: #4FD69A; }
-.new .aw-res.no .ic svg { color: var(--soft); }
+.new .aw-res .ic :is(svg, img) { flex: none; width: 24px; height: 24px; color: #4FD69A; }
+.new .aw-res.no .ic :is(svg, img) { color: var(--soft); }
 /* questions with choices: rows like round 5's buttons, the chosen one light; a small square for several */
 .new .aw-choice .aw-pg { display: inline-flex; } .new .aw-choice .aw-pg svg { width: 22px; height: 22px; }
 .new .aw-choice .aw-hd h2 { display: flex; align-items: center; gap: 8px; }
@@ -1618,49 +1674,131 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
 }
 
 /* ---- the network box, the speed test sheet and On air (docs/features/network-and-on-air.md) ---- */
-.new .net { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; }
+.new .net { display: flex; flex-direction: column; gap: 6px; }
+.new .net.alone { grid-column: 1 / -1; }
 .new .netlink { font: inherit; font-size: 14px; color: var(--soft); }
-.new .ncols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }   /* each value keeps its column; its unit sits 6 px after the number */
-.new .ncol { min-width: 0; }
-.new .ncol p { margin: 0; display: flex; align-items: baseline; gap: 4px; white-space: nowrap; }
-.new .nnum { display: inline-block; font-size: 30px; font-weight: 500; line-height: 1.1; }
+/* the two rates in one row, the unit once; what has no room goes on a second line */
+.new .ncols { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+.new .ncol p { margin: 0; display: flex; align-items: baseline; gap: 2px; white-space: nowrap; }
+.new .ncol:first-child .nunit { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.new .nnum { display: inline-block; font-size: 25px; font-weight: 500; line-height: 1.1; }
+.new .ncol .nunit { margin-left: 2px; font-size: 12.5px; }
 .new .ncol .arr { color: var(--soft); font-size: 16px; }
-.new .nsparks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.new .nsparks .spark { height: 28px; }
+.new .nsparks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.new .nsparks .spark, .new .nsparks .spark svg { height: 20px; }
 .new .nline { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 14px; line-height: 20px; }
-.new .nline .dot { margin-top: 6px; }
+.new .nline .dot { flex: none; margin-top: 6px; }
 .new .nline[hidden] { display: none; }
-.new .nline .nwords { min-width: 0; }
+.new .nline .nwords { min-width: 0; overflow-wrap: break-word; }
 .new .nline[data-lamp=works] .dot { background: #4FD69A; }
 .new .nline[data-lamp=slow] .dot { background: #FFBE55; }
 .new .nline[data-lamp=offline] .dot { background: var(--lamp); }
-.new .ntest { width: 100%; }
+.new .ntest { width: 100%; margin-top: auto; }
+/* without a battery: the box lies flat, Test speed at its right */
+.new .net.alone { display: grid; grid-template-columns: minmax(0, 1fr) 132px; grid-template-areas: "head test" "nums test" "spark test" "line test"; align-content: start; align-items: center; column-gap: 16px; }
+.new .net.alone .sthead { grid-area: head; justify-content: flex-start; }
+.new .net.alone .ncols { grid-area: nums; }
+.new .net.alone .nsparks { grid-area: spark; }
+.new .net.alone .nline { grid-area: line; }
+.new .net.alone .ntest { grid-area: test; margin: 0; }
+/* the half card of a phone: each rate has a line of its own with its graph beside it, in columns that never move, so that
+   the card stays as high as it is whatever the numbers are */
+@media (max-width: 599px) {
+  .new .net:not(.alone) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; row-gap: 4px; align-content: start; align-items: center; grid-template-rows: auto auto auto auto 1fr; }
+  .new .net:not(.alone) :is(.ncols, .nsparks) { display: contents; }
+  .new .net:not(.alone) :is(.sthead, .nline, .ntest) { grid-column: 1 / -1; }
+  .new .net:not(.alone) .ncol { grid-column: 1; }
+  .new .net:not(.alone) .ncol:first-child, .new .net:not(.alone) .spark:first-child { grid-row: 2; }
+  .new .net:not(.alone) .ncol:last-child, .new .net:not(.alone) .spark:last-child { grid-row: 3; }
+  .new .net:not(.alone) .spark { grid-column: 2; }
+  .new .net:not(.alone) .ncol .nunit { position: static; width: auto; height: auto; overflow: visible; clip-path: none; font-size: 12px; }
+  .new .net:not(.alone) .nnum { width: 3.1ch; font-size: 23px; line-height: 27px; font-variant-numeric: tabular-nums; }
+  .new .net:not(.alone) .nnum[data-long] { font-size: 17px; width: 4.2ch; }
+  .new .net:not(.alone) .nline { grid-row: 4; margin-top: 2px; }
+  .new .net:not(.alone) .ntest { grid-row: 5; align-self: end; }
+}
+@media (min-width: 600px) and (min-height: 481px) {
+  .new .net:not(.alone) { display: grid; grid-template-columns: minmax(0, 1fr) 140px; grid-template-areas: "head head" "nums test" "spark test" "line test"; align-content: start; align-items: center; column-gap: 16px; }
+  .new .net:not(.alone) .sthead { grid-area: head; }
+  .new .net:not(.alone) .ncols { grid-area: nums; }
+  .new .net:not(.alone) .nsparks { grid-area: spark; }
+  .new .net:not(.alone) .nline { grid-area: line; }
+  .new .net:not(.alone) .ntest { grid-area: test; margin: 0; }
+}
 @media (min-width: 900px) and (min-height: 481px) {
-  .new .net { display: grid; grid-template-columns: 300px minmax(0, 1fr) 260px; grid-template-areas: "head spark line" "nums spark test"; gap: 6px 28px; padding: 12px 14px 16px; align-items: center; }
-  .new .net .sthead { grid-area: head; }
-  .new .net .ncols { grid-area: nums; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
-  .new .net .nsparks { grid-area: spark; grid-template-columns: 1fr 1fr; }
-  .new .net .nnum { font-size: 34px; }
-  .new .net .nline { grid-area: line; justify-self: end; }
-  .new .net .ntest { grid-area: test; }
+  .new .net.alone { grid-template-columns: 300px minmax(0, 1fr) 260px; grid-template-areas: "head spark line" "nums spark test"; gap: 6px 28px; padding: 12px 14px 16px; }
+  .new .net.alone .ncols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
+  .new .net.alone .ncol:first-child .nunit { position: static; width: auto; height: auto; clip-path: none; }
+  .new .net.alone .nnum { font-size: 34px; }
+  .new .net.alone .nsparks { grid-template-columns: 1fr 1fr; }
+  .new .net.alone .nsparks .spark, .new .net.alone .nsparks .spark svg { height: 28px; }
+  .new .net.alone .nline { justify-self: end; }
 }
 
-/* the speed test sheet */
-.new .speed-sheet p { margin: 8px 0 0; }
-.new .speed-sheet h3 { margin: 16px 0 4px; font-size: 15px; font-weight: 500; color: var(--soft); }
-.new .sp-live .big { font-size: 56px; font-weight: 300; line-height: 1.05; }
-.new .sp-label { display: block; }
-.new .sp-meter { height: 8px; margin-top: 12px; }
-.new .sp-figs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.new .sp-fig .big { font-size: 44px; font-weight: 300; }
-.new .sp-words { font-weight: 600; font-size: 16px; }
-.new .sp-answer { font-size: 15px; }
-.new .sp-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
-.new .sp-row:last-child { border-bottom: 0; }
-.new .sp-act { margin-top: 16px; }
-.new .sp-act[hidden] { display: none; }
-.new .sp-reason, .new .reason { color: #FF9C8C; }
-@media (prefers-reduced-motion: reduce) { .new .sp-meter i, .new .nsparks polyline { transition: none; } }
+/* the speed test sheet: the foot (the warning, the sentence and the key) stands still at the bottom; what is above it scrolls. */
+.new .sheet:has(.speed-sheet) .body { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.new .speed-sheet { --tone: #52CDEB; --tone-d: #1B4A63; display: flex; flex-direction: column; min-height: 0; }
+.new .speed-sheet[data-phase=up] { --tone: #AC93FF; --tone-d: #3B2E70; }
+.new .speed-sheet [hidden] { display: none; }
+.new .sp-scroll { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.new .sp-scroll > * { flex: none; }
+.new .sp-scroll h2 { font-size: 22px; }
+.new .sp-foot { flex: none; display: flex; flex-direction: column; gap: 8px; padding-top: 12px; }
+.new .sp-more { font-size: 14px; }
+.new .sp-act { width: 100%; }
+.new .sp-steps { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.new .sp-steps li { display: flex; flex-direction: column; gap: 2px; min-height: 58px; padding: 10px 12px; border-radius: 13px; background: var(--well); font-size: 13.5px; color: var(--soft); }
+.new .sp-steps b { font-size: 17px; font-weight: 500; color: var(--text); }
+.new .sp-steps li.sp-now { background: var(--tone-d); color: #FFF; }
+.new .sp-card { position: relative; overflow: hidden; padding: 14px 18px 16px; border-radius: 18px; background: var(--well); color: var(--soft); }
+.new .sp-card > p { position: relative; }
+.new .speed-sheet:is([data-phase=down], [data-phase=up], [data-phase=done]) .sp-card { min-height: 132px; }
+.new .sp-what { font-weight: 500; }
+.new .speed-sheet:is([data-phase=down], [data-phase=up], [data-phase=done]) .sp-what { color: var(--tone); }
+.new .sp-num b { margin-right: 4px; font-size: 58px; font-weight: 500; line-height: 1.05; letter-spacing: -.04em; color: var(--text); text-shadow: 0 0 14px var(--well); }
+.new .sp-up b { font-size: 20px; color: #AC93FF; }
+.new .sp-before { margin-top: 4px; font-size: 14px; }
+.new .sp-line { position: absolute; left: 0; bottom: 0; width: 100%; height: 74%; }
+.new .sp-line[hidden] { display: none; }
+.new .sp-line .l { fill: none; stroke: var(--tone); stroke-width: 2.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.new .sp-line .f { fill: var(--tone); opacity: .18; }
+.new .sp-words { font-weight: 600; }
+.new .sp-list { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.new .sp-list li { display: flex; align-items: center; gap: 12px; padding: 7px 12px 7px 8px; border-radius: 14px; background: #22304F; }
+.new .sp-list li.yes { background: #2A3A5E; }
+.new .sp-list .ball { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--d); color: var(--b); }
+.new .sp-list .ball svg.i { width: 21px; height: 21px; }
+.new .sp-name { flex: 1; min-width: 0; }
+.new .sp-name strong { display: block; font-weight: 500; font-size: 15.5px; }
+.new .sp-name small { display: block; font-size: 13.5px; color: var(--soft); }
+.new .sp-list li > b { font-weight: 500; white-space: nowrap; }
+.new .sp-ok { color: #4FD69A; visibility: hidden; }
+.new .sp-list li.yes .sp-ok { visibility: visible; }
+/* not reached (or not yet): the picture and the name step back, the words under it stay readable */
+.new .sp-list li:not(.yes) .ball { opacity: .45; }
+.new .sp-list li:not(.yes) strong { color: var(--soft); }
+.new .sp-warn { display: flex; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--d); }
+.new .sp-warn > span { color: var(--b); }
+.new .sp-warn strong { display: block; font-weight: 500; }
+.new .sp-warn p { font-size: 14.5px; }
+.new .sp-intro { font-size: 15px; }
+.new .reason { color: #FF9C8C; }
+@media (min-width: 900px) and (min-height: 481px) {
+  /* on a tablet the sheet is a card in the middle, 560 wide */
+  .new .sheet:has(.speed-sheet) { left: 50%; right: auto; top: 50%; bottom: auto; width: 560px; max-width: calc(100% - 64px); max-height: calc(100% - 32px); margin: 0; translate: -50% -50%; border-radius: 26px; padding: 24px 24px 20px; }
+  .new .sheet:has(.speed-sheet) .grab { display: none; }
+}
+@media (max-height: 480px) {
+  /* on a phone on its side every row counts */
+  .new .sheet:has(.speed-sheet) { max-height: calc(100% - 6px); padding-bottom: 8px; }
+  .new .sheet:has(.speed-sheet) .grab { height: 16px; }
+  .new .sheet:has(.speed-sheet) .grab::after { transform: translateY(6px); }
+  .new .sp-scroll { gap: 8px; }
+  .new .sp-foot { padding-top: 8px; gap: 4px; }
+  .new .sp-warn { padding: 8px 12px; }
+  .new .sp-intro { font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) { .new .nsparks polyline { transition: none; } }
 
 /* the On air line under the PC's name: the lamp is the same size as the name's line; a tap opens the On air sheet */
 .new .link { min-height: 20px; white-space: nowrap; }
@@ -1668,12 +1806,16 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
 .new .dot.air, .new .dot.hollow { width: 12px; height: 12px; }
 .new .dot.air { background: var(--lamp); box-shadow: 0 0 8px 1px rgba(255, 59, 47, .55); }
 .new .dot.hollow { background: none; border: 2px solid var(--lamp); }
+.new .dot.unseen { background: none; border: 2px solid #FFBE55; }   /* on air, but the PC cannot see the mic or a camera */
+.new .link.unseen { color: #FFBE55; font-size: 14px; gap: 7px; }   /* "Cannot see mic and camera" and its arrow, as drawn in step 42 */
+.new .link.unseen .caret svg { display: block; width: 14px; height: 14px; }
 .new .link .lw { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .new .oa-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .new .oa-row:last-of-type { border-bottom: 0; }
 .new .oa-row b { font-weight: 600; text-align: right; }
 .new .oa-mute { margin-top: 16px; }
 /* the calm clock: On air under the date (a red lamp; hollow when the mic is muted), and the large sign in place of the time */
+.new .calm .air i.unseen { background: none; border: 2px solid #FFBE55; box-shadow: none; }
 .new .calm .t[hidden], .new .calm .sign[hidden], .new .calm .air[hidden], .new .calm .air i[hidden] { display: none; }
 .new .calm .air { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 22px; font-size: 14px; color: var(--soft); }
 .new .calm .air i { width: 12px; height: 12px; border-radius: 50%; background: var(--lamp); box-shadow: 0 0 8px 1px rgba(255, 59, 47, .5); flex: none; }
@@ -1682,8 +1824,7 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
 .new .calm .so { color: var(--lamp); font-size: 84px; font-weight: 300; line-height: 1.05; }
 .new .calm .st { margin-top: 10px; font-size: 18px; color: var(--soft); font-variant-numeric: tabular-nums; }
 .new .ncol p .nunit { white-space: nowrap; }
-.new .ncol p { gap: 6px; }
-@media (max-width: 339px) { .new .nnum { font-size: 26px; } .new .ncol p { gap: 4px; } }
+@media (max-width: 339px) { .new .net:not(.alone) .spark { display: none; } .new .p-pc .net, .new .p-pc .bat { padding-left: 11px; padding-right: 11px; } .new .nnum { font-size: 21px; } .new .ncols { column-gap: 6px; } }
 /* the Internet info tile: its picture in the top right corner, in the colour of the reading's tone */
 .new .itile .ic { position: absolute; top: 8px; right: 10px; width: 18px; height: 18px; color: var(--b, #A3B0CB); }
 .new .itile .ic[hidden] { display: none; }
@@ -1704,7 +1845,7 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
 /* a button the person has not allowed yet lies dim on the Deck, as a key that is away */
 .new .p-deck .key[aria-disabled=true] .cap { background: #1B253A; color: var(--soft); box-shadow: none; }
 .new .p-deck .key[aria-disabled=true] .ic { color: var(--soft); }
-.new .p-deck .key.barred .ic svg { width: 20px; height: 20px; }
+.new .p-deck .key.barred .ic :is(svg, img) { width: 20px; height: 20px; }
 .new .p-deck .key.barred .st { font-size: 11px; line-height: 12px; height: auto; }
 .new .grid.short.short .key.barred .st { height: auto; line-height: 12px; margin-top: 1px; }
 .new .p-deck .key.barred .st > span { display: block; white-space: normal; overflow: visible; text-overflow: clip; }
@@ -1722,4 +1863,29 @@ html.numpad-only .top, html.numpad-only nav.tabs { display: none; }
 @container (max-width: 79px) {
   .new .one .key .cap .lamp { top: 6px; right: 6px; width: 14px; height: 14px; transform: none; }
   .new .one .key .cap .nm { margin-top: 17px; }
+}
+
+/* why a press failed: one line over the foot of the deck, opened by a tap; its sheet (deck/deck.js openFailSheet) */
+.new .p-deck { position: relative; }
+.new .t-line { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 5; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 9px 14px; border: 0; border-radius: 14px; background: #F4F6FB; color: var(--ink); font: inherit; font-size: 15px; line-height: 1.3; text-align: left; box-shadow: 0 8px 26px rgba(0, 0, 0, .5); }
+.new .t-line[hidden] { display: none; }
+.new .t-live { position: absolute; inset: 0; pointer-events: none; }
+.new .t-live > .t-line { pointer-events: auto; }
+.new .t-line.up { top: 12px; bottom: auto; }
+.new .t-line .warn { flex: none; color: var(--bad); }
+.new .t-line .words { flex: 1; min-width: 0; }
+.new .t-line b { display: block; font-weight: 500; }
+.new .t-line > span:first-child svg { width: 22px; height: 22px; }
+.new .t-line .go svg { width: 18px; height: 18px; }
+@media (min-width: 900px) { .new .t-line { left: 50%; right: auto; width: 480px; translate: -50% 0; } }
+.new .t-sheet { display: flex; flex-direction: column; gap: 14px; padding: 4px 2px 6px; }
+.new .t-sheet h2 { font-size: 22px; }
+.new .t-sheet p { font-size: 16px; line-height: 1.45; color: #C9D3E8; }
+.new .t-do { display: flex; gap: 12px; align-items: center; padding: 13px 15px; border-radius: 14px; background: #10192B; color: var(--text); }
+.new .t-do > span:first-child { flex: none; color: #74A8FF; }
+.new .t-acts { display: grid; gap: 10px; margin-top: 4px; }
+
+/* small text as drawn in step 42: a name is 13 px at least and a state word 12.5 px; under 340 wide both are 12 px */
+@media (max-width: 339px) {
+  .new .panel .grid.short .key .nm, .new .panel .grid.short .key .st, .new .tray .key .nm, .new .tray .key .st { font-size: 12px; letter-spacing: -.01em; }
 }

@@ -71,7 +71,7 @@ pub(super) fn undo_id() -> Id {
 }
 
 /// The keys the section knows.
-const KEYS: [Key; 12] = [
+const KEYS: [Key; 13] = [
     Key::ArrowLeft,
     Key::ArrowRight,
     Key::ArrowUp,
@@ -84,6 +84,7 @@ const KEYS: [Key; 12] = [
     Key::End,
     Key::N,
     Key::Delete,
+    Key::D,
 ];
 
 fn typed(ui: &Ui) -> Option<(Key, Modifiers)> {
@@ -358,6 +359,11 @@ impl ButtonsView {
                 self.flush_before_leaving(store, snap);
                 self.open_way(ui.ctx(), "");
             }
+            Act::CopyButton(index) => {
+                self.chosen = items.get(index).cloned();
+                self.copy_from_keyboard(store, snap);
+            }
+            Act::CopyChosen => self.copy_from_keyboard(store, snap),
             Act::DeleteButton(index) => {
                 self.chosen = items.get(index).cloned();
                 self.delete_from_keyboard(store, snap);
@@ -371,6 +377,12 @@ impl ButtonsView {
             }
         }
         true
+    }
+
+    /// The column may not show the chosen button yet: it is read before the copy is made.
+    fn copy_from_keyboard(&mut self, store: &MacroStore, snap: &Snapshot) {
+        self.edit_follow(store, snap, false);
+        self.copy_chosen(store, &Snapshot::after(snap, store));
     }
 
     fn delete_from_keyboard(&mut self, store: &MacroStore, snap: &Snapshot) {

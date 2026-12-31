@@ -94,7 +94,38 @@ export function pictureFor(macro) {
 }
 
 /** The words a failed run shows. The PC's own error text is never shown. */
+// Why a press failed, by the PC's fault (RunFault in deck.proto): the key's word, the line over the deck, the sheet's text and what
+// to do on the PC. `{name}` is the button, `{needs}` what a script needs, `{exit_code}` the fault number. Pure.
+const FAILED = 'MACRO_RUN_STATE_FAILED';
+const FAULT_NAMES = ['UNSPECIFIED', 'FILE_GONE', 'NO_PROGRAM', 'NO_INTERPRETER', 'FOLDER_GONE', 'NOT_ALLOWED', 'ENDED_BADLY'];
+const FAULTS = {
+  TIMED_OUT: { did: 'did not finish', word: 'Took too long', line: 'It took too long.', text: 'It ran longer than its time limit, so it was stopped.', todo: 'Give it more time on the PC: Your Decks, {name}.' },
+  FILE_GONE: { did: 'did not open', word: 'Not found', line: 'The file is not where it was.', text: 'The file it opens is not where it was. Somebody moved it, renamed it or deleted it.', todo: 'On the PC, choose the file again: Your Decks, {name}, Change.' },
+  NO_PROGRAM: { did: 'did not open', word: 'Not installed', line: 'The program is not on the PC.', text: 'The program it opens is not on this PC any more.', todo: 'Install it again, or choose another one on the PC: Your Decks, {name}, Change.' },
+  NO_INTERPRETER: { did: 'did not open', word: 'Needs {needs}', line: '{needs} is not on the PC.', text: 'This script needs {needs}, and {needs} is not on this PC.', todo: 'Install {needs} on the PC, then press again.' },
+  FOLDER_GONE: { did: 'did not open', word: 'No folder', line: 'Its folder is not where it was.', text: 'The folder it starts in is not there any more.', todo: 'On the PC, choose the folder again: Your Decks, {name}, Change.' },
+  NOT_ALLOWED: { did: 'did not open', word: 'Not allowed', line: 'The PC did not let it start.', text: 'This PC does not let DrawerDeck start it.', todo: 'Try it on the PC with a double click. If it asks for an administrator, a button cannot start it.' },
+  ENDED_BADLY: { did: 'did not finish', word: 'Failed', line: 'It stopped with a fault.', text: 'It started and then stopped with fault {exit_code}.', plain: 'It started and then stopped with a fault.', todo: 'Look at it on the PC: Your Decks, {name}, Try it.' },
+};
+
+/** The words of a failed run with its fault or a timeout; null for a run without one (failWords keeps its words then). */
+export function faultOf(run) {
+  if (run?.state === TIMED_OUT) return wordsOf(FAULTS.TIMED_OUT, run);
+  if (run?.state !== FAILED) return null;
+  const code = typeof run.fault === 'number' ? FAULT_NAMES[run.fault] : String(run.fault ?? '').replace(/^RUN_FAULT_/, '');
+  return FAULTS[code] ? wordsOf(FAULTS[code], run) : null;
+}
+function wordsOf(entry, run) {
+  const fill = (text) => text.replaceAll('{name}', run.macroLabel || 'this button').replaceAll('{needs}', run.needs || 'a script program')
+    .replaceAll('{exit_code}', String(run.exitCode ?? ''));
+  const text = entry.plain && run.exitCode == null ? entry.plain : entry.text;   // a run that stopped without a code
+  return { did: entry.did, word: fill(entry.word), line: fill(entry.line), text: fill(text), todo: fill(entry.todo) };
+}
+
+/** The key's word for a failed run: its fault's word, else the words it always had (by its error). */
 export function failWords(run) {
+  const fault = faultOf(run);
+  if (fault) return fault.word;
   if (run?.state === TIMED_OUT) return 'Took too long';
   const error = String(run?.error ?? '');
   if (error.includes('Interpreter not found') || error.includes('No such file') || error.includes('program not found')) {
@@ -158,6 +189,7 @@ export function createRunMemory() {
       rec.stopped = run.stopped === true;   // a person ended it: that is no failure
       const failed = !rec.ok && !rec.stopped;
       rec.words = failed ? failWords(run) : '';
+      rec.fault = failed ? faultOf(run) : null;   // its line and sheet, when the fault is known
       rec.failedAtMs = failed ? run.finishedAtMs ?? 0 : 0;   // by the PC's clock, to know what it said later
       // a stop vibrates under the finger that asked for it, so it is not told again
       ended.set(run.runId, { macroId: run.macroId, ok: rec.ok, announced: rec.stopped });
@@ -239,6 +271,17 @@ export function createRunMemory() {
 
   function started(runId) { mine.add(runId); }
 
+  // the failures of presses this device made, each told once: { macroId, fault } (deck.js shows the line over the deck)
+  function takeFailures() {
+    const out = [];
+    for (const [runId, rec] of seen) {
+      if (!rec.fault || rec.told || !mine.has(runId)) continue;
+      rec.told = true;
+      out.push({ macroId: rec.macroId, fault: rec.fault });
+    }
+    return out;
+  }
+
   // the PC said yes to something that has no run (sleep, restart, turn off): it shows as a quick run that worked
   function sent(macroId, now) {
     current.set(macroId, { macroId, firstSeen: now, endedAt: now, ok: true, words: '', old: false });
@@ -254,7 +297,7 @@ export function createRunMemory() {
     return out;
   }
 
-  return { update, rest, look, failedAt, holds, going, pressed, answered, refused, sent, next, started, events };
+  return { update, rest, look, failedAt, holds, going, pressed, answered, refused, sent, next, started, events, takeFailures };
 }
 
 export function clockText(seconds) {

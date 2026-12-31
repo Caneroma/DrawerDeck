@@ -327,7 +327,7 @@ fn the_same_target_is_the_same_keys_address_or_program() {
 fn each_choice_is_changed_on_the_page_of_its_kind_and_its_tab() {
     assert_eq!(page_of(Choice::Program), (Page::Open, Some(Tab::Programs)));
     assert_eq!(page_of(Choice::Website), (Page::Open, Some(Tab::Websites)));
-    assert_eq!(page_of(Choice::Folder), (Page::Open, Some(Tab::Folders)));
+    assert_eq!(page_of(Choice::Folder), (Page::Open, Some(Tab::Files)));
     let keys = Page::Keys {
         only: None,
         then: None,
@@ -336,10 +336,11 @@ fn each_choice_is_changed_on_the_page_of_its_kind_and_its_tab() {
     assert_eq!(page_of(Choice::Lock), (Page::Pc, None));
     assert_eq!(page_of(Choice::Sleep), (Page::Pc, None));
     assert_eq!(page_of(Choice::Screenshot), (Page::Pc, None));
-    assert_eq!(page_of(Choice::Volume), (Page::Sound, None));
-    assert_eq!(page_of(Choice::Mic), (Page::Sound, None));
-    assert_eq!(page_of(Choice::Sound), (Page::Sound, None));
-    assert_eq!(page_of(Choice::PlayPause), (Page::Sound, None));
+    assert_eq!(page_of(Choice::Volume), (Page::Speaker(None), None));
+    assert_eq!(page_of(Choice::Mic), (Page::Mic, None));
+    assert_eq!(page_of(Choice::Talk), (Page::Mic, None));
+    assert_eq!(page_of(Choice::Sound), (Page::Speaker(None), None));
+    assert_eq!(page_of(Choice::PlayPause), (Page::Media, None));
     assert_eq!(page_of(Choice::Script), (Page::Script, None));
 }
 
@@ -519,4 +520,46 @@ fn a_program_for_keys_or_a_mic_is_kept_only_while_the_button_stays_that_kind() {
     );
     let sound = made_form(&mic, &website_filled(), &taken_website(""), Choice::Sound);
     assert_eq!(sound.of, None, "a sound is not for one program");
+}
+
+/// A logo is not a look the person chose: another website drops it with its colour, the same one
+/// keeps it.
+#[test]
+fn a_logo_stays_with_its_website_only() {
+    let mut current = website("https://one.example");
+    current.look_from = Some(deck_host::macros::registry::LookFrom::Site);
+    current.site_icon = Some("abc123".into());
+    current.icon.clear();
+    current.colour = "#AC93FF".into();
+    let from = website_filled();
+
+    let taken = website("https://two.example");
+    let made = made_form(&current, &from, &taken, Choice::Website);
+    assert_eq!((made.look_from, made.site_icon), (None, None));
+    assert_eq!((&made.icon, &made.colour), (&taken.icon, &taken.colour));
+
+    let same = website("https://one.example");
+    let made = made_form(&current, &from, &same, Choice::Website);
+    assert_eq!(made.look_from, current.look_from);
+    assert_eq!(
+        (made.site_icon, made.icon.as_str()),
+        (current.site_icon, "")
+    );
+    assert_eq!(made.colour, "#AC93FF");
+}
+
+/// A logo under an own colour is not refreshed (`look_from` is empty), and stays all the same
+/// while the address is the same.
+#[test]
+fn a_logo_under_an_own_colour_stays_with_its_website() {
+    let mut current = website("https://one.example");
+    current.site_icon = Some("abc123".into());
+    current.icon.clear();
+    current.colour = "#FF7A66".into();
+
+    let same = website("https://one.example");
+    let made = made_form(&current, &website_filled(), &same, Choice::Website);
+    assert_eq!((made.icon.as_str(), made.look_from), ("", None));
+    assert_eq!(made.site_icon.as_deref(), Some("abc123"));
+    assert_eq!(made.colour, "#FF7A66");
 }

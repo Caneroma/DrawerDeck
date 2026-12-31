@@ -8,6 +8,8 @@ use std::collections::HashMap;
 #[derive(Debug, Default)]
 pub struct Entry(HashMap<String, String>);
 
+/// The longest desktop entry that is read.
+pub const ENTRY_BYTES: u64 = 256 * 1024;
 /// The longest `Exec` line, and the most words in it, that are taken.
 const EXEC_BYTES: usize = 4096;
 const EXEC_WORDS: usize = 64;

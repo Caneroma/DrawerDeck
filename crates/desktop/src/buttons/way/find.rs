@@ -44,6 +44,8 @@ pub enum Lead {
     Page(Page),
     /// The Connections section: a connection that is off is switched on there.
     Connections,
+    /// The tab "Files and scripts" of "What should it open?".
+    Files,
 }
 
 /// One result: what to show, and what it leads to.
@@ -141,6 +143,9 @@ pub fn find_counted(
             hits.push((rank(fit), Box::new(move || r::folder_found(folder, &name))));
         }
     }
+    if let Some(fit) = choices::fit(query, r::FILES_TITLE, r::FILES_WORDS) {
+        hits.push((rank(fit), Box::new(r::files_found)));
+    }
     if scope == Scope::Everything {
         // An answer from the connections comes after the general ones that fit as well (one step
         // behind), so "mute" offers "Mute my mic" before "OBS: Mute a source"; a better fit still wins.
@@ -171,7 +176,7 @@ pub fn find_counted(
         let pages = [
             (
                 "Press keys",
-                "shortcut keyboard hotkey ctrl macro",
+                "shortcut keyboard hotkey ctrl macro one key",
                 "Any shortcut",
                 keys(None),
             ),

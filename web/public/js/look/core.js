@@ -1,5 +1,6 @@
 // How things feel: press, slide, spring, sheet. Plain module, no libraries.
 import { createPictures } from './pictures.js';
+import { logoOf } from './logos.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -43,6 +44,28 @@ export function drawIcon(el, name) {
     delete el.dataset.picWait;
     el.innerHTML = `<svg class="i" viewBox="0 0 256 256" aria-hidden="true">${markup}</svg>`;
   }
+}
+// A picture that is an image (a program's logo, a button's own picture): an <img> in the element, put in once for each source.
+// With no source, the named picture (drawIcon). `cls` names the image: 'plate' puts it on a dark plate (a light or coloured card).
+export function drawLogo(el, src, name, cls = '') {
+  if (!src) return drawIcon(el, name);
+  if (el.dataset.n === src) return;
+  el.dataset.n = src;
+  delete el.dataset.picWait;
+  el.replaceChildren(h('img', { src, alt: '', draggable: 'false', class: cls }));
+}
+// A program's name with its logo in front (look/logos.js); the logo goes where the name is narrow (320 px) by CSS (.lg-name).
+export function nameNodes(name) {
+  const text = String(name ?? '');
+  const logo = logoOf(text);
+  return logo ? [h('img', { class: 'lg-name', src: logo, alt: '', draggable: 'false' }), text] : [text];
+}
+/** Sets a program's name (with its logo) in an element, only when it changed. */
+export function setNamed(el, name) {
+  const text = String(name ?? '');
+  if (el.dataset.named === text) return;
+  el.dataset.named = text;
+  el.replaceChildren(...nameNodes(text));
 }
 export const setText = (el, t) => { if (el.textContent !== String(t)) el.textContent = t; };
 /** A name as its words and the spaces between them: ['Visual', ' ', 'Studio']. */
@@ -157,8 +180,8 @@ export function deckKey(view, { tap, hold, keys } = {}) {
   el.update = k => {
     el.dataset.c = k.color; el.dataset.state = k.state;
     if (k.id != null) el.dataset.id = k.id;
-    el.classList.toggle('lamped', !!k.lamp); el.classList.toggle('two', !!(k.word || k.time)); el.classList.toggle('warned', !!k.warn);
-    drawIcon(ic, k.icon);
+    el.classList.toggle('lamped', !!k.lamp); el.classList.toggle('two', !!(k.word || k.time)); el.classList.toggle('warned', !!k.warn); el.classList.toggle('slashed', !!k.slash);
+    drawLogo(ic, k.art ?? null, k.icon);
     setWords(nm, k.name); setText(word, k.word || ''); setText(time, k.time || '');
     el.setAttribute('aria-label', [k.name, k.say || k.word || (k.state === 'running' && 'Running')].filter(Boolean).join(', '));
     el.setAttribute('aria-disabled', String(!!k.away));

@@ -69,6 +69,10 @@ pub struct Sheet {
 
 impl Sheet {
     /// Opens the sheet on "On this PC", with the keyboard on its X.
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
     pub fn open(&mut self, ctx: &egui::Context) {
         if self.open {
             return;

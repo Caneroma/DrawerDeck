@@ -173,7 +173,7 @@ pub(super) fn parse(table: &Table) -> Result<Step, String> {
         _ => {
             let interpreter = match table.get("interpreter") {
                 Some(Value::String(value)) => Interpreter::parse(value).ok_or_else(|| {
-                    "field 'interpreter' must be sh, bash, python, powershell, cmd, or autohotkey"
+                    "field 'interpreter' must be sh, bash, python, powershell, cmd, autohotkey, or node"
                         .to_string()
                 })?,
                 None => return Err("field 'interpreter' is required".to_string()),

@@ -24,7 +24,7 @@ const USE_WIDTH: f32 = 110.0;
 const NOTE_GAP: f32 = 14.0;
 const USE_WORDS: &str = "Use it";
 /// What a path that is not whole says: a path starts at the top of the PC.
-const WHOLE_PATH: &str = if cfg!(windows) {
+pub const WHOLE_PATH: &str = if cfg!(windows) {
     r"Write the whole path, starting with the drive, like C:\."
 } else {
     "Write the whole path, starting with /."
@@ -41,11 +41,12 @@ pub fn title(kind: Find) -> &'static str {
         Find::Program => "Write where the program is",
         Find::Folder => "Write where the folder is",
         Find::Script => "Write where the script is",
+        Find::File => "Write where the file is",
     }
 }
 
 /// The example in the field, as the PC's paths are written.
-fn example(kind: Find) -> &'static str {
+pub fn example(kind: Find) -> &'static str {
     match (kind, cfg!(windows)) {
         (Find::Program, false) => "/home/you/program",
         (Find::Program, true) => r"C:\Tools\program.exe",
@@ -53,15 +54,18 @@ fn example(kind: Find) -> &'static str {
         (Find::Folder, true) => r"C:\Users\you\Stories",
         (Find::Script, false) => "/home/you/script.sh",
         (Find::Script, true) => r"C:\Scripts\script.ps1",
+        (Find::File, false) => "/home/you/script.sh",
+        (Find::File, true) => r"C:\Scripts\start.bat",
     }
 }
 
 /// The label of the field, as a screen reader names it.
-fn label(kind: Find) -> &'static str {
+pub fn label(kind: Find) -> &'static str {
     match kind {
         Find::Program => "Path of the program",
         Find::Folder => "Path of the folder",
         Find::Script => "Path of the script",
+        Find::File => "Path of the file or folder",
     }
 }
 

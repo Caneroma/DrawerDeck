@@ -141,6 +141,7 @@ pub fn build(kind: Kind, facts: &Facts, fix: &FixState, copied: bool) -> Notice 
                 program: "Claude Code",
             });
             return Notice {
+                logo: Some(offer.program),
                 picture: "asterisk",
                 colour: CORAL.bright,
                 title: if offer.tablets_only {
@@ -157,6 +158,7 @@ pub fn build(kind: Kind, facts: &Facts, fix: &FixState, copied: bool) -> Notice 
         }
         Kind::KeptRunning => {
             return Notice {
+                logo: None,
                 picture: "desktop-tower",
                 colour: BLUE.bright,
                 title: "DrawerDeck kept running".to_string(),
@@ -218,6 +220,7 @@ pub fn build(kind: Kind, facts: &Facts, fix: &FixState, copied: bool) -> Notice 
     };
     let buttons = choices(kind, facts, fix).into_iter().map(action).collect();
     Notice {
+        logo: None,
         picture,
         colour: AMBER.bright,
         title,
@@ -233,6 +236,7 @@ pub fn build(kind: Kind, facts: &Facts, fix: &FixState, copied: bool) -> Notice 
 fn update_notice(bar: Option<&BarView>) -> Notice {
     let Some(bar) = bar else {
         return Notice {
+            logo: None,
             picture: "sparkle",
             colour: BLUE.bright,
             title: String::new(),
@@ -250,6 +254,7 @@ fn update_notice(bar: Option<&BarView>) -> Notice {
         lit: step.lit,
     });
     Notice {
+        logo: None,
         picture: bar.picture,
         colour: bar.tint.bright,
         title: bar.title.clone(),
@@ -448,6 +453,7 @@ mod tests {
                 later: true,
                 steps: vec![Step {
                     words: "Install",
+                    picture: None,
                     action: UiAction::Download,
                     tint: BLUE,
                     lit: true,

@@ -56,6 +56,9 @@ pub const CHATS_LABEL: &str = "AI chats";
 /// AI chats moved to Connections; this row only says where they are now, for this version.
 pub const CHATS_LINE: &str = "AI chats are under Connections";
 pub const CHATS_BUTTON: &str = "Open Connections";
+/// The last words of Settings: whose the logos and names are.
+pub const LOGOS_LINE: &str =
+    "Logos and names belong to their owners. DrawerDeck is not connected with them.";
 pub const PERMISSION_LABEL: &str = "Touchpad and keyboard";
 pub const PERMISSION_LINE: &str = "They need your permission once";
 pub const UPDATES_LABEL: &str = "Updates";
@@ -192,6 +195,18 @@ impl SettingsSection {
     }
 
     /// Whether the offer "You can answer your AI chats from your phone" was answered.
+    /// The version whose "What is new" list was closed last.
+    pub fn news_seen(&self) -> Option<&str> {
+        self.settings.news_seen.as_deref()
+    }
+
+    /// Stores `version` as the one whose "What is new" list was closed.
+    pub fn mark_news_seen(&mut self, version: &str) -> Result<(), String> {
+        let before = self.settings.news_seen.take();
+        self.settings.news_seen = Some(version.to_string());
+        self.store_or_revert(|settings| settings.news_seen = before)
+    }
+
     pub fn answer_offer_told(&self) -> bool {
         self.settings.answer_offer_told
     }
@@ -361,6 +376,12 @@ impl SettingsSection {
                     .color(theme::danger()),
             );
         }
+        ui.add_space(16.0);
+        ui.label(
+            RichText::new(LOGOS_LINE)
+                .font(fonts::text(12.0))
+                .color(SOFT),
+        );
         action
     }
 
@@ -578,6 +599,11 @@ fn update_row(ui: &mut Ui, row: Rect, view: &RowView) -> Option<UiAction> {
                 .size()
                 .x
                 + 2.0 * 16.0
+                + if step.picture.is_some() {
+                    20.0 + 8.0
+                } else {
+                    0.0
+                }
         })
         .collect();
     let total: f32 = widths.iter().map(|width| width + BUTTON_GAP).sum();
@@ -590,6 +616,7 @@ fn update_row(ui: &mut Ui, row: Rect, view: &RowView) -> Option<UiAction> {
         );
         let button = Button {
             words: Some(step.words),
+            picture: step.picture,
             tint: step.tint,
             lit: step.lit,
             enabled: step.enabled,

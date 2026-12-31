@@ -332,3 +332,44 @@ fn a_device_list_of_one_says_so_and_a_choice_needs_two() {
     assert_eq!(short_of(Does::MicDevice, 2), None);
     assert_eq!(short_of(Does::Scenes, 1), None);
 }
+
+#[test]
+fn a_project_says_how_many_of_its_containers_run() {
+    let line = |tile: &str| project_line("3 containers", tile);
+    assert_eq!(line("3 of 3 running"), "3 containers, all running");
+    assert_eq!(line("0 of 3 running"), "3 containers, stopped");
+    assert_eq!(line("2 of 3 running"), "3 containers, 2 running");
+    assert_eq!(
+        project_line("1 containers", "0 of 1 running"),
+        "1 container, stopped"
+    );
+    // A tile with nothing to say leaves the list's words.
+    assert_eq!(line(""), "3 containers");
+}
+
+#[test]
+fn cameras_stand_first_and_a_camera_picked_as_a_source_looks_as_one() {
+    let row = |name: &str| Row {
+        id: format!("Game/{name}"),
+        name: name.into(),
+        line: String::new(),
+    };
+    let sorted = cameras_first(["Overlay", "Webcam", "Chat", "Facecam"].map(row).to_vec());
+    let names: Vec<&str> = sorted.iter().map(|row| row.name.as_str()).collect();
+    assert_eq!(names, ["Webcam", "Facecam", "Overlay", "Chat"]);
+    let mut pick = Pick {
+        chosen: vec![row("Webcam")],
+        ..Pick::default()
+    };
+    let made = button_of(Does::Source, &pick).expect("a button");
+    assert_eq!(
+        (made.label.as_str(), made.icon.as_str()),
+        ("Camera", ":video-camera")
+    );
+    pick.chosen = vec![row("Overlay")];
+    let made = button_of(Does::Source, &pick).expect("a button");
+    assert_eq!(
+        (made.label.as_str(), made.icon.as_str()),
+        ("Overlay", ":app-window")
+    );
+}

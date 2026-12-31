@@ -84,3 +84,13 @@ test('a key that acts and says FAILED rests dark red with the ring lamp; one tha
   const failed = appKeyView({ macro: { id: 'ci' }, info, pcNow: PC });
   assert.deepEqual([failed.state, failed.color, failed.warn], ['failed', undefined, false]);
 });
+
+test('a key that rests coral shows its picture crossed out: its own crossed picture, or the picture with a line across', () => {
+  const info = { tone: 'INFO_TONE_FAILED', line: 'Muted' };
+  const mic = appKeyView({ macro: { id: 'mic', acts: true }, info, pcNow: PC, icon: 'microphone' });
+  assert.deepEqual([mic.icon, mic.slash], ['microphone-slash', undefined]);
+  const deaf = appKeyView({ macro: { id: 'deaf', acts: true }, info, pcNow: PC, icon: 'headphones' });
+  assert.deepEqual([deaf.icon, deaf.slash], ['headphones', true]);
+  const lit = appKeyView({ macro: { id: 'mic', acts: true }, info: { lit: true }, pcNow: PC, icon: 'microphone' });
+  assert.equal(lit.icon, undefined);
+});

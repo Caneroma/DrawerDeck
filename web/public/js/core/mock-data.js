@@ -390,6 +390,7 @@ export function quietMedia(now = Date.now()) {
   return {
     ...sampleMedia(now),
     players: [],
+    sources: [],
     activePlayerId: "",
     title: "",
     artist: "",
@@ -404,36 +405,52 @@ export function quietMedia(now = Date.now()) {
   };
 }
 
+// Three things that play: a song, a wide video that is paused and a podcast that is paused. The first is the active one.
+function sampleSources(now) {
+  const source = (id, name, app, logoId, title, artist, artworkId, positionMs, durationMs, over) => ({
+    id, name, app, logoId, title, artist, artworkId, positionMs, durationMs, positionUpdatedAtMs: now,
+    state: "PLAYBACK_STATE_PAUSED", canControl: true, canSeek: true, canNext: true, canPrevious: true,
+    canShuffle: false, canRepeat: false, shuffle: false, repeat: "REPEAT_MODE_OFF", ...over,
+  });
+  return [
+    source("spotify", "Spotify", "", "logo-spotify", "Night Drive", "Paper Lanterns", "night", 65_000, 214_000,
+      { state: "PLAYBACK_STATE_PLAYING", canShuffle: true, canRepeat: true }),
+    source("browser", "YouTube", "Firefox", "logo-firefox", "How old bridges are built", "Stone and Steel", "bridge", 412_000, 1_260_000),
+    source("podcast", "Podcast", "Chrome", "logo-chrome", "Slow mornings, part 41", "The Kettle", "kettle", 1_210_000, 2_940_000),
+  ];
+}
+
 export function sampleMedia(now = Date.now()) {
+  const sources = sampleSources(now);
+  const { id, name, app, logoId, ...active } = sources[0];
   return {
     timestampMs: now,
     available: true,
     unavailableReason: "",
-    players: [
-      { id: "spotify", name: "Spotify", state: "PLAYBACK_STATE_PLAYING" },
-      { id: "browser", name: "Browser", state: "PLAYBACK_STATE_PAUSED" },
-    ],
-    activePlayerId: "spotify",
-    title: "Night Drive",
-    artist: "DrawerDeck",
+    players: sources.map((source) => ({ id: source.id, name: source.name, state: source.state })),
+    sources,
+    activePlayerId: id,
     album: "Sample",
-    artworkId: "",
-    state: "PLAYBACK_STATE_PLAYING",
-    positionMs: 61_000,
-    durationMs: 215_000,
-    positionUpdatedAtMs: now,
-    canControl: true,
-    canSeek: true,
-    canNext: true,
-    canPrevious: true,
-    canShuffle: true,
-    canRepeat: true,
-    shuffle: false,
-    repeat: "REPEAT_MODE_OFF",
+    ...active,
     volume: 0.5,
     muted: false,
   };
 }
+
+// The pretended covers and program logos (GetMediaArtwork in mock mode): invented pictures, drawn here.
+const picture = (w, h, body) => ({
+  mime: "image/svg+xml",
+  data: new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${body}</svg>`),
+});
+const mark = (ground, body) => picture(64, 64, `<circle cx="32" cy="32" r="31" fill="${ground}"/>${body}`);
+export const MEDIA_ART = Object.freeze({
+  night: picture(600, 600, `<defs><linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2A1454"/><stop offset=".55" stop-color="#A2316E"/><stop offset=".72" stop-color="#FF8A5C"/></linearGradient></defs><rect width="600" height="600" fill="url(#a)"/><circle cx="300" cy="330" r="118" fill="#FFD08A"/><path d="M0 400 120 330 210 392 330 318 450 398 600 326V600H0Z" fill="#3B1450"/><path d="M0 440H600V600H0Z" fill="#1B0B33"/><path d="M286 440h28l120 160H166Z" fill="#2E1450"/><path d="M297 452h6l4 24h-14ZM293 492h14l6 34h-26ZM284 546h32l10 54h-52Z" fill="#FFD08A"/>`),
+  bridge: picture(960, 540, `<rect width="960" height="540" fill="#BFE3DC"/><circle cx="760" cy="130" r="62" fill="#FFF3D2"/><path d="M0 330 180 210 330 300 520 170 720 300 960 200V540H0Z" fill="#7FBFB4"/><path d="M0 300H960V350H0Z" fill="#B5583B"/><path d="M0 350H960V540H0Z" fill="#B5583B"/><g fill="#2D7C86"><path d="M50 540V440a95 95 0 0 1 190 0V540ZM290 540V440a95 95 0 0 1 190 0V540ZM530 540V440a95 95 0 0 1 190 0V540ZM770 540V440a95 95 0 0 1 190 0V540Z"/></g><path d="M0 292H960V306H0Z" fill="#8C3E29"/>`),
+  kettle: picture(600, 600, `<rect width="600" height="600" fill="#E9B44C"/><circle cx="300" cy="640" r="330" fill="#D98E32"/><path d="M190 250h220a34 34 0 0 1 34 34v96a110 110 0 0 1-110 110h-68a110 110 0 0 1-110-110v-96a34 34 0 0 1 34-34Z" fill="#1F4E46"/><path d="M444 290h26a56 56 0 0 1 0 112h-30v-34h28a22 22 0 0 0 0-44h-24Z" fill="#1F4E46"/><g stroke="#FFF6DF" stroke-width="16" fill="none" stroke-linecap="round"><path d="M240 210c-26-34 26-52 0-90M300 210c-26-34 26-52 0-90M360 210c-26-34 26-52 0-90"/></g>`),
+  "logo-spotify": mark("#37C978", `<path d="M18 26q16-6 30 3M20 35q13-4 24 3M22 43q10-2 18 2" stroke="#0B1120" stroke-width="4" fill="none" stroke-linecap="round"/>`),
+  "logo-firefox": mark("#FF8A3D", `<circle cx="32" cy="32" r="14" fill="#5B3FA8"/>`),
+  "logo-chrome": mark("#F2C230", `<circle cx="32" cy="32" r="13" fill="#3E7BEA" stroke="#fff" stroke-width="4"/>`),
+});
 
 /** The whole app state after a successful connection to a PC. */
 export function sampleState(now = Date.now()) {
@@ -981,4 +998,55 @@ export function kindsMacros() {
   ];
   const macros = sources.map(([list, id, place, wide]) => ({ ...pick(list, id), group: "Kinds", place: { row: place[0], column: place[1] }, wide, high: 1, notAllowed: true }));
   return { macros, runs: [], states: [] };
+}
+
+// The pretended deck of the step 42 pictures (`?mock=1&mockState=step42-deck | step42-muted | step42-failed | step42-why |
+// step42-air | step42-air-sheet`, docs/mockups/step-42): the Everyday deck with the mic, the sound and the Discord keys that
+// follow the real state, and eight programs. "Start Claude" fails with a missing file when it is pressed. A PC that cannot see
+// the mic and camera (`step42-air`) says so on the line under its name; `step42-unknown` has a mic the PC cannot tell about.
+// The chats of four AI programs, for the step 42 logo picture (`step42-logos-chats`): one of each state a chat shows.
+function step42Chats(now) {
+  const MIN_MS = 60_000;
+  return { chats: [
+    { id: 1, program: "Claude Code", title: "Fix the login page", state: "CHAT_STATE_NEEDS_YOU", sinceMs: now - 3 * MIN_MS },
+    { id: 2, program: "Codex", title: "Add the export button", state: "CHAT_STATE_WORKING", sinceMs: now - 12 * MIN_MS },
+    { id: 3, program: "OpenCode", title: "Release notes", state: "CHAT_STATE_DONE", sinceMs: now - 40 * MIN_MS },
+    { id: 4, program: "Antigravity", title: "Check the build", state: "CHAT_STATE_WORKING", sinceMs: now - 5 * MIN_MS },
+    { id: 5, program: "Claude Code", title: "Update the readme", state: "CHAT_STATE_FAILED", sinceMs: now - 7 * MIN_MS },
+    { id: 6, program: "Codex", title: "Fix the lint", state: "CHAT_STATE_STOPPED", sinceMs: now - 9 * MIN_MS },
+  ] };
+}
+export function step42State(name = "step42-deck", now = Date.now()) {
+  const at = (row, column) => ({ row, column });
+  const base = { description: "", group: "Everyday", confirm: false, iconHash: "", isSwitch: false, onWord: "", offWord: "", warnWhenOff: false, holdsKeys: false, stoppable: false, blind: false, choices: [] };
+  const button = (id, label, icon, color, place, extra = {}) => ({ ...base, id, label, icon: `:${icon}`, color, control: "CONTROL_BUTTON", place: at(...place), wide: 1, high: 1, ...extra });
+  const sw = (id, label, icon, place, onWord, offWord) => button(id, label, icon, "#4FD69A", place, { isSwitch: true, onWord, offWord, warnWhenOff: true });
+  const macros = [
+    sw("mic", "Mic", "microphone", [0, 0], "On", "Muted"),
+    sw("snd", "Sound", "speaker-high", [0, 1], "On", "Muted"),
+    sw("dm", "Discord mic", "microphone", [0, 2], "Mic on", "Muted"),
+    sw("dd", "Discord sound", "headphones", [0, 3], "Sound on", "Deafened"),
+    button("p1", "Firefox", "globe", "#FF7A66", [1, 0]),
+    button("p2", "Discord", "chat-circle-dots", "#74A6FF", [1, 1]),
+    button("p3", "Spotify", "music-notes", "#4FD69A", [1, 2]),
+    button("p4", "Files", "folder", "#FFBE55", [1, 3]),
+    button("p5", "Code", "code", "#52CDEB", [2, 0]),
+    button("p6", "Steam", "game-controller", "#74A6FF", [2, 1]),
+    button("p7", "Mail", "envelope-simple", "#FF7A66", [2, 2]),
+    button("p8", "Music", "music-notes", "#FFBE55", [2, 3]),
+    button("cl", "Start Claude", "terminal-window", "#A78BFA", [3, 0], { mockFault: "RUN_FAULT_FILE_GONE" }),
+    button("shot", "Capture", "camera", "#A3B0CB", [3, 2]),
+    button("lock", "Lock", "lock-simple", "#A3B0CB", [3, 3]),
+  ];
+  // step42-logos: the program keys have an icon hash and no icon of their own, so the PC's picture is asked for (Mail has a hash
+  // and no picture: its stand-in shows). step42-logos-chats: the same deck, and the AI chats of four programs.
+  const logos = name.startsWith("step42-logos");
+  const shown = logos ? macros.map((m) => (/^p[1-7]$/.test(m.id) ? { ...m, icon: "", iconHash: `h-${m.id}`, ...(m.id === "p2" ? { mockFault: "RUN_FAULT_FILE_GONE" } : {}) } : m)) : macros;
+  const off = name === "step42-muted";
+  const sws = ["mic", "snd", "dm", "dd"].map((macroId) => ({ macroId, state: off ? "SWITCH_STATE_OFF" : "SWITCH_STATE_ON", sinceMs: 0, closedAtMs: 0, opening: false }));
+  if (name === "step42-unknown") sws[0] = { macroId: "mic", state: "SWITCH_STATE_UNKNOWN", sinceMs: 0, closedAtMs: 0, opening: false };   // the PC cannot tell about the mic
+  const state = { macros: shown, states: sws, runs: [] };
+  if (name === "step42-logos-chats") return { macros: state, chats: step42Chats(now), chatsRight: "given", scopes: [...ALL_SCOPES, "SCOPE_CHATS_READ"] };
+  if (name === "step42-air" || name === "step42-air-sheet") return { macros: state, onAir: { mic: [], camera: [], micMuted: false, micUnknown: true, cameraUnknown: true } };
+  return { macros: state };
 }

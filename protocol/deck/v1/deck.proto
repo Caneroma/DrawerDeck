@@ -720,6 +720,26 @@ message MacroRun {
   // A button of several steps: its steps in order, each with its state. Empty for
   // the other buttons.
   repeated RunStep steps = 11;
+  // Why it failed. UNSPECIFIED: not known better than `error`.
+  RunFault fault = 12;
+  // NO_INTERPRETER only: what is missing, for example "Python". Never a path.
+  string needs = 13;
+}
+
+enum RunFault {
+  RUN_FAULT_UNSPECIFIED = 0;
+  // The file or shortcut the button opens is gone.
+  RUN_FAULT_FILE_GONE = 1;
+  // The program is not on this PC.
+  RUN_FAULT_NO_PROGRAM = 2;
+  // What runs this kind of script is not on this PC; `needs` names it.
+  RUN_FAULT_NO_INTERPRETER = 3;
+  // The folder it starts in is gone.
+  RUN_FAULT_FOLDER_GONE = 4;
+  // This PC does not let it start.
+  RUN_FAULT_NOT_ALLOWED = 5;
+  // It started and ended with a fault; `exit_code` says which.
+  RUN_FAULT_ENDED_BADLY = 6;
 }
 
 // One step of a several-steps button. `reason` is one plain line when the step failed
@@ -830,6 +850,29 @@ message MediaPlayer {
   PlaybackState state = 3;
 }
 
+// One source that plays or is paused, with everything its card shows.
+message MediaSource {
+  string id = 1;            // the id of MediaPlayer
+  string name = 2;          // "Spotify", "YouTube"
+  string app = 3;           // the program behind it when `name` is a website: "Firefox"; else empty
+  PlaybackState state = 4;
+  string title = 5;
+  string artist = 6;
+  string artwork_id = 7;    // GetMediaArtwork
+  string logo_id = 8;       // GetMediaArtwork: the program's logo as PNG; empty: none known
+  uint64 position_ms = 9;
+  uint64 position_updated_at_ms = 10;
+  uint64 duration_ms = 11;
+  bool can_control = 12;
+  bool can_seek = 13;
+  bool can_next = 14;
+  bool can_previous = 15;
+  bool can_shuffle = 16;
+  bool can_repeat = 17;
+  bool shuffle = 18;
+  RepeatMode repeat = 19;
+}
+
 message MediaSnapshot {
   uint64 timestamp_ms = 1;
   bool available = 2;
@@ -854,6 +897,7 @@ message MediaSnapshot {
   RepeatMode repeat = 21;
   optional double volume = 22;
   optional bool muted = 23;
+  repeated MediaSource sources = 24;  // the same players in the same order, at most 8
 }
 
 enum MediaAction {
@@ -1050,6 +1094,9 @@ message OnAir {
   repeated OnAirUse mic = 1;
   repeated OnAirUse camera = 2;
   bool mic_muted = 3;
+  // The PC cannot tell who uses the mic, or a camera, now. That list is empty then, and a device says so.
+  bool mic_unknown = 4;
+  bool camera_unknown = 5;
 }
 
 // One program that uses the mic or a camera. `program` is the name as the programs list writes it.

@@ -426,3 +426,70 @@ fn a_path_with_a_space_and_no_arguments_stays_one_name_and_another_line_is_kept(
             .is_empty()
     );
 }
+
+#[test]
+fn the_picture_is_a_png_of_64_or_more_then_a_drawing_then_the_biggest_png() {
+    let pc = Pc::new();
+    // A PNG's first bytes, up to its width: all that is read of one in a folder without a size.
+    let header =
+        |width: u32| [&b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"[..], &width.to_be_bytes()].concat();
+    let hicolor = "system/icons/hicolor";
+    for path in [
+        "48x48/apps/sharp.png",
+        "64x64/apps/sharp.png",
+        "256x256/apps/sharp.png",
+        "128x128/apps/sharp.png",
+        "scalable/apps/sharp.svg",
+        "48x48/apps/drawn.png",
+        "16x16/apps/drawn.svg",
+        "scalable/apps/drawn.svg",
+        "16x16/apps/tiny.png",
+        "48x48/apps/tiny.png",
+    ] {
+        pc.write(&format!("{hicolor}/{path}"), &header(1));
+    }
+    pc.write("system/pixmaps/flat.png", &header(32));
+    pc.write("system/pixmaps/flat.svg", b"<svg/>");
+    pc.write("system/pixmaps/wide.png", &header(96));
+    pc.write("system/pixmaps/wide.svg", b"<svg/>");
+    pc.write("elsewhere/abs.svg", b"<svg/>");
+    let absolute = pc.at("elsewhere/abs.svg");
+    let absolute = absolute.to_str().expect("text");
+    for (number, icon) in ["sharp", "drawn", "tiny", "flat", "wide", absolute]
+        .iter()
+        .enumerate()
+    {
+        pc.entry(
+            "system",
+            &format!("{number}.desktop"),
+            &format!("Name=p{number}\nExec=app {number}\nIcon={icon}"),
+        );
+    }
+    let is = |number: usize, path: &str| {
+        let picture = pc.one(&format!("p{number}")).picture;
+        assert_eq!(picture, Some(pc.at(path)), "p{number}");
+    };
+    is(0, "system/icons/hicolor/128x128/apps/sharp.png");
+    is(1, "system/icons/hicolor/scalable/apps/drawn.svg");
+    is(2, "system/icons/hicolor/48x48/apps/tiny.png");
+    is(3, "system/pixmaps/flat.svg");
+    is(4, "system/pixmaps/wide.png");
+    is(5, "elsewhere/abs.svg");
+    assert_eq!(pc.one("p5").icon, None, "the icon stays a PNG");
+}
+
+#[test]
+fn a_player_finds_its_program_by_desktop_entry_else_by_the_name_it_runs_as() {
+    let pc = Pc::new();
+    pc.entry(
+        "system",
+        "org.invented.Player.desktop",
+        "Name=Player\nExec=app",
+    );
+    pc.entry("system", "other.desktop", "Name=Other\nExec=other");
+    let found = |entry: &str, app: &str| of_player(&pc.places, entry, app).map(|p| p.name);
+    assert_eq!(found("org.invented.player", "other"), Some("Player".into()));
+    assert_eq!(found("", "other"), Some("Other".into()));
+    assert_eq!(found("unknown", "App"), Some("Player".into()));
+    assert_eq!(found("../../bin/app", "nothing"), None);
+}

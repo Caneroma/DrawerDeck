@@ -75,6 +75,8 @@ fn parse(text: &str) -> PlayerInfo {
 
 fn named(bus_name: &str, state: PlaybackState) -> PlayerInfo {
     PlayerInfo {
+        app: String::new(),
+        desktop_entry: String::new(),
         bus_name: bus_name.to_string(),
         name: fallback_name(bus_name),
         state,
@@ -309,7 +311,8 @@ fn snapshot_describes_the_active_spotify_player() {
     let snapshot = build_snapshot(SnapshotInput {
         players: &players,
         active: Some(1),
-        position_us: Some(42_315_000),
+        positions_us: &[None, Some(42_315_000)],
+        window_keys: false,
         volume: Some(0.45),
         muted: Some(false),
         now_ms: 1_000,
@@ -337,7 +340,8 @@ fn snapshot_for_netflix_has_no_artwork_and_unknown_duration() {
     let snapshot = build_snapshot(SnapshotInput {
         players: &players,
         active: Some(0),
-        position_us: Some(305_000_000),
+        positions_us: &[Some(305_000_000)],
+        window_keys: false,
         volume: None,
         muted: None,
         now_ms: 5,
@@ -355,7 +359,8 @@ fn snapshot_with_no_players_is_available_and_empty() {
     let snapshot = build_snapshot(SnapshotInput {
         players: &[],
         active: None,
-        position_us: None,
+        positions_us: &[None],
+        window_keys: false,
         volume: None,
         muted: None,
         now_ms: 9,
@@ -374,7 +379,8 @@ fn position_is_clamped_to_the_known_duration_and_never_negative() {
     let past_end = build_snapshot(SnapshotInput {
         players: &players,
         active: Some(0),
-        position_us: Some(999_000_000_000),
+        positions_us: &[Some(999_000_000_000)],
+        window_keys: false,
         volume: None,
         muted: None,
         now_ms: 1,
@@ -383,7 +389,8 @@ fn position_is_clamped_to_the_known_duration_and_never_negative() {
     let negative = build_snapshot(SnapshotInput {
         players: &players,
         active: Some(0),
-        position_us: Some(-5),
+        positions_us: &[Some(-5)],
+        window_keys: false,
         volume: None,
         muted: None,
         now_ms: 1,
@@ -700,7 +707,8 @@ fn snapshot_of(players: &[PlayerInfo]) -> deck_host::media::MediaSnapshotData {
     build_snapshot(SnapshotInput {
         players,
         active: Some(0),
-        position_us: Some(61_000_000),
+        positions_us: &[Some(61_000_000)],
+        window_keys: false,
         volume: None,
         muted: None,
         now_ms: 1,
@@ -876,5 +884,22 @@ fn shorts_music_and_other_sites_do_not_offer_the_window_keys() {
         let mut player = parse(YOUTUBE_PLASMA);
         player.url = url.to_string();
         assert!(!offers_window_keys(&player), "{url}");
+    }
+}
+
+#[test]
+fn a_website_names_the_browser_as_the_browser_calls_itself() {
+    for (identity, app) in [
+        ("Chrome", "Chrome"),
+        ("Brave", "Brave"),
+        ("Google Chrome", "Chrome"),
+        ("Brave Browser", "Brave"),
+        ("Something else", "Chromium"),
+    ] {
+        let mut chrome = parse(YOUTUBE_CHROME);
+        chrome.name = identity.to_string();
+        let merged = merge_duplicate_sources(vec![parse(YOUTUBE_PLASMA), chrome]);
+        let told = (merged[0].name.as_str(), merged[0].app.as_str());
+        assert_eq!(told, ("YouTube", app));
     }
 }

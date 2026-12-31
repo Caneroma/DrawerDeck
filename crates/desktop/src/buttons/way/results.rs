@@ -32,6 +32,8 @@ pub(super) const SLATE: &str = SWATCHES[6];
 /// The most results shown. The first is the one Enter takes.
 pub(super) const SHOWN: usize = 9;
 pub(super) const FOLDER_WORDS: &str = "folder files";
+pub(super) const FILES_TITLE: &str = "Files and scripts";
+pub(super) const FILES_WORDS: &str = "script bat shortcut file document powershell python";
 pub(super) const KEY_WORDS: &str = "shortcut keys keyboard";
 
 /// A website used a lot: its name, address, picture, colour and the words it is found by.
@@ -106,6 +108,8 @@ pub(super) enum Make {
     Timer,
     /// The volume-down key: the volume choice, set to quieter rather than louder.
     Quieter,
+    /// The hold-to-talk tile that mutes the mic while held.
+    HoldMuted,
     /// A level: its page asks how it is used (a volume of one program asks its program first).
     Level(LevelOf),
     /// One of a few of the PC's outputs: made at once from the outputs the PC lists.
@@ -134,7 +138,7 @@ pub(super) struct Thing {
     pub(super) make: Make,
 }
 
-pub(super) static THINGS: [Thing; 26] = [
+pub(super) static THINGS: [Thing; 27] = [
     Thing {
         title: "Mute my mic",
         line: "The button shows if it is on",
@@ -168,9 +172,17 @@ pub(super) static THINGS: [Thing; 26] = [
         make: Make::Choice(Choice::Talk),
     },
     Thing {
+        title: choices::TALK_MUTE_NAME,
+        line: "Muted only while you hold it",
+        words: "hold to mute talk cough mute while",
+        picture: "microphone",
+        colour: GREEN,
+        make: Make::HoldMuted,
+    },
+    Thing {
         title: "Play and pause",
         line: "Music and videos",
-        words: "music song video stop",
+        words: "music song video stop media one key",
         picture: "play",
         colour: CYAN,
         make: Make::Choice(Choice::PlayPause),
@@ -178,7 +190,7 @@ pub(super) static THINGS: [Thing; 26] = [
     Thing {
         title: "Next song",
         line: "Music and videos",
-        words: "music skip forward",
+        words: "music skip forward media one key",
         picture: "skip-forward",
         colour: CYAN,
         make: Make::Choice(Choice::Next),
@@ -186,7 +198,7 @@ pub(super) static THINGS: [Thing; 26] = [
     Thing {
         title: "Previous song",
         line: "Music and videos",
-        words: "music back",
+        words: "music back media one key",
         picture: "skip-back",
         colour: CYAN,
         make: Make::Choice(Choice::Previous),
@@ -274,7 +286,7 @@ pub(super) static THINGS: [Thing; 26] = [
     Thing {
         title: MUSIC_TITLE,
         line: "What is playing, with its buttons",
-        words: "music song cover player video stop",
+        words: "music song cover player video stop media",
         picture: "music-notes",
         colour: CYAN,
         make: Make::Choice(Choice::Music),
@@ -418,6 +430,16 @@ pub(super) fn thing_found(thing: &Thing) -> Found {
             choices::set_louder(&mut form, &from, false);
             Choice::Volume
         }
+        Make::HoldMuted => {
+            return Found {
+                picture: Picture::Symbol(thing.picture),
+                colour: thing.colour,
+                title: thing.title.into(),
+                line: thing.line.into(),
+                lead: Lead::Form(Box::new(hold_form(true))),
+                inside: None,
+            };
+        }
         // The outputs are the ones the PC lists now: the button starts with the connected ones.
         Make::Few => {
             let listed = super::reach::outputs().unwrap_or_default();
@@ -441,6 +463,17 @@ pub(super) fn thing_found(thing: &Thing) -> Found {
                 inside: None,
             };
         }
+        // The one number of an AI limit is asked on the page of the limits.
+        Make::Info(Some(Shows::Limit)) => {
+            return Found {
+                picture: Picture::Symbol(thing.picture),
+                colour: thing.colour,
+                title: thing.title.into(),
+                line: thing.line.into(),
+                lead: Lead::Page(Page::Limits { one: true }),
+                inside: None,
+            };
+        }
         // The info tile's page asks what it shows; a ready-made one has its kind chosen there.
         Make::Info(kind) => {
             return Found {
@@ -452,26 +485,14 @@ pub(super) fn thing_found(thing: &Thing) -> Found {
                 inside: None,
             };
         }
-        // The provider is asked first when there is more than one to choose from.
+        // The page asks the provider and how much of it.
         Make::Limits => {
-            let providers = PROVIDERS.len();
-            if providers > 1 {
-                return Found {
-                    picture: Picture::Symbol(thing.picture),
-                    colour: thing.colour,
-                    title: thing.title.into(),
-                    line: thing.line.into(),
-                    lead: Lead::Page(Page::Limits),
-                    inside: None,
-                };
-            }
-            let (id, ..) = PROVIDERS[0];
             return Found {
                 picture: Picture::Symbol(thing.picture),
                 colour: thing.colour,
                 title: thing.title.into(),
                 line: thing.line.into(),
-                lead: Lead::Form(Box::new(limits_form(id))),
+                lead: Lead::Page(Page::Limits { one: false }),
                 inside: None,
             };
         }
@@ -512,6 +533,21 @@ pub(super) fn thing_found(thing: &Thing) -> Found {
         lead: Lead::Form(Box::new(form)),
         inside: None,
     }
+}
+
+/// The thing of the table called `title`.
+pub(super) fn thing(title: &str) -> &'static Thing {
+    THINGS
+        .iter()
+        .find(|thing| thing.title == title)
+        .expect("a thing of the table")
+}
+
+/// A new hold-to-talk tile; `muted` mutes the mic while held.
+pub(super) fn hold_form(muted: bool) -> MacroForm {
+    let mut form = thing_form(choices::TALK_NAME);
+    super::talk::set_muted(&mut form, muted);
+    form
 }
 
 /// A button of one of a few with `outputs`, named and pictured as a new one is.
@@ -568,13 +604,9 @@ pub(super) fn volume_of_found(index: usize, program: &Program, list: &[Program])
 
 /// The form that the search's thing `title` makes, as its tile makes it.
 pub(super) fn thing_form(title: &str) -> MacroForm {
-    let thing = THINGS
-        .iter()
-        .find(|thing| thing.title == title)
-        .expect("a thing of the table");
-    match thing_found(thing).lead {
+    match thing_found(thing(title)).lead {
         Lead::Form(form) => *form,
-        Lead::Page(_) | Lead::Connections => {
+        Lead::Page(_) | Lead::Connections | Lead::Files => {
             unreachable!("a thing that is not made by its tile has no form")
         }
     }
@@ -618,6 +650,18 @@ pub(super) fn page_found(title: &str, line: &str, page: Page) -> Found {
         title: title.into(),
         line: line.into(),
         lead: Lead::Page(page),
+        inside: None,
+    }
+}
+
+/// The tab for a file or a script, found by the words for one.
+pub(super) fn files_found() -> Found {
+    Found {
+        picture: Picture::Symbol("file-code"),
+        colour: SLATE,
+        title: FILES_TITLE.into(),
+        line: "Choose one, or write a script".into(),
+        lead: Lead::Files,
         inside: None,
     }
 }
@@ -671,14 +715,14 @@ pub(super) fn blank() -> (MacroForm, Filled) {
 }
 
 /// A form of `choice` with its own kind and fields, for the search's websites.
-pub(super) fn blank_form(choice: Choice) -> MacroForm {
+pub(crate) fn blank_form(choice: Choice) -> MacroForm {
     let (mut form, from) = blank();
     choices::change(&mut form, &from, choice);
     form
 }
 
 /// Gives a form the name, picture and colour a result shows.
-pub(super) fn look(form: &mut MacroForm, name: &str, picture: &str, colour: &str) {
+pub(crate) fn look(form: &mut MacroForm, name: &str, picture: &str, colour: &str) {
     form.label = name.to_string();
     form.icon = format!(":{picture}");
     form.colour = colour.to_string();

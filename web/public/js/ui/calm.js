@@ -210,7 +210,9 @@ export function createCalm({
     overlay.time.textContent = clockText(date);
     overlay.time.setAttribute('datetime', timeValue(date));
     // what is on air: the line under the date (the lamp stays at night, the words do not); the large sign instead of the time, when chosen
-    const onAir = online ? onAirLine(store.getState().onAir, { online }) : null;
+    // a PC that cannot see the mic or a camera shows nothing here: the clock has no guess
+    const seen = online ? onAirLine(store.getState().onAir, { online }) : null;
+    const onAir = seen?.lamp === 'unknown' ? null : seen;
     const signOn = Boolean(onAir) && sign.on();
     overlay.time.hidden = signOn;
     overlay.signBox.hidden = !signOn;

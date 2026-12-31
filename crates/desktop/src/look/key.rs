@@ -8,8 +8,8 @@
 
 use eframe::egui::{
     self, Align2, Color32, Context, CornerRadius, CursorIcon, Event, EventFilter, FontId, Id,
-    Key as KeyCode, Painter, PointerButton, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui,
-    Vec2, WidgetInfo, pos2, vec2,
+    Key as KeyCode, Painter, PointerButton, Pos2, Rect, Response, Sense, Stroke, StrokeKind,
+    TextureId, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
 use super::colors::{
@@ -419,6 +419,13 @@ pub fn picture(painter: &Painter, center: Pos2, name: &str, size: f32, colour: C
     }
 }
 
+/// Paints a button's logo in the place of a picture of `size`: 2 points larger, as the phone does.
+pub fn logo(painter: &Painter, center: Pos2, size: f32, texture: TextureId, tint: Color32) {
+    let at = Rect::from_center_size(center, vec2(size + 2.0, size + 2.0));
+    let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    painter.image(texture, at, whole, tint);
+}
+
 /// Paints one line of words from `at`, top left, and returns its width.
 fn draw_words(painter: &Painter, at: Pos2, text: &str, font: FontId, colour: Color32) -> f32 {
     let galley = painter.layout_no_wrap(text.to_owned(), font, colour);
@@ -615,6 +622,10 @@ pub struct DeckKey<'a> {
     pub id: Id,
     pub name: &'a str,
     pub picture: &'a str,
+    /// The button's own logo, in the picture's place (never over a crossed one or a warning).
+    pub logo: Option<TextureId>,
+    /// One line drawn across the picture (a switch that is off, where there is no crossed picture).
+    pub slashed: bool,
     pub tint: Tint,
     /// Replaces the tint's colours: failed, needs you, muted.
     pub skin: Option<Skin>,
@@ -1115,7 +1126,10 @@ fn paint_plan(painter: &Painter, cap: Rect, d: &DeckKey, plan: InfoPlan) {
 
 fn paint_deck_face(painter: &Painter, face: &Face, d: &DeckKey, open: f32, bar: f32) {
     let cap = face.rect;
-    let parts = steps(cap.width());
+    // A wide key that is low takes the small picture and padding of its height, so that the
+    // picture does not lie on the name.
+    let low = d.info.is_none() && cap.width() > cap.height() * 1.5;
+    let parts = steps(if low { cap.height() } else { cap.width() });
     let [top, _, bottom, left] = parts.pad;
     let picture_size = parts.picture;
     let flat = face.flat || d.dim;
@@ -1138,16 +1152,25 @@ fn paint_deck_face(painter: &Painter, face: &Face, d: &DeckKey, open: f32, bar: 
     };
     // An info tile has no picture: its name and value stand where the picture would.
     if d.info.is_none() {
-        picture(
-            painter,
-            pos2(
-                cap.left() + left + picture_size / 2.0,
-                cap.top() + top + picture_size / 2.0,
-            ),
-            d.picture,
-            picture_size,
-            picture_colour,
+        let at = pos2(
+            cap.left() + left + picture_size / 2.0,
+            cap.top() + top + picture_size / 2.0,
         );
+        match d.logo {
+            Some(texture) => {
+                let shade = if flat { 0.5 } else { 1.0 };
+                let tint = Color32::WHITE.gamma_multiply(shade);
+                logo(painter, at, picture_size, texture, tint);
+            }
+            None => picture(painter, at, d.picture, picture_size, picture_colour),
+        }
+        if d.slashed {
+            let half = picture_size * 0.42;
+            painter.line_segment(
+                [at + vec2(-half, half), at + vec2(half, -half)],
+                Stroke::new(2.0, picture_colour),
+            );
+        }
     }
     if let Some(lamp) = d.lamp {
         let width = if lamp.is_slot() { 34.0 } else { 15.0 };
@@ -1730,6 +1753,8 @@ mod tests {
                 id: egui::Id::unique("running"),
                 name: "Game",
                 picture: "star",
+                logo: None,
+                slashed: false,
                 tint: crate::look::colors::SLATE,
                 skin: None,
                 word: "",
@@ -1783,6 +1808,8 @@ mod tests {
                 id: egui::Id::unique(("narrow", width as u32)),
                 name: "Game",
                 picture: "star",
+                logo: None,
+                slashed: false,
                 tint: crate::look::colors::SLATE,
                 skin: None,
                 word: "Running",
@@ -1875,6 +1902,8 @@ mod tests {
             id: Id::NULL.with(name),
             name,
             picture,
+            logo: None,
+            slashed: false,
             tint: crate::look::colors::SLATE,
             skin: None,
             word,

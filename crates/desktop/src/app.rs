@@ -40,6 +40,7 @@ use crate::sidebar::{self, SidebarView};
 use crate::switches;
 use crate::theme;
 use crate::update_ui::UpdateUi;
+use crate::whats_new::{self, WhatsNew};
 
 const DEVICE_POLL_INTERVAL: Duration = Duration::from_secs(1);
 const REMOVED_FEEDBACK_DURATION: Duration = Duration::from_secs(4);
@@ -74,6 +75,8 @@ pub struct DeckApp {
     pub(crate) scroll_to_approval: bool,
     pub(crate) checks: ChecksCard,
     pub(crate) settings: SettingsSection,
+    /// The once-after-update "What is new" list, waiting or on show.
+    pub(crate) whats_new: WhatsNew,
     pub(crate) updates: UpdateUi,
     /// The window was hidden by its close button and its notice is not read yet.
     pub(crate) kept_running_due: bool,
@@ -112,7 +115,9 @@ pub struct DeckApp {
 
 impl DeckApp {
     pub fn new(launch: LaunchConfig, shell: Shell) -> Self {
-        let settings = SettingsSection::load(&launch.data_dir);
+        let used_before = whats_new::used_before(&launch.data_dir);
+        let mut settings = SettingsSection::load(&launch.data_dir);
+        let whats_new = WhatsNew::at_start(&mut settings, used_before);
         let section = Section::from_id(settings.last_section()).unwrap_or(Section::Decks);
         let updates = UpdateUi::new(&launch.data_dir, settings.auto_update_check());
         let mut app = Self {
@@ -130,6 +135,7 @@ impl DeckApp {
             scroll_to_approval: false,
             checks: ChecksCard::new(),
             settings,
+            whats_new,
             updates,
             kept_running_due: false,
             starting_since: Instant::now(),
@@ -151,6 +157,8 @@ impl DeckApp {
         };
         app.buttons.restore_empty_decks(app.settings.empty_decks());
         app.buttons.restore_made(app.settings.buttons_made());
+        // winit tells nothing of dragged files on Wayland.
+        app.buttons.no_drop = app.shell.wayland;
         app.restart_host();
         app
     }
@@ -759,17 +767,19 @@ impl DeckApp {
         self.left_to_menu(&ctx);
         self.show_window(ui, &ctx);
         shortcuts_sheet::show(&ctx, &mut self.shortcuts);
+        self.show_whats_new(&ctx);
     }
 
     /// Whether ? and F1 wait: a field has the keyboard, keys are recorded, or a
     /// question, a window, the large code, the Quit panel or a way is open.
-    fn shortcuts_blocked(&self, ctx: &egui::Context) -> bool {
+    pub(crate) fn shortcuts_blocked(&self, ctx: &egui::Context) -> bool {
         ctx.text_edit_focused()
             || self.buttons.blocked
             || self.buttons.window.is_some()
             || self.buttons.way.is_some()
             || self.quit_panel.is_open()
             || self.zoom.is_open()
+            || self.whats_new.is_open()
             || !self.pending.is_empty()
     }
 
@@ -838,11 +848,28 @@ impl DeckApp {
             top: PAGE_MARGIN,
             bottom: PAGE_MARGIN,
         });
-        egui::CentralPanel::default()
+        self.buttons.drop_held =
+            self.quit_panel.is_open() || self.zoom.is_open() || self.shortcuts.is_open();
+        let running = matches!(self.screen, Screen::Running(_));
+        // A file let go on another section brings Your Decks, where it is taken.
+        if let Some(path) = crate::buttons::dropped_file(ctx)
+            && running
+            && self.section != Section::Decks
+        {
+            if self.buttons.takes_file(&path) {
+                self.select_section(Section::Decks);
+            } else {
+                self.buttons.refuse_file(ctx.input(|input| input.time));
+            }
+        }
+        let content = egui::CentralPanel::default()
             .frame(page_frame)
             .show(ui, |ui| {
                 self.render_content(ui, ctx);
             });
+        if running {
+            self.buttons.drop_layer(ctx, content.response.rect);
+        }
         // Over everything, after the code of this frame is made.
         self.settle_zoom();
         let code = cached_code(self.browser_url.as_deref(), self.qr_cache.as_ref());

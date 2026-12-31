@@ -1251,8 +1251,12 @@ impl Way {
                 });
                 self.keys = Recorder::with_keys(keys.clone());
             }
-            Action::Script { script, .. } => {
+            Action::Script {
+                script,
+                interpreter,
+            } => {
                 self.script.clone_from(script);
+                self.kind = Some(*interpreter);
                 self.forward(Page::Script);
             }
             Action::Url { .. } => {
@@ -1260,7 +1264,7 @@ impl Way {
                 self.forward(Page::Open);
             }
             Action::Open { command, .. } if command == OPENER => {
-                self.tab = Tab::Folders;
+                self.tab = Tab::Files;
                 self.forward(Page::Open);
             }
             _ => {
@@ -1298,6 +1302,7 @@ impl Way {
                     marked: None,
                 });
                 self.script.clear();
+                self.kind = None;
                 self.forward(Page::Script);
             }
             Kind::Volume | Kind::Wait => {

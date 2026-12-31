@@ -442,6 +442,19 @@ impl AppLink for PretendApp {
             Does::Sound => tile.lit = !muted,
             Does::SourceMute if muted => tile.tone = InfoTone::Failed as i32,
             Does::SourceMute => tile.lit = true,
+            // As the real link tells them.
+            Does::Mute | Does::Deafen if muted => {
+                tile.value = if spec.does == Does::Mute {
+                    "Muted".into()
+                } else {
+                    "Deafened".into()
+                };
+                tile.tone = InfoTone::Failed as i32;
+            }
+            Does::Mute | Does::Deafen => {
+                tile.lit = true;
+                tile.tone = InfoTone::Good as i32;
+            }
             _ => {}
         }
         tile

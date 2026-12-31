@@ -33,12 +33,12 @@ test('a working internet says how long it takes to answer, with a green lamp', (
   assert.equal(v.up, '4');
   assert.equal(v.link, 'Wi-Fi');
   assert.equal(v.lamp, 'works');
-  assert.equal(v.words, 'Internet works. It answers in 12 ms.');
+  assert.equal(v.words, 'Online, 12 ms');
 });
 
 test('a working internet with no time of answer says only that it works', () => {
   const v = networkOf(RATES, { link: 'LINK_KIND_CABLE', state: 'NETWORK_STATE_WORKS' });
-  assert.equal(v.words, 'Internet works.');
+  assert.equal(v.words, 'Online');
   assert.equal(v.link, 'Cable');
 });
 

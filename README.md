@@ -101,9 +101,9 @@ Discord, GitHub, your calendar and your scripts you also choose which devices se
 
 ### Everything else on your phone
 
-<img src="docs/screenshots/phone-pages.png" alt="Four phone pages: Music with cover and volume wheel, the numpad, PC readings with battery, network and AI chats, and the deck with the music drawer open" width="100%">
+<img src="docs/screenshots/phone-pages.png" alt="Four phone pages: Media with cover and volume wheel, the numpad, PC readings with battery, network and AI chats, and the deck with the music drawer open" width="100%">
 
-- **Music.** Play, skip, seek and set the volume of whatever plays on your PC. On the deck, the player waits in a drawer
+- **Media.** Play, skip, seek and set the volume of whatever plays on your PC. On the deck, the player waits in a drawer
   at the bottom until you pull it up.
 - **Touchpad, keyboard and numpad.** Move, click, scroll and drag, or type on your phone and send the text to your PC.
   Three fingers show all windows or change the desktop, and the numpad has large keys for long columns of numbers.
@@ -218,3 +218,4 @@ DrawerDeck is free and made in spare time. If you like it, a star helps others f
 The code is available under the [MIT License](LICENSE-MIT) or the [Apache License 2.0](LICENSE-APACHE), as you prefer.
 Fonts, artwork and libraries keep their own terms: see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). The name
 DrawerDeck and its logo are not covered by these licenses.
+Logos and names belong to their owners. DrawerDeck is not connected with them.

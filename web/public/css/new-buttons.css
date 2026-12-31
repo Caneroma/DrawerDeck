@@ -13,7 +13,7 @@
    tray's, so that they win over them. */
 @container talk (max-width: 99.99px) {
   .new .panel .grid.short .key.talk .cap { padding: 9px; }
-  .new .panel .grid.short .key.talk .ic svg { display: block; width: 22px; height: 22px; }
+  .new .panel .grid.short .key.talk .ic :is(svg, img) { display: block; width: 22px; height: 22px; }
   .new .panel .grid.short .key.talk .nm { display: block; flex: none; max-height: none; font-size: 12.5px; line-height: 14px; white-space: normal; overflow: visible; }
   .new .panel .grid.short .key.talk .nm > span { display: block; white-space: normal; overflow: visible; }
   .new .panel .grid.short .key.talk .st { flex: none; max-height: none; font-size: 12.5px; line-height: 14px; font-weight: 500; margin-top: 5px; }
@@ -28,19 +28,19 @@
 }
 @container talk (min-width: 76px) and (max-width: 83.99px) {
   .new .panel .grid.short .key.talk .cap { padding: 7px; }
-  .new .panel .grid.short .key.talk .ic svg { width: 20px; height: 20px; }
+  .new .panel .grid.short .key.talk .ic :is(svg, img) { width: 20px; height: 20px; }
 }
 /* 66 to 76 and under 66: two lines of 12px in 13px, the name and the state close under the picture (the face is short) */
 @container talk (min-width: 66px) and (max-width: 75.99px) {
   .new .panel .grid.short .key.talk .cap { padding: 6px; }
-  .new .panel .grid.short .key.talk .ic svg { width: 18px; height: 18px; }
+  .new .panel .grid.short .key.talk .ic :is(svg, img) { width: 18px; height: 18px; }
   .new .panel .grid.short .key.talk .nm, .new .panel .grid.short .key.talk .st { font-size: 12px; line-height: 13px; margin-top: 3px; }
 }
 @container talk (max-width: 65.99px) {
   .new .panel .grid.short .key.talk .cap { padding: 6px; }
   .new .panel .grid.short .key.talk.mutes .cap { padding: 6px 4px; }   /* "Muted on the PC" takes two lines in a tile of 58 px */
   .new .panel .grid.short .key.talk.mutes .st { font-size: 11.5px; }
-  .new .panel .grid.short .key.talk .ic svg { width: 16px; height: 16px; }
+  .new .panel .grid.short .key.talk .ic :is(svg, img) { width: 16px; height: 16px; }
   .new .panel .grid.short .key.talk .nm, .new .panel .grid.short .key.talk .st { font-size: 12px; line-height: 13px; margin-top: 2px; }
   .new .panel .grid.short .key.talk .ic { display: block; }
 }
@@ -126,7 +126,7 @@
 @media (min-width: 900px) and (min-height: 481px) {
   .new .tray .key.itile .cap { padding: 16px 18px 14px; }
   .new .tray .key.ctile { --lip: 0px; }   /* as the 1 by 1 and 2 by 1 tiles of the Deck: the tray's lip would make a connection tile 8 px shorter than its neighbour */
-  .new .tray .key.itile .ic, .new .tray .key.itile .ic svg { width: 28px; height: 28px; }   /* the globe's box is its picture: it does not stick out of the tile */
+  .new .tray .key.itile .ic, .new .tray .key.itile .ic :is(svg, img) { width: 28px; height: 28px; }   /* the globe's box is its picture: it does not stick out of the tile */
   .new .itile .tn { font-size: 15px; line-height: 18px; }
   .new .itile .tv { font-size: 26px; line-height: 30px; }
   .new .itile .tl { font-size: 15px; line-height: 18px; }
@@ -170,7 +170,7 @@
 .new .slist.more-above.more-below { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 32px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
 .new .sheet:has(.steps-body) .body { display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto; overflow: hidden; }
 .new .srow { display: flex; flex: none; align-items: center; gap: 12px; min-height: 56px; padding: 8px 12px; border-radius: 14px; background: #1B2740; }   /* a row keeps its height in the list */
-.new .srow .ic svg { width: 22px; height: 22px; }
+.new .srow .ic :is(svg, img) { width: 22px; height: 22px; }
 .new .srow .tx { flex: 1; min-width: 0; }
 .new .srow b { display: block; font-size: 16px; font-weight: 500; overflow-wrap: anywhere; }
 .new .srow span { display: block; font-size: 13px; color: var(--soft); overflow-wrap: anywhere; }
@@ -199,7 +199,7 @@
   .new .wsheet h2 { margin-bottom: 0; font-size: 18px; line-height: 1.2; }
   .new .slist { gap: 6px; }
   .new .srow { min-height: 0; gap: 10px; padding: 5px 10px; border-radius: 12px; }
-  .new .srow .ic svg { width: 20px; height: 20px; }
+  .new .srow .ic :is(svg, img) { width: 20px; height: 20px; }
   .new .srow b { font-size: 15px; }
   .new .srow span { font-size: 12px; }
   .new .wsheet .reason { font-size: 15px; line-height: 1.25; }
@@ -216,7 +216,7 @@
 .new .ringhead.down { transform: translateY(2px); box-shadow: 0 1px 0 #8A6420, inset 0 1.5px 0 rgba(255, 255, 255, .4); }
 .new .ringhead:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
 .new .ringhead .ic { flex: none; display: block; color: var(--ink); }
-.new .ringhead .ic svg { display: block; width: 22px; height: 22px; }
+.new .ringhead .ic :is(svg, img) { display: block; width: 22px; height: 22px; }
 .new .ringhead .x { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; line-height: 1.1; }
 .new .ringhead .rn { display: block; min-width: 0; font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .new .ringhead .rt { display: block; font-size: 12.5px; white-space: nowrap; }
@@ -226,7 +226,7 @@
 .new .top:has(.ringhead:not([hidden])) .now, .new .top .gear-top { flex: none; }
 @media (min-width: 900px) and (min-height: 481px) {
   .new .ringhead { height: 44px; max-width: 200px; border-radius: 20px; }
-  .new .ringhead .ic svg { width: 26px; height: 26px; }
+  .new .ringhead .ic :is(svg, img) { width: 26px; height: 26px; }
   .new .ringhead .rn { font-size: 17px; }
   .new .ringhead .rt { font-size: 14px; }
 }
@@ -255,8 +255,8 @@
 .new .ctile .row0 { align-items: flex-start; }
 .new .ctile.wide .cap { padding: 9px 12px 8px; }
 .new .ctile .ic { display: flex; flex: none; margin: 0; color: var(--b); }
-.new .panel .key.ctile .ic svg { width: 18px; height: 18px; }
-.new .panel .key.ctile:not(.wide) .ic svg { width: 16px; height: 16px; }
+.new .panel .key.ctile .ic :is(svg, img) { width: 18px; height: 18px; }
+.new .panel .key.ctile:not(.wide) .ic :is(svg, img) { width: 16px; height: 16px; }
 .new .ctile.offline .ic, .new .ctile.offline .tn, .new .ctile.offline .tv, .new .ctile.offline .tl { color: var(--soft); }
 .new .ctile .tn { font-size: 12.5px; line-height: 15px; color: var(--soft); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; min-width: 0; }
 .new .ctile.wide .tn { flex: 1; font-size: 13px; line-height: 16px; -webkit-line-clamp: 1; }
@@ -264,7 +264,7 @@
 .new .ctile:not(.wide).vlong .tv { font-size: 15px; line-height: 18px; }   /* a value of three characters or more: smaller, so that it stands beside the picture */
 .new .ctile.wide .tv { flex: none; margin-top: 1px; font-size: 20px; line-height: 22px; }   /* at its own height: the space between the words is the tile's */
 .new .ctile.wide .tmeter { margin-top: 2px; }
-.new .panel .key.ctile.wide .row1 .ic svg { width: 16px; height: 16px; }
+.new .panel .key.ctile.wide .row1 .ic :is(svg, img) { width: 16px; height: 16px; }
 .new .ctile.long .tv { font-size: 16px; line-height: 24px; }
 .new .ctile.long.wide .tv { font-size: 15px; line-height: 22px; }
 .new .ctile .tl { font-size: 12.5px; line-height: 15px; color: var(--soft); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
@@ -320,8 +320,8 @@
 @media (min-width: 900px) and (min-height: 481px) {
   .new .ctile:not(.wide) .cap { padding: 14px 16px 12px; }
   .new .ctile.wide .cap { padding: 16px 18px 14px; }
-  .new .panel .key.ctile:not(.wide) .ic svg { width: 22px; height: 22px; }
-  .new .panel .key.ctile.wide .row1 .ic svg { width: 22px; height: 22px; }
+  .new .panel .key.ctile:not(.wide) .ic :is(svg, img) { width: 22px; height: 22px; }
+  .new .panel .key.ctile.wide .row1 .ic :is(svg, img) { width: 22px; height: 22px; }
   .new .ctile:not(.wide) .tv { font-size: 26px; line-height: 30px; }
   .new .ctile:not(.wide).vlong .tv { font-size: 20px; line-height: 24px; }
   .new .ctile .tn, .new .ctile.wide .tn, .new .ctile .tl { font-size: 15px; line-height: 18px; }
@@ -332,7 +332,7 @@
 /* a phone 320 or 360 wide: a 2 by 1 tile has its words and its meter in about 60 px */
 @media (max-width: 359px) {
   .new .ctile.wide .cap { padding: 5px 8px 4px; }
-  .new .panel .key.ctile.wide .row1 .ic svg { width: 14px; height: 14px; }
+  .new .panel .key.ctile.wide .row1 .ic :is(svg, img) { width: 14px; height: 14px; }
   .new .ctile.wide .tn { font-size: 11.5px; line-height: 14px; }
   .new .ctile.wide .tl { margin-top: 0; font-size: 11.5px; line-height: 13px; }
 }
@@ -417,14 +417,12 @@
 .new .key.app .st, .new .grid.short.short .key.app.two .st, .new .pwr .key.app.two .st { height: auto; }
 .new .key.app .st span { white-space: normal; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 12px; line-height: 13px; }
 .new .key.app .nm, .new .one .key .nm { white-space: normal; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-@media (max-width: 370px) { .new .key.app .st span { font-size: 10px; line-height: 11px; } .new .key.app.lamped:not([data-size="1x1"]) .nm { padding-right: 24px; }
+@media (max-width: 370px) { .new .key.app.lamped:not([data-size="1x1"]) .nm { padding-right: 24px; }
   /* 1 by 1: the lamp at the top right, the name at the foot over the full width; a running key's pill would cover it, so it is round */
   .new .panel .grid.short .key.lamped[data-size="1x1"] .nm { margin-top: auto; max-height: 2.3em; white-space: normal; }
-  .new .panel .grid.short .key.lamped.two:not(.tight)[data-size="1x1"] .lamp { top: 2px; right: 2px; transform: scale(.65); }   /* beside its words of state the name starts high */
+  .new .panel .grid.short .key.lamped.two[data-size="1x1"] .lamp { top: 2px; right: 2px; transform: scale(.65); }   /* beside its words of state the name starts high */
   .new .panel .grid.short .key[data-size="1x1"][data-state=running] .lamp { width: 15px; background: var(--run); }
   .new .panel .grid.short .key[data-size="1x1"][data-state=running] .lamp::after { display: none; } }
-/* a 1 by 1 program key on a narrow phone: no picture, so its name and its two-line state fit the short key */
-@media (max-width: 370px) { .new .key.app[data-size="1x1"] .ic { display: none; } .new .key.app[data-size="1x1"] .nm { font-size: 13.5px; line-height: 14px; } }
 @media (max-width: 370px) { .new .panel .grid.short .one .key .nm { font-size: 13px; line-height: 14px; max-height: 2.1em; } }
 @media (max-width: 370px) { .new .panel .one .key .cap { padding: 5px 6px 4px; } .new .panel .one .key .ic { display: none; } .new .panel .one { grid-template-columns: repeat(var(--parts, 3), minmax(0, 1fr)); } }
 /* a name in a panel (the scenes, a program's key) wraps in two lines, as the rest of the key; not cut at the edge */
@@ -495,7 +493,7 @@
 .new .vtile.tile .vbtns { display: grid; grid-auto-flow: column; grid-auto-columns: 44px; gap: 6px; flex: none; }
 .new .vtile.tile .vb { width: 44px; height: 44px; min-height: 0; padding: 0; }
 .new .vtile.tile .vb .cap { min-height: 0; height: 100%; padding: 0; gap: 0; }
-.new .vtile.tile .vb .ic svg { width: 22px; height: 22px; }
+.new .vtile.tile .vb .ic :is(svg, img) { width: 22px; height: 22px; }
 .new .vtile.tile .vb .lb, .new .vtile.tile .vb .bw { display: none; }
 .new .vtile.tile .vb.mut .ic { position: relative; color: #FF7A66; }
 .new .vtile.tile .vb.deaf.mut .ic::after { content: ""; position: absolute; left: 50%; top: -1px; bottom: -1px; width: 2.5px; margin-left: -1.25px; border-radius: 2px; background: #FF7A66; box-shadow: 0 0 0 2px #2A3650; transform: rotate(-42deg); }
@@ -522,7 +520,7 @@
   .new .vtile.tile .vs { font-size: 14px; }
   .new .vtile.tile .vbtns { grid-auto-columns: 52px; }
   .new .vtile.tile .vb { width: 52px; height: 52px; }
-  .new .vtile.tile .vb .ic svg { width: 24px; height: 24px; }
+  .new .vtile.tile .vb .ic :is(svg, img) { width: 24px; height: 24px; }
   .new .vtile.tile .vfaces.names .fn { font-size: 13px; }
 }
 .new .vtile.off { justify-content: center; text-align: center; }
@@ -632,7 +630,7 @@
 .new .sw-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .new .sw-row .sw56 { height: 56px; }
 .new .sw-row .sw56 .cap { flex-direction: row; align-items: center; gap: 10px; padding: 0 16px; }
-.new .sw-row .sw56 .ic svg { width: 22px; height: 22px; }
+.new .sw-row .sw56 .ic :is(svg, img) { width: 22px; height: 22px; }
 .new .sw-row .sw56 .lb { flex: 1; min-width: 0; font-size: 15px; text-align: left; }
 .new .sw-row .sw56 .bw { font-size: 14px; color: var(--soft); }
 .new .sw-row .sw56.lit .bw { color: inherit; }

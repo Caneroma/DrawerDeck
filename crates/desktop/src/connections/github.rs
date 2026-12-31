@@ -5,15 +5,17 @@
 use deck_host::connections::GITHUB;
 use deck_host::connections::github::state::{SIGN_OUT_LINE, Status};
 use deck_host::connections::handle::{Handle, Listed};
-use eframe::egui::{self, Align2, Id, Sense, Stroke, Ui, pos2, vec2};
+use eframe::egui::{self, Align2, Id, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::look::colors::{DASHED, SOFT};
 use crate::look::fonts;
 
 use super::column;
+use super::guide::{self, Act, Foot, Guide, STEP, Slot, Step};
+use super::sign_in::open_address;
 use super::words;
 use super::{ConnectionsView, Go};
-use crate::look::colors::BLUE;
+use crate::look::colors::{self, BLUE};
 use crate::look::key::{self, Button, Width};
 use crate::look::seg::{self, Seg};
 
@@ -22,6 +24,125 @@ const TELL_ME_WHEN: [&str; 4] = ["review", "build_failed", "mention", "approval"
 
 /// The "From" choice's two names.
 const FROM: [&str; 2] = ["All my projects", "Only these"];
+
+const DOWNLOAD: &str = "https://cli.github.com";
+const SIGN_IN: usize = 1;
+
+/// The guide where the tool is missing: get it, then sign in.
+pub const GUIDE: Guide = Guide {
+    name: "Connect GitHub",
+    about: "About 2 minutes, once",
+    picture: "github-logo",
+    tint: colors::SLATE,
+    groups: &[("", 2)],
+    steps: &[
+        Step {
+            title: "Get GitHub's tool",
+            head: "Get GitHub's own tool",
+            text: "DrawerDeck asks GitHub through its small tool **gh**, so your password never comes here. The tool is not on this PC yet.",
+            ..STEP
+        },
+        Step {
+            title: "Sign in",
+            head: "Sign in",
+            text: "Press Sign in. DrawerDeck then shows a code: type it on GitHub's page.",
+            next: "Sign in",
+            ..STEP
+        },
+    ],
+};
+
+/// Whether `gh` was found: it is neither missing nor not looked for yet.
+fn found(status: &Status) -> bool {
+    !matches!(status, Status::NoGh | Status::Unknown)
+}
+
+/// The guide's sheet. It goes on by itself once the tool is there; the sign-in is the one of
+/// the sign-in sheet.
+pub fn guide(ctx: &egui::Context, area: Rect, handle: &Handle, view: &mut ConnectionsView) {
+    let status = handle.github_status();
+    let mut progress = std::mem::take(&mut view.github_guide);
+    if progress.at == 0 && !progress.is_done(0) && found(&status) {
+        progress.next(GUIDE.steps.len());
+    }
+    let at = progress.at;
+    let signed = matches!(status, Status::SignedIn(_));
+    let foot = Foot {
+        lit: true,
+        label: (at == SIGN_IN && signed).then_some("Done"),
+        again: None,
+    };
+    let note = view.note.clone();
+    let act = guide::sheet(
+        ctx,
+        area,
+        &GUIDE,
+        &mut progress,
+        &foot,
+        &mut |ui, slot, p| {
+            if slot != Slot::Extra {
+                return;
+            }
+            if at == 0 {
+                get_the_tool(ui, p);
+            } else if signed {
+                guide::note(ui, &handle.github_sentence());
+            }
+            if let Some(note) = &note {
+                guide::say(ui, note);
+            }
+        },
+    );
+    match act {
+        Act::Stay | Act::Again => {}
+        Act::Close => view.guide = None,
+        Act::Go(step) => progress.go(step),
+        Act::Back => progress.go(at.saturating_sub(1)),
+        Act::Next if at == 0 => progress.next(GUIDE.steps.len()),
+        Act::Next if signed => view.guide = None,
+        Act::Next if status == Status::NoGh => progress.go(0),
+        Act::Next => match handle.github_sign_in() {
+            Ok(()) => {
+                view.guide = None;
+                view.sign_in_open = true;
+            }
+            Err(line) => view.note = Some(line.to_string()),
+        },
+    }
+    view.github_guide = progress;
+}
+
+fn get_the_tool(ui: &mut Ui, progress: &mut guide::Progress) {
+    let heading = |ui: &mut Ui, words: &str| {
+        ui.label(
+            egui::RichText::new(words)
+                .font(fonts::medium(guide::SIZE))
+                .color(SOFT),
+        );
+    };
+    heading(ui, "The easy way");
+    if guide::offer(
+        ui,
+        "Download it from GitHub and install it like any program.",
+        "Open the download page",
+    ) {
+        open_address(DOWNLOAD);
+    }
+    heading(ui, "Or in a terminal");
+    if cfg!(windows) {
+        let line = "winget install --id GitHub.cli";
+        if guide::copy_box(ui, "gh-line", line, progress.copied) {
+            progress.copied = true;
+        }
+    } else {
+        guide::note(ui, "Your system's program list has it as gh or github-cli.");
+    }
+    guide::waiting(
+        ui,
+        "DrawerDeck looks for it by itself and goes on when it is there.",
+        false,
+    );
+}
 
 pub fn show(
     ui: &mut Ui,
@@ -251,8 +372,7 @@ fn add_field(
 
 #[cfg(test)]
 mod tests {
-    use super::TELL_ME_WHEN;
-    use crate::connections::words;
+    use super::*;
 
     #[test]
     fn the_tell_me_when_list_has_the_approval_switch_with_its_words() {
@@ -261,5 +381,13 @@ mod tests {
             words::github_choice_words("approval"),
             "A release waits for my approval"
         );
+    }
+
+    #[test]
+    fn the_guide_goes_on_only_once_the_tool_is_there() {
+        assert!(!found(&Status::NoGh));
+        assert!(!found(&Status::Unknown));
+        assert!(found(&Status::NotSignedIn));
+        assert!(found(&Status::SignedIn("river-dev".into())));
     }
 }

@@ -35,6 +35,8 @@ pub enum Purpose {
     /// A program or a folder found by its file for the way of making a button,
     /// which stays open until its file is chosen.
     Way(Find),
+    /// The file of the button in the column: chosen again, or a script's link to it.
+    ButtonFile(Item),
 }
 
 pub struct Files {

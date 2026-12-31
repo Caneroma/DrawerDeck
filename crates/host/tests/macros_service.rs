@@ -1143,7 +1143,7 @@ fn registry_rejects_fields_that_belong_to_another_kind() {
 
     let unknown = invalid_message(&kind_macro("kind = \"shell\"\ncommand = \"echo\""));
     assert!(
-        unknown.contains("command, hotkey, url, script, or app"),
+        unknown.contains("command, hotkey, url, script, app, or open"),
         "message: {unknown}"
     );
 
@@ -1710,6 +1710,7 @@ fn available_interpreters_lists_every_interpreter_in_order() {
             Interpreter::Powershell,
             Interpreter::Cmd,
             Interpreter::Autohotkey,
+            Interpreter::Node,
         ]
     );
     #[cfg(not(windows))]
@@ -1829,4 +1830,63 @@ fn registry_limits_icons_to_four_characters() {
         emoji_long.contains("icon must be at most 4 characters"),
         "{emoji_long}"
     );
+}
+
+/// An "Open" button of a file in `dir`, run quietly.
+#[cfg(unix)]
+fn quiet_open(dir: &std::path::Path, name: &str, text: Option<&str>) -> MacroService {
+    let file = dir.join(name);
+    if let Some(text) = text {
+        std::fs::write(&file, text).expect("a script");
+    }
+    let button = format!(
+        "[[macros]]\nid = \"o\"\nlabel = \"O\"\nkind = \"open\"\nfile = \"{}\"\nquiet = true\n",
+        file.display()
+    );
+    service_with(&button, MacroSettings::default())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_quiet_open_button_runs_in_its_folder_and_tells_no_path() {
+    let dir = tempfile::tempdir().expect("a folder");
+    std::fs::write(dir.path().join("beside"), "found beside").expect("written");
+    let service = quiet_open(dir.path(), "run.sh", Some("cat beside; echo \"$0\"\n"));
+    let mut rx = service.subscribe();
+    let ack = service.run("o", false).expect("starts");
+    let run = wait_terminal(&mut rx, &ack.run_id).await;
+    assert_eq!(run.state, MacroRunState::Succeeded as i32, "{}", run.error);
+    assert!(
+        run.output_tail.contains("found beside"),
+        "{}",
+        run.output_tail
+    );
+    assert!(run.output_tail.contains("run.sh"), "{}", run.output_tail);
+    let folder = dir.path().display().to_string();
+    assert!(!format!("{:?}", service.catalog()).contains(&folder));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_quiet_open_button_can_be_stopped() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let service = quiet_open(dir.path(), "wait.sh", Some("sleep 30\n"));
+    let mut rx = service.subscribe();
+    let ack = service.run("o", false).expect("starts");
+    assert!(matches!(service.run("o", false), Err(MacroError::Busy)));
+    service.stop("o").expect("stops");
+    let run = wait_terminal(&mut rx, &ack.run_id).await;
+    assert!(run.stopped, "{}", run.error);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_open_button_whose_file_is_gone_says_so() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let service = quiet_open(dir.path(), "gone.sh", None);
+    let mut rx = service.subscribe();
+    let ack = service.run("o", false).expect("starts");
+    let run = wait_terminal(&mut rx, &ack.run_id).await;
+    assert_eq!(run.fault, deck_protocol::RunFault::FileGone as i32);
+    assert!(!run.error.contains("gone.sh"), "{}", run.error);
 }

@@ -59,6 +59,7 @@ pub fn open_progress(elapsed: f32) -> f32 {
 /// one button, Look, opens Devices; nothing is answered from here.
 pub fn notice(device_name: &str) -> Notice {
     Notice {
+        logo: None,
         picture: "device-mobile",
         colour: AMBER.bright,
         title: format!("{device_name} wants to connect"),

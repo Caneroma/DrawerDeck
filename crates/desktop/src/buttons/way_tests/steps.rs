@@ -1,4 +1,4 @@
-//! "Several steps" on the way: its card beside "Run a script", the search that finds it, and the list
+//! "Several steps" on the way: its card, the search that finds it, and the list
 //! "What happens when you press it?": the rows and their names, the order by the grip and by the keyboard,
 //! removing with Undo, the most steps, an empty list, the foot at small sizes and a long name.
 
@@ -114,14 +114,13 @@ pub(super) fn tab_to_row(screen: &mut Screen, index: usize) {
 }
 
 #[test]
-fn several_steps_is_a_card_beside_run_a_script_and_typing_finds_it() {
+fn several_steps_is_a_card_of_its_own_and_typing_finds_it() {
     let mut screen = Screen::with(&[]);
     screen.press(Key::N);
     screen.settle();
-    let script = screen.at("Run a script");
+    assert!(!shows(&screen, "Run a script"), "{:?}", screen.shown());
     let several = screen.at("Several steps");
-    assert!((script.y - several.y).abs() < 2.0, "{script:?} {several:?}");
-    assert!(several.x > script.x, "{script:?} {several:?}");
+    assert!(several.y > screen.at("Control this PC").y, "{several:?}");
     assert!(shows(&screen, "One press, one thing after another"));
     for words in ["steps", "several", "routine", "one after another"] {
         let mut screen = Screen::with(&[]);

@@ -20,6 +20,7 @@ use crate::buttons::deck::tint_of;
 use crate::buttons::edit_model::stop_name;
 use crate::buttons::edit_parts::place;
 use crate::buttons::edit_switch;
+use crate::buttons::open_file;
 use crate::buttons::programs::Programs;
 use crate::buttons::switch_form;
 use crate::buttons::widgets;
@@ -44,6 +45,8 @@ pub enum Wish {
     OffScript,
     /// "What it says": the two words of a button that shows on and off.
     Words,
+    /// "Run it quietly": a file runs without a window, with its time limit.
+    Quiet,
     /// "Use it as a wheel": keys for turning right and keys for turning left.
     Wheel,
     /// "Stop it if it takes too long": a script's time limit.
@@ -97,6 +100,12 @@ pub fn wishes_of_at(choice: Choice, form: &MacroForm, reach: Reach) -> Vec<Wish>
         Choice::Program => {
             list.push(Wish::OnOff);
             list.extend(words);
+        }
+        // Only where the host lets the file run without a window; one that is quiet can be switched off.
+        Choice::Open => {
+            if form.quiet || open_file::seen(&form.file).quiet_fits {
+                list.push(Wish::Quiet);
+            }
         }
         // A level is used as a wheel or a slider; it has no "Ask me first".
         Choice::Level => list.extend(form.level.as_ref().map(|level| match level.of {
@@ -421,6 +430,7 @@ pub fn switch_box(
 ///
 /// `salt` tells the sheet's rows from the column's: both can be drawn in one
 /// frame, with the sheet over the column, so their ids must not be the same.
+#[allow(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut Ui,
     choice: Choice,
@@ -429,16 +439,23 @@ pub fn show(
     programs: &mut Programs,
     owner: &str,
     names: &mut Option<super::few_pick::NameEdit>,
+    // An option the page shows somewhere else.
+    shown_elsewhere: Option<Wish>,
 ) -> Edited {
     let mut edited = Edited::default();
     let reach = reach::now();
     // The label above the first row leaves 7px; the rows are 9px apart.
     let mut above = WISH_MARGIN - LABEL_GAP;
-    for wish in wishes_of_at(choice, form, reach) {
+    let wishes = wishes_of_at(choice, form, reach);
+    for wish in wishes
+        .into_iter()
+        .filter(|wish| Some(*wish) != shown_elsewhere)
+    {
         let gap = std::mem::replace(&mut above, WISH_MARGIN);
         let id = Id::NULL.with((salt, "way-wish", wish as u8));
         match wish {
             Wish::OneProgram => one_program(ui, form, salt, programs, gap, &mut edited),
+            Wish::Quiet => quiet_row(ui, form, salt, gap, &mut edited),
             Wish::Hold => {
                 let mut on = form.hold;
                 if row(
@@ -582,6 +599,73 @@ pub fn show(
     edited
 }
 
+/// The times "Run it quietly" offers, in seconds, and their words; 0 is never.
+pub const QUIET_TIMES: [u64; 5] = [30, 60, 300, 3600, 0];
+const QUIET_NAMES: [&str; 5] = ["30 s", "1 min", "5 min", "1 h", "Never"];
+
+/// The line under "Run it quietly". `double_click` is whether a double click runs the file.
+pub fn quiet_line(on: bool, double_click: bool) -> &'static str {
+    match (on, double_click) {
+        (true, _) => "No window opens. Your button says Running, Done or Failed.",
+        (false, true) => "Now it opens a window of its own if it has one.",
+        (false, false) => "Windows opens this kind of file in an editor. Quietly, it runs.",
+    }
+}
+
+/// "Run it quietly", and under it, while it is on, how long it may take.
+fn quiet_row(
+    ui: &mut Ui,
+    form: &mut MacroForm,
+    salt: &'static str,
+    above: f32,
+    edited: &mut Edited,
+) {
+    let double_click =
+        deck_host::macros::open::double_click_runs(std::path::Path::new(&form.file), cfg!(windows));
+    let mut on = form.quiet;
+    let line = quiet_line(on, double_click);
+    let now = form.timeout.trim().parse::<u64>().unwrap_or(0);
+    // A time of a deck file that is none of these leaves every one unchosen.
+    let chosen = QUIET_TIMES
+        .iter()
+        .position(|secs| *secs == now)
+        .unwrap_or(QUIET_TIMES.len());
+    let mut picked = None;
+    let mut more = |ui: &mut Ui| {
+        hint(ui, "Stop it if it takes longer than");
+        let (at, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
+        let id = Id::NULL.with((salt, "way-quiet-time"));
+        picked = parts::tabs(ui, at, id, &QUIET_NAMES, chosen);
+        // As `stop` does: the list scrolls to the times when the keyboard comes to one.
+        let has = (0..QUIET_TIMES.len())
+            .any(|index| ui.ctx().memory(|memory| memory.has_focus(id.with(index))));
+        let seen = id.with("way-seen");
+        let was = ui.ctx().data(|data| data.get_temp::<bool>(seen)) == Some(true);
+        if salt == "sheet" && has && !was {
+            ui.scroll_to_rect(at.expand(ROOM_ROUND), None);
+        }
+        ui.ctx().data_mut(|data| data.insert_temp(seen, has));
+    };
+    let id = Id::NULL.with((salt, "way-wish", Wish::Quiet as u8));
+    let switched = tray(
+        ui,
+        salt,
+        id,
+        "Run it quietly",
+        line,
+        &mut on,
+        above,
+        Some(&mut more),
+    );
+    if switched {
+        open_file::set_quiet(form, on);
+        edited.now = true;
+    } else if let Some(index) = picked {
+        set_stop(form, QUIET_TIMES[index]);
+        edited.now = true;
+    }
+}
+
 /// The mic's two sides, "Everywhere" and "Only in one program", and on the second
 /// side the program with its "Change".
 fn one_program(
@@ -625,6 +709,34 @@ fn one_program(
         None if change => edited.go = Some(Go::Program(OneOf::Mic)),
         None => {}
     }
+}
+
+/// "Where it mutes your mic" as the last page of a mic button shows it: the two sides, the note
+/// and, for the program chosen, its name and "Change". `one` says that the second side is on.
+/// Returns the side asked for: 0 everywhere, 1 a program (also from "Change").
+pub(super) fn mic_where(
+    ui: &mut Ui,
+    form: &MacroForm,
+    one: bool,
+    programs: &mut Programs,
+    salt: &'static str,
+) -> Option<usize> {
+    let (at, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
+    let id = Id::NULL.with((salt, "way-mic-where"));
+    let chosen = usize::from(one);
+    let side = parts::tabs(ui, at, id, &super::talk::WHERE, chosen).filter(|side| *side != chosen);
+    ui.add_space(LABEL_GAP);
+    experimental_line(ui);
+    let mut change = false;
+    if form.of.is_some() {
+        ui.add_space(WISH_MARGIN);
+        change = which_program(ui, programs, form.of.as_ref(), salt);
+    } else if one {
+        // The second side is on and no program is chosen yet.
+        ui.add_space(WISH_MARGIN);
+        change = small_button(ui, salt, "way-mic-choose", "Choose a program");
+    }
+    side.or(change.then_some(1))
 }
 
 /// Whether a button is for one program, so that it says it may not work in every
@@ -701,8 +813,8 @@ fn which_program(
     let name = sentence::named_program(to, programs.list());
     let icon_path = programs
         .of(&to.command, &to.args)
-        .and_then(|(program, _)| program.icon.clone());
-    let texture = icon_path.and_then(|path| programs.icon(ui.ctx(), &path).cloned());
+        .and_then(|(program, _)| program.picture.clone());
+    let texture = icon_path.and_then(|path| programs.icon(ui.ctx(), &path));
     let mut pressed = false;
     egui::Frame::NONE
         .fill(PROGRAM_BOX)
@@ -715,22 +827,7 @@ fn which_program(
         })
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                let (picture, _) =
-                    ui.allocate_exact_size(vec2(PROGRAM_PICTURE, PROGRAM_PICTURE), Sense::hover());
-                ui.painter()
-                    .rect_filled(picture, corners(11.0), tint_of(results::SLATE).deep);
-                widgets::badge(
-                    ui.painter(),
-                    picture.shrink(6.0),
-                    Some(&name),
-                    texture.as_ref(),
-                );
-                ui.add_space(10.0);
-                ui.label(
-                    egui::RichText::new(&name)
-                        .font(fonts::text(16.0))
-                        .color(TEXT),
-                );
+                // "Change" takes its room first, so that a long name is cut before it.
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let words = ui.painter().layout_no_wrap(
                         "Change".to_owned(),
@@ -747,6 +844,28 @@ fn which_program(
                     let hit = key::button(ui, &face);
                     stop(ui, salt, hit.response.id, hit.response.rect);
                     pressed = hit.acted;
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        let (picture, _) = ui.allocate_exact_size(
+                            vec2(PROGRAM_PICTURE, PROGRAM_PICTURE),
+                            Sense::hover(),
+                        );
+                        ui.painter().rect_filled(
+                            picture,
+                            corners(11.0),
+                            tint_of(results::SLATE).deep,
+                        );
+                        widgets::badge(
+                            ui.painter(),
+                            picture.shrink(6.0),
+                            Some(&name),
+                            texture.as_ref(),
+                        );
+                        ui.add_space(10.0);
+                        let words = egui::RichText::new(&name)
+                            .font(fonts::text(16.0))
+                            .color(TEXT);
+                        ui.add(egui::Label::new(words).truncate());
+                    });
                 });
             });
         });

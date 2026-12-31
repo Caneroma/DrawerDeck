@@ -49,6 +49,9 @@ fn write_definition(out: &mut String, definition: &MacroDefinition) {
     {
         push_line(out, "site_icon", &quote(hash));
     }
+    if let Some(from) = definition.look_from {
+        push_line(out, "look_from", &quote(from.as_str()));
+    }
     if definition.kind != MacroKind::Command {
         push_line(out, "kind", &quote(definition.kind.as_str()));
     }
@@ -62,6 +65,10 @@ fn write_definition(out: &mut String, definition: &MacroDefinition) {
         }
     }
     push_text(out, "command", &definition.command);
+    push_text(out, "file", &definition.file);
+    if definition.quiet {
+        out.push_str("quiet = true\n");
+    }
     if !definition.args.is_empty() {
         let items = definition.args.iter().cloned().map(Value::String).collect();
         push_line(out, "args", &Value::Array(items).to_string());

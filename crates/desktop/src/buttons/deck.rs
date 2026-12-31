@@ -6,13 +6,15 @@
 //! Esc puts it back.
 
 use deck_host::macros::MacroKind;
+use deck_host::macros::fixed_look::fixed_look;
 use deck_host::macros::places::Place;
+use deck_host::macros::registry::WhileHeld;
 use deck_host::macros::tiles::{self, Size, Tile};
 use deck_host::macros::{MacroDefinition, MacroStore};
 use deck_protocol::{InfoTone, Macro, MacroState, SwitchState};
 use eframe::egui::{
-    self, Align2, Color32, Id, Key, LayerId, Order, Pos2, Rect, ScrollArea, Sense, Shape, Stroke,
-    Ui, UiBuilder, Vec2, emath::TSTransform, pos2, vec2,
+    self, Align2, Color32, Context, Id, Key, LayerId, Order, Pos2, Rect, ScrollArea, Sense, Shape,
+    Stroke, TextureHandle, TextureId, Ui, UiBuilder, Vec2, emath::TSTransform, pos2, vec2,
 };
 
 use super::app_tile;
@@ -24,6 +26,7 @@ use super::places::{self, Cells};
 use super::way::app_pick;
 use super::way::connection;
 use super::{ButtonsView, Snapshot, deck_controls, keyboard, ops};
+use crate::host::MacroHandles;
 use crate::look::colors::Tint;
 use crate::look::colors::{
     AMBER, BLUE, CORAL, CYAN_TINT, DASHED, GREEN, SLATE, SOFT, TRAY, VIOLET,
@@ -93,7 +96,7 @@ struct Events {
 }
 
 /// What a button shows, owned, so that the deck key can borrow it.
-pub(super) struct Look {
+pub(crate) struct Look {
     pub(super) name: String,
     pub(super) picture: &'static str,
     pub(super) tint: Tint,
@@ -109,6 +112,10 @@ pub(super) struct Look {
     /// A switch that is off, and whether that is a warning: its picture is
     /// crossed out, and coral for a mute.
     off: Option<bool>,
+    /// A picture with one line across it, for a switch that is off.
+    slashed: bool,
+    /// The button's own logo, in the picture's place.
+    logo: Option<TextureId>,
     /// An info tile: its value on the face (see `DeckKey::info`).
     info: Option<bool>,
     /// An info tile's tone: the colour of its picture, and its outline (see `DeckKey::shade`).
@@ -138,6 +145,8 @@ impl Look {
             lit: false,
             on: false,
             off: None,
+            slashed: false,
+            logo: None,
             info: None,
             shade: None,
             meter: None,
@@ -149,7 +158,9 @@ impl Look {
 
     /// The picture and colour of a switch that is off, over the button's own.
     fn switched_off(mut self, warns: bool) -> Self {
-        self.picture = crossed_out(self.picture, warns);
+        let (picture, slashed) = crossed_out(self.picture, warns);
+        self.picture = picture;
+        self.slashed = slashed;
         if warns {
             self.tint = CORAL;
         }
@@ -158,8 +169,6 @@ impl Look {
     }
 }
 
-/// How a picture looks while its switch is off: crossed out where there is a
-/// picture for that; else, unless it is a mute, in outline.
 /// The keys that move the keyboard through the tray: a reveal that holds ends when one is pressed.
 const MOVES_KEYS: [Key; 5] = [
     Key::ArrowUp,
@@ -175,8 +184,12 @@ pub(crate) fn reveal_ends(moved: bool, chosen: Option<&Item>, at_add: Option<&It
     moved || (at_add.is_some() && chosen != at_add)
 }
 
-fn crossed_out(picture: &'static str, warns: bool) -> &'static str {
-    match picture {
+/// How a picture looks while its switch is off: crossed out where there is a picture
+/// for that; else, unless it is a mute, in outline. The second value: one line is drawn
+/// across it, as the headphones have no crossed picture of their own.
+pub(super) fn crossed_out(picture: &'static str, warns: bool) -> (&'static str, bool) {
+    let crossed = match picture {
+        "headphones" if warns => return (picture, true),
         "microphone" => "microphone-slash",
         "video-camera" => "video-camera-slash",
         "bell-slash" => "bell:o",
@@ -187,7 +200,28 @@ fn crossed_out(picture: &'static str, warns: bool) -> &'static str {
             .copied()
             .find(|name| name.strip_suffix(":o") == Some(picture))
             .unwrap_or(picture),
+    };
+    (crossed, false)
+}
+
+/// The picture and colour a button shows: the look the PC really has (see `fixed_look`),
+/// else its own. Every place that draws a button asks here.
+pub(super) fn shown(def: &MacroDefinition) -> (&'static str, String) {
+    match fixed_look(def) {
+        Some(look) => (
+            look.icon,
+            look.color.map_or_else(|| def.color.clone(), str::to_string),
+        ),
+        None => (
+            picture_for(&def.icon, def.site_icon.is_some()),
+            def.color.clone(),
+        ),
     }
+}
+
+/// `shown`, for the button a form would store.
+pub(super) fn shown_form(form: &MacroForm) -> (&'static str, String) {
+    shown(&form.to_definition(&[]))
 }
 
 /// The id of a key: a stored button by its id, a new one by its number.
@@ -208,6 +242,9 @@ pub(super) fn tint_of(colour: &str) -> Tint {
         _ => SLATE,
     }
 }
+
+/// What a hold-to-talk tile says while the mic is open and nobody holds it here.
+const TALK_OPEN_WORDS: &str = "Open on the PC";
 
 /// The second line of a button that cannot work yet.
 const NOT_SET_UP: &str = "Not set up yet";
@@ -239,10 +276,25 @@ pub(super) fn look_for(view: &ButtonsView, snap: &Snapshot, item: &Item) -> Look
                     look.word = NOT_SET_UP.to_string();
                 }
             }
-            look
+            with_logo(view, look, Some(&form.to_definition(&[])))
         }
-        _ => look,
+        _ => {
+            let Item::Stored(id) = item;
+            with_logo(view, look, snap.definition(id))
+        }
     }
+}
+
+/// The look with the button's own logo, as the phone shows it: only where the key shows the
+/// button's own picture, with no icon chosen, and never over a warning or a crossed picture.
+fn with_logo(view: &ButtonsView, mut look: Look, def: Option<&MacroDefinition>) -> Look {
+    let logo = def
+        .filter(|def| def.icon.is_empty())
+        .filter(|def| look.picture == shown(def).0)
+        .filter(|_| look.off.is_none() && !look.slashed && !look.failed && look.info.is_none())
+        .and_then(|def| view.programs.logos.of_hash(def.site_icon.as_deref()?));
+    look.logo = logo.map(TextureHandle::id);
+    look
 }
 
 /// The look with the form's name, picture and colour. A blank name shows as it is stored: "Button".
@@ -250,14 +302,15 @@ fn shown_as_form(look: Look, form: &MacroForm) -> Look {
     let name = super::edit_save::stored_form(form).label;
     let off = look.off;
     // A talk tile is drawn as its mute setting says, whatever its file holds (`choices::talk_look`).
-    let (picture, tint) = if form.kind == MacroKind::Talk {
+    // Its open mic is the PC's state, which the form does not hold.
+    let (picture, tint) = if form.kind == MacroKind::Talk && look.lit {
+        (look.picture, look.tint)
+    } else if form.kind == MacroKind::Talk {
         let talk = choices::talk_look(form);
         (talk.picture, tint_of(talk.colour))
     } else {
-        (
-            picture_for(&form.icon, form.site_icon.is_some()),
-            tint_of(&form.colour),
-        )
+        let (picture, colour) = shown_form(form);
+        (picture, tint_of(&colour))
     };
     let look = Look {
         name,
@@ -282,21 +335,34 @@ pub(super) fn look_of(item: &Item, snap: &Snapshot) -> Look {
 /// A stored button: its picture and colour, and what is known of its state or,
 /// without one, the lamp and second line of its last run.
 fn stored_look(def: &MacroDefinition, snap: &Snapshot, id: &str) -> Look {
+    let (picture, colour) = shown(def);
     // A button from a file that the person has not allowed yet: dimmed, and it runs nothing.
     if !def.allowed {
-        let rest = Look::rest(
-            def.label.clone(),
-            picture_for(&def.icon, def.site_icon.is_some()),
-            tint_of(&def.color),
-        );
+        let rest = Look::rest(def.label.clone(), picture, tint_of(&colour));
         return Look {
             word: "Not allowed yet".to_string(),
             skin: Some(Skin::plain(INFO_DIM_FACE, INFO_DIM_SIDE)),
             ..rest
         };
     }
-    // A hold-to-talk tile stands as at rest on the window's deck, by what it does: the phone shows its state.
+    // A hold-to-talk tile stands as at rest, by what it does. As on the phone, one that opens the
+    // mic is green while the PC's mic is open.
     if def.kind == MacroKind::Talk {
+        let open = snap
+            .states
+            .iter()
+            .any(|state| state.macro_id == id && state.state() == SwitchState::On);
+        if open && def.while_held != Some(WhileHeld::Muted) {
+            return Look {
+                word: TALK_OPEN_WORDS.to_string(),
+                lamp: Some(Lamp::On),
+                lit: true,
+                on: true,
+                // A small key cuts the words short with a mark, or takes a second line.
+                wrap: true,
+                ..Look::rest(def.label.clone(), "microphone", GREEN)
+            };
+        }
         let form = MacroForm {
             while_held: def.while_held,
             ..MacroForm::default()
@@ -314,11 +380,7 @@ fn stored_look(def: &MacroDefinition, snap: &Snapshot, id: &str) -> Look {
     if def.kind == MacroKind::App {
         return app_look(def, snap, id);
     }
-    let rest = Look::rest(
-        def.label.clone(),
-        picture_for(&def.icon, def.site_icon.is_some()),
-        tint_of(&def.color),
-    );
+    let rest = Look::rest(def.label.clone(), picture, tint_of(&colour));
     let told = def.metadata();
     let state = snap.states.iter().find(|state| state.macro_id == id);
     if told.is_switch {
@@ -340,7 +402,7 @@ fn stored_look(def: &MacroDefinition, snap: &Snapshot, id: &str) -> Look {
         // run of the button ended.
         Some((SwitchState::Off, state)) => {
             if let Some(words) = failure(snap, Some(state), id) {
-                failed_look(rest, words)
+                failed_look(rest, &words)
             } else if program && is_pressed(snap, id) {
                 opening_look(rest)
             } else if state.closed_at_ms > 0 && snap.now < state.closed_at_ms + model::CLOSED_MS {
@@ -386,7 +448,7 @@ fn opening_look(rest: Look) -> Look {
 
 /// The words of the last run if it failed and nothing newer is known of the
 /// button than that failure.
-fn failure(snap: &Snapshot, state: Option<&MacroState>, id: &str) -> Option<&'static str> {
+fn failure(snap: &Snapshot, state: Option<&MacroState>, id: &str) -> Option<String> {
     let Status::Failed(words) = model::status(snap.last_run(id), snap.now) else {
         return None;
     };
@@ -416,7 +478,7 @@ fn run_look(rest: Look, snap: &Snapshot, id: &str) -> Look {
             lamp: Some(Lamp::Done),
             ..rest
         },
-        Status::Failed(words) => failed_look(rest, words),
+        Status::Failed(words) => failed_look(rest, &words),
     }
 }
 
@@ -440,7 +502,7 @@ fn switch_look(
     id: &str,
 ) -> Look {
     if let Some(words) = failure(snap, state, id) {
-        return failed_look(rest, words);
+        return failed_look(rest, &words);
     }
     match state.map(MacroState::state) {
         Some(SwitchState::On) => Look {
@@ -541,12 +603,13 @@ fn app_face<'a>(
     let state = app_state(snap, id);
     let kind = app_tile::kind_of(spec, state.and_then(|state| state.info.as_ref()))?;
     let small = tiles::size_of(def) == Size::new(2, 1);
+    let (picture, colour) = shown(def);
     Some(
         app_tile::Face::new(
             kind,
             &def.label,
-            picture_for(&def.icon, false),
-            tint_of(&def.color),
+            picture,
+            tint_of(&colour),
             spec,
             state,
             snap.now,
@@ -556,15 +619,24 @@ fn app_face<'a>(
     )
 }
 
+/// A program's key that is on while its mic or sound is open: crossed and coral while muted.
+fn mute_key(def: &MacroDefinition) -> bool {
+    def.app.as_ref().is_some_and(|spec| {
+        matches!(
+            spec.does,
+            deck_host::apps::Does::Mute
+                | deck_host::apps::Does::SourceMute
+                | deck_host::apps::Does::Deafen
+        )
+    })
+}
+
 /// An app button as an ordinary key, as the devices draw it: the PC's label while it sends one,
 /// its words, lit with its lamp and the time it counts, running, stopped by itself (amber),
-/// failed, or lying flat.
+/// muted, failed, or lying flat.
 fn app_look(def: &MacroDefinition, snap: &Snapshot, id: &str) -> Look {
-    let rest = Look::rest(
-        def.label.clone(),
-        picture_for(&def.icon, false),
-        tint_of(&def.color),
-    );
+    let (picture, colour) = shown(def);
+    let rest = Look::rest(def.label.clone(), picture, tint_of(&colour));
     let Some(info) = app_state(snap, id).and_then(|state| state.info.as_ref()) else {
         return rest;
     };
@@ -617,6 +689,12 @@ fn app_look(def: &MacroDefinition, snap: &Snapshot, id: &str) -> Look {
             }),
             ..rest
         },
+        // The links tell "muted" as a failed tone: nothing failed here.
+        InfoTone::Failed if mute_key(def) => Look {
+            lamp: Some(Lamp::Warned),
+            ..rest
+        }
+        .switched_off(true),
         InfoTone::Failed => Look {
             arrow: rest.arrow,
             ..failed_look(rest, &words)
@@ -633,11 +711,56 @@ fn new_look() -> Look {
     }
 }
 
+/// The first three buttons of the first deck, as Your Decks draws them, for the "What is new"
+/// picture: only to look at, with nothing stored and no run shown.
+pub(crate) fn first_looks(
+    view: &mut ButtonsView,
+    ctx: &Context,
+    handles: &MacroHandles,
+) -> Vec<Look> {
+    let defs = handles.store.list();
+    let Some(page) = defs
+        .first()
+        .map(|def| model::page_of_group(&def.group).to_string())
+    else {
+        return Vec::new();
+    };
+    // Your Decks may not have been drawn yet, so the stored pictures are read here too.
+    view.keep_pictures(ctx, &defs, &handles.service);
+    let snap = Snapshot {
+        defs,
+        runs: Vec::new(),
+        states: Vec::new(),
+        info: Vec::new(),
+        info_asked: false,
+        voice: None,
+        now: 0,
+        clock: 0.0,
+    };
+    let pairs = snap.stored_pairs();
+    model::page_items(&pairs, &page)
+        .iter()
+        .take(3)
+        .map(|item @ Item::Stored(id)| with_logo(view, look_of(item, &snap), snap.definition(id)))
+        .collect()
+}
+
+/// One key of `first_looks`, drawn at `side` square and not pressable.
+pub(crate) fn preview_key(ui: &mut Ui, id: Id, look: &Look, side: f32) {
+    let options = DeckOptions {
+        still: true,
+        height: Some(side),
+        ..DeckOptions::default()
+    };
+    key::deck_key_with(ui, &deck_key_of(id, look, side), options);
+}
+
 pub(super) fn deck_key_of(id: Id, look: &Look, width: f32) -> DeckKey<'_> {
     DeckKey {
         id,
         name: &look.name,
         picture: look.picture,
+        logo: look.logo,
         tint: look.tint,
         skin: look.skin,
         word: &look.word,
@@ -657,6 +780,7 @@ pub(super) fn deck_key_of(id: Id, look: &Look, width: f32) -> DeckKey<'_> {
         dim: look.dim,
         arrow: look.arrow,
         wrap: look.wrap,
+        slashed: look.slashed,
     }
 }
 
@@ -1397,6 +1521,68 @@ impl ButtonsView {
 mod tests {
     use super::*;
 
+    #[test]
+    fn what_is_new_shows_a_buttons_stored_logo_and_a_globe_without_one() {
+        let mut screen = super::super::screen_tests::Screen::with(&[("aa", "One"), ("bb", "One")]);
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(8, 8, image::Rgba([40, 100, 230, 255]))
+            .write_to(&mut png, image::ImageFormat::Png)
+            .expect("a png");
+        screen
+            .handles
+            .store
+            .set_site_icon("aa", png.get_ref(), "image/png")
+            .expect("stored");
+        // A window that has not drawn Your Decks yet, as at the start after an update.
+        let ctx = egui::Context::default();
+        let looks = first_looks(&mut screen.view, &ctx, &screen.handles);
+        assert!(looks[0].logo.is_some(), "the stored logo");
+        assert!(looks[1].logo.is_none(), "no picture, no logo");
+    }
+
+    #[test]
+    fn a_talk_tile_that_opens_the_mic_is_green_while_the_mic_is_open() {
+        let definition = |while_held| {
+            MacroForm {
+                id: "t".into(),
+                label: "Talk".into(),
+                kind: MacroKind::Talk,
+                while_held,
+                ..MacroForm::default()
+            }
+            .to_definition(&[])
+        };
+        let mut snap = Snapshot {
+            defs: Vec::new(),
+            runs: Vec::new(),
+            states: vec![MacroState {
+                macro_id: "t".into(),
+                state: SwitchState::On as i32,
+                ..MacroState::default()
+            }],
+            info: Vec::new(),
+            info_asked: false,
+            voice: None,
+            now: 0,
+            clock: 0.0,
+        };
+        let open = stored_look(&definition(None), &snap, "t");
+        assert_eq!(
+            (open.word.as_str(), open.picture, open.lit),
+            (TALK_OPEN_WORDS, "microphone", true)
+        );
+        // One that mutes while held rests as ever, and so does a muted mic.
+        assert!(!stored_look(&definition(Some(WhileHeld::Muted)), &snap, "t").lit);
+        snap.states.clear();
+        assert!(!stored_look(&definition(None), &snap, "t").lit);
+    }
+
+    #[test]
+    fn a_switch_that_is_off_crosses_its_picture_and_headphones_get_one_line() {
+        assert_eq!(crossed_out("microphone", true), ("microphone-slash", false));
+        assert_eq!(crossed_out("headphones", true), ("headphones", true));
+    }
+
     /// The offset the tray scrolls to shows a cell completely inside the tray's own
     /// area (its height, without the margin that the outline needs): a cell below the
     /// view ends at its bottom, one above it starts at its top, and a cell in the
@@ -1545,6 +1731,97 @@ mod state_tests {
 
     fn look(snap: &Snapshot, id: &str) -> Look {
         look_of(&Item::Stored(id.to_string()), snap)
+    }
+
+    /// The values are the ones the links to Discord and OBS send.
+    #[test]
+    fn a_muted_key_of_a_program_is_crossed_only_when_the_program_says_muted() {
+        for (does, app, target, picture, crossed, open, muted) in [
+            (
+                "mute",
+                "discord",
+                "",
+                "microphone",
+                "microphone-slash",
+                "Mic on",
+                "Muted",
+            ),
+            (
+                "deafen",
+                "discord",
+                "",
+                "headphones",
+                "headphones",
+                "Sound on",
+                "Deafened",
+            ),
+            (
+                "source_mute",
+                "obs",
+                "Mic/Aux",
+                "microphone",
+                "microphone-slash",
+                "On",
+                "Muted",
+            ),
+            (
+                "source_mute",
+                "obs",
+                "Game",
+                "speaker-high",
+                "speaker-slash",
+                "On",
+                "Muted",
+            ),
+        ] {
+            let button = format!(
+                "[[macros]]\nid = \"box\"\nlabel = \"B\"\nkind = \"app\"\n\
+                 app = \"{app}\"\ndoes = \"{does}\"\ntarget = \"{target}\"\n"
+            );
+            let mut snap = snap(None, None);
+            snap.defs = MacroRegistry::from_toml(&button)
+                .expect("buttons")
+                .macros()
+                .to_vec();
+            let mut read = |info: deck_protocol::InfoValue| {
+                snap.info = vec![MacroState {
+                    macro_id: "box".into(),
+                    info: Some(info),
+                    ..MacroState::default()
+                }];
+                look(&snap, "box")
+            };
+            let on = read(deck_protocol::InfoValue {
+                value: open.into(),
+                lit: true,
+                tone: InfoTone::Good as i32,
+                ..Default::default()
+            });
+            assert_eq!(
+                (on.picture, on.tint, on.lamp, on.off),
+                (picture, GREEN, Some(Lamp::On), None),
+                "{does}"
+            );
+            let off = read(deck_protocol::InfoValue {
+                value: muted.into(),
+                tone: InfoTone::Failed as i32,
+                ..Default::default()
+            });
+            assert_eq!(
+                (off.picture, off.tint, off.lamp, off.word.as_str()),
+                (crossed, CORAL, Some(Lamp::Warned), muted),
+                "{does}"
+            );
+            assert_eq!(off.slashed, does == "deafen");
+            // Nobody knows yet, and nobody can: at rest, not crossed.
+            for dimmed in [false, true] {
+                let unknown = read(deck_protocol::InfoValue {
+                    dimmed,
+                    ..Default::default()
+                });
+                assert_eq!((unknown.picture, unknown.off), (picture, None), "{does}");
+            }
+        }
     }
 
     /// An app button's key says what the PC read, as the devices draw it.

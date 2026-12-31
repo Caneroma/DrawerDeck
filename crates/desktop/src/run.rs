@@ -65,7 +65,7 @@ pub struct Shell {
     /// What has been asked for and not acted on yet.
     pub(crate) calls: Calls,
     /// Where a window can be neither restored nor focused.
-    wayland: bool,
+    pub(crate) wayland: bool,
     opened_at: Instant,
     /// The window on screen is closing so that only the icon stays.
     to_tray: bool,

@@ -312,8 +312,8 @@ fn grid(
                 line: None,
                 key: is_first.then_some("Enter"),
             };
-            let icon = match (program.icon.clone(), ui.is_rect_visible(cell)) {
-                (Some(path), true) => programs.icon(ui.ctx(), &path).cloned(),
+            let icon = match (program.picture.clone(), ui.is_rect_visible(cell)) {
+                (Some(path), true) => programs.icon(ui.ctx(), &path),
                 _ => None,
             };
             let pic = Pic::Program {

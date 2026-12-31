@@ -6,6 +6,7 @@
 //! and the other runs Core Audio. Each thread initialises COM as multithreaded
 //! before it touches anything, so no async runtime thread does.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use ::windows::Media::Control::{
@@ -24,9 +25,10 @@ use ::windows::Win32::System::Com::{
 };
 use ::windows::core::{GUID, HSTRING, Interface};
 use async_trait::async_trait;
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 use super::MediaError;
+use super::logos::LogoKey;
 use super::mute::Side;
 use super::volume::ControllerKeys;
 use super::windows_model::{
@@ -34,6 +36,7 @@ use super::windows_model::{
     SessionCall, VolumeApi, VolumeLevel, WindowsMediaBackend, universal_ticks_to_unix_ms,
 };
 use crate::input::InputController;
+use crate::programs::{self, logo::logo_of_file};
 
 /// `CLSID_MMDeviceEnumerator`.
 const MM_DEVICE_ENUMERATOR: GUID = GUID::from_u128(0xbcde0395_e52f_467c_8e3d_c4579291692e);
@@ -53,7 +56,33 @@ pub fn system_backend(input: InputController) -> Result<WindowsMediaBackend, Med
         Arc::new(WinSessions { thread: sessions }),
         Arc::new(WinVolume { thread: volume }),
         Arc::new(ControllerKeys(input)),
-    ))
+    )
+    .with_logos(Arc::new(logo_of_program)))
+}
+
+/// The logo of the program file `stem.exe`: that of its start menu shortcut, else
+/// that of the running process's file.
+fn logo_of_program((stem, _): &LogoKey) -> Option<Vec<u8>> {
+    let shortcut = programs::without_icons()
+        .into_iter()
+        .find(|program| program.runs_as.names.contains(stem))
+        .and_then(|program| program.picture);
+    let file = shortcut.or_else(|| running_file(stem))?;
+    logo_of_file(&file).map(|logo| logo.png)
+}
+
+fn running_file(stem: &str) -> Option<PathBuf> {
+    let mut system = System::new();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().with_exe(UpdateKind::Always),
+    );
+    system.processes().values().find_map(|process| {
+        let name = process.name().to_string_lossy().to_ascii_lowercase();
+        let found = name.strip_suffix(".exe")?.replace(' ', "") == stem;
+        found.then(|| process.exe().map(PathBuf::from)).flatten()
+    })
 }
 
 /// Initialises COM as multithreaded on the calling thread. `S_FALSE` (already
@@ -463,18 +492,44 @@ fn capturing_pids() -> ::windows::core::Result<Vec<u32>> {
             CLSCTX_ALL,
         )?;
         let devices = enumerator.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
-        for device_index in 0..devices.GetCount()? {
+        // A device that cannot be read is skipped; a session that cannot be read too.
+        let device_pids = |device_index: u32| -> ::windows::core::Result<Vec<u32>> {
+            let mut found = Vec::new();
             let device = devices.Item(device_index)?;
             let manager = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)?;
             let sessions = manager.GetSessionEnumerator()?;
             for session_index in 0..sessions.GetCount()? {
-                let control: IAudioSessionControl2 = sessions.GetSession(session_index)?.cast()?;
-                let pid = control.GetProcessId()?;
-                let active = control.GetState()? == AudioSessionStateActive;
-                if active && pid != 0 {
-                    pids.push(pid);
+                let Ok(control) = sessions
+                    .GetSession(session_index)
+                    .and_then(|session| session.cast::<IAudioSessionControl2>())
+                else {
+                    continue;
+                };
+                if let (Ok(pid), Ok(state)) = (control.GetProcessId(), control.GetState())
+                    && state == AudioSessionStateActive
+                    && pid != 0
+                {
+                    found.push(pid);
                 }
             }
+            Ok(found)
+        };
+        let count = devices.GetCount()?;
+        let mut failed = 0;
+        let mut last_error = None;
+        for device_index in 0..count {
+            match device_pids(device_index) {
+                Ok(found) => pids.extend(found),
+                Err(error) => {
+                    failed += 1;
+                    last_error = Some(error);
+                }
+            }
+        }
+        if let Some(error) = last_error
+            && failed == count
+        {
+            return Err(error);
         }
     }
     Ok(pids)

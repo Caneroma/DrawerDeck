@@ -2,7 +2,7 @@
 //! program shows. It is asked once a second, so what is known of a process is
 //! kept and only its `stat` is read again. No program has a rule of its own.
 
-use super::{Program, RunsAs, running};
+use super::{Program, RunsAs, running, shortcut};
 
 /// What only hands over to something else: its processes are not a program.
 const HANDS_OVER: [&str; 7] = [
@@ -38,9 +38,58 @@ pub fn is_program(command: &str, args: &[String]) -> bool {
 /// starts, with the help of the programs of this PC. What it is given to open
 /// does not count, an option does: it can make it something else.
 pub fn known_as(programs: &[Program], command: &str, args: &[String]) -> RunsAs {
-    let option = |extra: &[String]| extra.iter().any(|a| a.starts_with('-'));
+    if args.is_empty()
+        && let Some(known) = known_by_file(programs, command)
+    {
+        return known;
+    }
+    known_command(programs, command, args)
+}
+
+/// A file that only names a program: a Windows shortcut, or a desktop entry.
+fn known_by_file(programs: &[Program], file: &str) -> Option<RunsAs> {
+    let path = std::path::Path::new(file);
+    let ending = path.extension()?.to_str()?;
+    if ending.eq_ignore_ascii_case("lnk") {
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        let shortcut = shortcut::of_file(path);
+        return Some(RunsAs {
+            names: shortcut::names_for(shortcut.as_ref(), &shortcut::short_name(&stem)),
+            ..RunsAs::default()
+        });
+    }
+    #[cfg(any(target_os = "linux", test))]
+    if ending == "desktop" {
+        let (command, args) = entry_command(path)?;
+        return Some(known_command(programs, &command, &args));
+    }
+    let _ = programs;
+    None
+}
+
+/// What the desktop entry at `path` starts.
+#[cfg(any(target_os = "linux", test))]
+fn entry_command(path: &std::path::Path) -> Option<(String, Vec<String>)> {
+    use super::entry::{ENTRY_BYTES, Entry, exec_words};
+
+    let text = super::first_bytes(path, ENTRY_BYTES)?;
+    let entry = Entry::parse(&String::from_utf8_lossy(&text));
+    let mut words = exec_words(&entry.string("Exec")?)?;
+    if words.is_empty() {
+        return None;
+    }
+    let command = words.remove(0);
+    Some((command, words))
+}
+
+/// The program of the list that `command` with `args` starts.
+pub(crate) fn listed<'a>(
+    programs: &'a [Program],
+    command: &str,
+    args: &[String],
+) -> Option<&'a Program> {
     let bare = |path: &str| !path.contains(['/', '\\']);
-    let found = programs
+    programs
         .iter()
         .find(|p| p.command == command && p.args == args)
         .or_else(|| {
@@ -55,7 +104,26 @@ pub fn known_as(programs: &[Program], command: &str, args: &[String]) -> RunsAs 
                     && (bare(&p.command) || bare(command))
                     && file_name(&p.command) == file_name(command)
             })
-        });
+        })
+}
+
+/// The program of the list that opening `file` starts: its own file, its start
+/// menu shortcut or its desktop entry. A file with only the same name is not one.
+pub(crate) fn opened_by<'a>(programs: &'a [Program], file: &str) -> Option<&'a Program> {
+    let own = programs.iter().find(|p| {
+        (p.command == file && p.args.is_empty()) || (p.command == super::OPENER && p.args == [file])
+    });
+    #[cfg(any(target_os = "linux", test))]
+    if own.is_none() && file.ends_with(".desktop") {
+        let (command, args) = entry_command(std::path::Path::new(file))?;
+        return listed(programs, &command, &args);
+    }
+    own
+}
+
+fn known_command(programs: &[Program], command: &str, args: &[String]) -> RunsAs {
+    let option = |extra: &[String]| extra.iter().any(|a| a.starts_with('-'));
+    let found = listed(programs, command, args);
     if let Some(program) = found {
         let mut known = program.runs_as.clone();
         let extra = args.get(program.args.len()..).unwrap_or_default();
@@ -404,6 +472,26 @@ mod tests {
         std::fs::create_dir_all(proc.join("self")).expect("self");
         std::fs::write(proc.join("stat"), "cpu 1 2 3\nbtime 1000\n").expect("stat");
         (dir, proc)
+    }
+
+    #[test]
+    fn a_shortcut_and_a_desktop_entry_are_known_by_what_they_start() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let entry = dir.path().join("x.desktop");
+        std::fs::write(&entry, "[Desktop Entry]\nExec=/opt/invented/player %U\n").expect("written");
+        let known = known_as(&[], &entry.display().to_string(), &[]);
+        assert_eq!(known.names, ["player"]);
+        let itself = dir.path().join("loop.desktop");
+        std::fs::write(
+            &itself,
+            format!("[Desktop Entry]\nExec={}\n", itself.display()),
+        )
+        .expect("written");
+        known_as(&[], &itself.display().to_string(), &[]);
+        // A shortcut that cannot be read is known by its own name.
+        let link = dir.path().join("My Tool.lnk");
+        let known = known_as(&[], &link.display().to_string(), &[]);
+        assert_eq!(known.names, ["mytool"]);
     }
 
     #[test]

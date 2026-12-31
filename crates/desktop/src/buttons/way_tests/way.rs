@@ -12,7 +12,7 @@ use std::path::PathBuf;
 const WAY_TITLE: &str = "What should your button do?";
 const OPEN_TITLE: &str = "What should it open?";
 const KEYS_TITLE: &str = "Press the keys now";
-const SOUND_TITLE: &str = "What should it do?";
+const SOUND_TITLE: &str = "What is it for?";
 const LAST_TITLE: &str = "This is your button";
 
 /// Presses "Add to my deck": the made button is stored at the end of the deck.
@@ -130,7 +130,7 @@ fn a_file_on_this_pc_that_nothing_is_called_leads_to_the_folders() {
     screen.settle();
     assert!(screen.find(OPEN_TITLE).is_some(), "{:?}", screen.shown());
     assert!(
-        screen.find("Another folder or a file").is_some(),
+        screen.find("Drop any file here").is_some(),
         "{:?}",
         screen.shown()
     );
@@ -165,14 +165,13 @@ fn press_keys_for_me_opens_the_page_that_records_the_keys_at_once() {
     );
 }
 
-/// "Run a script" on the first page is a page of the way now: the editor asks
-/// what it should run, and nothing is made before "Use this script".
+/// "Run a script", typed, is a page of the way: the editor asks what it should run, and
+/// nothing is made before "Use this script".
 #[test]
 fn run_a_script_is_a_page_of_the_way_that_asks_what_it_runs() {
     let mut screen = Screen::with(DECK);
     screen.press(Key::N);
-    screen.click_on("Run a script");
-    screen.settle();
+    to_script_page(&mut screen);
     assert!(
         screen.find("What should it run?").is_some(),
         "{:?}",
@@ -269,9 +268,9 @@ fn another_folder_chosen_in_the_file_window_goes_to_this_is_your_button_and_is_a
     screen.press(Key::N);
     screen.click_on("Open something");
     screen.settle();
-    screen.click_on("Folders");
+    screen.click_on("Files and scripts");
     screen.settle();
-    screen.click_on("Another folder or a file");
+    screen.click_on("Choose a folder");
     answered(&mut screen);
     assert!(screen.find(LAST_TITLE).is_some(), "{:?}", screen.shown());
     assert_eq!(
@@ -292,9 +291,9 @@ fn a_cancelled_file_window_from_the_way_leaves_the_page_as_it_was_and_stores_not
     screen.press(Key::N);
     screen.click_on("Open something");
     screen.settle();
-    screen.click_on("Folders");
+    screen.click_on("Files and scripts");
     screen.settle();
-    screen.click_on("Another folder or a file");
+    screen.click_on("Choose a folder");
     answered(&mut screen);
     assert!(screen.find(OPEN_TITLE).is_some(), "{:?}", screen.shown());
     assert_eq!(file(&screen), before);
@@ -418,7 +417,7 @@ fn enter_takes_the_card_the_keyboard_is_on() {
     screen.press(Key::ArrowRight);
     screen.press(Key::Enter);
     screen.settle();
-    // "Sound and mic" leads to its page of the way: the sound, the mic and the music.
+    // "Sound and mic" leads to its page of the way: the mic, the sound, media and the outputs.
     assert!(screen.view.way.is_some());
     assert!(screen.find(SOUND_TITLE).is_some(), "{:?}", screen.shown());
 }
@@ -646,8 +645,7 @@ fn press_keys_in_a_program_makes_keys_that_go_to_that_program() {
     assert_eq!(screen.ids().len(), stored, "nothing is stored yet");
 }
 
-/// "Sound and mic" has one card for muting the mic; "Only in one program" is an
-/// option of its button.
+/// The mic has one card for muting it; "Only in one program" is an answer of its last page.
 #[test]
 fn muting_the_mic_in_one_program_is_an_option_of_the_mic_button() {
     crate::buttons::way::reach::answer_for_this_test(BOTH_WORK);
@@ -655,13 +653,10 @@ fn muting_the_mic_in_one_program_is_an_option_of_the_mic_button() {
     screen.press(Key::N);
     screen.click_on("Sound and mic");
     screen.settle();
+    screen.click_on("Microphone");
+    screen.settle();
     assert!(screen.find("Mute my mic in one program").is_none());
-    assert!(
-        screen.find("Everywhere, or only in one program").is_some(),
-        "{:?}",
-        screen.shown()
-    );
-    screen.click_on("Mute my mic");
+    screen.click_on("Mute and open");
     screen.settle();
     screen.click_on("Only in one program");
     screen.settle();

@@ -458,7 +458,12 @@ impl AlertService {
             .definitions()
             .into_iter()
             .filter(|definition| definition.allowed)
-            .filter(|definition| matches!(definition.kind, MacroKind::Script | MacroKind::Command))
+            .filter(|definition| {
+                matches!(
+                    definition.kind,
+                    MacroKind::Script | MacroKind::Command | MacroKind::Open
+                )
+            })
             .map(|definition| (definition.id, definition.label))
             .collect();
         let input = ButtonInput {

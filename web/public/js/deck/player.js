@@ -1,4 +1,4 @@
-// The music rules without a screen: what the music bar and the Music page show, what a press does, and how the
+// The media rules without a screen: what the music bar and the Media page show, what a press does, and how the
 // volume is sent. The store is the only thing it talks to. Tested in web/test/deck/player.test.js.
 import { mediaCard } from '../core/home-model.js';
 import { enabledPages } from '../core/layout.js';
@@ -31,6 +31,7 @@ export function sidesFor({ canSeek, canShuffle, wide }) {
 
 const NO_CONTROLS = { previous: false, play: false, next: false };
 const repeatOn = (m) => m?.repeat === 'REPEAT_MODE_ALL' || m?.repeat === 'REPEAT_MODE_TRACK';
+const hasText = (t) => typeof t === 'string' && t.trim() !== '';
 
 /**
  * `store` is the app store (or the mock one); `media` gives the latest snapshot, which the Deck keeps
@@ -66,14 +67,24 @@ export function createPlayer({
     });
   };
 
+  // The snapshot as the source in front has it. A source that was chosen here and that the PC does not name yet gives its
+  // own fields in the place of the top ones, so that it shows and takes presses at once.
+  function front(m = media()) {
+    const id = pending.player;
+    const source = id && id !== m?.activePlayerId ? m?.sources?.find((x) => x.id === id) : null;
+    return source ? { ...m, ...source, activePlayerId: id } : m;
+  }
+
   // A new snapshot from the PC ends what the finger showed when it agrees with it, or when it is newer than
   // HOLD_MS. Before that it may still describe the state from before the press, so it does not undo it.
   function reconcile() {
-    const m = media();
-    if (m === seen) return;
-    seen = m;
+    const raw = media();
+    if (raw === seen) return;
+    seen = raw;
     const t = now();
     const held = (key, ms = HOLD_MS) => t - pressed[key] >= ms;
+    if (pending.player !== undefined && (raw?.activePlayerId === pending.player || held('player'))) pending.player = undefined;
+    const m = front(raw);
     // a press belongs to what it was made on: a place to its song, the others to their player
     if (pending.position !== undefined && songOf(m) !== songOf(pressedOn.position)) pending.position = undefined;
     for (const key of ['playing', 'shuffle', 'repeat']) {
@@ -83,7 +94,6 @@ export function createPlayer({
     if (pending.muted !== undefined && ((m?.muted === true) === pending.muted || held('muted'))) pending.muted = undefined;
     if (pending.shuffle !== undefined && ((m?.shuffle === true) === pending.shuffle || held('shuffle'))) pending.shuffle = undefined;
     if (pending.repeat !== undefined && (repeatOn(m) === pending.repeat || held('repeat'))) pending.repeat = undefined;
-    if (pending.player !== undefined && (m?.activePlayerId === pending.player || held('player'))) pending.player = undefined;
     if (pending.position !== undefined) {
       const agrees = Math.abs(placeOf(m, t, Number(m?.durationMs) || 0) - pending.position) < SEEK_AGREE_MS;
       if (agrees || held('position', SEEK_HOLD_MS)) pending.position = undefined;
@@ -91,9 +101,9 @@ export function createPlayer({
     if (t - touched >= HOLD_MS) pending.volume = undefined;
   }
 
-  function view({ wide = false } = {}) {
-    reconcile();
-    const s = store.getState(), m = media(), t = now();
+  // What the screen shows of the snapshot `m`, with what was pressed (`pend`) over it.
+  function describe(m, pend, wide) {
+    const s = store.getState(), t = now();
     const screen = mediaScreenFor(m);
     // a PC that refuses the media stream while connected cannot report music, whatever it sent before
     const refused = s.connection === 'ready' && s.watchErrors?.media !== undefined;
@@ -106,7 +116,7 @@ export function createPlayer({
     const duration = track && Number(m.durationMs) > 0 ? Number(m.durationMs) : 0;
     const skip = ready && can && m.canSeek === true;
     const listed = track ? listedPlayers(m) : [];
-    const chosenId = pending.player ?? resolvedActivePlayerId(listed, m?.activePlayerId);
+    const chosenId = pend.player ?? resolvedActivePlayerId(listed, m?.activePlayerId);
     const players = listed.map((p) => ({
       id: p.id, name: p.name.trim(), note: p.state === 'PLAYBACK_STATE_PLAYING' ? 'Playing' : 'Paused',
       chosen: p.id === chosenId, icon: iconFor(p.name),
@@ -118,7 +128,7 @@ export function createPlayer({
       reason: screen.kind === 'unavailable' && !refused ? screen.reason : '',
       title: track ? m.title : kind === 'loading' ? '' : NOTHING,
       artist: track ? (m.artist || '') : '',
-      playing: pending.playing ?? (track && isPlaying(m)),
+      playing: pend.playing ?? (track && isPlaying(m)),
       can: {
         play: controls.play, previous: controls.previous, next: controls.next,
         seek: skip && duration > 0, skip,
@@ -126,25 +136,45 @@ export function createPlayer({
       },
       duration,
       song: songOf(m),
-      position: pending.position ?? (track ? Math.round(placeOf(m, t, duration)) : 0),
+      position: pend.position ?? (track ? Math.round(placeOf(m, t, duration)) : 0),
       sides: sidesFor({ canSeek: track && m?.canSeek === true, canShuffle: m?.canShuffle === true, wide }),
-      shuffle: pending.shuffle ?? (track && m?.shuffle === true),
-      repeat: pending.repeat ?? (track && repeatOn(m)),
+      shuffle: pend.shuffle ?? (track && m?.shuffle === true),
+      repeat: pend.repeat ?? (track && repeatOn(m)),
       players,
       player: chosen ? chosen.name : '',
       icon: chosen ? chosen.icon : 'music-notes',
-      volume: pending.volume ?? (hasVolume ? m.volume : 0),
-      muted: pending.muted ?? m?.muted === true,
+      volume: pend.volume ?? (hasVolume ? m.volume : 0),
+      muted: pend.muted ?? m?.muted === true,
       artworkId: track ? (m.artworkId || '') : '',
     };
+  }
+
+  function view({ wide = false } = {}) {
+    reconcile();
+    return describe(front(), pending, wide);
+  }
+
+  // A card for each source that has a name and a title, in the PC's order; the one in front is `chosen` and is what
+  // view() tells. A PC that sends no `sources` gives one card, from the top fields. `wide(artworkId)` says a picture is wide.
+  function sources({ wide = () => false } = {}) {
+    const v = view();
+    if (v.kind !== 'track') return [];
+    const m = media(), f = front();
+    let list = (m.sources ?? []).filter((x) => hasText(x.name) && hasText(x.title));
+    if (list.length === 0) list = [{ ...f, id: resolvedActivePlayerId(listedPlayers(f), f.activePlayerId), name: v.player, app: '', logoId: '' }];
+    const chosen = resolvedActivePlayerId(list, f.activePlayerId);
+    return list.map((x) => ({
+      ...(x.id === chosen ? view({ wide: wide(x.artworkId) }) : describe({ ...m, ...x, activePlayerId: x.id }, {}, wide(x.artworkId))),
+      id: x.id, name: (x.name ?? '').trim(), app: x.app ?? '', logoId: x.logoId ?? '', chosen: x.id === chosen,
+    }));
   }
 
   // the one place a press goes: what it shows at once, and what it sends
   function press(key, value, request) {
     pending[key] = value;
     pressed[key] = now();
-    pressedOn[key] = media();
-    store.mediaControl(request);
+    pressedOn[key] = front();
+    return store.mediaControl(request);
   }
 
   function playPause() {
@@ -189,10 +219,17 @@ export function createPlayer({
     press('repeat', !v.repeat, { action: 'MEDIA_ACTION_SET_REPEAT', repeat: v.repeat ? 'REPEAT_MODE_OFF' : 'REPEAT_MODE_ALL' });
   }
 
+  // The PC answers one device's requests in the order they were sent, so what is pressed next reaches the chosen one.
+  // Returns a promise that ends with the PC's answer.
   function choose(playerId) {
     const v = view();
-    if (!live() || !v.players.some((p) => p.id === playerId) || v.players.find((p) => p.chosen)?.id === playerId) return;
-    press('player', playerId, { action: 'MEDIA_ACTION_SELECT_PLAYER', playerId });
+    if (!live() || !v.players.some((p) => p.id === playerId) || v.players.find((p) => p.chosen)?.id === playerId) return Promise.resolve();
+    pending = { volume: pending.volume, muted: pending.muted };   // the rest was pressed on another one
+    const sent = press('player', playerId, { action: 'MEDIA_ACTION_SELECT_PLAYER', playerId });
+    return Promise.resolve(sent).then((answer) => {
+      // refused or not answered: back to the one the PC names
+      if (answer?.ok === false && pending.player === playerId) pending = { volume: pending.volume, muted: pending.muted };
+    });
   }
 
   // the volume and mute go to the PC only while it can report what plays, or that nothing does
@@ -231,7 +268,7 @@ export function createPlayer({
   }
 
   return {
-    view, playPause, previous, next, toggleMute, setVolume,
+    view, sources, playPause, previous, next, toggleMute, setVolume,
     seekTo, skip, toggleShuffle, toggleRepeat, choose,
   };
 }

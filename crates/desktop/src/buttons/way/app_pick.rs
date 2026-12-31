@@ -23,7 +23,7 @@ use super::{Page, Way};
 use crate::buttons::app_tile;
 use crate::buttons::choices::Choice;
 use crate::buttons::overlay::Search as Field;
-use crate::look::colors::{SOFT, TEXT};
+use crate::look::colors::{PANEL, SOFT, TEXT};
 use crate::look::{fonts, key};
 use crate::macros::model::MacroForm;
 use deck_host::apps::{AppLink, AppLinks, AppName, AppSpec, Does, Problem, Target};
@@ -44,6 +44,14 @@ const FAILED: &str = "The program did not answer. Try again later.";
 const ADD_WORDS: &str = "Next";
 const SEARCH_HINT: &str = "Search";
 const GAMES_HINT: &str = "Search your games";
+const DOCKER_QUESTION: &str = "What should it start and stop?";
+/// Docker's two kinds on one list, the whole projects first.
+const DOCKER_KINDS: [(Does, &str); 2] = [
+    (Does::Project, "Whole projects"),
+    (Does::Container, "One container"),
+];
+const HEADING_HEIGHT: f32 = 30.0;
+const SECTION_GAP: f32 = 10.0;
 const GAMES_SENTENCE: &str = "DrawerDeck reads the list from Steam on this PC. Nothing is sent.";
 /// Between two games, and the narrowest a game is in a row of three.
 const GAME_GAP: f32 = 12.0;
@@ -277,6 +285,10 @@ pub fn changing(pick: &mut Pick, form: &MacroForm) -> Option<Page> {
         vec![spec.target.clone()]
     };
     pick.open(spec.does, camera);
+    pick.changing = true;
+    if is_docker(spec.does) {
+        pick.kind = Some(spec.does);
+    }
     pick.chosen = targets
         .into_iter()
         .filter(|target| !target.is_empty())
@@ -313,8 +325,7 @@ pub fn unchosen(form: &MacroForm) -> Option<String> {
 pub fn question(does: Does) -> &'static str {
     match does {
         Does::Scenes => "Which scenes?",
-        Does::Container => "Which container?",
-        Does::Project => "Which project?",
+        Does::Container | Does::Project => DOCKER_QUESTION,
         Does::Play => "Which game?",
         Does::Join => "Which channel?",
         Does::MicDevice => "Which input devices?",
@@ -477,6 +488,10 @@ pub struct Pick {
     pub art: Art,
     /// The action whose list the choice was made on.
     does: Option<Does>,
+    /// Docker's list holds two kinds: the one of the row chosen.
+    pub kind: Option<Does>,
+    /// The list was opened on a stored button: it keeps the look it has.
+    changing: bool,
 }
 
 impl Pick {
@@ -574,9 +589,17 @@ pub fn picture_now(wire: &str) -> Option<Arc<Vec<u8>>> {
 pub fn reopen(does: Does) {
     if let Some(source) = lock(&SOURCE).clone() {
         let mut lists = lock(&source.lists);
-        let slot = lists.entry(does.as_str()).or_default();
-        if !slot.asking {
-            slot.answer = None;
+        let both = DOCKER_KINDS.map(|(kind, _)| kind);
+        let asked = if is_docker(does) {
+            &both[..]
+        } else {
+            std::slice::from_ref(&does)
+        };
+        for does in asked {
+            let slot = lists.entry(does.as_str()).or_default();
+            if !slot.asking {
+                slot.answer = None;
+            }
         }
     }
 }
@@ -721,6 +744,7 @@ pub fn choose(pick: &mut Pick, does: Does, row: &Row) -> bool {
 
 /// The button made from a page's choice: one target, or the scenes chosen, as the form keeps them.
 pub fn button_of(does: Does, pick: &Pick) -> Option<MacroForm> {
+    let does = pick.kind.filter(|_| is_docker(does)).unwrap_or(does);
     let first = pick.chosen.first()?;
     let many = several(does) && pick.chosen.len() > 1;
     let name = if many { "" } else { first.name.as_str() };
@@ -730,12 +754,131 @@ pub fn button_of(does: Does, pick: &Pick) -> Option<MacroForm> {
     {
         spec.targets = pick.chosen.iter().map(|row| row.id.clone()).collect();
     }
-    if does == Does::Source && pick.camera {
+    if does == Does::Source && (pick.camera || !pick.changing && is_camera_name(&first.name)) {
         made.label = "Camera".to_string();
         made.icon = format!(":{}", CAMERA.picture);
         made.colour = CAMERA.colour.to_string();
     }
     Some(made)
+}
+
+fn is_docker(does: Does) -> bool {
+    matches!(does, Does::Container | Does::Project)
+}
+
+/// Whether a source of OBS is a camera by its name: OBS says nothing of its kind.
+pub fn is_camera_name(name: &str) -> bool {
+    let name = name.to_lowercase();
+    ["cam", "video capture"]
+        .iter()
+        .any(|word| name.contains(word))
+}
+
+/// The sources that look like cameras first, the others after them, each in the list's order.
+pub fn cameras_first(mut rows: Vec<Row>) -> Vec<Row> {
+    rows.sort_by_key(|row| !is_camera_name(&row.name));
+    rows
+}
+
+/// A project's line: its containers, and how many of them run, as its tile says it
+/// ("2 of 3 running"). The list's own words where the tile says nothing of that.
+pub fn project_line(line: &str, tile: &str) -> String {
+    let counts = tile.strip_suffix(" running").and_then(|counts| {
+        let (running, all) = counts.split_once(" of ")?;
+        Some((running.parse::<usize>().ok()?, all.parse::<usize>().ok()?))
+    });
+    let Some((running, all)) = counts else {
+        return line.to_string();
+    };
+    let containers = if all == 1 { "container" } else { "containers" };
+    let state = match running {
+        0 => "stopped".to_string(),
+        _ if running == all && all == 1 => "running".to_string(),
+        _ if running == all => "all running".to_string(),
+        _ => format!("{running} running"),
+    };
+    format!("{all} {containers}, {state}")
+}
+
+/// What the tile of the project `name` says now, from Docker's link.
+fn project_value(name: &str) -> Option<String> {
+    let link = lock(&SOURCE).clone()?.links.get(AppName::Docker)?;
+    let spec = AppSpec::new(AppName::Docker, Does::Project, name).ok()?;
+    Some(link.value(&spec).value)
+}
+
+/// Docker's list: the whole projects and the containers under their headings, with one search
+/// over both. A heading whose rows go out of the top stays there.
+fn docker_list(ui: &mut Ui, list: Rect, way: &mut Way) -> Step {
+    let painter = ui.painter().clone();
+    let mut sections = Vec::new();
+    let mut failed = None;
+    for (does, heading) in DOCKER_KINDS {
+        match listing(does) {
+            Listing::Waiting => {
+                request(does);
+                parts::quiet(&painter, list.left_top(), WAITING, list.width());
+                return Step::Stay;
+            }
+            Listing::Failed(words) => failed = Some(words),
+            Listing::Got(mut rows) => {
+                if does == Does::Project {
+                    for row in &mut rows {
+                        let tile = project_value(&row.id).unwrap_or_default();
+                        row.line = project_line(&row.line, &tile);
+                    }
+                }
+                let shown = matching(&rows, &way.apps.field.query);
+                if !shown.is_empty() {
+                    sections.push((does, heading, shown));
+                }
+            }
+        }
+    }
+    if let Some(words) = failed {
+        return super::project_pick::failed(ui, list, words, || {
+            DOCKER_KINDS.iter().for_each(|(does, _)| request(*does));
+        });
+    }
+    if sections.is_empty() {
+        parts::quiet(&painter, list.left_top(), NONE_FOUND, list.width());
+        return Step::Stay;
+    }
+    let chosen = way.apps.chosen.first().map(|row| row.id.clone());
+    let kind = way.apps.kind;
+    let mut stuck = None;
+    scrolled(ui, list, |ui| {
+        let width = ui.available_width();
+        let mut number = 0;
+        for (number_of, (does, heading, rows)) in sections.iter().enumerate() {
+            if number_of > 0 {
+                ui.add_space(SECTION_GAP);
+            }
+            let (at, _) = ui.allocate_exact_size(vec2(width, HEADING_HEIGHT), Sense::hover());
+            parts::heading(ui.painter(), at.left_top() + vec2(0.0, 6.0), heading);
+            for shown_row in rows {
+                let id = Id::NULL.with(("way-app-row", number));
+                number += 1;
+                let here = kind == Some(*does) && chosen.as_ref() == Some(&shown_row.id);
+                let mark = if here { Mark::Check } else { Mark::None };
+                if row_ui(ui, id, shown_row, mark) {
+                    way.apps.chosen = vec![shown_row.clone()];
+                    way.apps.kind = Some(*does);
+                }
+            }
+            // The heading has left the top, and rows of its own are still under it.
+            if at.top() < list.top() && ui.cursor().top() > list.top() + HEADING_HEIGHT {
+                stuck = Some(*heading);
+            }
+        }
+        Step::Stay
+    });
+    if let Some(heading) = stuck {
+        let band = Rect::from_min_size(list.min, vec2(list.width(), HEADING_HEIGHT));
+        painter.rect_filled(band, 0.0, PANEL);
+        parts::heading(&painter, band.left_top() + vec2(0.0, 6.0), heading);
+    }
+    Step::Stay
 }
 
 /// The page of a card that needs a target, in `ask`, with its foot in `foot`.
@@ -775,17 +918,28 @@ pub fn show(ui: &mut Ui, ask: Rect, foot: Rect, way: &mut Way, does: Does) -> St
         pos2(ask.left(), search.bottom() + LIST_GAP),
         pos2(ask.right(), bottom),
     );
-    let state = listing(does);
+    let docker = is_docker(does);
+    let state = if docker {
+        Listing::Got(Vec::new())
+    } else {
+        listing(does)
+    };
     if state == Listing::Waiting {
         request(does);
     }
     let mut step = match state {
+        _ if docker => docker_list(ui, list, way),
         Listing::Waiting => {
             parts::quiet(&painter, list.left_top(), WAITING, list.width());
             Step::Stay
         }
         Listing::Failed(words) => super::project_pick::failed(ui, list, words, || request(does)),
         Listing::Got(rows) => {
+            let rows = if does == Does::Source && !way.apps.camera {
+                cameras_first(rows)
+            } else {
+                rows
+            };
             let shown = matching(&rows, &way.apps.field.query);
             if shown.is_empty() {
                 let words = match (does, rows.is_empty()) {

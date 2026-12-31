@@ -216,7 +216,7 @@ fn kind_pick(of: LevelOf) -> Pick {
     }
 }
 
-/// A stored brightness is changed on "Control this PC"; a volume on "Sound and mic".
+/// A stored brightness is changed on "Control this PC"; a volume on the sound's or the mic's page.
 #[test]
 fn a_stored_level_is_changed_on_the_page_of_its_kind() {
     use super::super::change::{Change, page_of_change};
@@ -228,8 +228,11 @@ fn a_stored_level_is_changed_on_the_page_of_its_kind() {
         form: form_of(&kind_pick(of), LevelHow::Wheel),
     };
     assert_eq!(page_of_change(&stored(LevelOf::Light)), (Page::Pc, None));
-    assert_eq!(page_of_change(&stored(LevelOf::Pc)), (Page::Sound, None));
-    assert_eq!(page_of_change(&stored(LevelOf::Mic)), (Page::Sound, None));
+    assert_eq!(
+        page_of_change(&stored(LevelOf::Pc)),
+        (Page::Speaker(None), None)
+    );
+    assert_eq!(page_of_change(&stored(LevelOf::Mic)), (Page::Mic, None));
 }
 
 /// A level's tile is marked "Now" when the stored button is that level, and for a

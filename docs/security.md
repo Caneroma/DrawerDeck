@@ -416,12 +416,14 @@ candidate address for one attempt, until the eight-address cap pushes it out.
 
 ## Media scopes and artwork
 
-The Music tab uses the scopes that already exist. No new scope was added, so phones paired before
+The Media page uses the scopes that already exist. No new scope was added, so phones paired before
 the media work keep their scopes and do not need to pair again.
 
-- `SCOPE_SYSTEM_READ` lets a phone watch the media stream and fetch artwork. Watching shows the
-  title, artist, album, the active player, the playback state and the position. Artwork is requested
-  by id with `GetMediaArtwork`, so the phone never sends a URL.
+- `SCOPE_SYSTEM_READ` lets a phone watch the media stream and fetch artwork. Watching shows, of up to
+  8 sources at once, the title, artist, cover, playback state and position, and the program or website
+  each comes from (before, a device had to choose a player to see its title); also the album of the
+  active one. Covers and program logos are requested by id with `GetMediaArtwork`, so the phone never
+  sends a URL or a path.
 - `SCOPE_INPUT_CONTROL` lets a phone send media controls: play, pause, stop, next, previous, seek,
   shuffle, repeat, volume and mute. Controls are the same kind of input as the keyboard and pointer
   events, and the media keys in the keyboard page already need this scope.
@@ -450,7 +452,11 @@ URL is fetched. The rules for a URL are these:
 - The body is read in chunks and refused above 1 MiB (1,048,576 bytes). Oversized data is never sent
   to a phone.
 - The artwork id is the first 16 hex characters of the SHA-256 of the source string. It is not a secret
-  and only names the cache entry. The host keeps the eight most recently used images.
+  and only names the cache entry. The host keeps the 24 most recently used images.
+- A program's logo is the icon of the installed program that belongs to the player, drawn as for a button
+  (on Windows also the icon of a running program's file). What a player says about itself (the MPRIS
+  `DesktopEntry`, its bus name, the Windows app id) is only compared with the names of programs, never used
+  as a path.
 
 The host fetches a URL that a player on the PC supplied. A player that publishes a `file://` or `https://`
 artwork URL therefore decides what the host reads or requests, within the rules above. The phone cannot
@@ -823,7 +829,7 @@ good at the next start.
   ten seconds, and only while a device watches `STREAM_NETWORK` (the network box) or an Internet tile is shown. The address that answered last is asked first; the others only when it does not answer. Nothing is sent over it and
   the connection is closed at once. Two checks in a row in which no address answers mean no internet.
 - **The speed test** talks to one test server (`SPEED_SERVER`, `speed.cloudflare.com`) and only after a person presses Start:
-  downloads and uploads of at most 8 seconds or 80 MB down and 20 MB up, several streams side by side. Redirects are not
+  downloads and uploads of at most 8 seconds each, or 1 GB down and 500 MB up (80 MB and 20 MB on a metered connection), several streams side by side. Redirects are not
   followed, no cookies are kept, the client name is generic, and what is received is counted and dropped. An upload part is
   held in memory while it is sent (1 MB). Stop, the last watching device leaving, or a limit ends it at once.
 - The speed test keeps its last three results in `speed-tests.json` in the data folder: the time and the three numbers, nothing
@@ -870,6 +876,15 @@ shows its picture from the picture library that DrawerDeck carries. A device get
 PC (`/pictures/<name>.svg`), made only from the library's own data. The host still has the code that fetches a site icon and converts it to PNG, and
 the `GetMacroIcon` request that serves a stored icon (it needs `SCOPE_MACROS_READ`). No app code calls them now; they
 are kept with the protocol and tested.
+
+## Open buttons
+
+A button of `kind = "open"` opens one file or folder that the person chose at the PC, by its absolute path and with
+the file's own folder as working folder: as a double click does, or quietly (no window, the time limit and the 8 KiB
+output tail of scripts). No command line is put together from text: it is an argv, or, on Windows, `ShellExecuteW`
+with no verb and no arguments. The path is never sent to a device and never logged. A device can only press the
+button; it can never name a file. A deck file from somebody else brings such a button switched off, and a path to
+another computer in it is not looked at.
 
 ## Script macros
 

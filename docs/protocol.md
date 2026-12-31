@@ -414,7 +414,9 @@ Details:
   macro_label, state (RUNNING, SUCCEEDED, FAILED, TIMED_OUT), optional exit_code,
   started_at_ms, finished_at_ms, output_tail, error, stopped }`. `holds_keys` (field 13) says the button's keys
   stay down while it is pressed, `stoppable` (field 14) that its run can be ended with `StopMacro`, and
-  `stopped` (`MacroRun` field 10) that a person ended the run. `MacroRun.steps` (field 11) lists the steps of a
+  `stopped` (`MacroRun` field 10) that a person ended the run. `MacroRun.fault` (field 12, `RunFault`: FILE_GONE,
+  NO_PROGRAM, NO_INTERPRETER, FOLDER_GONE, NOT_ALLOWED, ENDED_BADLY, else UNSPECIFIED) says why it failed; `needs`
+  (field 13) names the missing interpreter (NO_INTERPRETER only), never a path. `MacroRun.steps` (field 11) lists the steps of a
   several-steps button in order: `RunStep { name, state (WAITING, RUNNING, DONE, FAILED, SKIPPED), reason }`; `reason`
   is one plain line for a step that failed or was skipped. A run that never started its steps has none. The reason is
   one of these fixed sentences: "The keys could not be pressed.", "The program could not be started.", "The link could
@@ -473,7 +475,7 @@ Details:
   button mutes and unmutes the microphone or the sound output the PC uses now, or the one named in its
   `device` (a source or sink name for `pactl` on Linux, an endpoint id on Windows). Its run fails with
   "Couldn't mute or unmute on this PC". A `script` macro sets
-  `interpreter` (`sh`, `bash`, `python`, `powershell`, `cmd`, or `autohotkey`) and `script`
+  `interpreter` (`sh`, `bash`, `python`, `powershell`, `cmd`, `autohotkey`, or `node`) and `script`
   (1 to 16384 bytes of UTF-8 text). The host writes the script to an owner-only file in the
   temp directory, runs it with an explicit argv, and deletes the file when the run ends. An
   interpreter that is not on the PC fails the run with "Interpreter not found on this PC".
@@ -762,10 +764,11 @@ Details:
   `SPEED_PHASE_IDLE`, `DOWN`, `UP`, `DONE` or `FAILED`; `progress` runs from 0 to 1 in the phase and is sent at most five
   times a second. `last` holds the last three results (`SpeedResult { at_ms, down_mbit, up_mbit, answer_ms }`), the newest
   first. `metered` is true only when the PC knows that its connection counts its data. A test ends when a device stops it,
-  when the last watching device leaves, or by its own limits (8 s or 80 MB down, 8 s or 20 MB up).
-- `OnAir { mic[], camera[], mic_muted }` on `STREAM_ON_AIR`, needs `SCOPE_SYSTEM_READ`. Each `OnAirUse { program, since_ms }`
+  when the last watching device leaves, or by its own limits (8 s each way, or 1 GB down and 500 MB up; 80 MB and 20 MB on a metered connection).
+- `OnAir { mic[], camera[], mic_muted, mic_unknown, camera_unknown }` on `STREAM_ON_AIR`, needs `SCOPE_SYSTEM_READ`. Each `OnAirUse { program, since_ms }`
   names a program of the PC that uses the mic or a camera now, with the PC time since the first look that saw it. The app's
-  own microphone is never listed. The PC looks only while a device watches, at most every 2 seconds, and sends a change only.
+  own microphone is never listed. `mic_unknown` / `camera_unknown` (fields 4, 5) are true when the PC cannot tell the
+  users now (the list is then empty); a single failed look does not set them. The PC looks only while a device watches, at most every 2 seconds, and sends a change only.
 
 #### Deck that follows a program (`STREAM_FRONT`, decks as files)
 
@@ -846,6 +849,14 @@ Events are latest-value: a stale sample never replaces a newer one.
   With `available` true and no player running, `players` is empty and the title is empty.
 - `players[]` (`MediaPlayer { id, name, state }`) and `active_player_id`: the operating
   system's media sessions. Controls with `player_id` address one of these ids.
+- `sources[]` (`MediaSource`, field 24): the same players in the same order as `players`, at most 8,
+  each with all its card shows. With more than 8, the active one is among the 8. `id` is the player's
+  id and `name` its name; `app` is the program behind a website (`Firefox` behind `YouTube`), else
+  empty. `state`, `title`, `artist`, `artwork_id`, `position_ms`, `position_updated_at_ms`,
+  `duration_ms`, `can_*`, `shuffle` and `repeat` mean what the fields of the same name below mean for
+  the active one, and are equal to them for it. `logo_id` names the program's logo (PNG, fetched like
+  artwork); it is empty while none is known and can appear in a later snapshot. An older host sends no
+  sources; an older page ignores them. Names, titles and artists are cut after 300 characters.
 - `can_previous` and `can_next` are also true for a YouTube video on Linux with KDE when the browser
   offers neither: the host then uses the browser's Back and YouTube's own next key (`docs/security.md`).
 - `can_shuffle` and `can_repeat` are true only when the player really has them.
@@ -885,7 +896,7 @@ volume }`). Each action reads only the fields named here:
 Artwork flow: the phone sends `GetMediaArtwork { artwork_id }` and should cache the result
 by id, so each id is fetched once. The host returns `MediaArtwork { artwork_id, mime_type, data }`, where `mime_type` is
 one of `image/png`, `image/jpeg`, `image/webp`, or `image/gif`, sniffed from the bytes. The
-host refuses artwork over 1 MiB (1,048,576 bytes) and keeps the 8 most recently used items in
+host refuses artwork over 1 MiB (1,048,576 bytes) and keeps the 24 most recently used items in
 its own cache. A phone must accept a binary frame of about 1 MiB plus protobuf overhead on
 this path. The stream itself stays small.
 

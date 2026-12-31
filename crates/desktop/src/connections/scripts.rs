@@ -143,7 +143,11 @@ fn recent_row(ui: &mut Ui, text: &str, when: &str) {
                             .truncate(),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new(when).font(fonts::text(13.0)).color(SOFT));
+                        ui.label(
+                            RichText::new(when)
+                                .font(fonts::text(column::HELP_SIZE))
+                                .color(SOFT),
+                        );
                     });
                 },
             );

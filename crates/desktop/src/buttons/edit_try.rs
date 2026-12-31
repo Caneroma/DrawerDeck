@@ -12,7 +12,7 @@ use tokio::runtime::Handle;
 use super::choices::Choice;
 use super::edit::EditState;
 use super::edit_model::{
-    Outcome, folder_outcome, heading, last_lines, named_failure, outcome_of, sentence,
+    Outcome, fault_of, folder_outcome, heading, last_lines, named_failure, outcome_of, sentence,
 };
 use super::edit_save::{not_ready_of, stored_form};
 use super::model::Item;
@@ -350,6 +350,7 @@ impl ButtonsView {
     /// Whether the button in the column opens a program.
     pub(crate) fn is_program(&self) -> bool {
         self.edit.form.kind == MacroKind::Command
+            || (self.edit.form.kind == MacroKind::Open && !self.edit.form.quiet)
     }
 
     /// What the result box shows now: the run that was started, or why it did not start.
@@ -365,7 +366,7 @@ impl ButtonsView {
                     self.edit.form.to.as_ref(),
                     self.programs.list(),
                 ),
-                self.edit.choice == Choice::Folder,
+                self.edit.choice == Choice::Folder && fault_of(run).is_none(),
             )),
             None => Some(Outcome::Running {
                 elapsed: "0:00".to_string(),

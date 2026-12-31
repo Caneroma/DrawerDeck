@@ -450,3 +450,52 @@ target = "Lounge channel"
     assert!(save(&file, true).contains("\"Lounge channel\""));
     assert!(!save(&file, false).contains("Lounge channel"));
 }
+
+#[test]
+fn an_open_button_shows_its_file_and_never_asks_another_computer_about_it() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file = dir.path().join("tool");
+    std::fs::write(&file, "x").expect("written");
+    let file = file.display().to_string();
+    let text = format!(
+        "version = 1\nname = \"Open\"\n\n[[macros]]\nid = \"o\"\nlabel = \"O\"\nkind = \"open\"\nfile = '{file}'\nquiet = true\n"
+    );
+    let shown = rows(&deck(&text), &[]);
+    assert_eq!(
+        shown[0].whole,
+        [
+            format!("Opens: {file}"),
+            "Runs it without a window".to_string()
+        ]
+    );
+    assert!(shown[0].on_this_pc);
+    assert!(!add(deck(&text), &[]).expect("added")[0].allowed);
+    for far in [r"\\host\share\x", "//host/share/x"] {
+        assert!(!is_here(far));
+    }
+}
+
+#[test]
+fn a_deck_with_files_of_both_systems_is_read_and_the_other_ones_are_not_here() {
+    let open = |id: &str, file: &str| {
+        format!(
+            "\n[[macros]]\nid = \"{id}\"\nlabel = \"{id}\"\nkind = \"open\"\nfile = '{file}'\nquiet = true\n"
+        )
+    };
+    let text = format!(
+        "version = 1\nname = \"Both\"\n{}{}{}",
+        open("l", "/invented/a.sh"),
+        open("w", r"C:\invented\a.bat"),
+        open("u", r"\\pc\share\a.bat"),
+    );
+    let shown = rows(&deck(&text), &[]);
+    assert_eq!(shown.len(), 3);
+    assert!(shown.iter().all(|row| !row.on_this_pc));
+    assert!(
+        read(&format!(
+            "version = 1\nname = \"No\"\n{}",
+            open("r", "a.sh")
+        ))
+        .is_err()
+    );
+}

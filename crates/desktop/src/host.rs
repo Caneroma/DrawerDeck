@@ -509,6 +509,9 @@ async fn run_host(
     );
     macros.sweep_icons();
     let store = Arc::new(MacroStore::new(macros_path.clone(), macros.clone()));
+    if !dev {
+        deck_host::macros::logo_refresh::start(Arc::clone(&store));
+    }
     let _ = slots.macros.set(MacroHandles {
         store,
         service: macros.clone(),

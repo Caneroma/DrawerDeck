@@ -4,6 +4,8 @@
 // web/test/deck/chats-model.test.js.
 // A device gets only the program, the title, the state and since when. Titles are data: they are only ever put in as text.
 
+import { logoOf } from '../look/logos.js';
+
 export const MAX_CHATS = 30;
 const MIN = 60_000, HOUR = 3_600_000;
 const SIDE_KEYS = 2;          // the tablet's column shows two chats when there are more than three; the rest is counted
@@ -38,9 +40,10 @@ export function knownProgram(program) {
 /** The name, picture and colour of a chat program. Claude Code is shown as Claude. Any other program keeps its name. */
 export function programOf(program) {
   const known = knownProgram(program);
-  if (known) return { name: known.name, icon: known.icon, color: known.color };
+  const logo = logoOf(program);
+  if (known) return { name: known.name, icon: known.icon, color: known.color, logo };
   const text = String(program ?? '').trim();
-  return { name: text || 'AI chat', icon: 'chat-circle-dots', color: '#52CDEB' };
+  return { name: text || 'AI chat', icon: 'chat-circle-dots', color: '#52CDEB', logo: null };
 }
 
 /** The state a chat has as this model names it, or null for a state this phone does not know (that chat is left out). */
@@ -85,6 +88,7 @@ export function chatView(chat, { pcNow, online = true }) {
     name: who.name,
     icon: who.icon,
     color: who.color,
+    logo: who.logo,
     title: String(chat.title ?? ''),
     state,
     word: chatWord(state, known ? since : 0),

@@ -14,11 +14,11 @@ const chat = (id, state, more = {}) => ({ id, program: 'Claude Code', title: 'Fi
 const views = (chats, now = PC) => chatViews({ chats }, { pcNow: now, online: true });
 
 test('the programs have their own names, picture and colour; any other keeps its own name', () => {
-  assert.deepEqual(programOf('Claude Code'), { name: 'Claude', icon: 'asterisk', color: '#FF7A66' });
-  assert.deepEqual(programOf('OpenCode'), { name: 'OpenCode', icon: 'code', color: '#52CDEB' });
-  assert.deepEqual(programOf('Antigravity'), { name: 'Antigravity', icon: 'planet', color: '#AC93FF' });
-  assert.deepEqual(programOf('Codex'), { name: 'Codex', icon: 'brain', color: '#8FD0B0' });
-  assert.deepEqual(programOf('Some Tool'), { name: 'Some Tool', icon: 'chat-circle-dots', color: '#52CDEB' });
+  assert.deepEqual(programOf('Claude Code'), { name: 'Claude', icon: 'asterisk', color: '#FF7A66', logo: '/logos/claude.png' });
+  assert.deepEqual(programOf('OpenCode'), { name: 'OpenCode', icon: 'code', color: '#52CDEB', logo: '/logos/opencode.png' });
+  assert.deepEqual(programOf('Antigravity'), { name: 'Antigravity', icon: 'planet', color: '#AC93FF', logo: '/logos/antigravity.png' });
+  assert.deepEqual(programOf('Codex'), { name: 'Codex', icon: 'brain', color: '#8FD0B0', logo: '/logos/codex.png' });
+  assert.deepEqual(programOf('Some Tool'), { name: 'Some Tool', icon: 'chat-circle-dots', color: '#52CDEB', logo: null });
   assert.equal(programOf('').name, 'AI chat');
 });
 
@@ -52,8 +52,9 @@ test('each state has its words: working, asks you, done (with the time it ended)
 
 test('a chat shows only its program, title, state word and time; the PC id is only a key', () => {
   const [v] = views([chat(7, 'WORKING')]);
-  assert.deepEqual(Object.keys(v).sort(), ['away', 'color', 'icon', 'id', 'lamp', 'name', 'state', 'time', 'title', 'word']);
+  assert.deepEqual(Object.keys(v).sort(), ['away', 'color', 'icon', 'id', 'lamp', 'logo', 'name', 'state', 'time', 'title', 'word']);
   assert.equal(v.name, 'Claude');
+  assert.equal(v.logo, '/logos/claude.png');
   assert.equal(v.word, 'Working');
   assert.equal(v.time, '3 min');
   assert.equal(v.lamp, false);

@@ -7,7 +7,7 @@
 
 import { DEFAULT_LAYOUT } from "./layout.js";
 import { requestErrorText, parsePairingInput } from "./messages.js";
-import { onAirSample, sampleMacros, sampleMedia, sampleNetwork, sampleState, sampleSystem, sampleUsage, speedDone, speedIdle, speedWords } from "./mock-data.js";
+import { MEDIA_ART, onAirSample, sampleMacros, sampleMedia, sampleNetwork, sampleState, sampleSystem, sampleUsage, speedDone, speedIdle, speedWords } from "./mock-data.js";
 import { initialState } from "./state-shape.js";
 import { CHANNELS, DISCORD_KEYS, discordStates, talkingPeople, voiceOf, voicePictureOf } from "./mock-voice.js";
 import { createStateBox } from "./state-box.js";
@@ -221,10 +221,20 @@ export function createMockStore(options = {}) {
         next.muted = request.flag === true;
         break;
       case "MEDIA_ACTION_SELECT_PLAYER":
-        if (media.players.some((player) => player.id === request.playerId)) next.activePlayerId = request.playerId;
+        if (media.players.some((player) => player.id === request.playerId)) {
+          const { id, name, app, logoId, ...fields } = media.sources?.find((source) => source.id === request.playerId) ?? {};
+          Object.assign(next, fields, { activePlayerId: request.playerId });
+        }
         break;
       default:
         return null;
+    }
+    // what was done to the active one shows on its card and in the list of players too
+    if (next.sources && request.action !== "MEDIA_ACTION_SELECT_PLAYER") {
+      const fields = ["state", "positionMs", "positionUpdatedAtMs", "shuffle", "repeat"];
+      next.sources = next.sources.map((source) => (source.id !== next.activePlayerId ? source
+        : { ...source, ...Object.fromEntries(fields.map((key) => [key, next[key]])) }));
+      next.players = next.players.map((player) => (player.id !== next.activePlayerId ? player : { ...player, state: next.state }));
     }
     set({ media: next, mediaReceivedAtMs: now() });
     return next;
@@ -431,9 +441,10 @@ export function createMockStore(options = {}) {
       finishedAtMs: 0,
       outputTail: "",
       error: "",
+      fault: macro.mockFault || "RUN_FAULT_UNSPECIFIED",   // a pretended button that fails with this fault (deck/model.js faultOf)
     };
     set({ macros: { ...state().macros, runs: [run, ...state().macros.runs].slice(0, 20) } });
-    setTimeout(() => update("MACRO_RUN_STATE_SUCCEEDED", now()), runMs);
+    setTimeout(() => update(macro.mockFault ? "MACRO_RUN_STATE_FAILED" : "MACRO_RUN_STATE_SUCCEEDED", now()), runMs);
     return { ok: true, message: null, runId };
   }
 
@@ -736,8 +747,8 @@ export function createMockStore(options = {}) {
     setMute(muted) {
       return mediaControl({ action: "MEDIA_ACTION_SET_MUTE", flag: muted === true });
     },
-    async getMediaArtwork() {
-      return artwork;
+    async getMediaArtwork(artworkId) {
+      return artwork ?? MEDIA_ART[artworkId] ?? null;
     },
     // a pretended person's picture (GetVoicePicture): invented, from mock-voice.js
     async getVoicePicture(picture) {

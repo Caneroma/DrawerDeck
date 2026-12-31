@@ -158,6 +158,7 @@ pub fn show(ui: &mut Ui, ask: Rect, foot: Rect, way: &mut Way, enter: bool) -> S
         Some(name) => {
             if let Some(current) = way.made.as_mut() {
                 current.form.icon = format!(":{name}");
+                current.own_picture = true;
             }
             way.back();
             Step::Stay

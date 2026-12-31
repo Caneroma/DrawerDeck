@@ -66,55 +66,58 @@ test('a desktop has no battery box, whatever else it reports', () => {
 test('a laptop on battery: percent, the whole laptop uses, time left and health', () => {
   const b = batteryOf(battery());
   assert.equal(b.percent, 62);
-  assert.equal(b.words, 'The whole laptop uses 18 W');
-  assert.equal(b.left, 'about 1 h 20 min left');
-  assert.equal(b.health, 'Holds 88% of what it did when new');
+  assert.equal(b.watts, '18 W');
+  assert.equal(b.wattsSay, 'The whole laptop uses 18 watts');
+  assert.equal(b.line, '1 h 20 min left');
+  assert.equal(b.health, 'Holds 88% of new');
   assert.equal(b.low, false);
 });
 
-test('on battery without watts the words are On battery, and no time left without a time', () => {
+test('on battery without watts and without a time the line says On battery', () => {
   const b = batteryOf(battery({ battery: { percent: 62, state: DISCHARGING } }));
-  assert.equal(b.words, 'On battery');
-  assert.equal(b.left, '');
+  assert.equal(b.watts, '');
+  assert.equal(b.wattsSay, '');
+  assert.equal(b.line, 'On battery');
   assert.equal(b.health, '');
 });
 
 test('time left goes in steps of five minutes from ten minutes on', () => {
-  const left = (secondsLeft) => batteryOf(battery({ battery: { percent: 50, state: DISCHARGING, secondsLeft } })).left;
-  assert.equal(left(1200), 'about 20 min left');
-  assert.equal(left(1000), 'about 15 min left');
-  assert.equal(left(600), 'about 10 min left');
-  assert.equal(left(780), 'about 15 min left');
-  assert.equal(left(7200), 'about 2 h left');
+  const left = (secondsLeft) => batteryOf(battery({ battery: { percent: 50, state: DISCHARGING, secondsLeft } })).line;
+  assert.equal(left(1200), '20 min left');
+  assert.equal(left(1000), '15 min left');
+  assert.equal(left(600), '10 min left');
+  assert.equal(left(780), '15 min left');
+  assert.equal(left(7200), '2 h left');
 });
 
 test('under ten minutes the exact minute is said: 3 minutes is not 10', () => {
-  const left = (secondsLeft) => batteryOf(battery({ battery: { percent: 50, state: DISCHARGING, secondsLeft } })).left;
-  assert.equal(left(420), 'about 7 min left');
-  assert.equal(left(180), 'about 3 min left');
-  assert.equal(left(60), 'about 1 min left');
+  const left = (secondsLeft) => batteryOf(battery({ battery: { percent: 50, state: DISCHARGING, secondsLeft } })).line;
+  assert.equal(left(420), '7 min left');
+  assert.equal(left(180), '3 min left');
+  assert.equal(left(60), '1 min left');
   assert.equal(left(59), 'less than a minute left');
   assert.equal(left(30), 'less than a minute left');
 });
 
-test('charging says so with its watts, or alone without them', () => {
+test('charging says so, with its watts beside the name when the PC gave them', () => {
   const with8 = batteryOf(battery({ battery: { percent: 99, state: CHARGING, watts: 8 } }));
-  assert.equal(with8.words, 'Charging, 8 W');
-  assert.equal(with8.left, '');
-  assert.equal(batteryOf(battery({ battery: { percent: 99, state: CHARGING } })).words, 'Charging');
+  assert.equal(with8.line, 'Charging');
+  assert.equal(with8.watts, '8 W');
+  assert.equal(with8.wattsSay, 'Charging at 8 watts');
+  assert.equal(batteryOf(battery({ battery: { percent: 99, state: CHARGING } })).line, 'Charging');
 });
 
 test('full and plugged in (idle) are said in plain words', () => {
-  assert.equal(batteryOf(battery({ battery: { percent: 100, state: 'BATTERY_STATE_FULL' } })).words, 'Full');
-  assert.equal(batteryOf(battery({ battery: { percent: 100, state: 'BATTERY_STATE_IDLE' } })).words, 'Plugged in');
+  assert.equal(batteryOf(battery({ battery: { percent: 100, state: 'BATTERY_STATE_FULL' } })).line, 'Full');
+  assert.equal(batteryOf(battery({ battery: { percent: 100, state: 'BATTERY_STATE_IDLE' } })).line, 'Plugged in');
 });
 
 test('at 15 percent or less while discharging it is low, and says nearly empty with the time', () => {
   const low = batteryOf(battery({ battery: { percent: 15, state: DISCHARGING, secondsLeft: 300 } }));
   assert.equal(low.low, true);
-  assert.equal(low.left, 'Nearly empty, about 5 min left');
+  assert.equal(low.line, 'Nearly empty, 5 min left');
   assert.equal(batteryOf(battery({ battery: { percent: 16, state: DISCHARGING, secondsLeft: 300 } })).low, false);
-  assert.equal(batteryOf(battery({ battery: { percent: 10, state: DISCHARGING } })).left, 'Nearly empty');
+  assert.equal(batteryOf(battery({ battery: { percent: 10, state: DISCHARGING } })).line, 'Nearly empty');
   assert.equal(batteryOf(battery({ battery: { percent: 10, state: CHARGING } })).low, false);
 });
 
@@ -122,6 +125,6 @@ test('health is shown only below 95 percent', () => {
   const health = (healthPercent) => batteryOf(battery({ battery: { percent: 50, state: CHARGING, healthPercent } })).health;
   assert.equal(health(95), '');
   assert.equal(health(96), '');
-  assert.equal(health(94.4), 'Holds 94% of what it did when new');
+  assert.equal(health(94.4), 'Holds 94% of new');
   assert.equal(health(undefined), '');
 });

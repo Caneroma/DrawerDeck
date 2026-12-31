@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use deck_protocol::{MacroState, SwitchState};
 
 use super::MacroDefinition;
+use super::open::opens_program;
 use super::program_mic::OfMic;
 use super::registry::MacroKind;
 use super::switch::When;
@@ -154,6 +155,10 @@ pub(super) fn shows(button: &MacroDefinition) -> Option<Shows> {
     }
     match button.read_from() {
         Some(way) => Some(Shows::Switch(way)),
+        // The file of a button that is not allowed yet is not looked at.
+        None if button.kind == MacroKind::Open => (button.allowed
+            && opens_program(&button.file, cfg!(windows)))
+        .then(|| Shows::Program((button.file.clone(), Vec::new()))),
         None => (button.kind == MacroKind::Command && is_program(&button.command, &button.args))
             .then(|| Shows::Program((button.command.clone(), button.args.clone()))),
     }

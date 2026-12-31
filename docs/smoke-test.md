@@ -33,7 +33,7 @@ Use a build from the current commit. Use a PC you own, and a phone or tablet on 
       with Delete, and press **Undo** (down from the last row, then Enter). Esc in a name field keeps the old name.
       The white frame always shows where you are.
 - [ ] **Devices:** click the code: it opens large and the phone's camera reads it. Esc closes it.
-- [ ] **Pages:** turn Music, Touchpad and PC off, and the phone's tabs go with them. Turn them on again.
+- [ ] **Pages:** turn Media, Touchpad and PC off, and the phone's tabs go with them. Turn them on again.
 - [ ] **Shortcuts:** the row above Quit, **?** and F1 open the list of keys and gestures; Esc closes it.
 - [ ] **Version:** above Quit, **Check for updates** says the same as **Check now** in Settings.
 - [ ] **Settings:** Start with the PC, Keep running, Power buttons, Touchpad and keyboard, and Updates are all there.
@@ -64,7 +64,7 @@ Check each page held upright on a phone, and turned sideways.
 - [ ] A deck looks the same in the PC window, on the phone and on the tablet. A button made two tiles wide is so on all three.
 - [ ] **Deck, buttons:** press a button: it shows Sent, Running, then Done or Failed. A button that asks first shows "Run <name>?" before it runs.
 - [ ] A program's printed text does not reach the phone: the button shows its state only.
-- [ ] **Music:** the title, artist and picture of what the PC plays show, with play, pause, previous, next, seek,
+- [ ] **Media:** the title, artist and picture of what the PC plays show, with play, pause, previous, next, seek,
       shuffle, repeat and mute. The volume wheel changes the PC's volume when you drag it or press the arrow keys.
 - [ ] **Touchpad:** move with one finger, tap to click, two fingers to scroll, and Drag holds the left button until
       you press Drag again or leave the page.
@@ -117,13 +117,13 @@ Check each page held upright on a phone, and turned sideways.
       the phone's Wi-Fi off while you talk: the mic closes. With Hold to mute it is the other way round.
 - [ ] **The mic's lamps:** open a deck with a mic button and speak: the lamps follow your voice. Say nothing for some seconds:
       the button turns yellow, "No sound" (a mic with much noise of its own may keep one lamp lit). Mute it: the lamps are
-      dark. Go to Music: the PC's sign that the mic is in use goes out.
+      dark. Go to Media: the PC's sign that the mic is in use goes out.
 - [ ] The same with a Bluetooth headset: without a call there are no lamps and the music keeps its good sound; in a call the
       lamps move; after the call the good sound comes back while the deck is still open.
 - [ ] **Several steps:** open a program, wait 3 seconds, set the volume. The button counts its steps; a tap lists them, with
       Stop. A step that cannot run is said before the first one starts.
 - [ ] **Info tiles:** the disk shows the same as the system; the time of another city is right; a warning lights the lamp.
-- [ ] **Ringing timer:** let it ring while Music, Touchpad or PC is open: a yellow key stands in the header, and a tap on it
+- [ ] **Ringing timer:** let it ring while Media, Touchpad or PC is open: a yellow key stands in the header, and a tap on it
       stops the sound. Nothing else in the header moves.
 
 ## 4b. Other programs, network, On air and decks

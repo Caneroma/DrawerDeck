@@ -24,7 +24,7 @@ export function createMusicTile({ store, player, online = () => true, repaint = 
   const pos = positionSlider({ player, changed: () => paintPos() });
   const mtop = h('div', { class: 'mtop' }, cover.el, h('div', { class: 'mcol' }, h('div', { class: 'info' }, ttl, artist), h('div', { class: 'mbtns' }, prev, play, next)));
   const face = h('div', { class: 'face' }, mtop, pos.el);
-  const el = h('div', { class: 'key own mus', role: 'group', 'aria-label': 'Music' }, face);
+  const el = h('div', { class: 'key own mus', role: 'group', 'aria-label': 'Media' }, face);
   // a finger on the line is its own: it moves the line and is not a swipe between the decks. The cover and the buttons are
   // deck keys: a sideways move swipes the decks and cancels the press, a tap presses.
   pos.el.addEventListener('pointerdown', (e) => e.stopPropagation());

@@ -7,13 +7,16 @@ use toml::{Table, Value};
 
 use super::MacroError;
 use super::few::{self, FewSpec};
+use super::fixed_look::fixed_look;
 use super::icon::valid_icon;
 use super::info::{self, InfoSpec};
 use super::keys_to::{self, KeysTo};
 use super::level::{self, LevelHow, LevelOf, LevelSpec};
+use super::open;
 use super::places::Place;
 use super::places::{self, Placed};
 use super::script::{Interpreter, MAX_SCRIPT_BYTES};
+use super::starter::create_macros_file_if_missing;
 use super::steps;
 use super::switch::{self, Press, Switch, When};
 use super::writer::write_definitions;
@@ -30,8 +33,13 @@ pub(super) const MAX_LABEL_CHARS: usize = 48;
 const MAX_TIMEOUT_SECS: u64 = 3600;
 const MAX_HOTKEY_ENTRIES: usize = 5;
 const MAX_URL_BYTES: usize = 2048;
+const MAX_FILE_CHARS: usize = 1024;
+/// The longest limit of a quiet "Open" button: a day.
+const MAX_OPEN_SECS: u64 = 86_400;
+/// Endings that can only be opened, never run without a window.
+const NEVER_QUIET: [&str; 3] = ["lnk", "url", "desktop"];
 
-const ALLOWED_FIELDS: [&str; 36] = [
+const ALLOWED_FIELDS: [&str; 39] = [
     "id",
     "label",
     "description",
@@ -50,6 +58,7 @@ const ALLOWED_FIELDS: [&str; 36] = [
     "interpreter",
     "script",
     "site_icon",
+    "look_from",
     "device",
     "switch",
     "hold",
@@ -68,6 +77,8 @@ const ALLOWED_FIELDS: [&str; 36] = [
     "target",
     "targets",
     "allowed",
+    "file",
+    "quiet",
 ];
 
 /// What a macro does when it runs. `Command` is the default and runs an
@@ -106,6 +117,27 @@ pub enum MacroKind {
     /// A button of another program (OBS, Docker, Steam): see `apps`. A tile that shows its
     /// value and runs on a tap.
     App,
+    /// One file or folder, opened as a double click does it, or run quietly (see `open`).
+    Open,
+}
+
+/// Whose logo a button shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LookFrom {
+    /// The program it opens: looked at again at each start.
+    Program,
+    /// The website it opens.
+    Site,
+}
+
+impl LookFrom {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Program => "program",
+            Self::Site => "site",
+        }
+    }
 }
 
 /// What the mic of a talk tile is while a finger holds it; at rest it is the other one.
@@ -146,6 +178,7 @@ impl MacroKind {
             Self::Info => "info",
             Self::Steps => "steps",
             Self::App => "app",
+            Self::Open => "open",
         }
     }
 }
@@ -190,6 +223,12 @@ pub struct MacroDefinition {
     /// Web link for `Url` macros. Only http and https are accepted.
     #[serde(default)]
     pub url: String,
+    /// The file or folder of an `Open` button, as an absolute path. Never sent to a device.
+    #[serde(default)]
+    pub file: String,
+    /// An `Open` button runs its file without a window, with its last lines and Stop.
+    #[serde(default)]
+    pub quiet: bool,
     /// Interpreter for `Script` macros.
     #[serde(default)]
     pub interpreter: Option<Interpreter>,
@@ -200,6 +239,10 @@ pub struct MacroDefinition {
     /// Set by saving a web macro's site icon; any kind may have one.
     #[serde(default)]
     pub site_icon: Option<String>,
+    /// Where the stored picture and colour come from, when they are a logo the PC
+    /// gave; only with an empty `icon` and a `site_icon`.
+    #[serde(default)]
+    pub look_from: Option<LookFrom>,
     /// The microphone or output of a `Mic` or `Sound` button; none: the one
     /// the PC uses now.
     #[serde(default)]
@@ -298,6 +341,8 @@ impl MacroDefinition {
         press.args.clear();
         press.interpreter = None;
         press.script.clear();
+        press.file.clear();
+        press.quiet = false;
         match off {
             Press::Keys(keys) => {
                 press.kind = MacroKind::Hotkey;
@@ -332,6 +377,7 @@ impl MacroDefinition {
     /// Wire metadata for phones. Deliberately omits command, args, cwd, env and
     /// everything about devices and programs a state is read from.
     pub fn metadata(&self) -> Macro {
+        let fixed = fixed_look(self);
         let way = self.read_from();
         let (mut on_word, mut off_word) = way.as_ref().map_or(("", ""), When::words);
         if let Some(switch) = self.switch.as_ref().filter(|_| way.is_some()) {
@@ -356,21 +402,28 @@ impl MacroDefinition {
             // A talk tile's muted mic is what it is for, not a warning.
             warn_when_off: way.as_ref().is_some_and(When::mutes) && self.kind != MacroKind::Talk,
             holds_keys: self.hold || self.kind == MacroKind::Talk,
-            stoppable: matches!(self.kind, MacroKind::Script | MacroKind::Steps),
+            stoppable: matches!(self.kind, MacroKind::Script | MacroKind::Steps)
+                || (self.kind == MacroKind::Open && self.quiet),
             shows_mic_level: self.shows_mic_level(),
             acts: self.kind == MacroKind::App,
             id: self.id.clone(),
             label: self.label.clone(),
             description: self.description.clone(),
             group: self.group.clone(),
-            icon: self.icon.clone(),
-            color: self.color.clone(),
+            // A picture's name is told as the store writes it, with a colon.
+            icon: fixed.map_or_else(|| self.icon.clone(), |look| format!(":{}", look.icon)),
+            color: fixed
+                .and_then(|look| look.color)
+                .map_or_else(|| self.color.clone(), str::to_string),
             confirm: self.confirm,
-            icon_hash: self
-                .site_icon
-                .clone()
-                .or_else(|| self.game_picture_key())
-                .unwrap_or_default(),
+            icon_hash: match fixed {
+                Some(_) => String::new(),
+                None => self
+                    .site_icon
+                    .clone()
+                    .or_else(|| self.game_picture_key())
+                    .unwrap_or_default(),
+            },
             control: self.control() as i32,
             blind: self.blind(),
             choices: match self.app.as_ref() {
@@ -524,7 +577,10 @@ impl MacroRegistry {
 
     pub fn load(path: &Path) -> Result<Self, MacroError> {
         match std::fs::read_to_string(path) {
-            Ok(text) => Self::from_toml(&text),
+            Ok(text) => {
+                keep_for_going_back(path, &text);
+                Self::from_toml(&text)
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::empty()),
             Err(error) => Err(MacroError::InvalidConfig(format!(
                 "failed to read macros file {}: {error}",
@@ -546,6 +602,20 @@ impl MacroRegistry {
         let mut told: Vec<Macro> = self.macros.iter().map(MacroDefinition::metadata).collect();
         places::tell(&self.macros, &mut told);
         told
+    }
+}
+
+/// 0.3.1 cannot read an "Open" button. The first time the deck's own file is read, its text is
+/// kept beside it, owner-only, for going back. A failure is told once and stops nothing.
+fn keep_for_going_back(path: &Path, text: &str) {
+    if path.file_name().is_none_or(|name| name != "macros.toml") {
+        return;
+    }
+    let beside = path.with_extension("before-0.3.2.toml");
+    if let Err(error) = create_macros_file_if_missing(&beside, text) {
+        // Half a copy would be taken for a whole one the next time.
+        let _ = std::fs::remove_file(&beside);
+        tracing::warn!(%error, "could not keep a copy of the buttons for going back");
     }
 }
 
@@ -626,6 +696,7 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
             "steps" => MacroKind::Steps,
             "app" => MacroKind::App,
             "timer" => MacroKind::Timer,
+            "open" => MacroKind::Open,
             "restart" | "poweroff" | "shutdown" => {
                 return Err(context.error(
                     "a button can lock or put the PC to sleep; restart and turn off are not available as buttons",
@@ -633,7 +704,7 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
             }
             _ => {
                 return Err(context.error(
-                    "field 'kind' must be mic, talk, sound, lock, sleep, level, few, music, limits, info, timer, steps, command, hotkey, url, script, or app",
+                    "field 'kind' must be mic, talk, sound, lock, sleep, level, few, music, limits, info, timer, steps, command, hotkey, url, script, app, or open",
                 ));
             }
         },
@@ -653,6 +724,22 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
             kind.as_str()
         )));
     }
+    if kind != MacroKind::Open
+        && let Some(key) = ["file", "quiet"]
+            .into_iter()
+            .find(|key| table.contains_key(*key))
+    {
+        return Err(context.error(&format!(
+            "field '{key}' is not valid for kind '{}'",
+            kind.as_str()
+        )));
+    }
+    let file = string_field(table, "file", "", &context)?;
+    let quiet = match table.get("quiet") {
+        None => false,
+        Some(Value::Boolean(value)) => *value,
+        Some(_) => return Err(context.error("field 'quiet' must be a boolean")),
+    };
     let while_held = match table.get("while_held") {
         None => None,
         Some(Value::String(value)) => Some(match value.as_str() {
@@ -726,7 +813,7 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
         None => None,
         Some(Value::String(value)) => Some(Interpreter::parse(value).ok_or_else(|| {
             context.error(
-                "field 'interpreter' must be sh, bash, python, powershell, cmd, or autohotkey",
+                "field 'interpreter' must be sh, bash, python, powershell, cmd, autohotkey, or node",
             )
         })?),
         Some(_) => return Err(context.error("field 'interpreter' must be a string")),
@@ -736,6 +823,14 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
         None => None,
         Some(Value::String(value)) => Some(value.clone()),
         Some(_) => return Err(context.error("field 'site_icon' must be a string")),
+    };
+    let look_from = match table.get("look_from") {
+        None => None,
+        Some(Value::String(value)) if value == "program" => Some(LookFrom::Program),
+        Some(Value::String(value)) if value == "site" => Some(LookFrom::Site),
+        // A word of a later version must not keep the app from starting.
+        Some(Value::String(_)) => None,
+        Some(_) => return Err(context.error("field 'look_from' must be a string")),
     };
     let device = match table.get("device") {
         None => None,
@@ -813,8 +908,13 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
     let timeout_secs = match table.get("timeout_secs") {
         None => 0,
         Some(Value::Integer(value)) => {
-            if *value < 1 || *value > MAX_TIMEOUT_SECS as i64 {
-                return Err(context.error(&format!("timeout_secs must be 1..={MAX_TIMEOUT_SECS}")));
+            // 0 says "no limit" for an "Open" button; the others leave the key out.
+            let (least, most) = match kind {
+                MacroKind::Open => (0, MAX_OPEN_SECS),
+                _ => (1, MAX_TIMEOUT_SECS),
+            };
+            if *value < least || *value > most as i64 {
+                return Err(context.error(&format!("timeout_secs must be {least}..={most}")));
             }
             *value as u64
         }
@@ -867,12 +967,15 @@ fn parse_definition(index: usize, table: &Table) -> Result<MacroDefinition, Macr
         args,
         cwd,
         timeout_secs,
+        file,
+        quiet,
         env,
         keys,
         url,
         interpreter,
         script,
         site_icon,
+        look_from,
         device,
         switch,
         hold,
@@ -1229,6 +1332,24 @@ fn kind_forbidden_fields(kind: MacroKind) -> &'static [&'static str] {
             "of",
             "timeout_secs",
         ],
+        MacroKind::Open => &[
+            "level",
+            "few",
+            "limits",
+            "info",
+            "command",
+            "args",
+            "cwd",
+            "env",
+            "keys",
+            "url",
+            "interpreter",
+            "script",
+            "device",
+            "hold",
+            "to",
+            "of",
+        ],
         MacroKind::Lock | MacroKind::Sleep => &[
             "level",
             "few",
@@ -1313,6 +1434,10 @@ fn validate_definition(
             "icon must be at most 4 characters, or : and a picture name such as :youtube-logo",
         ));
     }
+    // Only a stored picture without an icon over it can be a logo.
+    if !definition.icon.is_empty() || definition.site_icon.is_none() {
+        definition.look_from = None;
+    }
 
     if let Some(field) = field_for_other_kind(&definition) {
         return Err(invalid(
@@ -1371,11 +1496,27 @@ fn validate_definition(
         ));
     }
 
-    if definition.timeout_secs > MAX_TIMEOUT_SECS {
+    if definition.kind != MacroKind::Open && (!definition.file.is_empty() || definition.quiet) {
+        let field = if definition.quiet { "quiet" } else { "file" };
         return Err(invalid(
             index,
             raw_id,
-            &format!("timeout_secs must be 1..={MAX_TIMEOUT_SECS}"),
+            &format!(
+                "field '{field}' is not valid for kind '{}'",
+                definition.kind.as_str()
+            ),
+        ));
+    }
+
+    let most_secs = match definition.kind {
+        MacroKind::Open => MAX_OPEN_SECS,
+        _ => MAX_TIMEOUT_SECS,
+    };
+    if definition.timeout_secs > most_secs {
+        return Err(invalid(
+            index,
+            raw_id,
+            &format!("timeout_secs must be 1..={most_secs}"),
         ));
     }
 
@@ -1383,6 +1524,11 @@ fn validate_definition(
         MacroKind::Command => {
             if definition.command.trim().is_empty() {
                 return Err(invalid(index, raw_id, "command is required"));
+            }
+        }
+        MacroKind::Open => {
+            if let Err(problem) = validate_open(&definition) {
+                return Err(invalid(index, raw_id, problem));
             }
         }
         MacroKind::Hotkey => {
@@ -1529,6 +1675,36 @@ fn validate_definition(
     }
 
     Ok(definition)
+}
+
+/// The file of an "Open" button, and what may stand with it. The words never repeat the path.
+fn validate_open(definition: &MacroDefinition) -> Result<(), &'static str> {
+    let file = &definition.file;
+    if file.is_empty()
+        || file.chars().count() > MAX_FILE_CHARS
+        || file.chars().any(char::is_control)
+        // Either system's: a deck file is shared between both.
+        || !(open::absolute_here(file, true) || open::absolute_here(file, false))
+    {
+        return Err("file must be an absolute path of 1..=1024 characters");
+    }
+    if !definition.quiet {
+        return match definition.timeout_secs {
+            0 => Ok(()),
+            _ => Err("timeout_secs needs quiet = true"),
+        };
+    }
+    let ending = Path::new(file)
+        .extension()
+        .and_then(|ending| ending.to_str());
+    if ending.is_some_and(|ending| {
+        NEVER_QUIET
+            .iter()
+            .any(|never| ending.eq_ignore_ascii_case(never))
+    }) {
+        return Err("quiet cannot be used with a shortcut or a link");
+    }
+    Ok(())
 }
 
 /// A field that is set on a definition but belongs to another kind.
@@ -1687,7 +1863,10 @@ fn valid_color(color: &str) -> bool {
 mod tests {
     use deck_protocol::Control;
 
-    use super::{MacroRegistry, accepted_modifier_names, validate_hotkey};
+    use super::{
+        MAX_FILE_CHARS, MacroError, MacroRegistry, accepted_modifier_names, validate_hotkey,
+        write_definitions,
+    };
 
     fn opener_of(registry: &MacroRegistry, id: &str) -> bool {
         registry
@@ -1757,5 +1936,97 @@ mod tests {
         for name in ["super", "win", "cmd", "control", "Ctrl"] {
             assert!(validate_hotkey(&[name.to_string(), "a".to_string()]).is_err());
         }
+    }
+
+    fn open_button(extra: &str) -> Result<MacroRegistry, MacroError> {
+        let file = if cfg!(windows) {
+            r"C:\\Things\\run.sh"
+        } else {
+            "/things/run.sh"
+        };
+        MacroRegistry::from_toml(&format!(
+            "[[macros]]\nid = \"o\"\nlabel = \"O\"\nkind = \"open\"\nfile = \"{file}\"\n{extra}"
+        ))
+    }
+
+    #[test]
+    fn an_open_button_is_read_written_and_tells_a_device_nothing_of_its_file() {
+        let registry = open_button("quiet = true\ntimeout_secs = 86400\n").expect("a quiet button");
+        let button = registry.get("o").expect("the button");
+        assert!(button.quiet && button.timeout_secs == 86_400);
+        let told = button.metadata();
+        assert!(told.stoppable);
+        assert!(!format!("{told:?}").contains("run.sh"));
+        let written = write_definitions(registry.macros());
+        assert_eq!(
+            MacroRegistry::from_toml(&written).expect("reads back"),
+            registry
+        );
+        let plain = open_button("timeout_secs = 0\n").expect("0 is no limit");
+        assert!(!plain.get("o").expect("the button").metadata().stoppable);
+    }
+
+    #[test]
+    fn an_open_button_with_wrong_words_is_refused_without_repeating_its_file() {
+        for extra in [
+            "timeout_secs = 5\n",
+            "quiet = true\ntimeout_secs = 86401\n",
+            "quiet = \"yes\"\n",
+            "command = \"x\"\n",
+            "keys = [\"a\"]\n",
+        ] {
+            let error = open_button(extra).expect_err(extra).to_string();
+            assert!(!error.contains("run.sh"), "{error}");
+        }
+        for file in ["", "run.sh", "/a\\nb"] {
+            let text = format!(
+                "[[macros]]\nid = \"o\"\nlabel = \"O\"\nkind = \"open\"\nfile = \"{file}\"\n"
+            );
+            assert!(MacroRegistry::from_toml(&text).is_err(), "{file}");
+        }
+        let long = format!(
+            "[[macros]]\nid = \"o\"\nlabel = \"O\"\nkind = \"open\"\nfile = \"/{}\"\n",
+            "a".repeat(MAX_FILE_CHARS)
+        );
+        assert!(MacroRegistry::from_toml(&long).is_err());
+        let root = if cfg!(windows) { r"C:\\" } else { "/" };
+        for ending in ["lnk", "URL", "desktop"] {
+            let text = format!(
+                "[[macros]]\nid = \"o\"\nlabel = \"O\"\nkind = \"open\"\nfile = \"{root}x.{ending}\"\nquiet = true\n"
+            );
+            assert!(MacroRegistry::from_toml(&text).is_err(), "{ending}");
+        }
+        for other in ["file = \"/x\"\n", "quiet = false\n"] {
+            let text =
+                format!("[[macros]]\nid = \"c\"\nlabel = \"C\"\ncommand = \"tool\"\n{other}");
+            assert!(MacroRegistry::from_toml(&text).is_err(), "{other}");
+        }
+    }
+
+    #[test]
+    fn the_deck_file_is_kept_once_for_going_back() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let path = dir.path().join("macros.toml");
+        let beside = dir.path().join("macros.before-0.3.2.toml");
+        MacroRegistry::load(&path).expect("no file yet");
+        assert!(!beside.exists());
+        std::fs::write(&path, "# first\n").expect("written");
+        MacroRegistry::load(&path).expect("loads");
+        std::fs::write(&path, "# second\n").expect("written");
+        MacroRegistry::load(&path).expect("loads");
+        assert_eq!(std::fs::read_to_string(&beside).expect("kept"), "# first\n");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&beside)
+                .expect("there")
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        let other = dir.path().join("other.toml");
+        std::fs::write(&other, "").expect("written");
+        MacroRegistry::load(&other).expect("loads");
+        assert!(!dir.path().join("other.before-0.3.2.toml").exists());
     }
 }

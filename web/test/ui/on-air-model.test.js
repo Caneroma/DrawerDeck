@@ -50,3 +50,15 @@ test('the mute key: "Mute my mic", or "Unmute my mic" once muted; it is there wh
   assert.equal(showsMute(air({ camera: [use('Chrome')] })), false, 'a camera alone has no mic to mute');
   assert.equal(showsMute(null), false);
 });
+
+test('the PC cannot see the mic or the camera and nothing else is on air: the line says so, amber, with no lamp of use', () => {
+  assert.deepEqual(onAirLine({ mic: [], camera: [], micUnknown: true, cameraUnknown: true }), { words: 'Cannot see mic and camera', lamp: 'unknown', kind: 'unknown' });
+  assert.equal(onAirLine({ mic: [], camera: [], micUnknown: true }).words, 'Cannot see the mic');
+  assert.equal(onAirLine({ mic: [], camera: [], cameraUnknown: true }).words, 'Cannot see the camera');
+});
+
+test('when something is on air that line stands, and the rows add the one the PC cannot see', () => {
+  const air = { mic: [], camera: [{ program: 'Zoom', sinceMs: 0 }], cameraUnknown: false, micUnknown: true };
+  assert.deepEqual([onAirLine(air).words, onAirLine(air).lamp], ['Camera is on', 'on']);
+  assert.deepEqual(onAirRows(air).at(-1), { label: 'Mic', text: 'cannot tell' });
+});

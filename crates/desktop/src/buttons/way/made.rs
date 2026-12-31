@@ -2,11 +2,15 @@
 //! it needs a name from the person, the pictures that are offered beside the one
 //! it has, and the time choices of "Stop it if it takes too long". Pure.
 
+use super::Made;
 use crate::buttons::choices::Choice;
 use crate::buttons::edit_script;
 use crate::look::icons::LIBRARY;
-use crate::macros::colour::nearest_colour;
+use crate::macros::colour::{nearest_colour, nearest_swatch};
 use crate::macros::model::MacroForm;
+use deck_host::apps::AppName;
+use deck_host::macros::MacroKind;
+use deck_host::macros::fixed_look::{FixedLook, fixed_look};
 
 /// The common shortcuts, by their keys: a button of one of these is named by it.
 const COMMON: [[&str; 2]; 6] = [
@@ -43,20 +47,6 @@ pub fn needs_name(choice: Choice, form: &MacroForm) -> bool {
 /// the picture library.
 pub fn fitting(choice: Choice) -> &'static [&'static str] {
     match choice {
-        Choice::Mic => &[
-            "microphone",
-            "microphone-slash",
-            "headset",
-            "chat-circle",
-            "broadcast",
-        ],
-        Choice::Sound | Choice::Volume => &[
-            "speaker-high",
-            "speaker-slash",
-            "headphones",
-            "waveform",
-            "faders",
-        ],
         Choice::Keys => &[
             "keyboard",
             "lightning",
@@ -78,6 +68,7 @@ pub fn fitting(choice: Choice) -> &'static [&'static str] {
             "rocket-launch",
             "lightning",
         ],
+        Choice::Open => &["file-code", "brain", "rocket-launch", "lightning", "star"],
         Choice::PlayPause | Choice::Next | Choice::Previous => &[
             "music-notes",
             "playlist",
@@ -94,6 +85,31 @@ pub fn fitting(choice: Choice) -> &'static [&'static str] {
             "fire",
         ],
     }
+}
+
+/// The look a button of the mic, the sound, a talk or a program's mute shows (see
+/// `fixed_look`), with the words that say there is nothing to choose. None: its own
+/// picture and colour stay to choose.
+pub fn fixed_of(form: &MacroForm) -> Option<(FixedLook, &'static str)> {
+    let definition = form.to_definition(&[]);
+    let look = fixed_look(&definition)?;
+    let words = match definition.kind {
+        MacroKind::Mic | MacroKind::Talk => {
+            "They show your real mic, so there is nothing to choose. Muted in another program or on the headset: the button changes too."
+        }
+        MacroKind::Sound => {
+            "They show your real sound, so there is nothing to choose. Muted somewhere else: the button changes too."
+        }
+        MacroKind::App => match definition.app.as_ref()?.app {
+            AppName::Obs => "They show what OBS really does, so there is nothing to choose.",
+            AppName::Discord => {
+                "They show what Discord really does, so there is nothing to choose."
+            }
+            _ => return None,
+        },
+        _ => "",
+    };
+    Some((look, words))
 }
 
 /// How many pictures the row offers at most, the one the button has included.
@@ -154,15 +170,21 @@ pub fn stop_options(form: &MacroForm) -> Vec<u64> {
     edit_script::stop_choices(form).0
 }
 
+/// Whether the made button still has the picture the app gave it, so that the logo of its program
+/// or website takes its place; true when it takes the logo's colour too.
+pub fn takes_logo(made: &Made) -> Option<bool> {
+    let logo_kind = matches!(
+        made.choice,
+        Choice::Program | Choice::Website | Choice::Open
+    );
+    let app_picture = made.form.icon == format!(":{}", made.base) && !made.own_picture;
+    (logo_kind && app_picture && made.form.site_icon.is_none())
+        .then(|| !made.own_colour && nearest_swatch(&made.form.colour) == made.offered.1)
+}
+
 /// The picture a form carries, without the colon the form keeps before a name of the set.
 pub fn picture_of_form(form: &MacroForm) -> &str {
     form.icon.strip_prefix(':').unwrap_or(&form.icon)
-}
-
-/// The picture a button shows, as the deck draws it: its own picture, the globe
-/// of its site picture, or the star when it has neither.
-pub fn shown_picture(form: &MacroForm) -> &'static str {
-    crate::macros::picture::picture_for(&form.icon, form.site_icon.is_some())
 }
 
 #[cfg(test)]

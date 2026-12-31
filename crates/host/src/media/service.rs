@@ -18,7 +18,8 @@ pub const MEDIA_SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 /// sees the change quickly without racing the player.
 pub const MEDIA_RESAMPLE_DELAY: Duration = Duration::from_millis(250);
 
-const ARTWORK_CACHE_ENTRIES: usize = 8;
+/// Room for the covers and logos of a full snapshot, so that switching reloads none.
+const ARTWORK_CACHE_ENTRIES: usize = 24;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MediaSettings {

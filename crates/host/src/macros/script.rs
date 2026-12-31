@@ -12,13 +12,14 @@ use serde::{Deserialize, Serialize};
 pub const MAX_SCRIPT_BYTES: usize = 16384;
 
 /// Interpreters a script macro may name, in the order the editor lists them.
-pub const INTERPRETERS: [Interpreter; 6] = [
+pub const INTERPRETERS: [Interpreter; 7] = [
     Interpreter::Sh,
     Interpreter::Bash,
     Interpreter::Python,
     Interpreter::Powershell,
     Interpreter::Cmd,
     Interpreter::Autohotkey,
+    Interpreter::Node,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,6 +31,7 @@ pub enum Interpreter {
     Powershell,
     Cmd,
     Autohotkey,
+    Node,
 }
 
 impl Interpreter {
@@ -41,6 +43,20 @@ impl Interpreter {
             Self::Powershell => "powershell",
             Self::Cmd => "cmd",
             Self::Autohotkey => "autohotkey",
+            Self::Node => "node",
+        }
+    }
+
+    /// The name a person knows the interpreter by, for a note that it is not on this PC.
+    pub fn plain_name(self) -> &'static str {
+        match self {
+            Self::Sh => "Shell",
+            Self::Bash => "Bash",
+            Self::Python => "Python",
+            Self::Powershell => "PowerShell",
+            Self::Cmd => "Command Prompt",
+            Self::Autohotkey => "AutoHotkey",
+            Self::Node => "Node.js",
         }
     }
 
@@ -51,13 +67,17 @@ impl Interpreter {
     }
 
     /// File extension for the script file, so the interpreter can recognise it.
-    pub fn extension(self) -> &'static str {
+    /// `text` is the script: Node reads a module (`import` or `export` at the start
+    /// of a line) only from its `.mjs` name.
+    pub fn extension(self, text: &str) -> &'static str {
         match self {
             Self::Sh | Self::Bash => "sh",
             Self::Python => "py",
             Self::Powershell => "ps1",
             Self::Cmd => "bat",
             Self::Autohotkey => "ahk",
+            Self::Node if is_module(text) => "mjs",
+            Self::Node => "js",
         }
     }
 }
@@ -93,6 +113,7 @@ pub(super) fn script_command(
             vec![program, file]
         }
         Interpreter::Autohotkey => return None,
+        Interpreter::Node => vec!["node", file],
     };
     if !found(parts[0]) {
         return None;
@@ -123,9 +144,17 @@ pub(super) fn find_on_path(name: &str) -> bool {
     })
 }
 
+/// Whether a line of `text` begins with an ES module keyword.
+fn is_module(text: &str) -> bool {
+    text.lines().any(|line| {
+        let line = line.trim_start();
+        line.starts_with("import ") || line.starts_with("export ")
+    })
+}
+
 /// Where the script for one run is written: `<temp dir>/<run id>.<extension>`.
-pub fn script_path(dir: &Path, run_id: &str, interpreter: Interpreter) -> PathBuf {
-    dir.join(format!("{run_id}.{}", interpreter.extension()))
+pub fn script_path(dir: &Path, run_id: &str, interpreter: Interpreter, text: &str) -> PathBuf {
+    dir.join(format!("{run_id}.{}", interpreter.extension(text)))
 }
 
 /// Script text on disk for one run. The file is removed when this value drops,
@@ -207,6 +236,10 @@ mod tests {
             script_command(Interpreter::Autohotkey, false, file, &all_found),
             None
         );
+        assert_eq!(
+            script_command(Interpreter::Node, false, file, &all_found),
+            argv(&["node", file])
+        );
     }
 
     #[test]
@@ -269,9 +302,9 @@ mod tests {
     fn extensions_and_names_round_trip() {
         let extensions: Vec<&str> = INTERPRETERS
             .iter()
-            .map(|interpreter| interpreter.extension())
+            .map(|interpreter| interpreter.extension(""))
             .collect();
-        assert_eq!(extensions, ["sh", "sh", "py", "ps1", "bat", "ahk"]);
+        assert_eq!(extensions, ["sh", "sh", "py", "ps1", "bat", "ahk", "js"]);
         for interpreter in INTERPRETERS {
             assert_eq!(Interpreter::parse(interpreter.as_str()), Some(interpreter));
         }
@@ -281,8 +314,26 @@ mod tests {
 
     #[test]
     fn script_path_is_named_by_run_id_and_extension() {
-        let path = script_path(Path::new("/tmp"), "run-1", Interpreter::Python);
+        let path = script_path(Path::new("/tmp"), "run-1", Interpreter::Python, "");
         assert_eq!(path, Path::new("/tmp/run-1.py"));
+    }
+
+    #[test]
+    fn node_scripts_are_modules_only_with_import_or_export() {
+        let node = Interpreter::Node;
+        assert_eq!(node.extension("console.log(1)"), "js");
+        assert_eq!(node.extension("const a = require('x');"), "js");
+        assert_eq!(
+            node.extension("import fs from 'fs';\nconsole.log(1)"),
+            "mjs"
+        );
+        assert_eq!(node.extension("  export const a = 1;"), "mjs");
+        assert_eq!(node.extension("#!/usr/bin/env node\nexport {};"), "mjs");
+        assert_eq!(node.extension("important = 1"), "js");
+        assert_eq!(
+            script_path(Path::new("/tmp"), "run-2", node, "import x from 'y';"),
+            Path::new("/tmp/run-2.mjs")
+        );
     }
 
     #[test]

@@ -18,6 +18,7 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use super::icon_html::icon_candidates;
+use crate::programs::logo::{Logo, logo_of_bytes};
 
 pub const MAX_ICON_BYTES: usize = 64 * 1024;
 /// The longest edge an icon may have after conversion. Anything larger is
@@ -154,20 +155,51 @@ pub async fn fetch_site_icon_resolving(
     url: &str,
     resolve: &[(&str, SocketAddr)],
 ) -> Result<SiteIcon, IconError> {
+    on_site(url, resolve, |bytes| {
+        convert_icon_to_png(bytes).map(|data| SiteIcon {
+            mime_type: "image/png",
+            data,
+        })
+    })
+    .await
+}
+
+/// The site's picture as a logo with its colour, fetched by the same rules as
+/// its icon. An SVG counts where it can be drawn (Linux). Use from async code.
+pub async fn fetch_logo(url: &str) -> Result<Logo, IconError> {
+    fetch_logo_resolving(url, &[]).await
+}
+
+/// Like `fetch_logo`, with the mappings of `fetch_site_icon_resolving`.
+pub async fn fetch_logo_resolving(
+    url: &str,
+    resolve: &[(&str, SocketAddr)],
+) -> Result<Logo, IconError> {
+    on_site(url, resolve, logo_of_bytes).await
+}
+
+/// What `make` gives of the first icon of the site that it can use.
+async fn on_site<T: Send + 'static>(
+    url: &str,
+    resolve: &[(&str, SocketAddr)],
+    make: fn(&[u8]) -> Option<T>,
+) -> Result<T, IconError> {
     let page_url = parse_web_url(url)?;
     let allow_private = is_private_target(&page_url);
     let client = build_client(allow_private, resolve)?;
-    match tokio::time::timeout(TOTAL_TIMEOUT, find_icon(&client, page_url, allow_private)).await {
+    let found = find_icon(&client, page_url, allow_private, make);
+    match tokio::time::timeout(TOTAL_TIMEOUT, found).await {
         Ok(result) => result,
         Err(_) => Err(IconError::Unavailable),
     }
 }
 
-async fn find_icon(
+async fn find_icon<T: Send + 'static>(
     client: &reqwest::Client,
     page_url: Url,
     allow_private: bool,
-) -> Result<SiteIcon, IconError> {
+    make: fn(&[u8]) -> Option<T>,
+) -> Result<T, IconError> {
     let page = fetch_bytes(client, page_url, PAGE_ACCEPT, MAX_PAGE_BYTES, true).await?;
     let html = String::from_utf8_lossy(&page.body);
     let mut candidates = icon_candidates(&html, &page.url);
@@ -189,11 +221,9 @@ async fn find_icon(
             }
             Err(_) => continue,
         };
-        if let Some(data) = convert_icon_to_png(&image.body) {
-            return Ok(SiteIcon {
-                mime_type: "image/png",
-                data,
-            });
+        // Decoding and drawing can take a while.
+        if let Ok(Some(made)) = tokio::task::spawn_blocking(move || make(&image.body)).await {
+            return Ok(made);
         }
     }
     if refused_as_private {

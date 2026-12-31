@@ -3,15 +3,17 @@
 // are in model.js and player.js; the look comes from look/core.js.
 import { h, setText, setWords, drawIcon, retryPictures, button, deckKey, sheet, menu, seg, slider, buzz, cancelPress, calm } from '../look/core.js';
 import { createChatSay } from './chats.js';
+import { createFailLine } from './fail-line.js';
 import { offLineOf } from './chats-model.js';
 import { createRow } from './row.js';
 import { createHolding } from './holding.js';
 import { askSheet } from './ask.js';
 import { pagesOf, nearestColour, pictureFor, createRunMemory, LIST_WORDS, pressPlan, pressAnswer } from './model.js';
 import { createStates, stateView } from './states.js';
+import { createArtCache, keyArtOf, wantsArt } from './art-model.js';
 import { arrangementOf, sizeOf } from './grid.js';
 import { setSmallName, stateKindOf } from './small-name.js';
-import { nameLayout } from './small.js';
+import { packedAfter, smallSteps } from './small.js';
 import { createLevel } from './level.js';
 import { createMicSlot } from './mic-slot.js';
 import { createMicSound, micSlotOf, wantsMicLevel, levelOf, lampCountOf, quietView, slotRoomOf } from './mic-level-model.js';
@@ -144,7 +146,13 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
   const connViews = new Map();      // macro id -> the view of a connection tile as the Deck last painted it (its rows are its sheet's)
   const appNotes = new Map();       // macro id -> { text, until } the PC's words for a refused tap on a button of another program
   const infoViews = new Map();      // macro id -> the info of a button of another program (OBS, Docker, Steam) as the Deck last painted it
-  const artUrls = new Map();        // macro id -> { hash, url }: a game's picture, fetched once for each icon hash
+  // a button's own picture from the PC (games, and any button with an icon hash and no icon): see art-model.js
+  const artOf = createArtCache({
+    fetchIcon: (id, hash) => store.getMacroIcon(id, hash),
+    toUrl: (icon) => URL.createObjectURL(new Blob([icon.data], { type: icon.mime || 'image/png' })),
+    release: (url) => URL.revokeObjectURL(url),
+    online, paint,
+  });
   let appSheet = null;              // { id, sheet } while the sheet of a button's rows is open
   const stepsAccepted = new Set();  // steps buttons whose press the PC accepted since the Deck last painted them: "Sent" is said once
   const stepsSaid = new Map();      // steps button -> the words the line last said for its steps (stepsSayOf)
@@ -285,50 +293,54 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
     return entry.tile;
   }
   const elementOf = (m) => (drawnAs(m) === 'level' ? levelFor(m).el : drawnAs(m) === 'tile' ? tileFor(m).el : keyFor(m.id));
-  // A 1x1 key's name is put on its lines, and its state is kept or left out (deck/small.js decides; deck/small-name.js
+  // A 1x1 key's name is put on its lines, and its state is always shown (deck/small.js has the rules; deck/small-name.js
   // measures). That is worked out only when the name, the kind of state (not its time) or the size of the tiles changes
   // (sizeGen counts the changes of size): a paint that changes nothing reads no layout.
   let sizeGen = 0;
-  // whether what stands in the tile's face fits it: the picture, the name and the state each at their own height (a flex
-  // column shrinks them, so their natural heights are read, not the box's)
+  // whether what stands in the tile's face fits it: the cap is measured at its natural height (its flex column with no room
+  // to share out), so that the picture's auto margin, which takes the free room, is not counted as content; a part still
+  // opening (the state's line, 0 px until its transition runs) counts with the height its words need
   function naturalFits(key) {
-    const cap = key.querySelector('.cap'), cs = getComputedStyle(cap);
-    const room = cap.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-    let need = 0;
-    for (const part of cap.children) {
-      const ps = getComputedStyle(part);
-      if (ps.display === 'none' || ps.position === 'absolute') continue;
-      need += Math.max(part.offsetHeight, part.scrollHeight) + (parseFloat(ps.marginTop) || 0) + (parseFloat(ps.marginBottom) || 0);
-    }
+    const cap = key.querySelector('.cap'), room = cap.offsetHeight;
+    cap.style.height = 'auto';
+    let need = cap.offsetHeight;
+    for (const part of cap.children) need += Math.max(0, part.scrollHeight - part.offsetHeight);
+    cap.style.height = '';
     return need <= room + 0.5;
   }
   function fitName(key) {
     const nm = key.querySelector('.nm');
     const kind = stateKindOf(key);
-    const sig = `${nm.dataset.words}\n${kind}\n${sizeGen}`;
+    const sig = `${nm.dataset.words}\n${kind}\n${sizeGen}\n${key.querySelector('.ic svg') ? 'pic' : ''}`;   // a picture that comes later is measured too
     if (key.dataset.fit === sig) return;
     if (!nm.clientWidth) return;   // not shown: measured when it is
     key.dataset.fit = sig;
     const name = nm.dataset.words;
-    key.classList.remove('tight');
     nm.style.fontSize = '';
-    if (key.dataset.size !== '1x1') { delete nm.dataset.words; setWords(nm, name); return; }   // a wider key keeps its words
-    const tile = key.offsetWidth;
-    let layout = nameLayout({ tile, state: kind, fits: true });
-    if (tile >= 100) {
-      // a tablet's tile: two lines and the state, if they fit in the tile; else one line of name
-      setSmallName(key, 2);
-      layout = nameLayout({ tile, state: kind, fits: naturalFits(key) });
+    if (key.dataset.size !== '1x1') { key.classList.remove('packed'); delete nm.dataset.words; setWords(nm, name); return; }   // a wider key keeps its words
+    fitSmall(key, key.offsetWidth >= 100);
+  }
+  // A 1x1 key shows its picture, its name on up to two lines and its state. What does not fit is made smaller in the order of
+  // deck/small.js (smallSteps): the picture (18, then 16 px), then on a tablet the name (16, then 14 px), or on a phone the
+  // packed layout (client.css, .key.packed) with its names 13, 12 and 11.5 px, and 11 and 10.5 px only when a single word is
+  // too wide for its line. A word that still does not fit is cut with "…", and a name that still stands in two lines too
+  // tall for the tile is put on one.
+  function fitSmall(key, tablet) {
+    const nm = key.querySelector('.nm'), svg = key.querySelector('.ic svg');
+    key.classList.remove('packed');
+    if (svg) svg.style.width = svg.style.height = '';
+    const pic0 = svg ? parseFloat(getComputedStyle(svg).width) : 0, name0 = parseFloat(getComputedStyle(nm).fontSize);
+    const steps = smallSteps({ pic0, name0, tablet });
+    const apply = ({ pic, name, packed }) => { key.classList.toggle('packed', packed); if (svg) svg.style.width = svg.style.height = `${pic}px`; nm.style.fontSize = `${name}px`; };
+    for (const step of steps) {   // packedAfter may add two smaller names to the end of the list
+      apply(step);
+      const fit = setSmallName(key, 2);
+      if (fit.whole && naturalFits(key)) return;
+      steps.push(...packedAfter(step, fit));
     }
-    // a name that does not fit one line takes both where nothing is lost: the lamp says the state too (On, the ring of a muted
-    // mic, a start), or a program's key has nothing to say under its name
-    const said = kind === 'lamp' || key.classList.contains('warned') || key.dataset.state === 'running';
-    const free = (said && key.classList.contains('lamped')) || (kind === 'none' && key.classList.contains('app'));
-    if (!setSmallName(key, layout.lines) && layout.lines === 1 && tile < 100 && free) {
-      layout = { lines: 2, state: false };
-      setSmallName(key, 2);
-    }
-    key.classList.toggle('tight', tile < 100 && !layout.state);   // a phone's lamp says On or Off; the line under the name is left out
+    apply(steps.at(-1));
+    setSmallName(key, 2);
+    if (!naturalFits(key)) setSmallName(key, 1);
   }
   function fitAll() { sizeGen += 1; for (const key of keyEls.values()) fitName(key); }
   // The buttons in the order they are read (row by row when the PC arranged the page), each at its place and its size
@@ -464,12 +476,17 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
   el.addEventListener('pointerdown', () => { fingers += 1; });
   for (const end of ['pointerup', 'pointercancel']) el.addEventListener(end, () => { fingers = Math.max(0, fingers - 1); });
 
+  // why a press of this device failed (deck/fail-line.js): a line over the foot of the deck, its sheet on a tap
+  const failLine = createFailLine({ page: el, root, keyOf: (id) => keyEls.get(id), labelOf: (id) => macroOf.get(id)?.label,
+    hasSteps: (id) => (macroOf.get(id)?.stepNames?.length ?? 0) > 0, again: (id) => runMacro(id) });
+
   function online() { return store.getState().connection === 'ready'; }
 
   // ---- presses
   // `from` starts a button of several steps at that step (1 for the first); 0 is the first step too
   // `asked` is the question the person confirmed, word for word ("" when none): the PC refuses when it is not the question now
   function runMacro(id, confirmed, from = 0, asked = '') {
+    failLine.hide();
     memory.pressed(id);
     stepsRefused.delete(id);
     states.press(id, Date.now());
@@ -598,19 +615,6 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
   function closeApp() {
     appSheet?.sheet.close();
     appSheet = null;
-  }
-  // a game's picture: fetched once for each icon hash (through GetMacroIcon), then kept as an object URL; the Deck paints again when it comes
-  function artOf(m) {
-    if (!m.iconHash) return null;
-    const hit = artUrls.get(m.id);
-    if (hit?.hash === m.iconHash) return hit.url;
-    artUrls.set(m.id, { hash: m.iconHash, url: null });
-    store.getMacroIcon(m.id, m.iconHash).then((icon) => {
-      if (!icon || artUrls.get(m.id)?.hash !== m.iconHash) return;
-      artUrls.get(m.id).url = URL.createObjectURL(new Blob([icon.data], { type: icon.mime || 'image/png' }));
-      paint();
-    });
-    return null;
   }
   function closeConn() {
     connSheet?.sheet.close();
@@ -854,7 +858,7 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
         const dimmed = stateOf.get(m.id)?.info?.dimmed === true;
         const lv = levelFor(m);
         // a dimmed one that says why (OBS closed) is still online for its word
-        lv.update(m, stateOf.get(m.id), { online: on && (!dimmed || saidOf(stateOf.get(m.id)) !== '') });
+        lv.update(m, stateOf.get(m.id), { online: on && (!dimmed || saidOf(stateOf.get(m.id)) !== ''), art: wantsArt(m) ? artOf(m) : null });
         lv.el.classList.toggle('dimmed', dimmed);
         continue;
       }
@@ -875,7 +879,7 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
         if (!rowsOf) key.querySelector('.go')?.remove();
         const note = appNotes.get(m.id);
         const said = note && note.until > now ? note.text : null;
-        key.update({ icon: pictureFor(m), color: nearestColour(m.color), ...appKeyView({ macro: m, info, online: on, pcNow: now + s.pcClockOffsetMs }), ...(said ? { word: said, say: said } : {}) });
+        key.update({ icon: pictureFor(m), color: nearestColour(m.color), ...appKeyView({ macro: m, info, online: on, pcNow: now + s.pcClockOffsetMs, icon: pictureFor(m) }), ...(said ? { word: said, say: said } : {}) });
         fitName(key);
         continue;
       }
@@ -918,7 +922,7 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
       if (m.notAllowed) view = { ...view, away: true, state: 'ready', word: 'Not allowed yet', time: '', lamp: false, say: 'Not allowed yet' };
       if (m.showsMicLevel) view = micPaint(m, key, view, states.of(m.id, now)?.on ?? null, on, levelOf(s));
       else micSlots.get(m.id)?.slot.show(false);
-      key.update(view);
+      key.update({ ...view, art: keyArtOf(artOf, m, view, pictureFor(m), steps.view.state) });
       fitName(key);
       if (m.showsMicLevel) fitSlot(m, key);
       paintSteps(key, steps);
@@ -996,6 +1000,7 @@ export function createDeck({ root, store, kept, player, chats, onPc = () => {}, 
       const now = Date.now();
       const known = new Set((s.macros.macros ?? []).map((m) => m.id));
       memory.update(s.macros.runs ?? [], now, now + s.pcClockOffsetMs, known);
+      for (const f of memory.takeFailures()) failLine.show(f.macroId, f.fault);
       states.update(s.macros, now, now + s.pcClockOffsetMs);
       vibrate();
     }

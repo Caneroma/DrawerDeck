@@ -159,7 +159,7 @@ Then start DrawerDeck again. The notice goes once the access is there.
 
 ### Linux: media control
 
-The Music tab reads what the desktop session plays. Start DrawerDeck from your desktop (the app
+The Media tab reads what the desktop session plays. Start DrawerDeck from your desktop (the app
 menu or the autostart entry), not from an SSH session or a root shell. The host connects to the
 session bus named by `DBUS_SESSION_BUS_ADDRESS`, or to `$XDG_RUNTIME_DIR/bus` when that is unset.
 Without a session bus the phone shows "Media control needs a desktop session. Start DrawerDeck
@@ -181,7 +181,7 @@ features off). No system D-Bus library is linked.
 
 ### Windows: media control
 
-The Music tab shows whatever appears in the Windows media overlay (the volume flyout's
+The Media tab shows whatever appears in the Windows media overlay (the volume flyout's
 "now playing" card): Spotify, Media Player, VLC, and browser tabs such as YouTube in Chrome or
 Netflix in Edge. The host reads the title, artist, artwork and timeline, and sends play, pause,
 seek, next, previous, shuffle and repeat to the active session. The player names come from the
@@ -244,7 +244,7 @@ Ctrl+1 to Ctrl+5 open them in that order, and the section you were in is remembe
 - **Devices** shows the code to add a phone or tablet (and **Copy link**), lists the paired devices by name, and asks
   you to press **Allow** for each new request. A request waits two minutes for Allow; after that it is refused. A
   click on the code, or Enter while it has the keyboard focus, shows it large; a click, Esc or Enter closes it.
-- **Pages** chooses which pages the phone and tablet show. The Deck is always there; Music, Touchpad (with the
+- **Pages** chooses which pages the phone and tablet show. The Deck is always there; Media, Touchpad (with the
   keyboard) and PC (the readings, the AI limits and the power buttons) each have a switch. The choice is saved to
   `layout.toml`, and the phones follow it live.
 - **Connections** says what may send alerts and what may be used on the devices. A click anywhere on a row opens it in place,
@@ -385,13 +385,16 @@ The PC window has a card for each of Discord's buttons: the voice channel, Mute,
 The window checks GitHub for a newer release. **Updates**, in **Settings** (Ctrl+5), shows a
 dot when a release that has `SHA256SUMS` and `SHA256SUMS.sig` is known. The section shows:
 
-- the running version and when the last check ran;
-- **Check for updates**, which asks GitHub now;
-- an automatic check switch. With it on, the app checks at most once every 24 hours while it is open;
-- the first 20 lines of the release notes;
-- one step button. On Linux AppImage and Windows it reads **Download and install**. On a Linux package
-  or tarball it reads **Download**, and with no verified file yet it reads **Download from GitHub**
-  and opens the release page in the browser.
+- the running version and what the last check found, as one line;
+- **What is new**, which lists the changes of this version and the one before. It changes nothing stored;
+- **Check now**, which asks GitHub now. The app also looks by itself, about once a day, while it is open;
+  `auto_update_check` in `desktop.json` turns that off;
+- when an update is offered, one step button for its state: **Install**, **Restart now**, **Run installer**,
+  **Open the page** or **Try again**.
+
+**What is new** opens once after an update, when the window is free, and never on a fresh install. It shows
+the changes in plain words, from the list in the app, so it needs no internet. **Got it**, Esc or a click beside
+it closes it, and that version is then not shown again. **All changes on GitHub** opens the release page.
 
 A banner above every section appears only while an offer is pending. It has **Later** (hides the
 banner for that version) and **View update** (opens the Updates section).
@@ -501,7 +504,7 @@ decides:
 | Buttons of OBS, Docker and Steam | Yes, not tried with the real programs yet | Yes, not tried with the real programs yet |
 | Buttons of Discord | Yes, not tried with the real program yet | Yes |
 | A deck that follows a program | Yes, not tried on a real PC yet | With KDE |
-| Music, volume of the PC, muting the mic and the sound | Yes | Yes |
+| Media, volume of the PC, muting the mic and the sound | Yes | Yes |
 | Lock, sleep, restart, turn off | Yes | Yes |
 | Level of the mic, volume or mic of one program, "Speakers or headset", one certain mic or speaker | | With PipeWire or PulseAudio |
 | Brightness | | With KDE, or on a built-in screen |
@@ -824,10 +827,11 @@ implicit shell.
 
 Script macros (`kind = "script"`):
 
-- `interpreter` is one of `sh`, `bash`, `python`, `powershell`, `cmd` or `autohotkey`. The editor
+- `interpreter` is one of `sh`, `bash`, `python`, `powershell`, `cmd`, `autohotkey` or `node`. The editor
   offers only the interpreters found on this PC. The others are shown disabled, with the reason.
   `python` runs `python3` on Linux. `powershell` runs `pwsh` on Linux and Windows PowerShell on Windows.
-  `cmd` and `autohotkey` are for Windows only.
+  `cmd` and `autohotkey` are for Windows only. `node` runs `node <file>` (Node.js); a script with `import` or
+  `export` at the start of a line is saved as an `.mjs` module.
 - `script` is the script text, 1 to 16384 bytes of UTF-8. The text is saved in `macros.toml` on this PC
   and is never sent to a phone or written to the logs.
 - A run writes the script to an owner-only temporary file, runs it with the interpreter, and deletes the
@@ -1219,7 +1223,7 @@ to install. Browser access is always on.
 3. The page asks the PC for approval. Press **Allow** in the PC window's Devices section, and only when you just
    opened the link from this PC. A request waits two minutes; after that it is refused.
 4. The first visit shows a certificate warning (see below). Continue only from the link you have just opened.
-5. The phone opens the Deck. The four tabs are Deck, Music, Touchpad and PC, and Settings opens over them (see
+5. The phone opens the Deck. The four tabs are Deck, Media, Touchpad and PC, and Settings opens over them (see
    [Phone and tablet pages](#6-phone-and-tablet-pages)).
 
 **The certificate warning.** DrawerDeck makes its own certificate on the PC, and no browser trusts that certificate,
@@ -1254,7 +1258,7 @@ The time stands at the top of every page.
   sideways: alerts, Processor, Graphics, Memory, your AI limits, the battery of a laptop, AI chats and a running timer.
   **Edit** at its end chooses what stands there and in which order. A tablet has the same at the right, in sections that
   can be switched off and moved, with **Edit** below them.
-- **Music.** What is playing, with play, pause, previous, next, seek, shuffle, repeat and mute, and the volume wheel.
+- **Media.** What is playing, with play, pause, previous, next, seek, shuffle, repeat and mute, and the volume wheel.
   The wheel changes the PC's volume when you drag it or press the arrow keys.
 - **Touchpad.** Pointer movement, tap to click, two fingers to scroll, a two-finger tap for a right click, and **Drag**,
   which holds the left button until you press Drag again or leave the page. Three fingers: up shows all windows, down the
@@ -1272,8 +1276,9 @@ The time stands at the top of every page.
 
 The Network box shows how much goes in and out, by cable or Wi-Fi, and whether the internet answers and how fast. For that the
 PC opens a connection to 1.1.1.1, 1.0.0.1 or 8.8.8.8 every 10 seconds while the box is shown; nothing is sent over it. **Test speed** opens a
-sheet with **Start**: the test talks to a server of Cloudflare, moves about 100 MB at most, and runs only when you
-press it.
+sheet with your last result, what your line is good for, and **Start**: the test talks to a server of Cloudflare, takes
+about 20 seconds and runs only when you press it. A fast line moves up to 1.5 GB, a slow one much less; on a connection that
+counts its data at most 100 MB. Above **Start** the sheet says how much to expect, from your last result.
 
 #### On air
 

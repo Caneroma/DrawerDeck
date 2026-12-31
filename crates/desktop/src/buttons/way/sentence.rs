@@ -18,6 +18,7 @@ use super::results;
 use super::sheet::Find;
 use super::{OneOf, Page, Then};
 use crate::buttons::choices::{self, Choice, of_form};
+use crate::buttons::open_file;
 use crate::macros::address::stored_address;
 use crate::macros::command_line::split_line;
 use crate::macros::keys_view::key_label;
@@ -177,6 +178,15 @@ pub fn sentence(
                 name(folder),
                 text(" opens."),
             ])
+        }),
+        Choice::Open => (!form.file.is_empty()).then(|| {
+            let file = name(open_file::file_name(&form.file));
+            let how = if form.quiet {
+                " runs, and you see nothing of it."
+            } else {
+                " opens, like a double click."
+            };
+            vec![text("When you press it, "), file, text(how)]
         }),
         Choice::Website => site_of(&form.url).map(|site| {
             vec![
@@ -404,10 +414,9 @@ fn first_step_said(step: &Step) -> Vec<Piece> {
 pub fn unfinished(page: &Page) -> Vec<Piece> {
     match page {
         Page::Steps => steps_said(&[]),
-        Page::Talk => talk_said(&MacroForm::default(), &[], true),
         Page::Info(_) => vec![text("It shows "), Piece::Gap, text(".")],
         Page::App(_) | Page::Camera => vec![text("When you press it, "), Piece::Gap, text(".")],
-        Page::Connection(_) | Page::Project(_) | Page::Workflow => {
+        Page::Connection(_) | Page::Sub(_) | Page::Project(_) | Page::Workflow => {
             vec![text("It shows "), Piece::Gap, text(".")]
         }
         Page::ProgramOf(OneOf::Mic) => mic_in_gap(),
@@ -437,7 +446,8 @@ pub fn unfinished(page: &Page) -> Vec<Piece> {
         Page::Keys { only, .. } => {
             gapped(Choice::Keys, only.as_ref().map(|only| only.name.as_str()))
         }
-        Page::Sound => vec![text("When you press it, "), Piece::Gap],
+        Page::Sound | Page::Mic | Page::Media => vec![text("When you press it, "), Piece::Gap],
+        Page::Speaker(_) => vec![text("When you use it, "), Piece::Gap],
         Page::Pc => vec![text("When you press it, your PC "), Piece::Gap],
         // The watch and the script for off are of a made button, which says itself.
         Page::Teach | Page::OffScript => switch_unnamed(),
@@ -453,6 +463,7 @@ pub fn unfinished(page: &Page) -> Vec<Piece> {
             match kind {
                 Find::Program => Choice::Program,
                 Find::Folder => Choice::Folder,
+                Find::File => Choice::Program,
                 Find::Script => Choice::Script,
             },
             None,
@@ -460,7 +471,7 @@ pub fn unfinished(page: &Page) -> Vec<Piece> {
         // The last pages show the made button's own sentence, never this one.
         Page::Last | Page::Pictures => vec![text("When you press it, "), Piece::Gap],
         Page::Use(pick) => super::level::unchosen(pick),
-        Page::Limits => vec![
+        Page::Limits { .. } => vec![
             text("It shows how much of your "),
             Piece::Gap,
             text(" limit is used."),
@@ -678,7 +689,9 @@ fn fixed(choice: Choice, only: Option<&str>) -> Option<Vec<Piece>> {
 /// The sentence of `choice` with a gap for each answer that is not there yet.
 fn gapped(choice: Choice, only: Option<&str>) -> Vec<Piece> {
     match choice {
-        Choice::Program => vec![text("When you press it, "), Piece::Gap, text(" opens.")],
+        Choice::Program | Choice::Open => {
+            vec![text("When you press it, "), Piece::Gap, text(" opens.")]
+        }
         Choice::Folder => vec![
             text("When you press it, the folder "),
             Piece::Gap,

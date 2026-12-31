@@ -125,3 +125,14 @@ function stripped(m) {
   const { _info, _line, ...rest } = m;
   return rest;
 }
+
+// Small squares for the step 42 logo pictures (mockState step42-logos): simple shapes of their own, no program's logo.
+const pngOf = (base64) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+export const STEP42_LOGOS = Object.freeze({
+  p1: { mime: "image/png", data: pngOf("iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAMAAACdt4HsAAAAElBMVEX/emb/hXP/t6z/6uf/////qZz3dpnXAAAAV0lEQVRYw+3VOw6AMAwE0fiT+1+ZPgJrYRuKeb1HcmOvBQD/Fll9qgx5fve9bc6rhehn0hY5BFIJ1BAoJdATAgQIEHgTsC+SfRPtq2z/Bf8z+b8RAL64AOmADJ0I0idYAAAAAElFTkSuQmCC") },
+  p2: { mime: "image/png", data: pngOf("iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAMAAACdt4HsAAAAElBMVEV0pv+Arv+zz//p8f////+lxv+S1BQbAAAAV0lEQVRYw+3VOw6AMAwE0fiT+1+ZPgJrYRuKeb1HcmOvBQD/Fll9qgx5fve9bc6rhehn0hY5BFIJ1BAoJdATAgQIEHgTsC+SfRPtq2z/Bf8z+b8RAL64AOmADJ0I0idYAAAAAElFTkSuQmCC") },
+  p3: { mime: "image/png", data: pngOf("iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAMAAACdt4HsAAAAElBMVEVP1ppe2aOf6cjj+O////+O5b6VXW79AAAAV0lEQVRYw+3VOw6AMAwE0fiT+1+ZPgJrYRuKeb1HcmOvBQD/Fll9qgx5fve9bc6rhehn0hY5BFIJ1BAoJdATAgQIEHgTsC+SfRPtq2z/Bf8z+b8RAL64AOmADJ0I0idYAAAAAElFTkSuQmCC") },
+  p4: { mime: "image/png", data: pngOf("iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAMAAACdt4HsAAAAElBMVEX/vlX/xGP/3KL/9eT/////1ZJOqFJgAAAAV0lEQVRYw+3VOw6AMAwE0fiT+1+ZPgJrYRuKeb1HcmOvBQD/Fll9qgx5fve9bc6rhehn0hY5BFIJ1BAoJdATAgQIEHgTsC+SfRPtq2z/Bf8z+b8RAL64AOmADJ0I0idYAAAAAElFTkSuQmCC") },
+  p5: { mime: "image/png", data: pngOf("iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAMAAACdt4HsAAAAFVBMVEVSzeth0e2h5PTj9/z////k9/yQ3/Ih/AkZAAAAYElEQVRYw+3VOQ7AMAgFUbPY9z9ylDYL+g5Nink9I9HAGADwb+aRV9NNnl/5bDXn1YLlO2kLLwKuBGYRCCWQFQIECBDYCUQxP5VA+ya2r3L7L/Q/0/kb77c9Nn4jAHxxAGl/DK0IuzX4AAAAAElFTkSuQmCC") },
+  p6: { mime: "image/png", data: pngOf("iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAMAAACdt4HsAAAAElBMVEWsk/+znP/SxP/y7v/////Kuf8VCs14AAAAV0lEQVRYw+3VOw6AMAwE0fiT+1+ZPgJrYRuKeb1HcmOvBQD/Fll9qgx5fve9bc6rhehn0hY5BFIJ1BAoJdATAgQIEHgTsC+SfRPtq2z/Bf8z+b8RAL64AOmADJ0I0idYAAAAAElFTkSuQmCC") },
+});

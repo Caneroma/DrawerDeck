@@ -21,6 +21,7 @@ use super::results::{self, AMBER, BLUE, CORAL, CYAN, GREEN, SLATE, VIOLET};
 use super::{Page, info_page::Ready};
 use crate::buttons::choices;
 use crate::look::colors::Tint;
+use crate::macros::model::MacroForm;
 
 /// One connection the page offers. The AI programs each have their own, and read the same chats.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -140,6 +141,280 @@ const GITHUB_CARDS: [Card; 6] = [
 const CALENDAR_CARDS: [Card; 2] = [Card::Tile(&MEETING), Card::Tile(&TODAY)];
 const CHAT_CARDS: [Card; 2] = [Card::Tile(&CHATS), Card::Tile(&NEWEST_CHAT)];
 const SCRIPT_CARDS: [Card; 1] = [Card::Tile(&ALERT)];
+
+/// The cards behind one card of a connection's page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sub {
+    /// Discord: join a channel, or leave the one the person is in.
+    Channel,
+    /// Discord: the mic's level, or what is heard.
+    Volume,
+    /// Discord: which mic, or which headset.
+    Device,
+    /// OBS: mute a source, or a wheel for its volume.
+    ObsSound,
+}
+
+/// What a press on a card of a connection's page does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leads {
+    Card(Card),
+    More(Sub),
+}
+
+/// One card as a page shows it.
+#[derive(Clone, Copy, Debug)]
+pub struct Entry {
+    pub title: &'static str,
+    pub line: &'static str,
+    pub picture: &'static str,
+    pub colour: &'static str,
+    pub leads: Leads,
+}
+
+const fn entry(
+    title: &'static str,
+    line: &'static str,
+    picture: &'static str,
+    colour: &'static str,
+    leads: Leads,
+) -> Entry {
+    Entry {
+        title,
+        line,
+        picture,
+        colour,
+        leads,
+    }
+}
+
+const fn app(does: Does) -> Leads {
+    Leads::Card(Card::App(does))
+}
+
+const OBS_PAGE: [Entry; 6] = [
+    entry(
+        "Scenes",
+        "Up to four side by side",
+        "squares-four",
+        VIOLET,
+        app(Does::Scenes),
+    ),
+    entry(
+        "Record",
+        "Shows how long it runs",
+        "record",
+        CORAL,
+        app(Does::Record),
+    ),
+    entry(
+        "Go live",
+        "Asks you first",
+        "broadcast",
+        CORAL,
+        app(Does::Live),
+    ),
+    entry(
+        "Save the last minute",
+        "Keeps a replay",
+        "clock-counter-clockwise",
+        VIOLET,
+        app(Does::Replay),
+    ),
+    entry(
+        "A source",
+        "Show or hide it. A camera too",
+        "app-window",
+        BLUE,
+        app(Does::Source),
+    ),
+    entry(
+        "Sound of a source",
+        "Mute it, or a wheel",
+        "speaker-high",
+        CYAN,
+        Leads::More(Sub::ObsSound),
+    ),
+];
+
+const DISCORD_PAGE: [Entry; 7] = [
+    entry(
+        "Voice card",
+        "Who is in your channel, and for how long",
+        "discord-logo",
+        BLUE,
+        app(Does::Voice),
+    ),
+    entry(
+        "Channel",
+        "Join one, or leave the one you are in",
+        "arrow-right",
+        GREEN,
+        Leads::More(Sub::Channel),
+    ),
+    entry(
+        "Mute",
+        "Shows if Discord hears you",
+        "microphone",
+        GREEN,
+        app(Does::Mute),
+    ),
+    entry(
+        "Deafen",
+        "Shows if you hear Discord",
+        "headphones",
+        GREEN,
+        app(Does::Deafen),
+    ),
+    entry(
+        "Volume",
+        "Your mic, or what you hear",
+        "speaker-high",
+        CYAN,
+        Leads::More(Sub::Volume),
+    ),
+    entry(
+        "Device",
+        "Which mic, or which headset",
+        "headset",
+        BLUE,
+        Leads::More(Sub::Device),
+    ),
+    entry(
+        "Push to Talk",
+        "On, or Voice Activity",
+        "hand-palm",
+        VIOLET,
+        app(Does::PushToTalk),
+    ),
+];
+
+impl Sub {
+    pub const ALL: [Sub; 4] = [Sub::Channel, Sub::Volume, Sub::Device, Sub::ObsSound];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Sub::Channel => "Channel",
+            Sub::Volume => "Volume",
+            Sub::Device => "Device",
+            Sub::ObsSound => "Sound of a source",
+        }
+    }
+
+    pub fn connection(self) -> Connection {
+        match self {
+            Sub::ObsSound => Connection::Obs,
+            _ => Connection::Discord,
+        }
+    }
+
+    pub fn entries(self) -> [Entry; 2] {
+        match self {
+            Sub::Channel => [
+                entry(
+                    "Join one",
+                    "Joins the channel you choose",
+                    "arrow-right",
+                    BLUE,
+                    app(Does::Join),
+                ),
+                entry(
+                    "Leave it",
+                    "Leaves the channel you are in",
+                    "phone-disconnect",
+                    CORAL,
+                    app(Does::Leave),
+                ),
+            ],
+            Sub::Volume => [
+                entry(
+                    "Your mic",
+                    "How loud you are in Discord",
+                    "microphone",
+                    SLATE,
+                    app(Does::MicLevel),
+                ),
+                entry(
+                    "What you hear",
+                    "How loud Discord is for you",
+                    "speaker-high",
+                    CYAN,
+                    app(Does::SoundLevel),
+                ),
+            ],
+            Sub::Device => [
+                entry(
+                    "Which mic",
+                    "Two to four side by side",
+                    "microphone",
+                    BLUE,
+                    app(Does::MicDevice),
+                ),
+                entry(
+                    "Which headset",
+                    "Headset or speakers, side by side",
+                    "headphones",
+                    SLATE,
+                    app(Does::SoundDevice),
+                ),
+            ],
+            Sub::ObsSound => [
+                entry(
+                    "Mute it",
+                    "The mic, or any source",
+                    "speaker-slash",
+                    SLATE,
+                    app(Does::SourceMute),
+                ),
+                entry(
+                    "A wheel",
+                    "For one source",
+                    "speaker-high",
+                    CYAN,
+                    app(Does::Sound),
+                ),
+            ],
+        }
+    }
+
+    /// The page of cards that has the action `does`, when it is behind one.
+    pub fn of(does: Does) -> Option<Sub> {
+        Sub::ALL
+            .into_iter()
+            .find(|sub| sub.entries().iter().any(|entry| entry.leads == app(does)))
+    }
+}
+
+/// The card of a connection's page that is shown as it is.
+fn entry_of(card: &Card) -> Option<Entry> {
+    let (title, line, picture, colour) = match card {
+        Card::Tile(ready) => (ready.title, ready.line, ready.picture, ready.colour),
+        Card::Open => (
+            "Open a project",
+            "Opens it in your browser",
+            "folder-open",
+            SLATE,
+        ),
+        Card::App(_) | Card::Camera => {
+            let look = app_pick::look_of_card(card)?;
+            (look.title, look.line, look.picture, look.colour)
+        }
+    };
+    Some(entry(title, line, picture, colour, Leads::Card(*card)))
+}
+
+/// Whether the stored button `form` is what a card leads to: its card is marked "Now".
+pub fn is_now(leads: Leads, form: &MacroForm) -> bool {
+    let does = form.app.as_ref().map(|spec| spec.does);
+    let shows = form.info.as_ref().map(|spec| marked(spec.shows));
+    match leads {
+        Leads::Card(Card::Tile(ready)) => shows == Some(ready.shows),
+        Leads::Card(Card::App(card)) => does == Some(card),
+        Leads::Card(Card::Camera) => app_pick::is_camera(form),
+        Leads::Card(Card::Open) => false,
+        Leads::More(sub) => does.and_then(Sub::of) == Some(sub),
+    }
+}
 
 /// The cards of OBS, Docker and Steam: one for each thing their buttons do.
 const OBS_CARDS: [Card; 8] = [
@@ -290,15 +565,13 @@ impl Connection {
         }
     }
 
-    /// The cards in groups, each with its heading; a connection without groups has one, with none.
-    pub fn groups(self) -> Vec<(&'static str, &'static [Card])> {
-        let cards = self.cards();
+    /// What the connection's page shows. OBS and Discord put what belongs together behind one
+    /// card; the other pages show their cards as they are. The search finds every card of `cards`.
+    pub fn entries(self) -> Vec<Entry> {
         match self {
-            Connection::Discord => vec![
-                ("Voice channel", &cards[0..3]),
-                ("Mic and sound", &cards[3..10]),
-            ],
-            _ => vec![("", cards)],
+            Connection::Obs => OBS_PAGE.to_vec(),
+            Connection::Discord => DISCORD_PAGE.to_vec(),
+            _ => self.cards().iter().filter_map(entry_of).collect(),
         }
     }
 

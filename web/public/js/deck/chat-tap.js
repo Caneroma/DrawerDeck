@@ -4,7 +4,7 @@
 // (Close only). A chat that does not wait goes to the PC page, as before. Which sheet is decided by deck/chat-tap-model.js.
 // The sheet follows the store while it is open: it closes when the chat no longer waits, and it becomes the answer sheet
 // when the right comes and an ask waits. Tested in web/test/deck/chat-tap-model.test.js; the look in the browser.
-import { h, button, drawIcon, sheet } from '../look/core.js';
+import { h, button, drawLogo, sheet } from '../look/core.js';
 import { openAnswerSheet } from './answer-sheet.js';
 import { shownDeviceName } from '../core/messages.js';
 import {
@@ -20,9 +20,9 @@ const pcClockOf = (store) => Date.now() + (store.getState().pcClockOffsetMs ?? 0
 const deviceIconOf = () => (globalThis.matchMedia?.('(min-width: 900px) and (min-height: 481px)').matches ? 'device-tablet' : 'device-mobile');
 
 /** A picture by its name, as a span of its own. */
-function pictureOf(name, cls) {
+function pictureOf(name, cls, logo = null) {
   const pic = h('span', { class: cls, 'aria-hidden': 'true' });
-  drawIcon(pic, name);
+  drawLogo(pic, logo, name, 'plate');
   return pic;
 }
 
@@ -110,7 +110,7 @@ function stepsSheet({ root, store, program, decide, first }) {
       const ways = waysOf({ program, device: shownDeviceName(store.ownDeviceName()), deviceIcon: deviceIconOf() });
       parts.push(h('div', { class: 'cs-box' }, h('h3', {}, BOX_HEADING),
         h('ol', { class: 'cs-ways' }, ways.map((way) => h('li', { class: 'cs-way' },
-          h('span', { class: 'cs-art', 'data-c': way.color }, pictureOf(way.icon, 'cs-pic')),
+          h('span', { class: 'cs-art', 'data-c': way.color }, pictureOf(way.icon, 'cs-pic', way.logo)),
           h('span', {}, ...way.segments.map(([text, bold]) => (bold ? h('b', {}, text) : text))))))));
       showEl = button({ label: 'Show me on the PC', color: 'blue', lit: true, tap: () => send() });
       actions.push(showEl);

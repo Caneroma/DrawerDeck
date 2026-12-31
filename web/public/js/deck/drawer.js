@@ -28,7 +28,7 @@ export function saveOpen(storage, open) {
   try { storage.setItem(STORE_KEY, open ? 'open' : 'shut'); } catch { /* not kept this time */ }
 }
 
-export const lipWords = ({ playing }) => (playing ? 'Music, playing' : 'Music');
+export const lipWords = ({ playing }) => (playing ? 'Media, playing' : 'Media');
 
 // How far the bar drops from open to shut, in px: the grid gives the bar's room to the deck, so it is read from the layout.
 // The bar is put back where it stood (`pos`) afterwards.

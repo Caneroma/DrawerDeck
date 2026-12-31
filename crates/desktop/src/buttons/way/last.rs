@@ -17,12 +17,13 @@ use super::parts::{self, ROOM, scrolled};
 use super::press;
 use super::reach;
 use super::sheet::Step;
-use super::{Made, Page, Way};
+use super::{Made, OneOf, Page, Way};
 use crate::buttons::choices::Choice;
 use crate::buttons::controls::Shown;
 use crate::buttons::edit_parts::place;
+use crate::buttons::logos;
 use crate::buttons::programs::Programs;
-use crate::look::colors::{GREEN, SOFT, TEXT};
+use crate::look::colors::{GREEN, SOFT, TEXT, TRAY};
 use crate::look::fonts;
 use crate::look::key::{self, Button, Width};
 use crate::macros::colour::SWATCHES;
@@ -48,6 +49,8 @@ const FAILED_WORDS: egui::Color32 = egui::Color32::from_rgb(0xFF, 0x7A, 0x66);
 const FIELDS_TOP: f32 = 23.0;
 const WORDS_LIFT: f32 = 6.0;
 pub(super) const ADD_WORDS: &str = "Add to my deck";
+const WHERE_WORDS: &str = "Where it mutes your mic";
+const CHOOSE_FIRST: &str = "Choose a program first.";
 /// A button of the foot: 44px high.
 const BUTTON_HEIGHT: f32 = 44.0;
 /// Where the note of a button that could not be added starts, after Back.
@@ -159,27 +162,84 @@ pub fn show(ui: &mut Ui, ask: Rect, foot: Rect, way: &mut Way, programs: &mut Pr
     );
     let mut step = Step::Stay;
     let mut go = None;
+    // The mic buttons ask where they mute, under their own heading.
+    let mic = matches!(made.choice, Choice::Mic | Choice::Talk);
+    let talk = made.choice == Choice::Talk;
+    let one = made.form.of.is_some() || (talk && way.talk_one);
+    let mut side = None;
     // Enter in the name field adds the button. The field takes the key itself, so it is read before the field is drawn.
     let enter = ui.memory(|memory| memory.has_focus(look_parts::name_id()))
         && ui.input(|input| input.key_pressed(egui::Key::Enter));
     let tile = is_tile(&made);
     scrolled(ui, list, |ui| {
         // A Music tile has no fields; an AI limits tile has its name only.
-        if made.choice != Choice::Music {
+        // A hold-to-talk tile is named by what it does.
+        if made.choice != Choice::Music && !talk {
             label(ui, "Name", true);
             name(ui, way);
         }
         if tile {
             return Step::Stay;
         }
-        label(ui, "Picture", false);
-        if picture_row(ui, way) {
-            step = Step::Forward(Page::Pictures);
+        match made::fixed_of(&made.form) {
+            Some((look, words)) if look.color.is_some() => {
+                label(ui, "Icon and color", false);
+                look_parts::fixed_note(ui, look, words);
+            }
+            // A level of the mic or the PC keeps its colour; its picture is the PC's.
+            Some(_) => {
+                label(ui, "Color", false);
+                colour_row(ui, way, None);
+            }
+            None => {
+                let logo = logos::of_made(ui.ctx(), programs, &made);
+                let from = logos::name_of(&made.form.to_definition(&[]), programs.list());
+                match (&logo, from) {
+                    (Some((got, _)), Some(from)) if !made.own_rows => {
+                        label(ui, "Icon and color", false);
+                        let bold = format!("They come from {from}.");
+                        let rest = if made.choice == Choice::Website {
+                            String::new()
+                        } else {
+                            format!(" When {from} gets a new icon, your button gets it too.")
+                        };
+                        let words = (bold.as_str(), rest.as_str());
+                        let own = Some("Choose my own");
+                        let picture = Some(&got.texture);
+                        if look_parts::logo_note(ui, Scale::Page, picture, words, own)
+                            && let Some(made) = way.made.as_mut()
+                        {
+                            made.own_rows = true;
+                        }
+                    }
+                    _ => {
+                        label(ui, "Picture", false);
+                        if picture_row(ui, way, logo.is_some()) {
+                            step = Step::Forward(Page::Pictures);
+                        }
+                        label(ui, "Color", false);
+                        match &logo {
+                            Some((got, true)) => colour_row(ui, way, Some(got.logo.colour)),
+                            _ => colour_row(ui, way, None),
+                        }
+                    }
+                }
+            }
         }
-        label(ui, "Color", false);
-        colour_row(ui, way);
+        if mic && (reach::now().mic || made.form.of.is_some()) {
+            label(ui, WHERE_WORDS, false);
+            side = options::mic_where(ui, &made.form, one, programs, "made");
+        }
         // A button with no options (a wheel of keys) has no "If you want" heading either.
-        if !options::wishes_of_at(made.choice, &made.form, reach::now()).is_empty() {
+        // A tile that is held is not asked first, and has no other option.
+        if talk {
+            return Step::Stay;
+        }
+        let elsewhere = mic.then_some(options::Wish::OneProgram);
+        if options::wishes_of_at(made.choice, &made.form, reach::now())
+            .iter()
+            .any(|wish| Some(*wish) != elsewhere)
+        {
             // "If you want" has 20px above it.
             ui.add_space(LABEL_ABOVE + 4.0);
             label(ui, "If you want", true);
@@ -193,11 +253,26 @@ pub fn show(ui: &mut Ui, ask: Rect, foot: Rect, way: &mut Way, programs: &mut Pr
                 programs,
                 "made",
                 &mut way.name_edit,
+                elsewhere,
             )
             .go;
         }
         Step::Stay
     });
+    match side {
+        Some(0) => {
+            way.talk_one = false;
+            if let Some(made) = way.made.as_mut() {
+                made.form.of = None;
+            }
+        }
+        Some(_) => {
+            way.talk_one = talk && made.form.of.is_none();
+            let kind = if talk { OneOf::Talk } else { OneOf::Mic };
+            step = Step::Forward(Page::ProgramOf(kind));
+        }
+        None => {}
+    }
     // An option that needs a page goes there, and comes back here.
     match go {
         Some(Go::Program(kind)) => step = Step::Forward(Page::ProgramOf(kind)),
@@ -232,7 +307,23 @@ pub fn show(ui: &mut Ui, ask: Rect, foot: Rect, way: &mut Way, programs: &mut Pr
             FAILED_WORDS,
         );
     }
-    if (add_button(ui, add) || enter) && step == Step::Stay {
+    // "Add to my deck" waits for the program of a hold-to-talk tile that works in one.
+    if talk && way.talk_one && made.form.of.is_none() {
+        let words = painter.layout_no_wrap(CHOOSE_FIRST.to_owned(), fonts::text(15.0), SOFT);
+        let at = pos2(
+            add.left() - 16.0 - words.size().x,
+            add.center().y - words.size().y / 2.0,
+        );
+        painter.galley(at, words, SOFT);
+        painter.rect_filled(add, key::corners(14.0), TRAY);
+        painter.text(
+            add.center(),
+            egui::Align2::CENTER_CENTER,
+            ADD_WORDS,
+            fonts::medium(LABEL_SIZE),
+            SOFT,
+        );
+    } else if (add_button(ui, add) || enter) && step == Step::Stay {
         step = Step::Add;
     }
     step
@@ -292,8 +383,9 @@ fn name(ui: &mut Ui, way: &mut Way) {
     }
 }
 
-/// The picture row of the made button. Returns true when "All pictures" is pressed.
-fn picture_row(ui: &mut Ui, way: &mut Way) -> bool {
+/// The picture row of the made button. Returns true when "All pictures" is pressed. Where its
+/// `logo` shows, no picture of the row is lit.
+fn picture_row(ui: &mut Ui, way: &mut Way, logo: bool) -> bool {
     let Some(made) = way.made.clone() else {
         return false;
     };
@@ -301,7 +393,7 @@ fn picture_row(ui: &mut Ui, way: &mut Way) -> bool {
     let row = look_parts::picture_row(
         ui,
         &look_parts::Pictures {
-            now: &now,
+            now: if logo { "" } else { &now },
             first: &made.base,
             choice: made.choice,
             colour: &made.form.colour,
@@ -312,18 +404,24 @@ fn picture_row(ui: &mut Ui, way: &mut Way) -> bool {
     );
     if let (Some(name), Some(current)) = (row.picked, way.made.as_mut()) {
         current.form.icon = format!(":{name}");
+        current.own_picture = true;
     }
     row.all
 }
 
 /// The colours of the made button; the one it has is outlined. A colour chosen is
 /// the colour of every button the way makes ("Two buttons").
-fn colour_row(ui: &mut Ui, way: &mut Way) {
-    let Some(now) = way.made.as_ref().map(|made| made.form.colour.clone()) else {
+/// `shown` is the logo's colour, where the button shows that instead of its own.
+fn colour_row(ui: &mut Ui, way: &mut Way, shown: Option<&str>) {
+    let Some(made) = way.made.as_ref() else {
         return;
     };
+    let now = shown.map_or_else(|| made.form.colour.clone(), str::to_string);
     if let Some(index) = look_parts::colour_row(ui, &now, Scale::Page) {
         way.set_colour(SWATCHES[index]);
+        if let Some(made) = way.made.as_mut() {
+            made.own_colour = true;
+        }
     }
 }
 

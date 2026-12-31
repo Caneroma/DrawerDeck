@@ -1,4 +1,4 @@
-// The Network box of the PC page (after Battery): the two rates in Mbit/s with their small graphs, the link's word, one sentence
+// The Network box of the PC page (beside Battery): the two rates in Mbit/s with their small graphs, the link's word, one sentence
 // with its lamp, and Test speed, which opens the sheet (pc/speed-sheet.js). Built once; only text, classes and points change.
 // The rules are in network-model.js. Tested by the model tests; the look in the pictures.
 import { h, setText, button } from '../look/core.js';
@@ -32,6 +32,7 @@ export function createNetworkBox({ onTest }) {
       const v = networkOf(kept.system, reading, { offsetMs });
       setText(down.num, v.down);
       setText(up.num, v.up);
+      for (const { num } of [down, up]) num.toggleAttribute('data-long', num.textContent.length > 3);   // 1250: smaller, in the same room
       setText(link, v.link);
       link.hidden = !v.link;
       down.spark.set(graphPoints(kept.graph?.down ?? []));

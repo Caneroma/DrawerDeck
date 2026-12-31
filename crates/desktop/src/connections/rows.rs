@@ -3,9 +3,12 @@
 //! says what is inside and how it stands, also while it is off. Pure, so the rules are tested
 //! without a window.
 
+use deck_host::apps::{docker, steam};
 use deck_host::connections::github::state::Status;
+use deck_host::connections::{CALENDAR, CHAT_PROGRAMS, DISCORD, DOCKER, GITHUB, OBS, STEAM};
 
-use super::words;
+use super::guide::{Get, Which};
+use super::{get, words};
 
 /// The list is at most this wide; the window's rest stays empty.
 pub const LIST_WIDTH: f32 = 760.0;
@@ -153,6 +156,96 @@ pub fn scripts_line(on: bool, last_alert: Option<&str>) -> String {
         (false, _) => "Off. Alerts from scripts you wrote".to_string(),
         (true, Some(ago)) => format!("On. Last alert {ago}"),
         (true, None) => "On. No alert yet".to_string(),
+    }
+}
+
+/// What the button of a row that cannot work yet does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Press {
+    Sheet(Which),
+    /// GitHub's sign-in.
+    SignIn,
+    /// The open part of the row.
+    Open,
+}
+
+/// The button that stands in place of a switch that could not work, and the line under the name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Next {
+    pub key: &'static str,
+    pub line: String,
+    pub press: Press,
+    /// The one that was started: its button is blue.
+    pub lit: bool,
+}
+
+/// What a row knows of its connection.
+pub struct Known<'a> {
+    pub on: bool,
+    /// Whether an AI program is on this PC.
+    pub found: Option<bool>,
+    /// What an app's link says is missing.
+    pub problem: Option<&'a str>,
+    pub github: &'a Status,
+    pub has_address: bool,
+    pub obs_saved: bool,
+    pub obs_wrong: bool,
+    /// Discord is signed in, or has started to be.
+    pub discord_linked: bool,
+    pub discord_started: bool,
+}
+
+/// The next step of a row that cannot work yet, with the line it has when it can; None for a
+/// row that works, which keeps its switch.
+pub fn next_step(id: &str, line: &str, known: &Known) -> Option<Next> {
+    let next = |key, line: &str, press| {
+        Some(Next {
+            key,
+            line: line.to_string(),
+            press,
+            lit: false,
+        })
+    };
+    if CHAT_PROGRAMS.contains(&id) || id == DOCKER || id == STEAM {
+        // An app that is off is not asked what it lacks.
+        let problem = known.problem.filter(|_| known.on);
+        let lacks = get::missing(id, known.found, problem)?;
+        let (key, line) = match lacks {
+            Get::DockerStopped => ("Start it", docker::NOT_RUNNING),
+            Get::DockerRights => ("Show me how", "You may not use Docker yet"),
+            Get::Docker => ("Get it", docker::NOT_INSTALLED),
+            Get::Steam => ("Get it", steam::NOT_INSTALLED),
+            _ => ("How to get it", "Not on this PC"),
+        };
+        return next(key, line, Press::Sheet(Which::Get(lacks)));
+    }
+    match id {
+        GITHUB => match known.github {
+            Status::NoGh => next(
+                "Set up",
+                "Its tool gh is missing",
+                Press::Sheet(Which::GitHub),
+            ),
+            Status::NotSignedIn => next("Sign in", line, Press::SignIn),
+            _ => None,
+        },
+        CALENDAR if !known.has_address => next("Set up", line, Press::Open),
+        OBS if !known.obs_saved => {
+            next("Set up", super::others::OBS_NEEDS, Press::Sheet(Which::Obs))
+        }
+        OBS if known.on && known.obs_wrong => next("Set up", line, Press::Sheet(Which::Obs)),
+        DISCORD if !known.discord_linked => {
+            let key = if known.discord_started {
+                "Go on"
+            } else {
+                "Set up"
+            };
+            next(key, line, Press::Sheet(Which::Discord)).map(|next| Next {
+                lit: known.discord_started,
+                ..next
+            })
+        }
+        _ => None,
     }
 }
 
@@ -444,5 +537,60 @@ mod tests {
             "On. Last alert 2 h ago"
         );
         assert_eq!(scripts_line(true, None), "On. No alert yet");
+    }
+
+    fn known(github: &Status) -> Known<'_> {
+        Known {
+            on: true,
+            found: Some(true),
+            problem: None,
+            github,
+            has_address: true,
+            obs_saved: true,
+            obs_wrong: false,
+            discord_linked: true,
+            discord_started: false,
+        }
+    }
+
+    #[test]
+    fn a_row_that_works_keeps_its_switch() {
+        let signed = Status::SignedIn("river-dev".into());
+        for id in ["Claude Code", GITHUB, CALENDAR, DOCKER, OBS, STEAM, DISCORD] {
+            assert_eq!(next_step(id, "line", &known(&signed)), None, "{id}");
+        }
+    }
+
+    #[test]
+    fn a_row_that_cannot_work_has_its_next_step_on_its_button() {
+        let no_gh = Status::NoGh;
+        let key = |id, known: &Known| next_step(id, "line", known).map(|n| n.key);
+        assert_eq!(key(GITHUB, &known(&no_gh)), Some("Set up"));
+        assert_eq!(key(GITHUB, &known(&Status::NotSignedIn)), Some("Sign in"));
+        let lacking = Known {
+            found: Some(false),
+            problem: Some(docker::NOT_RUNNING),
+            has_address: false,
+            obs_saved: false,
+            discord_linked: false,
+            ..known(&no_gh)
+        };
+        assert_eq!(key("Codex", &lacking), Some("How to get it"));
+        assert_eq!(key(DOCKER, &lacking), Some("Start it"));
+        assert_eq!(key(CALENDAR, &lacking), Some("Set up"));
+        assert_eq!(key(OBS, &lacking), Some("Set up"));
+        assert_eq!(key(DISCORD, &lacking), Some("Set up"));
+        let started = Known {
+            discord_started: true,
+            ..lacking
+        };
+        let go_on = next_step(DISCORD, "Step 5 of 8 is next", &started).expect("a button");
+        assert_eq!((go_on.key, go_on.lit), ("Go on", true));
+        // Switched off, Docker is not asked.
+        let off = Known {
+            on: false,
+            ..started
+        };
+        assert_eq!(key(DOCKER, &off), None);
     }
 }

@@ -11,6 +11,7 @@ pub mod choose;
 pub mod cities;
 pub mod connection;
 pub mod connection_page;
+pub mod demo;
 pub mod few_pick;
 pub mod find;
 pub mod hero;
@@ -66,6 +67,8 @@ use crate::buttons::overlay::Search as Field;
 use crate::macros::colour::nearest_swatch;
 use crate::macros::model::MacroForm;
 use deck_host::apps::Does;
+use deck_host::macros::level::LevelOf;
+use deck_host::macros::script::Interpreter;
 
 /// A page of the way. What a page leads to from the search, and what its
 /// sentence says while nothing is answered.
@@ -73,7 +76,7 @@ use deck_host::apps::Does;
 pub enum Page {
     /// "What should your button do?", before anything is chosen.
     What,
-    /// "What should it open?": programs, websites and folders.
+    /// "What should it open?": programs, websites, files and scripts.
     Open,
     /// "Press the keys now": the keys, for a program the program that gets them,
     /// and what is asked for them next, when the search said it.
@@ -81,8 +84,14 @@ pub enum Page {
         only: Option<Only>,
         then: Option<Then>,
     },
-    /// "What should it do?": the sound, the mic and the music keys.
+    /// "What is it for?": the mic, the sound, the media keys and the outputs.
     Sound,
+    /// "What should your mic button do?".
+    Mic,
+    /// "What should your sound button do?": the whole PC (`None`), or the program chosen.
+    Speaker(Option<level::Pick>),
+    /// "What should it do with your media?": the player and its keys.
+    Media,
     /// "In which program?": the program a made or stored button's keys or mic are for.
     ProgramOf(OneOf),
     /// "What should your PC do?": lock, sleep and the screenshot.
@@ -106,10 +115,8 @@ pub enum Page {
     WheelLeft(Vec<String>),
     /// "Which program?": the program a volume of one program is for.
     VolumeOf,
-    /// "Which one?": the provider whose AI limits the tile shows.
-    Limits,
-    /// "What should holding the button do?": the hold-to-talk tile's mic, open or muted, and where it works.
-    Talk,
+    /// "AI limits": the provider, and all its limits (two wide) or one number.
+    Limits { one: bool },
     /// "What should the tile show?": the info tile's kind, chosen here or on the card that leads to it.
     Info(Option<deck_host::macros::info::Shows>),
     /// "What happens when you press it?": the steps of a button of several steps, in order.
@@ -118,6 +125,8 @@ pub enum Page {
     Camera,
     /// The page of one connection: its cards, "What should the tile show?".
     Connection(connection::Connection),
+    /// The cards behind one card of a connection's page: "Channel", "Volume" and the like.
+    Sub(connection::Sub),
     /// "Which project?": the project of a release, a workflow or a website of a project.
     Project(project_pick::For),
     /// "Which one?": the workflow of the project chosen, and its name.
@@ -140,7 +149,7 @@ pub enum Then {
 pub enum Tab {
     Programs,
     Websites,
-    Folders,
+    Files,
 }
 
 /// A button as far as the way has made it: its choice and its form, the picture
@@ -154,6 +163,11 @@ pub struct Made {
     pub nameless: bool,
     /// The name and colour the way gave it first: what differs, the person set.
     pub offered: (String, &'static str),
+    /// "Choose my own": the rows of pictures and colours are shown, though there is a logo.
+    pub own_rows: bool,
+    /// The person chose a picture, or a colour: a logo leaves it.
+    pub own_picture: bool,
+    pub own_colour: bool,
 }
 
 impl Made {
@@ -171,6 +185,9 @@ impl Made {
             form,
             base,
             nameless,
+            own_rows: false,
+            own_picture: false,
+            own_colour: false,
         }
     }
 
@@ -203,6 +220,9 @@ impl Made {
                 .unwrap_or(&change.form.icon)
                 .to_string(),
             nameless: false,
+            own_rows: false,
+            own_picture: false,
+            own_colour: false,
         }
     }
 }
@@ -232,6 +252,16 @@ pub struct Way {
     /// What the search found, kept while the query and the list stay.
     pub results: Search,
     pub tab: Tab,
+    /// This PC has no file window, and the window system tells nothing of dragged files; the
+    /// third tab says so. Set before every frame.
+    pub no_window: bool,
+    pub no_drop: bool,
+    /// The kind of script chosen with "Change" on "Write a script yourself"; none: as it looks.
+    pub kind: Option<Interpreter>,
+    /// The list of kinds, while it is open: where it hangs.
+    pub kind_menu: Option<eframe::egui::Rect>,
+    /// The kinds of script, with whether each is on this PC: read once, when the page asks.
+    pub kinds: Vec<(Interpreter, bool)>,
     /// The button as far as it is made, from the choice to "Add to my deck".
     pub made: Option<Made>,
     /// The second button of "Two buttons", made beside `made`: added with it, and undone with it.
@@ -282,7 +312,7 @@ pub struct Way {
     pub here: Option<String>,
     /// "In which program?" has just opened: which programs use the mic is read once, then.
     pub mic_wanted: bool,
-    /// "Only in one program" is chosen on the hold-to-talk page and no program is chosen yet (`talk::show`).
+    /// "Only in one program" is chosen for a new hold-to-talk tile and no program is chosen yet.
     pub talk_one: bool,
     /// The web app whose browser was picked for a volume or a mic.
     pub inside: Option<level::Inside>,
@@ -308,6 +338,8 @@ pub struct Way {
     pub projects: project_pick::Pick,
     /// The list of an app button's target, as the page of its card has it.
     pub apps: app_pick::Pick,
+    /// What the page "AI limits" has chosen.
+    pub limits: limit_pick::Pick,
 }
 
 /// The state of "Try it" on the last page.
@@ -337,6 +369,11 @@ impl Way {
             field,
             results,
             tab: Tab::Programs,
+            no_window: false,
+            no_drop: false,
+            kind: None,
+            kind_menu: None,
+            kinds: Vec::new(),
             made: None,
             also: None,
             level_says: None,
@@ -375,6 +412,7 @@ impl Way {
             run_rows: Vec::new(),
             projects: project_pick::Pick::default(),
             apps: app_pick::Pick::default(),
+            limits: limit_pick::Pick::default(),
         }
     }
 
@@ -395,6 +433,11 @@ impl Way {
     /// starts it (`teach`), which needs the PC's looks.
     pub fn showing_once(change: change::Change, field: Field, results: Search) -> Self {
         Self::over(change, field, results, Page::Teach)
+    }
+
+    /// The file of a stored button, written where there is no file window.
+    pub fn writing_file(change: change::Change, field: Field, results: Search) -> Self {
+        Self::over(change, field, results, Page::Path(Find::File))
     }
 
     /// "Change" of the script that turns a stored button off.
@@ -467,8 +510,15 @@ impl Way {
                     way.script = spec.script.clone().unwrap_or_default();
                 }
             }
-            Choice::Script => way.script.clone_from(&change.form.script),
+            Choice::Script => {
+                way.script.clone_from(&change.form.script);
+                way.kind = change.form.interpreter;
+            }
+            Choice::Limits => way.limits = limit_pick::Pick::of_form(&change.form),
             _ => {}
+        }
+        if page == (Page::Limits { one: true }) {
+            way.limits = limit_pick::Pick::of_form(&change.form);
         }
         // The keys page starts with the program the keys go to, and with the
         // keys as they are; a wheel's with its keys for turning right.
@@ -484,12 +534,25 @@ impl Way {
             None => change.form.chord.clone(),
         };
         way.change = Some(change);
+        // Behind a page of "Sound and mic" is "What is it for?".
+        if matches!(page, Page::Mic | Page::Speaker(_) | Page::Media) {
+            way.forward(Page::Sound);
+        }
         way.forward(page.clone());
-        // An app button with a target goes on to its list; Back shows its connection's cards.
-        if let Some(form) = way.change.as_ref().map(|change| change.form.clone())
-            && let Some(list) = app_pick::changing(&mut way.apps, &form)
-        {
-            way.forward(list);
+        // An app button goes on behind the card that leads to it, and, with a target, to its
+        // list; Back shows the pages between.
+        if let Some(form) = way.change.as_ref().map(|change| change.form.clone()) {
+            if matches!(page, Page::Connection(_))
+                && let Some(spec) = form.app.as_ref()
+                && let Some(sub) = connection::Sub::of(spec.does)
+            {
+                way.forward(Page::Sub(sub));
+            }
+            if let Some(list) = app_pick::changing(&mut way.apps, &form)
+                && way.page() != &list
+            {
+                way.forward(list);
+            }
         }
         if matches!(page, Page::Keys { .. }) {
             way.keys = Recorder::with_keys(recorded);
@@ -525,7 +588,7 @@ impl Way {
     pub fn step(&self) -> usize {
         match self.page() {
             Page::What => 1,
-            Page::Last | Page::Pictures | Page::VolumeOf => 3,
+            Page::Last | Page::Pictures | Page::VolumeOf | Page::Limits { .. } => 3,
             Page::ProgramOf(OneOf::Mic) => 3,
             _ => 2,
         }
@@ -540,7 +603,17 @@ impl Way {
     }
 
     /// Goes on to `page`; the page it came from stays under it for Back.
-    pub fn forward(&mut self, page: Page) {
+    pub fn forward(&mut self, mut page: Page) {
+        // A program chosen from the switch of "Sound" comes back to it, with that side on.
+        if let Page::Use(pick) = &page
+            && pick.of == LevelOf::Program
+            && self.page() == &Page::VolumeOf
+            && matches!(self.under(), Some(Page::Speaker(_)))
+        {
+            let pick = pick.clone();
+            self.pages.truncate(self.pages.len() - 2);
+            page = Page::Speaker(Some(pick));
+        }
         // A project page starts with nothing chosen: what was chosen before is cleared.
         // Opening a project page asks GitHub for its lists; a workflow page asks for its project's.
         match &page {
@@ -572,8 +645,13 @@ impl Way {
         }
         self.info_menu = None;
         // The preview lives on while the tile is named on its last page, and ends when the way goes elsewhere.
-        if matches!(self.page(), Page::Info(_)) && !matches!(page, Page::Info(_) | Page::Last) {
+        if matches!(self.page(), Page::Info(_) | Page::Limits { .. })
+            && !matches!(page, Page::Info(_) | Page::Limits { .. } | Page::Last)
+        {
             self.info_look.close();
+        }
+        if let Page::Limits { one } = page {
+            self.limits.one = one;
         }
         self.focus_search = page == Page::Pictures;
         self.focus_keys = matches!(page, Page::Keys { .. } | Page::WheelLeft(_));
@@ -622,6 +700,13 @@ impl Way {
         self.name_edit = None;
         match self.pages.pop() {
             Some(Page::Info(_)) => self.info_look.close(),
+            // A tile of a new button that could not be added is forgotten with its page.
+            Some(Page::Limits { .. }) => {
+                self.info_look.close();
+                if self.change.is_none() {
+                    self.made = None;
+                }
+            }
             // Back to the list of steps keeps the button: the list is what it is.
             Some(Page::Last) if self.page() != &Page::Steps => {
                 self.dropped = self.made.take();
@@ -671,5 +756,7 @@ impl Way {
 mod control_tests;
 #[cfg(test)]
 mod convert_tests;
+#[cfg(test)]
+mod entries_tests;
 #[cfg(test)]
 mod state_tests;

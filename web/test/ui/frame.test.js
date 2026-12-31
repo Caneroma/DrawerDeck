@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TABS, tabFromHash, hashFor, pagesOfTab, pageFor, tabShown, showsChoice } from '../../public/js/ui/frame.js';
+import { ICONS } from '../../public/js/look/icons.js';
+
+test('the media tab is called Media and has the play picture, filled and outlined', () => {
+  const tab = TABS.find((t) => t.id === 'music');
+  assert.deepEqual([tab.label, tab.icon], ['Media', 'play']);
+  assert.ok(ICONS[tab.icon] && ICONS[`${tab.icon}:o`]);
+});
 
 test('the four tabs, in order', () => {
   assert.deepEqual(TABS.map((t) => t.id), ['deck', 'music', 'touch', 'pc']);

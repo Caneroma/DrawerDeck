@@ -224,7 +224,7 @@ pub(super) fn parse(table: &Table) -> Result<Switch, String> {
     let interpreter = |key: &str| {
         let value = text(key)?.ok_or_else(|| format!("field 'switch.{key}' is required"))?;
         Interpreter::parse(&value).ok_or_else(|| {
-            format!("field 'switch.{key}' must be sh, bash, python, powershell, cmd, or autohotkey")
+            format!("field 'switch.{key}' must be sh, bash, python, powershell, cmd, autohotkey, or node")
         })
     };
     let way = text("when")?;

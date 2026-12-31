@@ -34,7 +34,7 @@ export function clockOf(pcMs, offsetMs = 0) {
 }
 
 const SENTENCE = {
-  works: (ms) => (finite(ms) ? `Internet works. It answers in ${Math.round(ms)} ms.` : 'Internet works.'),
+  works: (ms) => (finite(ms) ? `Online, ${Math.round(ms)} ms` : 'Online'),
   slow: (ms) => `Slow to answer: ${Math.round(ms)} ms.`,
   offline: (since, offset) => (since > 0
     ? `No internet since ${clockOf(since, offset)}. The phone still reaches your PC.`

@@ -5,7 +5,9 @@
 //! person set, and the options that still make sense), which result is the one
 //! the button has now. The sheet and the store are the caller's.
 
+use deck_host::apps::AppName;
 use deck_host::macros::KeysTo;
+use deck_host::macros::info::Shows;
 use deck_host::macros::level::LevelOf;
 use deck_host::macros::registry::MacroKind;
 use deck_host::macros::switch::When;
@@ -37,7 +39,7 @@ pub fn page_of(choice: Choice) -> (Page, Option<Tab>) {
     match choice {
         Choice::Program => (Page::Open, Some(Tab::Programs)),
         Choice::Website => (Page::Open, Some(Tab::Websites)),
-        Choice::Folder => (Page::Open, Some(Tab::Folders)),
+        Choice::Folder | Choice::Open => (Page::Open, Some(Tab::Files)),
         Choice::Keys => (
             Page::Keys {
                 only: None,
@@ -46,26 +48,21 @@ pub fn page_of(choice: Choice) -> (Page, Option<Tab>) {
             None,
         ),
         Choice::Screenshot | Choice::Lock | Choice::Sleep => (Page::Pc, None),
-        Choice::Mic
-        | Choice::Sound
-        | Choice::PlayPause
-        | Choice::Next
-        | Choice::Previous
-        | Choice::Volume => (Page::Sound, None),
+        // The hold-to-talk tile is a mic button: its two answers are on the mic's page.
+        Choice::Mic | Choice::Talk => (Page::Mic, None),
+        Choice::Sound | Choice::Volume => (Page::Speaker(None), None),
+        Choice::PlayPause | Choice::Next | Choice::Previous | Choice::Music => (Page::Media, None),
         Choice::Script => (Page::Script, None),
-        // A volume or a mic's level is changed on "Sound and mic"; a brightness on "Control this PC" (`page_of_change`).
-        Choice::Level => (Page::Sound, None),
-        // An output's page comes with its window (a later task); none is offered yet.
+        // A volume is changed on the sound's page, a mic's level on the mic's; a brightness on
+        // "Control this PC" (`page_of_change`).
+        Choice::Level => (Page::Speaker(None), None),
+        // The outputs are one of the answers of "What is it for?".
         Choice::Few => (Page::Sound, None),
-        // The Music tile is made on "Sound and mic"; the AI limits tile's provider is asked on "Which one?".
-        Choice::Music => (Page::Sound, None),
-        Choice::Limits => (Page::Limits, None),
+        Choice::Limits => (Page::Limits { one: false }, None),
         // An info tile is made and changed on its page, where its kind and answers are.
         Choice::Info => (Page::Info(None), None),
         // The timer is set up on "Control this PC", where its card is; its name is changed in its column.
         Choice::Timer => (Page::Pc, None),
-        // The hold-to-talk tile is changed on its own page, where its two switches are.
-        Choice::Talk => (Page::Talk, None),
         // A button of several steps is changed on its list.
         Choice::Steps => (Page::Steps, None),
         // An app button is changed on its connection's page (`page_of_change`), where its action is.
@@ -84,23 +81,55 @@ pub fn page_of_change(change: &Change) -> (Page, Option<Tab>) {
         Some(level) if change.choice == Choice::Level && level.of == LevelOf::Keys => {
             page_of(Choice::Keys)
         }
+        Some(level) if change.choice == Choice::Level && level.of == LevelOf::Mic => {
+            (Page::Mic, None)
+        }
+        Some(level) if change.choice == Choice::Level && level.of == LevelOf::Program => {
+            let pick = level::Pick {
+                of: LevelOf::Program,
+                only: Some(KeysTo {
+                    command: level.command.clone(),
+                    args: level.args.clone(),
+                }),
+                name: change.form.label.clone(),
+                picture: "speaker-high",
+                colour: super::results::CYAN,
+            };
+            (Page::Speaker(Some(pick)), None)
+        }
         // A stored tile of a connection is changed on that connection's page, with its card marked.
-        // An app button is changed on the page of its program's connection.
+        // An app button is changed on the page of its program's connection; Docker's is its list.
         _ if change.choice == Choice::App => match change.form.app.as_ref() {
+            Some(spec) if spec.app == AppName::Docker => (Page::App(spec.does), None),
             Some(spec) => (
                 Page::Connection(connection::Connection::of_app(spec.app)),
                 None,
             ),
             None => page_of(Choice::App),
         },
-        _ if change.choice == Choice::Info => {
-            match change.form.info.as_ref().and_then(connection::of_change) {
+        _ if change.choice == Choice::Info => match change.form.info.as_ref() {
+            Some(spec) if spec.shows == Shows::Limit => (Page::Limits { one: true }, None),
+            spec => match spec.and_then(connection::of_change) {
                 Some(connection) => (Page::Connection(connection), None),
                 None => page_of(Choice::Info),
-            }
-        }
+            },
+        },
         _ => page_of(change.choice),
     }
+}
+
+fn opens_same(one: &MacroForm, other: &MacroForm) -> bool {
+    let target = |form: &MacroForm| {
+        let definition = form.to_definition(&[]);
+        (
+            definition.kind,
+            definition.command,
+            definition.args,
+            definition.file,
+            definition.url,
+        )
+    };
+    target(one) == target(other)
 }
 
 /// What a choice made on the sheet does to the stored button `current`, whose
@@ -126,7 +155,8 @@ pub fn made_form(current: &MacroForm, from: &Filled, taken: &MacroForm, to: Choi
     if current.label != app.name && !choices::NOT_SET_UP.contains(&current.label.trim()) {
         form.label.clone_from(&current.label);
     }
-    if !current.colour.eq_ignore_ascii_case(&app.colour) {
+    // A colour from a logo is not one the person chose.
+    if current.look_from.is_none() && !current.colour.eq_ignore_ascii_case(&app.colour) {
         form.colour.clone_from(&current.colour);
     }
     if !(current.icon.is_empty() || current.icon == format!(":{}", app.picture)) {
@@ -149,12 +179,19 @@ pub fn made_form(current: &MacroForm, from: &Filled, taken: &MacroForm, to: Choi
     form.hold = to == Choice::Keys && current.hold;
     // The program keys go to is chosen on the keys page, so `taken` says it.
     form.to = (to == Choice::Keys).then(|| taken.to.clone()).flatten();
-    // The same for a mic's program: it is kept while the button stays a mic.
-    form.of = if form.kind == MacroKind::Mic {
+    // The same for a mic's program: it is kept while the button stays a mic button, held or pressed.
+    form.of = if matches!(form.kind, MacroKind::Mic | MacroKind::Talk) {
         current.of.clone()
     } else {
         None
     };
+    // The warning of an AI limit is set in the column: another provider or window keeps it.
+    if let (Some(info), Some(new)) = (current.info.as_ref(), form.info.as_mut())
+        && info.shows == Shows::Limit
+        && new.shows == Shows::Limit
+    {
+        new.warn_over = info.warn_over;
+    }
 
     let same_mic =
         matches!(was, Choice::Mic | Choice::Sound) && matches!(to, Choice::Mic | Choice::Sound);
@@ -185,14 +222,28 @@ pub fn made_form(current: &MacroForm, from: &Filled, taken: &MacroForm, to: Choi
         form.env.clone_from(&current.env);
         form.program_limit = current.program_limit;
     }
+    // A file chosen again for one that runs quietly goes on running quietly, with its limit.
+    if to == Choice::Open && current.quiet && crate::buttons::open_file::seen(&form.file).quiet_fits
+    {
+        form.quiet = true;
+        form.timeout.clone_from(&current.timeout);
+    }
     let same_program = first_word(&current.program).is_some()
         && first_word(&current.program) == first_word(&taken.program);
     if to == was && to == Choice::Program && same_program {
         form.program.clone_from(&current.program);
     }
     if to == was && to == Choice::Script {
-        form.interpreter = current.interpreter;
+        form.interpreter = taken.interpreter.or(current.interpreter);
         form.timeout.clone_from(&current.timeout);
+    }
+    // The same program, file or website keeps the logo it has, under an own colour too.
+    let has_logo = current.icon.is_empty() && current.site_icon.is_some();
+    if has_logo && opens_same(current, &form) {
+        form.icon.clear();
+        form.colour.clone_from(&current.colour);
+        form.site_icon.clone_from(&current.site_icon);
+        form.look_from = current.look_from;
     }
     form
 }
@@ -243,6 +294,7 @@ fn app_look(current: &MacroForm, from: &Filled) -> AppLook {
 /// is what "Now" is marked on.
 pub fn same_target(result: &MacroForm, current: &MacroForm) -> bool {
     result.kind == current.kind
+        && result.file == current.file
         && result.chord == current.chord
         && stored_address(&result.url) == stored_address(&current.url)
         && match (target_of(result), target_of(current)) {
@@ -275,11 +327,6 @@ fn running(line: &str) -> Option<When> {
 /// spaces is one word). None when the line cannot be read.
 fn first_word(line: &str) -> Option<String> {
     split_line(line).ok()?.into_iter().next()
-}
-
-/// Whether the stored button `change` is an AI limits tile that shows the provider `id`.
-pub fn limits_is(id: &str, change: &Change) -> bool {
-    change.choice == Choice::Limits && change.form.limits.as_deref() == Some(id)
 }
 
 /// Whether a result is what the button being changed does already: its tile is
