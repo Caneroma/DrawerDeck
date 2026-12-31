@@ -1126,6 +1126,7 @@ pub const NAMES: &[&str] = &[
     "play",
     "play-circle",
     "play-pause",
+    "play:o",
     "playlist",
     "plug",
     "plug-charging",
