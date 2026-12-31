@@ -235,7 +235,10 @@ Ctrl+1 to Ctrl+5 open them in that order, and the section you were in is remembe
 - **Your Decks** holds the decks and their buttons. The decks are tabs; click one to open it, and change its name or
   place, or delete it, in the column on the right. Drag a tab to move its deck. **New deck** stands at the end of the
   row. Click a button to change it in the same column: each button has a name, a picture and a colour, and one of
-  four actions: a program, a website, keys or a script. **Ask first** makes the phone ask before the button runs, and
+  its actions (see [Making and editing macros](#making-and-editing-macros)). **Copy this button** (Ctrl+D) makes a second
+  one beside it. A button of a program or a website takes its real logo and colour; **Use its logo** brings it back, and
+  **Choose my own** shows the rows of pictures and colours again. A file dropped on the window becomes a button (Windows and
+  X11, not Wayland). **Ask first** makes the phone ask before the button runs, and
   **Try it** runs it on this PC. Drag a button to another place, or onto another deck's tab to move it there. The
   size of a button (one tile, two side by side, or two by two) is chosen in the column, and a deck looks the same on the PC,
   a tablet and a phone: four tiles in a row. The order is saved with the buttons in `macros.toml`, and the phones follow it live. A deck is stored by its buttons,
@@ -253,7 +256,7 @@ Ctrl+1 to Ctrl+5 open them in that order, and the section you were in is remembe
     the chats and their alerts there. **Can answer** lets the device allow, deny and answer what Claude Code, OpenCode or Codex
     asks (Antigravity cannot be answered); it counts for all AI programs that are on, and the first one asks you once. **Tell me when**: it waits for your answer, it is
     done, it stopped with an error. **What was answered** lists the last answers.
-  - **GitHub** has **Sign in**, which shows the code to type on github.com. Once signed in it has **Tell me when** (a review
+  - **GitHub** has **Sign in**, which shows the code to type on github.com. When GitHub's own tool `gh` is not on this PC yet, a guide says in two steps how to get it and sign in. Once signed in it has **Tell me when** (a review
     waits for you, a build fails, somebody mentions you) and **From** (all projects, or chosen ones). DrawerDeck only reads.
     The tool `gh` keeps the sign-in; to sign out, run `gh auth logout`.
   - **Google Calendar** takes the calendar's secret address, see [Google Calendar alerts](#google-calendar-alerts).
@@ -282,6 +285,7 @@ The white frame shows where the keyboard is. None of these keys acts while you t
 | Page up, Page down | The deck before, the next deck |
 | Home, End | The first and the last button |
 | N | New button |
+| Ctrl+D | Copy the button |
 | Delete | Delete the button or the deck, with Undo |
 
 Every key of the window is in **Shortcuts**, the row above **Quit** (or **?** or **F1**), which also lists the gestures of the phone and the tablet. This table leaves out Ctrl+1 to Ctrl+5, Ctrl+Q, **?**, **F1**, Tab and Shift+Tab, Space, and the keys of wheels, sliders, one of a few and of making a button, which only **Shortcuts** lists.
@@ -341,8 +345,8 @@ in the connection's list. It is off until you paste the calendar's secret addres
 Each is a row of its own under Connections, off until you switch it on. Its buttons stand under **New button** only while
 it is on. They need no list of devices: a device that may press buttons may press these.
 
-- **OBS.** In OBS, open **Tools**, **WebSocket Server Settings** and switch the server on. **Show Connect Info** there has
-  the port and the password: type both into the row. The password stays on this PC, in a file only your user can read.
+- **OBS.** In OBS, open **Tools**, **WebSocket Server Settings** and tick **Enable WebSocket server**, then press **Apply**. **Show Connect Info** there has
+  the port and the password: type the port into the row and paste the password. The password stays on this PC, in a file only your user can read.
   DrawerDeck connects only to OBS on this PC, and only while an OBS button is shown. **Save the last minute** needs the
   replay buffer switched on in OBS' output settings.
 - **Docker.** DrawerDeck uses the program `docker` of this PC, so your user must be allowed to use it. It lists, starts and
@@ -351,12 +355,19 @@ it is on. They need no list of devices: a device that may press buttons may pres
 
 ### Discord (experimental)
 
-Discord lets another program in only through an app you register yourself. It takes about five minutes, once. Switch Discord on, and its four steps open by themselves:
+Discord lets another program in only through an app you register yourself. It takes about five minutes, once. Switch Discord on, and its eight steps open by themselves:
 
-1. **Make your app.** Press **Open Discord's page**. Sign in with the same account as in the Discord app on this PC. Type a name, for example DrawerDeck. If it asks for a **Team**, leave it on **Personal**. Press **Create**. Press **Next**.
-2. **Allow this PC.** On the left of Discord's page, press **OAuth2**. Under **Redirects** press **Add Redirect** and paste the address `http://127.0.0.1` (**Copy** in the window). Press **Save Changes**. Press **Next**.
-3. **Copy two codes.** On **OAuth2**, both codes are near the top. Under **Client ID** press **Copy** and paste it in the window. Under **Client Secret** press **Reset Secret**, confirm, then **Copy** and paste it in the window. A right code gets a green check; a Client ID with letters, or a secret that is only digits, is said in amber. The secret is shown only once by Discord.
-4. **Connect.** Discord must be open on this PC. Press **Connect**, then **Authorize** in Discord.
+1. **Open Discord's page.** It opens in your browser. If it asks you to log in, use the same account as in your Discord app on this PC.
+2. **New Application.** Press the blue button at the top right. If you see something else, press **Applications** at the left first.
+3. **Give it a name.** Type a name, for example DrawerDeck, leave the team on **Personal**, tick the box and press **Create**.
+4. **Open OAuth2.** Press OAuth2 at the left. Leave everything else as it is.
+5. **Add the address.** The window shows the address `http://127.0.0.1`, with **Copy**. Under **Redirects** press **Add Redirect**
+   (or **Add Another**), paste the address into the new line and press **Save Changes**.
+6. **Copy the Client ID.** On the same page, at the top. Press the small blue icon beside the number, then paste it in the window.
+7. **Make and copy the Client Secret.** Discord hides it, so press **Reset Secret** and say **yes** (Discord may ask for your
+   password or a code). Press the small blue icon and paste it in the window. A right code gets a green check; a Client ID
+   with letters, or a secret that is only digits, is said in amber. The secret is shown only once by Discord.
+8. **Connect.** Discord must be open on this PC. Press **Connect**, then **Authorize** in Discord's own window.
 
 - The secret and the sign-in stay on this PC, in a file only your user can read. **Disconnect** deletes them.
 - Only devices in the connection's list see your voice channel and who is in it. An alert says who
@@ -493,6 +504,8 @@ decides:
 | | Windows 10, 11 | Linux |
 |---|---|---|
 | Programs, websites, folders, shortcuts, holding keys, scripts | Yes | Yes |
+| Logos of programs and websites (an SVG logo of a website is drawn only on Linux) | Yes, not tried on a real PC yet | Yes |
+| Running a file quietly | Yes, not tried on a real PC yet | Yes, not tried on a real PC yet |
 | Touchpad, keyboard and numpad | Yes | Yes, after you allow it once |
 | Three fingers: all windows, the desktop, the desktop before or after | Yes | With KDE by its own shortcuts, elsewhere with the usual keys |
 | Timer that rings on the PC | Yes | With PipeWire, PulseAudio or ALSA tools (`pw-play`, `paplay` or `aplay`) |
@@ -714,6 +727,13 @@ commands, arguments, working folders, environment variables and script text stay
 - A new button starts with "What should your button do?". Type what you want or the name of a program, or choose a
   tile. One question follows at the most, then "This is your button" shows it with its name, picture and colour
   filled in. **Try it** runs it on this PC, and **Add to my deck** puts it in the deck.
+- **Open something** takes a program, a website, a file, a folder, a shortcut or a script, as a double click does. For a
+  script that a double click would not run, **Run it quietly** is on by itself: no window opens, and the button says
+  Running, then Done or Failed. **Stop it if it takes longer than** (30 s, 1 min, 5 min, 1 h or Never) ends a run that
+  takes too long.
+- **Write a script yourself** (under "For people who write their own") takes the text. DrawerDeck sees the kind from the
+  first line (`#!`, `@echo` or `#Requires AutoHotkey`), or you choose it: Shell, Bash, Python, Node, PowerShell, Batch or
+  AutoHotkey.
 - Click a button to change it. The column on the right shows what it does as a sentence, and **Change** opens the same
   pages again. **Ask me first** makes the phone ask before the button runs.
 - **Only in one program** (keys, experimental) sends the keys to one program, also when it is in the background: DrawerDeck brings it
@@ -726,6 +746,7 @@ commands, arguments, working folders, environment variables and script text stay
 #### The file
 
 - Saving writes `macros.toml` in one step, and the previous version is kept as `macros.toml.bak`.
+- At the first start of 0.3.2, the older `macros.toml` is kept beside it as `macros.before-0.3.2.toml`, for going back.
 - Hand edits still work. They take effect the next time DrawerDeck starts, or after **Reload from file**.
 - Saving from the window writes the whole file again, so comments written by hand are lost on the first
   save.
@@ -737,6 +758,7 @@ The rules below describe the file format. Every macro has a `kind`. The default 
 | Kind | Required field | What it does |
 |---|---|---|
 | `command` | `command`, optional `args`, `cwd`, `env` | Runs one program with an argument array. No shell is involved. |
+| `open` | `file`, optional `quiet` and `timeout_secs` | Opens a file, folder, program, shortcut or script as a double click does. With `quiet = true` it runs without a window. |
 | `hotkey` | `keys` | Presses a key combination on this PC. |
 | `url` | `url` | Opens an `http://` or `https://` link in the default browser. |
 | `script` | `interpreter`, `script` | Runs a script with the chosen interpreter. |
@@ -758,7 +780,7 @@ or `keys` on a command macro stops the host from starting.
 
 A `hotkey` may have a `[macros.to]` table and a `mic` a `[macros.of]` table, each with `command` and optional `args`:
 the one program that the button is for. An older version of the app does not read a file with these tables, or with the
-kinds `level`, `few`, `timer`, `music`, `limits`, `talk`, `info`, `steps` and `app`. `timer`, `music`, `limits` and `info` have a `label`, a `group`
+kinds `open`, `level`, `few`, `timer`, `music`, `limits`, `talk`, `info`, `steps` and `app`. `timer`, `music`, `limits` and `info` have a `label`, a `group`
 and a place, and no `icon` or `color`.
 
 Common fields for every kind:
@@ -795,6 +817,14 @@ Hotkey macros (`kind = "hotkey"`):
   scope is not needed for them.
 - The run record reads `Pressed ctrl+alt+t` after a press. A failed press reads
   "Couldn't press the keys on this PC".
+
+Open macros (`kind = "open"`):
+
+- `file`: required. An absolute path of 1 to 1024 characters, to a file or folder on this PC. A deck file may be shared
+  between Linux and Windows, so either system's absolute path is accepted.
+- `quiet`: optional. When `true`, the file runs without a window, and the button shows Running, then Done or Failed.
+  A shortcut (`.lnk`, `.url` or `.desktop`) cannot run quietly.
+- `timeout_secs`: optional, and only with `quiet = true`. 1 to 86400 (a day); not written or 0: no limit.
 
 URL macros (`kind = "url"`):
 
@@ -1259,6 +1289,8 @@ The time stands at the top of every page.
   **Edit** at its end chooses what stands there and in which order. A tablet has the same at the right, in sections that
   can be switched off and moved, with **Edit** below them.
 - **Media.** What is playing, with play, pause, previous, next, seek, shuffle, repeat and mute, and the volume wheel.
+  Each thing that plays on the PC has a card in the colors of its cover, with its logo under it (up to 8 sources). Swipe to
+  the next card, or tap its logo, to choose what all devices control.
   The wheel changes the PC's volume when you drag it or press the arrow keys.
 - **Touchpad.** Pointer movement, tap to click, two fingers to scroll, a two-finger tap for a right click, and **Drag**,
   which holds the left button until you press Drag again or leave the page. Three fingers: up shows all windows, down the

@@ -62,10 +62,18 @@ Check each page held upright on a phone, and turned sideways.
 - [ ] **Deck:** the row at the top swipes sideways, snaps to its cells, and does not change the deck. **Edit** at its end
       switches a cell off and moves another. On a tablet, **Edit** below the right side does the same with the sections.
 - [ ] A deck looks the same in the PC window, on the phone and on the tablet. A button made two tiles wide is so on all three.
+- [ ] **Open something:** a script with **Run it quietly** opens no window; its button shows Running, then Done or Failed. A file
+      that is gone says why.
+- [ ] **Copy this button:** in the column, or Ctrl+D, makes a second button. A program's button takes its real logo and colour;
+      a look you chose stays; **Use its logo** brings the logo back.
+- [ ] **Logos of websites:** a website's button takes its logo (the window asks the site once; a phone never does). A look
+      you chose stays. A website without a logo keeps the app's own picture.
 - [ ] **Deck, buttons:** press a button: it shows Sent, Running, then Done or Failed. A button that asks first shows "Run <name>?" before it runs.
 - [ ] A program's printed text does not reach the phone: the button shows its state only.
 - [ ] **Media:** the title, artist and picture of what the PC plays show, with play, pause, previous, next, seek,
       shuffle, repeat and mute. The volume wheel changes the PC's volume when you drag it or press the arrow keys.
+- [ ] **Media, two sources:** start music and a video: two cards show, each with its logo under it. Swipe or tap a logo to
+      choose which one all devices control.
 - [ ] **Touchpad:** move with one finger, tap to click, two fingers to scroll, and Drag holds the left button until
       you press Drag again or leave the page.
 - [ ] **Three fingers:** up shows all windows, down the desktop, left and right change the desktop, a tap is a middle click. A
@@ -120,6 +128,7 @@ Check each page held upright on a phone, and turned sideways.
       dark. Go to Media: the PC's sign that the mic is in use goes out.
 - [ ] The same with a Bluetooth headset: without a call there are no lamps and the music keeps its good sound; in a call the
       lamps move; after the call the good sound comes back while the deck is still open.
+- [ ] **Sound and mic:** mute the mic or the sound in another program: the buttons show the change, with one look everywhere.
 - [ ] **Several steps:** open a program, wait 3 seconds, set the volume. The button counts its steps; a tap lists them, with
       Stop. A step that cannot run is said before the first one starts.
 - [ ] **Info tiles:** the disk shows the same as the system; the time of another city is right; a warning lights the lamp.
@@ -136,6 +145,7 @@ Each program first off, then on, under Connections. Its buttons stand under New 
 - [ ] **Docker:** a container and a project start and stop, stopping asks first; one that stops by itself is marked. Without the
       right to use Docker the row says so.
 - [ ] **Steam:** the list has your games with their pictures; a press starts one, and the button says that it plays.
+- [ ] **Guides:** Discord (8 steps), OBS (4 steps) and GitHub (2 steps) show their steps in order; Discord and OBS with drawings.
 - [ ] **Discord:** set it up with the steps in the window. Mute, deafen, join and leave work, and the tile follows what you do
       in Discord. Who speaks has a green ring. A mention gives an alert without its words. A device that is not in the list
       says "Off on this device". Close Discord and open it again: the tile comes back. The people show their pictures, also after
@@ -144,6 +154,8 @@ Each program first off, then on, under Connections. Its buttons stand under New 
 - [ ] **More decks than fit:** an arrow at the edge and "+1" on the key beside the names, on phone and tablet.
 - [ ] **An AI program switched off** under Connections: phone and tablet say so, not "No AI chats are working".
 - [ ] **GitHub and calendar tiles:** the numbers are the ones on the web; a tap lists what is behind them; "Open on the PC" opens the page.
+- [ ] **Speed test:** before Start, a warning says what the test uses (up to 1.5 GB; on a connection that counts its data,
+      it stops at 100 MB). The result says what the line is good for.
 - [ ] **Network:** pull the PC's cable or turn its Wi-Fi off and on: the box says that the internet does not answer, then that it
       does. On a network that blocks 1.1.1.1 it still says that the internet works. The speed test runs only after Start, can be stopped, and its result is near that of another speed test.
 - [ ] **On air:** join a call: the line stands on every page and names the program; "Mute my mic" mutes. After the call it goes. The same with the camera.
@@ -203,6 +215,7 @@ back; Quit leaves no icon behind.
       so and downloads nothing.
 - [ ] A newer release shows a banner; nothing installs until you click. On Linux the AppImage keeps the old file as
       a backup. On Windows the installer opens only after a second click.
+- [ ] After an update, **What is new** shows the news of the new version.
 
 ## 8. Platforms
 
@@ -215,6 +228,9 @@ Tick the combinations you have tested. Each one needs sections 1 to 6, with 4a, 
 - [ ] Windows PC, iPhone (Safari)
 - [ ] Windows PC, iPad (Safari)
 - [ ] Windows: the same checks as Linux, with media control, the touchpad and the keyboard on the PC
+- [ ] Windows: a `.bat` file as an Open button runs (quietly, with **Run it quietly**), and a `.lnk` shortcut opens as a double click does.
+- [ ] Windows: a file dropped on the window becomes a button.
+- [ ] Windows: on a PC without a camera, On air shows no camera line.
 
 ## Record
 

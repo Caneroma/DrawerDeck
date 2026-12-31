@@ -1,4 +1,4 @@
-//! Site icons for web macros. The PC asks the site once, when a web link is saved, converts what it keeps to PNG, and stores those bytes. Phones
+//! Site icons for web macros. The window asks the site while a website button is made and on "Use its logo", the PC converts what it keeps to PNG, and stores those bytes. Phones
 //! only ever receive stored PNG bytes.
 //!
 //! Fetch rules: only http and https; 10 second total limit; at most 3 redirects;

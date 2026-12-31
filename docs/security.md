@@ -869,13 +869,23 @@ is claimed. The host never logs which device held the button or when. The device
 connection that ends with the mic open says so in `closed_by_link`. The PC's own mic is the one used; with `--dev` the
 pretended mic is used.
 
-## Website icons (not fetched by the app)
+## Website logos
 
-The app does not fetch website icons any more. The window and the phones make no request to a website, and a button
-shows its picture from the picture library that DrawerDeck carries. A device gets a picture as a small file from the
-PC (`/pictures/<name>.svg`), made only from the library's own data. The host still has the code that fetches a site icon and converts it to PNG, and
-the `GetMacroIcon` request that serves a stored icon (it needs `SCOPE_MACROS_READ`). No app code calls them now; they
-are kept with the protocol and tested.
+A button of a website takes the website's logo. The window asks that website, and only the button's own address, when
+the preview of a button being made shows its logo; when a website is chosen for a stored button in its column, or a
+made button is saved with the app's own picture; or when **Use its logo** is pressed. Each website is asked once while
+the window runs, and **Use its logo** asks again. Phones never ask a website.
+
+The request is made by the window, with the rules of `crates/host/src/macros/icons.rs`: only http and https; 10 seconds
+in all; at most 3 redirects; the page is read up to 256 KiB and a picture up to 64 KiB; at most 4 pictures are tried (the
+icon links of the page, then `/favicon.ico`); the type comes from the first bytes (PNG, JPEG, GIF, WebP or ICO; an SVG is
+drawn only on Linux); no cookies; the `User-Agent` is DrawerDeck and its version. Addresses of the own network and of
+loopback are refused, for redirects and icon links too, unless the button's own address is one of them. A name that only
+resolves to such an address is not caught by this check.
+
+The picture is made into a PNG and stored on the PC with the button. A device gets only that PNG, through `GetMacroIcon`,
+which needs `SCOPE_MACROS_READ`. Logos of programs are read from this PC's program files; no request leaves the PC for them.
+The picture library that DrawerDeck carries is sent to a device as a small file from the PC (`/pictures/<name>.svg`).
 
 ## Open buttons
 

@@ -800,16 +800,17 @@ async fn a_program_has_a_session_of_its_own_and_nothing_of_the_apps() {
     use std::os::fd::AsRawFd;
     let dir = tempfile::tempdir().expect("temp dir");
     let report = dir.path().join("report");
-    // A handle of the app's that is not marked to be closed in a new program.
+    // A handle of the app's that is not marked to be closed in a new program. From 10 on, the
+    // number the shell uses for its own saved output can be the same, so the test asks where it points.
     let file = std::fs::File::create(dir.path().join("held")).expect("file");
-    // SAFETY: dup only makes a new descriptor for an open file.
-    let held = unsafe { libc::dup(file.as_raw_fd()) };
-    assert!(held > 2);
+    // SAFETY: F_DUPFD only makes a new descriptor for an open file.
+    let held = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_DUPFD, 10) };
+    assert!(held >= 10);
     // The links are read before anything of the script's own is redirected.
     let script = format!(
         "a=$(readlink /proc/$$/fd/0); b=$(readlink /proc/$$/fd/1); c=$(readlink /proc/$$/fd/2); \
          {{ cut -d\" \" -f1,6 /proc/$$/stat; echo $a; echo $b; echo $c; \
-         test -e /proc/$$/fd/{held} && echo inherited || echo closed; }} > {0}.part; mv {0}.part {0}",
+         case $(readlink /proc/$$/fd/{held}) in */held) echo inherited;; *) echo closed;; esac; }} > {0}.part; mv {0}.part {0}",
         report.display()
     );
     let service = service_with(&program("own", &script), MacroSettings::default());

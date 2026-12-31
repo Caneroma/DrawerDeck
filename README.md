@@ -61,16 +61,16 @@ That's it. Your browser warns you once about the certificate: [here is why](#why
 
 ### Make a button for almost anything
 
-<img src="docs/screenshots/pc-new-button.png" alt="The page What should your button do, with a search field and the choices Open something, Sound and mic, Press keys for me, Control this PC, Run a script and Several steps, and the connections below them" width="100%">
+<img src="docs/screenshots/pc-new-button.png" alt="The page What should your button do, with a search field and the choices Open something, Sound and mic, Press keys for me, Control this PC and Several steps, and the connections below them" width="100%">
 
 | | |
 |---|---|
-| **Open** | A program, a website or a folder |
+| **Open something** | Any program, website, file, folder, shortcut or script, as a double click does. A script can also run quietly and say how it ended |
 | **Press keys** | Any shortcut, once or for as long as you hold the button |
-| **Sound and mic** | Mute, volume, or switch between speakers and headset; the mic button shows whether your mic hears you |
+| **Sound and mic** | Mute, volume, or switch between speakers and headset; the mic button shows whether your mic hears you. The buttons always show what is really on, also when you mute somewhere else |
 | **On and off** | Dictation, a recording, a VPN: the button shows whether it is on |
 | **Control the PC** | Lock, sleep, brightness |
-| **Run a script** | sh, bash, Python, PowerShell, cmd or AutoHotkey |
+| **Write a script** | sh, bash, Python, Node.js, PowerShell, cmd or AutoHotkey |
 | **Several steps** | Up to 12, one after another: open your editor, wait, set the volume |
 | **Hold to talk** | Your mic is open only while your finger is on the button |
 | **OBS** | Scenes, recording, going live, sources and sound, with the running time on the button |
@@ -83,7 +83,7 @@ of your own presses any two shortcuts: zoom in and out, next and previous tab, a
 
 Buttons tell you what is going on: *Opening*, *Running*, *Done*, *On*, *Muted*. Choose from 1,500 pictures and seven
 colors, sort your buttons into decks, and drag them where you want them. A button can be one, two or four tiles large, and
-a deck looks the same on every device.
+a deck looks the same on every device. Buttons of programs and websites take their real logo and its color by themselves, and a look you choose stays. **Copy this button** (or Ctrl+D) makes a second one. A press that fails says why.
 
 More tiles do something of their own: a **timer** that rings on your PC, your **music** with its cover, your **AI limits**
 with the time until they reset, and **info tiles** that show how full a disk is, the days until a date, the time in another
@@ -96,18 +96,18 @@ a deck can be **saved as a file** for somebody else. No button from such a file 
 
 OBS, Docker, Steam, Discord, GitHub, Google Calendar, Claude Code, Codex, OpenCode, Antigravity and your own scripts. Each has
 a row under **Connections** and is off until you switch it on. Its buttons then stand under **New button**. For your chats,
-Discord, GitHub, your calendar and your scripts you also choose which devices see them. How to connect each one is in the
+Discord, GitHub, your calendar and your scripts you also choose which devices see them. Discord, OBS and GitHub have a guide that goes step by step; Discord and OBS also show drawings of what to press. How to connect each one is in the
 [setup guide](docs/setup.md#the-pc-window-sections-and-notices).
 
 ### Everything else on your phone
 
 <img src="docs/screenshots/phone-pages.png" alt="Four phone pages: Media with cover and volume wheel, the numpad, PC readings with battery, network and AI chats, and the deck with the music drawer open" width="100%">
 
-- **Media.** Play, skip, seek and set the volume of whatever plays on your PC. On the deck, the player waits in a drawer
+- **Media.** A card for everything that plays on the PC, songs and videos, in the colors of its cover. Swipe to the next one, or tap its logo: that is the one you control. Play, skip, seek and set the volume of whatever plays on your PC. On the deck, the player waits in a drawer
   at the bottom until you pull it up.
 - **Touchpad, keyboard and numpad.** Move, click, scroll and drag, or type on your phone and send the text to your PC.
   Three fingers show all windows or change the desktop, and the numpad has large keys for long columns of numbers.
-- **PC.** Processor, graphics, memory, disk and network at a glance, a speed test, and buttons to lock, sleep, restart or
+- **PC.** Processor, graphics, memory, disk and network at a glance, a speed test that says what your line is good for and warns about its data (up to 1.5 GB) before it starts, and buttons to lock, sleep, restart or
   turn off.
 - **On air.** While a program uses your mic or camera, a line at the top says so, and can mute the mic.
 - **AI.** How much of your Claude, OpenCode Go, Codex and Antigravity limits is used and when they reset, and which chat is
@@ -138,7 +138,7 @@ Discord, GitHub, your calendar and your scripts you also choose which devices se
   Your logins are never sent to it. Of your AI chats it sees the title and the state. Only a device you let answer them
   also sees the command, the change or the question that waits.
 - **What goes online:** a daily look for updates on GitHub, and a question to the AI services you use, while a device
-  shows their limits. GitHub, your calendar and Discord are asked only after you switch them on; the
+  shows their limits. For a button that opens a website, the PC asks that website once for its logo; phones never do. GitHub, your calendar and Discord are asked only after you switch them on; the
   pictures of the people in your voice channel come from Discord. While a device shows the
   network box, the PC measures the answer time to 1.1.1.1, 1.0.0.1 or 8.8.8.8; the speed test talks to Cloudflare, and only when you press Start.
 - **Safe updates.** An update is installed only after your click, and only when its signature is right.
