@@ -15,6 +15,7 @@
 <p align="center">
   Free and open source. No account, no cloud, nothing to install on the phone.<br>
   DrawerDeck is an <b>alpha</b>: it works, and it still changes a lot from one version to the next.<br>
+  <a href="https://pecularity.com/apps/drawerdeck"><b>Website</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
   <a href="#what-you-can-do"><b>What you can do</b></a> ·
   <a href="#questions"><b>Questions</b></a> ·
@@ -184,6 +185,11 @@ With **Keep running** on, DrawerDeck goes on in the background and your phone st
 
 | | |
 |---|---|
+| [DrawerDeck website](https://pecularity.com/apps/drawerdeck) | The DrawerDeck website, pictures and downloads |
+| [Old tablet as stream deck](https://pecularity.com/apps/drawerdeck/old-tablet-as-stream-deck) | Which old tablets and phones work, and how to keep the screen on |
+| [Stream deck alternative on Linux](https://pecularity.com/apps/drawerdeck/stream-deck-alternative-linux) | DrawerDeck on Linux |
+| [Control OBS from your phone](https://pecularity.com/apps/drawerdeck/control-obs-from-phone) | OBS scenes and recording from the phone |
+| [Claude Code on your phone](https://pecularity.com/apps/drawerdeck/claude-code-on-your-phone) | Answering Claude Code from the phone |
 | [Setup guide](docs/setup.md) | Installing, connecting, AI limits, troubleshooting |
 | [Security](docs/security.md) | What is protected, how, and where the limits are |
 | [Compatibility](docs/compatibility.md) | Systems and browsers |
