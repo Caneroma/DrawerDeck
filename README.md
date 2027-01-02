@@ -10,6 +10,15 @@
   <a href="https://ko-fi.com/rijhanbhatia"><img src="docs/screenshots/badges/ko-fi.svg" alt="Support the project on Ko-fi"></a>
 </p>
 
+<p align="center">
+  <a href="https://www.producthunt.com/products/drawerdeck-2?utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-drawerdeck-2">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1397326&amp;theme=dark">
+      <img src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1397326&amp;theme=light" alt="DrawerDeck on Product Hunt" width="250" height="54">
+    </picture>
+  </a>
+</p>
+
 <h3 align="center">That old phone in your drawer is a control deck for your PC.</h3>
 
 <p align="center">
