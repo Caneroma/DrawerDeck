@@ -13,8 +13,8 @@
 <p align="center">
   <a href="https://www.producthunt.com/products/drawerdeck-2?utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-drawerdeck-2">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1397326&amp;theme=dark">
-      <img src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1397326&amp;theme=light" alt="DrawerDeck on Product Hunt" width="250" height="54">
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1397326&amp;theme=light">
+      <img src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1397326&amp;theme=dark" alt="DrawerDeck on Product Hunt" width="250" height="54">
     </picture>
   </a>
 </p>
